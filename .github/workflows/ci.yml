@@ -104,6 +104,9 @@ jobs:
           npm test 2>&1 | tee -a "$GITHUB_WORKSPACE/evidence/test-logs/render.log"
       - name: Check the shared artwork catalog
         run: node docs/gpui-migration/capture.mjs --check
+      - name: Install CLI build dependencies
+        run: npm ci
+        working-directory: packages/cli
       - name: Exercise CLI selection and output behavior
         shell: bash
         working-directory: packages/cli
@@ -121,9 +124,6 @@ jobs:
           path: evidence/feature-checks
           if-no-files-found: warn
           retention-days: 14
-      - name: Install CLI build dependencies
-        run: npm ci
-        working-directory: packages/cli
       - name: Verify the actual npm tarball outside the repository
         shell: bash
         run: |

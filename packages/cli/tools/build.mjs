@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { copyRuntimeFonts } from '../../render/tools/font-assets.mjs';
+import { buildReplayShell, esbuildPlayer } from '../../../site/app/tools/replay.mjs';
 import manifest from '../package.json' with { type: 'json' };
 
 const cli = path.resolve(import.meta.dirname, '..');
@@ -12,6 +13,7 @@ try {
   // Bundle the used weights of the largest font families from the renderer's
   // pinned npm install. Remaining families resolve as regular dependencies.
   await copyRuntimeFonts(render, path.join(staging, 'fonts'), pkg => !manifest.dependencies[`@expo-google-fonts/${pkg}`]);
+  await fs.writeFile(path.join(staging, 'vibe.html'), await buildReplayShell(entry => esbuildPlayer(build, entry)));
   await build({
     absWorkingDir: cli,
     entryPoints: ['src/cli.ts'],
