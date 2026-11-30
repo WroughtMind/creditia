@@ -40,10 +40,11 @@ def main():
                 continue
             pieces.add(piece)
             options.setdefault((style, piece), []).append((file, c, variant))
-    if len(styles) != 26 or len(pieces) != 28:
-        raise ValueError("The complete 26-style, 28-family review scope is unavailable")
+    expected = {piece["id"] for family in catalog["pieces"].values() for piece in family}
+    if set(pieces) != expected:
+        raise ValueError(f"Review scope differs from the catalog: {sorted(pieces ^ expected)}")
 
-    # Match each style to a different work where possible; then add the two
+    # Match each style to a different work where possible; then add the
     # remaining families. This avoids mistaking 26 versions of tier for a review
     # of the artwork system. Choosing default variants is only a readability aid.
     matched = {}

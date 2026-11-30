@@ -78,6 +78,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 全部卡片、版式、风格、格式
+  pack           --credits FILE --out 目录或卡包.html   四张收藏卡与七枚透明贴纸，或离线拆包工坊
   board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
   fetch                                                 终端名片
   site           [--out 目录] [--style S]               一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
@@ -124,6 +125,7 @@ Credits and pieces
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 every piece, layout, style and format
+  pack           --credits FILE --out DIR|pack.html     four collectible prints and seven stickers, or a standalone booster studio
   board          [--style S] [--out credits.html]       every piece on one interactive HTML page
   fetch                                                 terminal card
   site           [--out DIR] [--style S]                a small site: all pieces on the home page, one page per style (for GitHub Pages)
@@ -351,6 +353,14 @@ async function main() {
       const shares = raw ? badgeShares(textModel(raw)) : stampedBadgeShares(stampedOf(repo, ['HEAD'], true));
       return write(flags.out, JSON.stringify(shieldsBadge(shares, LANG())) + '\n');
     }
+    case 'pack': {
+      const graphics = await import('./graphics.ts');
+      const { writePack } = await import('./pack.ts');
+      const raw = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
+      const result = writePack(textModel(raw), lookOf(graphics, flags.style), flags.out ?? 'pack.html');
+      console.log(json ? JSON.stringify(result) : L('已写入 ', 'Wrote ') + result.path);
+      return;
+    }
     case 'export': return exportCmd();
     case 'board': return boardCmd();
     case 'site': return siteCmd();
@@ -404,8 +414,8 @@ async function exportCmd() {
 }
 
 const boardIds = (l: Look) => (l.kind === 'classic'
-  ? ['share', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'ribbon', 'stream', 'waffle', 'mosaic', 'versions', 'area', 'lanes', 'clock', 'settle', 'survival', 'evidence', 'areas', 'codemap', 'calendar']
-  : ['share', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'stream', 'survival', 'evidence', 'versions', 'areas', 'lanes', 'clock', 'mosaic', 'codemap', 'calendar']);
+  ? ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'ribbon', 'stream', 'waffle', 'mosaic', 'versions', 'area', 'lanes', 'clock', 'settle', 'survival', 'evidence', 'areas', 'codemap', 'calendar']
+  : ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'stream', 'survival', 'evidence', 'versions', 'areas', 'lanes', 'clock', 'mosaic', 'codemap', 'calendar']);
 /** 一页放下全部作品：可交互、可离线，适合放进项目官网的 /credits */
 async function boardCmd() {
   const graphics = await import('./graphics.ts');
