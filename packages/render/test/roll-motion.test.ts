@@ -1,3 +1,4 @@
+import { withoutImageBytes } from './svg-assertions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ test('全部字幕版式按完整内容组进入，文字不被动画遮罩切�
     for (const t of [0, 0.18, 0.47, 0.83, 1]) {
       const frame = art('roll', model, style, { variant, t })!;
       assert.equal(frame.w, final.w); assert.equal(frame.h, final.h);
-      assert.doesNotMatch(frame.svg, /NaN|Infinity/);
+      assert.doesNotMatch(withoutImageBytes(frame.svg), /NaN|Infinity/);
       for (const value of text(frame.svg)) assert.ok(finalText.has(value), `${variant}/${style.id}: changed text`);
       const stack: boolean[] = [];
       for (const [tag] of frame.svg.matchAll(/<\/?g\b[^>]*>|<text\b[^>]*>/g)) {

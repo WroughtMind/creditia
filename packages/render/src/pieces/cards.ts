@@ -187,6 +187,7 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
   // 份额是一个整体：沿条的厚度揭示，所有段保持相同进度与真实宽度。
   const by = c.y + c.h - 196, bw = x1 - x0, bh = 30;
   let x = x0;
+  if (st.separateAuthors) st.track(s, x0, by, bw, bh);
   valueBar(s, st, styleProgress(st, t, 0.2, 0.68), { x: x0, y: by, w: bw, h: bh }, 'x', () => m.rows.forEach((a, i) => {
     const w = (bw * a.pct) / 100;
       if (a.key === 'unattributed') s.add(rect(x, by, w, bh, { fill: st.hatch(s) }));
@@ -215,7 +216,15 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
   }
   s.text(summary(m), x0 + kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft });
   const hf = handFacts(m)[0];
-  if (hf) s.text(hf.text, x1 - kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft, anchor: 'end' });
+  const authors = st.separateAuthors ? (m.authors.length ? m.authors : m.people).map(a => a.name) : [];
+  if (authors.length) {
+    const unnamed = !m.authors.length && m.people.every(p => p.key === 'people');
+    const credit = !m.named ? T(m, '贡献者姓名已隐藏', 'Contributor names hidden')
+      : unnamed ? T(m, '档案未列出贡献者姓名', 'Contributor names not listed')
+      : T(m, '贡献者', 'Contributors') + '  ' + authors.join(m.lang === 'zh' ? '、' : ', ');
+    s.text(credit, x1 - kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft, anchor: 'end', maxW: (x1 - x0) * .46 });
+    s.hit(x1 - kx - (x1 - x0) * .46, c.y + c.h - 75, (x1 - x0) * .46, 36, { k: 'human', t: T(m, '贡献者', 'Contributors'), d: authors });
+  } else if (hf) s.text(hf.text, x1 - kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft, anchor: 'end' });
   return s;
 }
 
@@ -249,7 +258,9 @@ export function badge(m: Model, st: Style, o: PieceOpts): Scene | null {
     const S = 260;
     const s = new Scene(S, S);
     s.bg = st.c.bg;
-    if (t < 1 && ['pastel', 'cutout', 'meadow', 'manga', 'cyber'].includes(st.id)) {
+    if (st.emblem) {
+      materialEnter(s, st, styleProgress(st, t, 0, .64), { x: 1, y: 1, w: S - 2, h: S - 2 }, () => st.emblem!(s, S), 'data');
+    } else if (t < 1 && ['pastel', 'cutout', 'meadow', 'manga', 'cyber'].includes(st.id)) {
       // 同一枚完整圆章由自己的纸、墨或像素成形，题字仍作为完整字组落版。
       materialEnter(s, st, styleProgress(st, t, 0, .64), { x: 1, y: 1, w: S - 2, h: S - 2 }, () =>
         s.add(circle(S / 2, S / 2, S / 2 - 4, { fill: st.c.paper, stroke: st.c.ink, strokeWidth: 3 })), 'data');

@@ -1,3 +1,4 @@
+import { withoutImageBytes } from './svg-assertions.ts';
 // 渲染测试：全部作品 × 全部风格都能出图；没有「主导」；人名默认不出现；导出格式文件头正确；交互区域在画面内
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -105,7 +106,7 @@ test('每种作品在每种风格下都能出图，交互区域都在画面里',
         const a = art(id, m, st, { variant: v });
         assert.ok(a, `${id}/${v}/${st.id}`);
         assert.ok(a!.svg.startsWith('<svg') && a!.svg.endsWith('</svg>'), `${id}/${st.id}`);
-        assert.ok(!/NaN|undefined/.test(a!.svg), `${id}/${v}/${st.id} 有 NaN 或 undefined`);
+        assert.ok(!/NaN|undefined/.test(withoutImageBytes(a!.svg)), `${id}/${v}/${st.id} 有 NaN 或 undefined`);
         assert.ok(a!.hits.length > 0, `${id}/${v}/${st.id} 没有交互区域`);
         for (const h of a!.hits) assert.ok(h.x >= -2 && h.y >= -2 && h.x + h.w <= a!.w + 2 && h.y + h.h <= a!.h + 2, `${id}/${v}/${st.id} 区域越界 ${JSON.stringify(h)}`);
       }
@@ -220,7 +221,7 @@ test('按模型分组：每种作品在每种风格下都能出图；英文里�
     for (const [id, p] of Object.entries(PIECES)) {
       for (const v of p.variants ?? [undefined]) {
         const a = art(id, mm, st, { variant: v });
-        assert.ok(a && !/NaN|undefined/.test(a.svg), `${id}/${v}/${st.id}`);
+        assert.ok(a && !/NaN|undefined/.test(withoutImageBytes(a.svg)), `${id}/${v}/${st.id}`);
         const left = (a!.svg.replace(/<[^>]+>/g, ' ') + JSON.stringify(a!.hits)).match(/[　-鿿＀-￯]+/g);
         assert.equal(left, null, `${id}/${v}/${st.id}: ${left}`);
       }

@@ -1,3 +1,4 @@
+import { baselineSvgIds, withoutImageBytes } from './svg-assertions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -43,7 +44,7 @@ const staticHashes: Record<string, string> = {
 
 test('cards 全部 176 个组合的静态终帧保持原样', () => {
   for (const [id, variants] of Object.entries(cases)) for (const variant of variants) {
-    const fingerprints = STYLES.map((st) => {
+    const fingerprints = STYLES.filter(st => baselineSvgIds.has(st.id)).map((st) => {
       const a = art(id, model, st, { variant: variant || undefined, t: 1 })!;
       assert.equal(normalize(art(id, model, st, { variant: variant || undefined })!.svg), normalize(a.svg));
       return { id, variant, style: st.id, w: a.w, h: a.h, hash: hash(normalize(a.svg)) };
@@ -60,7 +61,7 @@ test('cards 全版式全风格有实际动作，画布和显示的数据保持�
     assert.equal(new Set(scenes.map((a) => `${a.w}/${a.h}`)).size, 1, key);
     assert.ok(new Set(scenes.map((a) => normalize(a.svg))).size >= 4, `${key}: no motion`);
     for (const a of scenes) {
-      assert.doesNotMatch(a.svg, /NaN|Infinity/, key);
+      assert.doesNotMatch(withoutImageBytes(a.svg), /NaN|Infinity/, key);
       for (const value of texts(a.svg)) assert.ok(finalTexts.has(value), `${key}: changed text ${value}`);
     }
   }

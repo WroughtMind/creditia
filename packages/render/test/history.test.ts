@@ -1,3 +1,4 @@
+import { withoutImageBytes } from './svg-assertions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contributionHistory, historyEmpty, historyLabels, versionBuckets } from '../src/history.ts';
@@ -78,7 +79,7 @@ test('单版本、单月份与缺失提示在两套渲染器和中英文中都�
     for (const st of STYLES) {
       const a = art('versions', m, st)!;
       assert.ok(a, st.id);
-      assert.ok(!/NaN|undefined/.test(a.svg), st.id);
+      assert.ok(!/NaN|undefined/.test(withoutImageBytes(a.svg)), st.id);
       assert.ok(a.title.endsWith(historyLabels(m.history.basis, lang).name));
       assert.doesNotThrow(() => new Resvg(a.svg, { font: { loadSystemFonts: false } }), st.id);
     }

@@ -1,5 +1,5 @@
 // 贡献者：按贡献者看。每位提交者一行，条形按他的提交里各工具、没有 AI 记录、未确认分段。
-// 只说是谁提交的，不说是谁手写的；只有一位提交者时没有这张（和署名榜一样）
+// 收藏版保留单人署名，也能展示早期档案中只有行数的贡献者记录。
 import { Scene, rect } from '../svg.ts';
 import { styleProgress } from '../motion.ts';
 import { materialEnter, materialOrder } from '../material-motion.ts';
@@ -10,7 +10,29 @@ import type { Style } from '../style.ts';
 import { T, canvas, colorOf, range, summary, type PieceOpts } from './common.ts';
 
 export function people(m: Model, st: Style, o: PieceOpts): Scene | null {
-  if (m.authors.length < 2) return null;
+  // Older archives have human contribution records but no per-committer breakdown.
+  // Credit the recorded people directly without attributing any tool's work to them.
+  if (st.separateAuthors && !m.authors.length && m.people.length) {
+    const { s, c } = canvas(m, st, 1080, 224 + m.people.length * 74);
+    const left = c.x + 50, right = c.x + c.w - 50;
+    st.label(s, T(m, '贡献者', 'CONTRIBUTORS'), left, c.y + 52);
+    st.title(s, m.project, left, c.y + 116, 52, 'start', { maxW: right - left });
+    s.text(T(m, '归档记录了以下贡献者提交中没有 AI 线索的新增行。', 'Added lines with no AI trace in these contributors’ commits.'),
+      left, c.y + 160, { font: st.f.body, size: 18, fill: st.c.soft, maxW: right - left });
+    m.people.forEach((p, i) => {
+      const y = c.y + 194 + i * 74;
+      materialEnter(s, st, styleProgress(st, o.t ?? 1, i / m.people.length * .4, .6 + i / m.people.length * .4),
+        { x: left, y, w: right - left, h: 66 }, () => {
+          st.rule(s, left, y, right - left);
+          s.text(p.name, left, y + 43, { font: st.f.body, size: 24, fill: st.c.ink, maxW: (right - left) * .65 });
+          const count = T(m, fmt(p.lines) + ' 行', fmt(p.lines) + ' lines');
+          st.num(s, count, right, y + 43, 24);
+          s.hit(left, y, right - left, 66, { k: p.key, t: p.name, d: [count, T(m, '没有 AI 记录', 'No AI trace')] });
+        });
+    });
+    return s;
+  }
+  if (m.authors.length < (st.separateAuthors ? 1 : 2)) return null;
   const t = o.t ?? 1;
   const W = 1080, M = 34, P = 50, rowH = 96;
   const { s, c } = canvas(m, st, W, 190 + m.authors.length * rowH + 60, M);

@@ -1,5 +1,5 @@
 // 卡片清单：id → 渲染函数与说明。Node 和浏览器共用。
-import type { Model } from './data.ts';
+import { separateAuthorShares, type Model } from './data.ts';
 import type { Style } from './style.ts';
 import type { Art } from './export.ts';
 import type { Scene } from './svg.ts';
@@ -70,7 +70,9 @@ export const variantName = (v: string, lang: 'zh' | 'en') => VARIANT_NAMES[v]?.[
 export function art(id: string, m: Model, st: Style, o: PieceOpts = {}): Art | null {
   const p = PIECES[id];
   if (!p) throw new Error(`未知卡片：${id}`);
-  const s = p.render(m, st, o);
+  const model = st.separateAuthors && !['people', 'hand', 'roll'].includes(id)
+    ? separateAuthorShares(m, ['tier', 'asterisk', 'share', 'badge', 'byline'].includes(id)) : m;
+  const s = p.render(model, st, { ...o, variant: o.variant ?? st.prefer[id] });
   if (!s) return null;
   const name = id === 'versions' ? historyLabels(m.history.basis, m.lang).name : m.lang === 'en' ? p.en : p.name;
   return { w: s.w, h: s.h, svg: s.toString(), hits: s.hits, bg: s.bg, title: `${m.project} · ${name}`, motion: (s as any).motion, selection: { style: st.id, piece: id, lang: m.lang, variant: o.variant ?? st.prefer[id] } };

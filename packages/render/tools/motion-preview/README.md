@@ -19,7 +19,7 @@ Results, PNGs and incremental checkpoints are saved in `output/playwright/materi
 Optional flags:
 
 - `--baseline /path/to/checkout`: compare every final static artwork against an immutable older checkout. Identical normalized SVGs establish equality directly; differing SVGs must produce identical pixels. The baseline commit is recorded.
-- `--font-directory output/playwright/.motion-preview-cache/fonts`: use the preview font subsets. A strict pixel comparison against the original exporter runs for all 26 styles before any cases; a mismatch stops the check.
+- `--font-directory output/playwright/.motion-preview-cache/fonts`: use the preview font subsets. A strict pixel comparison against the original exporter runs for all desktop styles before any cases; a mismatch stops the check.
 - `--shard 1/3`: run one interleaved partition, writing distinct result/checkpoint files. Run all partitions and check their total is 1523.
 - `--filter style/piece`: select cases for a targeted rerun. The result explicitly records the smaller selected count.
 - `--output /path`: place a rerun's results in a separate directory.

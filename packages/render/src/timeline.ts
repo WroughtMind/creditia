@@ -46,6 +46,8 @@ export function petalMotion(style: string, t: number, i: number, count: number):
   const u = clamp((t - stagger) / (1 - stagger));
   const smooth = u * u * (3 - 2 * u);
   const turn = Math.min(.018, .22 / Math.max(1, count));
+  if (kind === 'diffraction') return { growth: smooth, turn: Math.sin(u * Math.PI) * turn, opacity: Math.min(1, u * 4) };
+  if (kind === 'keystroke') return { growth: smooth + .22 * u * (1 - u) * Math.sin(2 * Math.PI * u), turn: 0, opacity: Math.min(1, u * 5) };
   if (['ink', 'bands', 'press', 'writing'].includes(kind)) {
     const wash = 1 - Math.pow(1 - u, 2.4);
     return { growth: profile.steps ? Math.floor(wash * profile.steps) / profile.steps : wash,

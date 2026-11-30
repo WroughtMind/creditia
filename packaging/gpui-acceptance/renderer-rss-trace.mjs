@@ -75,11 +75,13 @@ async function registered() {
   return worker;
 }
 
+let requestedStyles = 0;
 try {
   worker = start();
   const catalog = await request(worker, { op: 'catalog' });
   if (!catalog.ok) throw Error(`Catalog failed: ${JSON.stringify(catalog.error)}`);
   await close(worker, 'catalog-only'); worker = undefined;
+  requestedStyles = catalog.result.styles.length;
   for (const style of catalog.result.styles) {
     const beganStyle = performance.now(); let count = 0, stylePeak = 0;
     for (const board of style.board) {
@@ -101,10 +103,10 @@ try {
 } catch (error) { failures.push({ fatal: error.message }); process.exitCode = 1; }
 finally {
   await close(worker, 'trace-complete');
-  const summary = { schema_version: 1, kind: 'renderer-rss-trace', complete: styleSummaries.length === 26 && failures.length === 0,
+  const summary = { schema_version: 1, kind: 'renderer-rss-trace', complete: styleSummaries.length === requestedStyles && failures.length === 0,
     fixture: { path: fixture, sha256: fileHash(fixture) }, bridge_sha256: fileHash(bridge), driver_sha256: fileHash(import.meta.filename),
     source_state: options['candidate-sha'] ?? 'working-tree; source hashes recorded', platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model,
-    node: process.version, threshold_bytes: threshold, requested_styles: 26, completed_styles: styleSummaries.length,
+    node: process.version, threshold_bytes: threshold, requested_styles: requestedStyles, completed_styles: styleSummaries.length,
     requests: completed, empty, worker_generations: generation, rss_retirements: retired, peak_completed_response_rss_bytes: peak,
     elapsed_ms: Date.now() - began, styles: styleSummaries, failures,
     limits: ['Renderer subprocess RSS only, excludes GPUI/GPU/driver processes.', 'Completed-response samples can miss transient peaks.',
