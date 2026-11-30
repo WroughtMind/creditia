@@ -10,9 +10,9 @@ import { contexts, fixtureCases } from './fixtures.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 test('acceptance matrix keeps every shared combination distinct from desktop scope', () => {
   const rows = parseMatrix(fs.readFileSync(path.join(root, 'docs/gpui-migration/matrix.tsv'), 'utf8'));
-  assert.equal(rows.length, 1738);
-  assert.equal(rows.filter(r => r.desktop === 'true').length, 1482);
-  assert.equal(new Set(rows.filter(r => r.desktop === 'true').map(r => r.style)).size, 26);
+  assert.equal(rows.length, 1781);
+  assert.equal(rows.filter(r => r.desktop === 'true').length, 1525);
+  assert.equal(new Set(rows.filter(r => r.desktop === 'true').map(r => r.style)).size, 27);
   assert.throws(() => parseMatrix('style\trenderer\tpiece\tvariant\na\tx\tp\tv\na\tx\tp\tv\n'), /Duplicate/);
 });
 test('pixel comparison measures all RGBA channels and dimensions without a tolerance', () => {
@@ -57,6 +57,6 @@ test('an empty evidence directory never produces a completed release gate', () =
     assert.equal(result.status, 1, result.stderr);
     const report = JSON.parse(fs.readFileSync(path.join(dir, 'report/report.json')));
     assert.equal(report.release_ready, false);
-    assert.equal(report.artwork_summary.not_run, 1738);
+    assert.equal(report.artwork_summary.not_run, 1781);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

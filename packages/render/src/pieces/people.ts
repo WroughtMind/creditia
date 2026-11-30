@@ -3,6 +3,7 @@
 import { Scene, rect } from '../svg.ts';
 import { styleProgress } from '../motion.ts';
 import { materialEnter, materialOrder } from '../material-motion.ts';
+import { capsulePeople } from './capsule.ts';
 import { valueBar } from './value-bar.ts';
 import type { Model, Agent } from '../data.ts';
 import { pct, fmt } from '../data.ts';
@@ -10,6 +11,7 @@ import type { Style } from '../style.ts';
 import { T, canvas, colorOf, range, summary, type PieceOpts } from './common.ts';
 
 export function people(m: Model, st: Style, o: PieceOpts): Scene | null {
+  if (st.id === 'capsule') return capsulePeople(m, o.t ?? 1);
   if (m.authors.length < 2) return null;
   const t = o.t ?? 1;
   const W = 1080, M = 34, P = 50, rowH = 96;

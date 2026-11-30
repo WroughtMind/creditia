@@ -1,9 +1,10 @@
 // 代码地图：现在的代码一行一道线，按文件顺序排成一列列（像编辑器的缩略图），颜色是写它的工具。
 // 动画：每行保持完整，依材质的铺版顺序染色；终端输出、扫描余辉和纸面压印各有自己的动作。
 // 线的颜色是真实归属；线的长短、缩进只是为了像代码（档案里没有代码），按文件路径固定生成，每次画都一样。
-import { Scene, rect, path, r, el, type Attrs } from '../svg.ts';
+import { Scene, rect, path, r, el, measure, type Attrs } from '../svg.ts';
 import type { Model, Agent } from '../data.ts';
 import { fmt } from '../data.ts';
+import { isHumanKey } from './capsule.ts';
 import type { Style } from '../style.ts';
 import { T, colorOf, canvas, tip, type PieceOpts } from './common.ts';
 import { styleProgress, phase, drawGroup } from '../motion.ts';
@@ -31,7 +32,7 @@ function codeUnits(s: Scene, st: Style, progress: number, strokes: CodeStroke[],
   const draw = (part: CodeStroke[]) => {
     const layers = new Map<string, string[]>();
     for (const q of part) { const key = `${q.key}|${q.shade}`; (layers.get(key) ?? layers.set(key, []).get(key)!).push(q.d); }
-    for (const [key, ds] of layers) { const [who, shade] = key.split('|'); s.add(path(ds.join(''), { fill: 'none', stroke: color(who), strokeOpacity: r(SHADE[+shade] * (neutral(who) ? 0.55 : 1)), strokeWidth: 2 })); }
+    for (const [key, ds] of layers) { const [who, shade] = key.split('|'); s.add(path(ds.join(''), { fill: 'none', stroke: color(who), strokeOpacity: r(SHADE[+shade] * (neutral(who) ? 0.55 : 1)), strokeWidth: 2, strokeLinecap: id === 'capsule' ? 'round' : undefined })); }
   };
   const settled: CodeStroke[] = [];
   const parts = [...units.values()];
@@ -48,7 +49,7 @@ function codeUnits(s: Scene, st: Style, progress: number, strokes: CodeStroke[],
     if (k >= 1) { settled.push(...part); continue; }
     const x = Math.min(...part.map(q => q.x)), y = Math.min(...part.map(q => q.y));
     const w = Math.max(...part.map(q => q.x + q.w)) - x, h = Math.max(...part.map(q => q.y)) - y + PITCH;
-    if (['ink', 'woodblock', 'baroque', 'grimoire'].includes(id)) {
+    if (['ink', 'woodblock', 'baroque', 'grimoire', 'capsule'].includes(id)) {
       // 真实代码行/文件是完整印面；微弱模糊与位移不足以表现纸墨，使用其表面成形。
       materialEnter(s, st, k, { x, y: y - 2, w, h: h + 4 }, () => draw(part), 'content');
       continue;
@@ -153,15 +154,35 @@ export function codemap(m: Model, st: Style, o: PieceOpts): Scene | null {
   const strokes = files.reduce((a, f) => a + Math.ceil(f.lines / k) + FILE_GAP, 0);
   const rows = Math.min(maxRows, Math.max(24, Math.ceil(strokes / cols) + 3));
   const plotH = rows * PITCH;
-  const { s, c } = canvas(m, st, W, 160 + plotH + 110, 34);
+  const isCapsule = st.id === 'capsule';
+  const cur: Record<string, number> = {};
+  for (const f of files) for (const [q, v] of Object.entries(f.by)) cur[q] = (cur[q] ?? 0) + v;
+  const rowOf = (q: string) => isCapsule ? m.agents.find(a => a.key === q && a.kind === 'agent') : m.rows.find((a) => a.key === q) ?? m.rows.find((a) => a.key === 'other');
+  const tally = new Map<Agent, number>();
+  for (const [q, v] of Object.entries(cur)) { const a = rowOf(q); if (a) tally.set(a, (tally.get(a) ?? 0) + v); }
+  const denom = [...tally.values()].reduce((x, y) => x + y, 0) || 1;
+  const shown = [...tally].filter(([, v]) => v > 0).sort((a, b) => a[0].rank - b[0].rank).map(([a, v]) => ({ a, pct: (v / denom) * 100 }));
+  const legendWidth = (a: Agent, pct: number) => 26 + measure(a.name, st.f.body, 16) + 14 + measure(`${pct.toFixed(1)}%`, st.f.mono, 14) + 34;
+  let legendRows = 1, used = 0;
+  if (isCapsule) for (const { a, pct } of shown) {
+    const width = legendWidth(a, pct);
+    if (used && used + width > pw0) { legendRows++; used = 0; }
+    used += width;
+  }
+  const { s, c } = canvas(m, st, W, 160 + plotH + 110 + (isCapsule ? legendRows * 34 : 0), 34);
   const x0 = c.x + 50, x1 = c.x + c.w - 50, py = c.y + 150, pw = x1 - x0, cw = (pw - (cols - 1) * GAP) / cols;
   st.label(s, T(m, '代码地图', 'CODE MAP'), x0, c.y + 58, { size: 13 });
   st.title(s, T(m, '代码归属地图', 'Code ownership map'), x0, c.y + 116, 40, 'start', { maxW: pw * 0.66 });
   st.label(s, m.project, x1, c.y + 58, { anchor: 'end', size: 13, fill: st.c.faint });
-  s.text(T(m, `${fmt(total)} 行 · ${fmt(files.length)} 个文件`, `${fmt(total)} lines · ${fmt(files.length)} files`), x1, c.y + 112, { font: st.f.mono, size: 15, fill: st.c.soft, anchor: 'end' });
+  if (isCapsule) {
+    st.num(s, fmt(total), x1, c.y + 110, 43, 'end');
+    st.label(s, T(m, `行现存代码　${fmt(files.length)} 个文件`, `CURRENT LINES   ${fmt(files.length)} FILES`), x1, c.y + 131, { anchor: 'end', size: 13 });
+    s.add(rect(x0 - 13, py - 7, pw + 26, plotH + 18, { rx: 14, fill: '#DED2EC' }),
+      rect(x0 - 15, py - 10, pw + 26, plotH + 18, { rx: 14, fill: '#FAF7FF', stroke: '#C4B4D4', strokeWidth: 1.3 }));
+  } else s.text(T(m, `${fmt(total)} 行 · ${fmt(files.length)} 个文件`, `${fmt(total)} lines · ${fmt(files.length)} files`), x1, c.y + 112, { font: st.f.mono, size: 15, fill: st.c.soft, anchor: 'end' });
 
-  const color = (key: string) => (key === 'unattributed' || key === 'human' ? st.c.soft : colorOf(st, m.rows.find((a) => a.key === key) ?? m.rows.find((a) => a.key === 'other') ?? ({ key, rank: 5 } as Agent)));
-  const neutral = (key: string) => key === 'unattributed' || key === 'human';
+  const neutral = (key: string) => key === 'unattributed' || key === 'human' || (isCapsule && isHumanKey(key));
+  const color = (key: string) => neutral(key) ? st.c.soft : colorOf(st, rowOf(key) ?? ({ key, rank: 5 } as Agent));
   // 按颜色 × 深浅归并成少数几条 path，文件小
   const layers = new Map<string, string[]>();
   const code: CodeStroke[] = [];
@@ -222,7 +243,7 @@ export function codemap(m: Model, st: Style, o: PieceOpts): Scene | null {
   else materialEnter(s, st, 1, { x: x0 - 2, y: py - 2, w: pw + 4, h: plotH + 4 }, () => {
     for (const [lk, ds] of layers) {
       const [key, sh] = lk.split('|');
-      s.add(path(ds.join(''), { fill: 'none', stroke: color(key), strokeOpacity: r(SHADE[+sh] * (neutral(key) ? 0.55 : 1)), strokeWidth: 2 }));
+      s.add(path(ds.join(''), { fill: 'none', stroke: color(key), strokeOpacity: r(SHADE[+sh] * (neutral(key) ? 0.55 : 1)), strokeWidth: 2, strokeLinecap: isCapsule ? 'round' : undefined }));
     }
   }, 'data');
   // 游标属于屏幕/书写语义，不给所有纸面作品套同一道扫描线。
@@ -235,14 +256,7 @@ export function codemap(m: Model, st: Style, o: PieceOpts): Scene | null {
   }
 
   // 占比条与图例：按图里画的这些行（现在的代码）算，只在 AI 和未确认之间分
-  const cur: Record<string, number> = {};
-  for (const f of files) for (const [q, v] of Object.entries(f.by)) cur[q] = (cur[q] ?? 0) + v;
-  const rowOf = (q: string) => m.rows.find((a) => a.key === q) ?? m.rows.find((a) => a.key === 'other');
-  const tally = new Map<Agent, number>();
-  for (const [q, v] of Object.entries(cur)) { const a = rowOf(q); if (a) tally.set(a, (tally.get(a) ?? 0) + v); }
-  const denom = [...tally.values()].reduce((x, y) => x + y, 0) || 1;
-  const shown = [...tally].filter(([, v]) => v > 0).sort((a, b) => a[0].rank - b[0].rank).map(([a, v]) => ({ a, pct: (v / denom) * 100 }));
-  const by = py + plotH + 26, ly = by + 52;
+  const by = py + plotH + 26, legendY = by + (isCapsule ? 69 : 52);
   s.add(rect(x0, by, pw, 5, { fill: st.c.ink, fillOpacity: 0.1 }));
   let bx = x0;
   const reveal = styleProgress(st, t, 0.1, 0.85);
@@ -255,9 +269,15 @@ export function codemap(m: Model, st: Style, o: PieceOpts): Scene | null {
       bx += w;
     }
   }, 'data');
-  let lx = x0;
+  let lx = x0, ly = legendY;
+  if (isCapsule) {
+    st.label(s, T(m, 'AI 署名行的归属', 'SHARE OF AI-ATTRIBUTED LINES'), x0, by + 34, { size: 13 });
+    if (k > 1) st.label(s, T(m, `一道线 ≈ ${k} 行`, `one stroke ≈ ${k} lines`), x1, by + 34, { anchor: 'end', size: 13 });
+  }
   for (const { a, pct } of shown) {
-    if (lx > x1 - 140) break;
+    if (isCapsule) {
+      if (lx > x0 && lx + legendWidth(a, pct) > x1) { lx = x0; ly += 34; }
+    } else if (lx > x1 - 140) break;
     if (a.key === 'unattributed') s.add(rect(lx, ly - 13, 15, 15, { fill: st.hatch(s), rx: 3 }));
     else st.mark(s, a.key, lx + 8, ly - 6, 18, colorOf(st, a));
     let w = s.text(a.name, lx + 26, ly, { font: st.f.body, size: 16, fill: st.c.ink });
@@ -265,6 +285,6 @@ export function codemap(m: Model, st: Style, o: PieceOpts): Scene | null {
     s.hit(lx - 4, ly - 20, w + 34, 30, tip(m, a));
     lx += w + 26 + 34;
   }
-  if (k > 1) st.label(s, T(m, `一道线 ≈ ${k} 行`, `one stroke ≈ ${k} lines`), x1, ly, { anchor: 'end', size: 12, fill: st.c.faint });
+  if (!isCapsule && k > 1) st.label(s, T(m, `一道线 ≈ ${k} 行`, `one stroke ≈ ${k} lines`), x1, ly, { anchor: 'end', size: 12, fill: st.c.faint });
   return s;
 }

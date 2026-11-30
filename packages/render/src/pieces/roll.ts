@@ -11,6 +11,8 @@ import { phase, styleProgress, drawGroup } from '../motion.ts';
 import { materialEnter, materialReveal, materialOrder, type MaterialRole } from '../material-motion.ts';
 import { scrollMotion, type ScrollLayer } from '../scroll-motion.ts';
 
+import { capsuleRoll } from './capsule.ts';
+
 export const ROLL_VARIANTS = ['classic', 'scroll', 'card', 'vertical', 'ed', 'billing', 'terminal', 'troupe'];
 
 interface Credit { name: string; sub?: string; key?: string }
@@ -92,6 +94,14 @@ export function roll(m: Model, st: Style, o: PieceOpts): Scene | null {
   const secs = creditsOf(m);
   if (!secs.length) return null;
   const v = o.variant ?? st.prefer.roll ?? 'classic';
+  if (st.id === 'capsule' && v === 'card') {
+    const departments = Object.values(AREA).map(([z, e]) => T(m, z, e));
+    const roles = secs.flatMap(sc => {
+      const head = sc.head === 'Review' ? T(m, '审阅', 'Review') : sc.head.split(' · ').filter(h => departments.includes(h)).join(' · ');
+      return head ? [{ ...sc, head }] : [];
+    });
+    return capsuleRoll(m, o.t ?? 1, roles);
+  }
   if (v === 'card') return card(m, st, secs, o);
   if (v === 'vertical') return vertical(m, st, secs, o);
   if (v === 'ed') return ed(m, st, secs, o);

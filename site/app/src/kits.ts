@@ -4,6 +4,7 @@ import { themeById } from '../../../packages/render/src/classic/themes.ts';
 import { ORDERED_THEMES, themeDot, themeName, themeNote, pieceName as cPiece, pieceQ as cQ, variantName as cVariant } from '../../../packages/render/src/classic/catalog.ts';
 import { variantsOf, defaultVariant, animatedClassic } from '../../../packages/render/src/classic/art.ts';
 import { isBridged, bridgeStyle } from '../../../packages/render/src/classic/bridge.ts';
+import { CLASSIC_BOARD, svgBoard, type BoardTile } from '../../../packages/render/src/boards.ts';
 import { STYLES } from '../../../packages/render/src/styles/index.ts';
 import * as V from '../../../packages/render/src/data.ts';
 import { PIECES, variantName as v2Variant } from '../../../packages/render/src/registry.ts';
@@ -15,7 +16,7 @@ import { cachedMotion } from './motion-cache.ts';
 
 type Lang = 'zh' | 'en';
 type Preferences = { group: V.GroupOpt; named: boolean };
-export interface Tile { id: string; variant?: string; span?: number }
+export type Tile = BoardTile;
 export interface Kit {
   id: string;
   /** 导出带的字体：新风格按风格取；原版主题自己的作品文字已经是路径，借新风格画的作品按原版的字体取 */
@@ -55,20 +56,6 @@ export function setNamed(v: boolean) { named = v; }
 export const groupOf = (raw: any) => V.resolveGroup(raw, group);
 /** 档案里有没有记下模型：一个都没有就不用给分组开关 */
 export const hasModels = (raw: any) => (raw?.contributors ?? []).some((c: any) => !!V.agentOf(raw, c.id)?.model);
-
-const CLASSIC_BOARD: Tile[] = [
-  { id: 'share', span: 2 }, { id: 'tier' }, { id: 'people' }, { id: 'roll' }, { id: 'receipt' }, { id: 'donut' },
-  { id: 'asterisk' }, { id: 'ribbon', span: 2 }, { id: 'waffle' }, { id: 'mosaic' }, { id: 'versions' }, { id: 'area' },
-  { id: 'stream', span: 2 }, { id: 'survival' }, { id: 'evidence' }, { id: 'areas' },
-  { id: 'lanes' }, { id: 'clock' }, { id: 'settle' }, { id: 'app' }, { id: 'fetch' },
-  { id: 'codemap', span: 2 }, { id: 'calendar', span: 2 },
-  { id: 'byline', span: 2 }, { id: 'badge' }, { id: 'badge', variant: 'emblem' }, { id: 'badge', variant: 'stack' },
-];
-const V2_BOARD: Tile[] = [
-  { id: 'share', span: 2 }, { id: 'tier' }, { id: 'people' }, { id: 'roll' }, { id: 'receipt' }, { id: 'donut' }, { id: 'asterisk' },
-  { id: 'stream', span: 2 }, { id: 'waffle' }, { id: 'survival' }, { id: 'evidence' }, { id: 'versions' }, { id: 'areas' }, { id: 'lanes', span: 2 }, { id: 'clock', span: 2 },
-  { id: 'mosaic' }, { id: 'codemap', span: 2 }, { id: 'calendar', span: 2 }, { id: 'badge', variant: 'emblem' }, { id: 'badge', variant: 'stack' }, { id: 'badge', variant: 'flat' }, { id: 'byline', span: 2 },
-];
 
 /** 同一份档案只传给排版线程一次；每张作品只传形式、版式和显示偏好。 */
 let renderer: Worker | null = null, renderSeq = 0, sentRaw: any;
@@ -163,7 +150,7 @@ const SKIP = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
 const v2Kits: Kit[] = STYLES.filter((s) => !SKIP.has(s.id)).map((s) => ({
   id: s.id, style: s, dot: s.dot(),
   name: (lang) => (lang === 'zh' ? s.name : s.en), note: (lang) => (lang === 'zh' ? s.note : s.noteEn),
-  board: V2_BOARD,
+  board: svgBoard(s.id),
   render: async (raw, lang, id, variant) => { const grouping = group, names = named; await ready(s); return renderAway(raw, s.id, lang, id, variant, false, grouping, names); },
   frames: (raw, lang, id, variant, preferences = { group, named }) => framesAway<Art[]>(raw, s.id, lang, id, variant, false, preferences, false),
   motion: (raw, lang, id, variant, signal) => motionAway(raw, s.id, lang, id, variant, false, signal),

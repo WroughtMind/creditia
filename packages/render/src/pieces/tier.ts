@@ -12,11 +12,18 @@ import { materialEnter, materialReveal, materialOrder } from '../material-motion
 import { valueBar } from './value-bar.ts';
 
 
+import { capsuleTier, isHumanRow } from './capsule.ts';
+
 export const TIER_VARIANTS = ['rows', 'center', 'podium', 'vertical', 'hud', 'stats', 'split', 'grouped'];
 
 export function tier(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (!m.rows.length) return null;
   const v = o.variant ?? st.prefer.tier ?? 'rows';
+  if (st.id === 'capsule') {
+    if (v === 'grouped') return capsuleTier(m, o.t ?? 1);
+    m = { ...m, rows: m.rows.filter(a => !isHumanRow(a)), tools: m.tools.filter(a => !isHumanRow(a)) };
+    if (!m.rows.length) return null;
+  }
   if (v === 'vertical') return vertical(m, st, o);
   if (v === 'hud') return hud(m, st, o);
   if (v === 'podium') return podium(m, st, o);

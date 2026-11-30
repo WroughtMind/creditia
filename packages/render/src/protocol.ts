@@ -12,7 +12,7 @@ import type { Style } from './style.ts';
 import { FORMATS, SIZES, sized, type Art, type Raster, type Deflate } from './export.ts';
 import { exportArtwork, exportSize, encoded, type GraphicFormat } from './export-job.ts';
 import { timelineFor, sampleTimes, type Animation } from './timeline.ts';
-import { CLASSIC_BOARD, V2_BOARD } from './boards.ts';
+import { CLASSIC_BOARD, svgBoard } from './boards.ts';
 import { creditsBlock, fetchSegs, embedSnippet } from './text.ts';
 import { mergeCredits } from './merge.ts';
 import { motionProfile } from './motion-profiles.ts';
@@ -98,7 +98,7 @@ export function renderCatalog() {
   const classicIds = [...new Set([...Object.keys(FORMS), 'badge', ...BRIDGED])];
   const sharedStyles = STYLES.map(s => ({
     id: s.id, name: s.name, en: s.en, renderer: 'svg', visible: !SKIP_STYLES.has(s.id),
-    dot: s.dot(), colors: [s.c.bg, s.c.ink, s.c.accent], board: V2_BOARD, motion: motionProfile(s.id),
+    dot: s.dot(), colors: [s.c.bg, s.c.ink, s.c.accent], board: svgBoard(s.id), motion: motionProfile(s.id),
     pieces: Object.entries(PIECES).map(([id, p]) => ({ id, name: p.name, en: p.en, q: p.q, qEn: p.qEn,
       variants: (p.variants ?? []).map(v => ({ id: v, name: variantName(v, 'zh'), en: variantName(v, 'en') })),
       defaultVariant: s.prefer[id] ?? p.variants?.[0] ?? null, animated: !!p.animated, requires: [],

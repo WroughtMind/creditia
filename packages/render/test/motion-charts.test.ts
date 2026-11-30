@@ -40,7 +40,7 @@ test('全部统计图版式在全部风格中有实际展开，终帧保持原�
       for (const frame of frames) assert.doesNotMatch(frame.svg, /NaN|Infinity/, `${st.id}/${key}`);
       const final = normalized(frames.at(-1)!.svg);
       assert.equal(normalized(art(id, model, st, { variant })!.svg), final, `${st.id}/${key}: static export`);
-      finals.push(final);
+      if (st.id !== 'capsule') finals.push(final); // Original sixteen-style fingerprint.
     }
     assert.equal(createHash('sha256').update(finals.join('\n')).digest('hex'), hash, key);
   }
@@ -129,7 +129,7 @@ test('留存分阶段显现，所有中间帧的条长始终是真实留存量',
   }
 });
 
-test('26风格留存和证据条显现时保留完整数值宽度，不被横向材质窗裁短', () => {
+test('全部风格的留存和证据条显现时保留完整数值宽度，不被横向材质窗裁短', () => {
   const styles = [...THEMES.map(bridgeStyle), ...STYLES.filter(st => !['minimal', 'noir', 'glass', 'cinema', 'terminal'].includes(st.id))];
   for (const st of styles) for (const id of ['survival', 'evidence']) {
     const bars = (t: number) => {
@@ -151,7 +151,7 @@ test('26风格留存和证据条显现时保留完整数值宽度，不被横向
   }
 });
 
-test('26风格版本列出现时具有真实全高和完整上下份额，不从统一窗口长高', () => {
+test('全部风格的版本列出现时具有真实全高和完整上下份额，不从统一窗口长高', () => {
   const styles = [...THEMES.map(bridgeStyle), ...STYLES.filter(st => !['minimal', 'noir', 'glass', 'cinema', 'terminal'].includes(st.id))];
   const add = Scene.prototype.add;
   for (const st of styles) {
@@ -412,7 +412,7 @@ test('浮世绘模块图按真实归属色版套印，已落版份额跨模块�
   }
 });
 
-test('26风格模块份额不会沿数值轴裁短或只留下中间归属', () => {
+test('全部风格的模块份额不会沿数值轴裁短或只留下中间归属', () => {
   const styles = [...THEMES.map(bridgeStyle), ...STYLES.filter(s => !['minimal', 'noir', 'glass', 'cinema', 'terminal'].includes(s.id))];
   const shares = (style: typeof styles[number], t: number) => art('areas', model, style, { t })!.hits.filter(h => h.d?.[0]?.includes('里'));
   const moduleOf = (h: ReturnType<typeof shares>[number]) => h.d![0].split('里')[0];

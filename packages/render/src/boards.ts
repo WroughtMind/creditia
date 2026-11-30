@@ -13,3 +13,7 @@ export const V2_BOARD: BoardTile[] = [
   { id: 'stream', span: 2 }, { id: 'waffle' }, { id: 'survival' }, { id: 'evidence' }, { id: 'versions' }, { id: 'areas' }, { id: 'lanes', span: 2 }, { id: 'clock', span: 2 },
   { id: 'mosaic' }, { id: 'codemap', span: 2 }, { id: 'calendar', span: 2 }, { id: 'badge', variant: 'emblem' }, { id: 'badge', variant: 'stack' }, { id: 'badge', variant: 'flat' }, { id: 'byline', span: 2 },
 ];
+
+// The developer piece appears on this wall when the archive has prompts, reviews or written lines.
+export const CAPSULE_BOARD: BoardTile[] = [...V2_BOARD.slice(0, 3), { id: 'hand' }, ...V2_BOARD.slice(3)];
+export const svgBoard = (style: string) => style === 'capsule' ? CAPSULE_BOARD : V2_BOARD;

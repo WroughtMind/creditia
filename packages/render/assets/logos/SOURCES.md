@@ -41,3 +41,5 @@ creditia 自己的标志在 `../creditia/`：`logo-star.svg` 是五瓣星号 *�
 - `codeflicker.svg`: [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/src/CodeFlicker/components/Mono.tsx), blob `fc60d5d868a7eba3eca8c0b04379171d7003f95a`; [primary color](https://github.com/lobehub/lobe-icons/blob/master/src/CodeFlicker/style.ts), blob `426457df14dcbd371c721207087d87ed476ac8f5`.
 - `lovable.svg`: [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/src/Lovable/components/Mono.tsx), blob `c501deca66107f80a5fbbdc4bb5abf7c839c94d9`; [primary color](https://github.com/lobehub/lobe-icons/blob/master/src/Lovable/style.ts), blob `0a4b01e5067f81629cf0bf58ab6871f079b73e2a`.
 - `v0.svg`: [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/src/V0/components/Mono.tsx), blob `e1890cb967eefc28cc0a697b1c6434e331afb15f`; [primary color](https://github.com/lobehub/lobe-icons/blob/master/src/V0/style.ts), blob `fbd1bd14a665030758281560a1c86a8f3d0eff31`.
+
+模型字样册使用的厂商标记来自固定版本 [Lobe Icons 1.95.1](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.95.1)。新增标记为 zai.svg、bytedance.svg、meta.svg、aws.svg、cohere.svg（MIT）。
