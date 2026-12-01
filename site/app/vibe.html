@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Vibe 放映室 · Creditia</title>
+<style id="vibe-style">__VIBE_STYLE__</style>
+</head>
+<body>
+<div id="replay">
+  <header>
+    <span class="brand"><span id="creditia-mark"></span>Creditia</span><span class="project-label"></span>
+    <div class="language" role="group" aria-label="Language"><button data-act="zh" lang="zh-CN">ZH</button><button data-act="en" lang="en">EN</button></div>
+    <div class="header-end"><button class="bar-button" data-act="upload"></button><button class="bar-button" data-act="exit" hidden></button></div>
+  </header>
+  <main id="screen" tabindex="-1"></main>
+  <footer hidden>
+    <button class="step" data-act="prev"><b aria-hidden="true">←</b><span></span></button>
+    <span class="progress" aria-live="polite" aria-atomic="true"></span>
+    <button class="step" data-act="next"><b aria-hidden="true">→</b><span></span></button>
+  </footer>
+  <div id="notice" role="status" hidden></div>
+</div>
+<dialog id="details" aria-labelledby="detail-title"><button class="dismiss" data-act="dismiss">×</button><div class="dialog-content"></div></dialog>
+<input id="archive-input" type="file" accept=".json,application/json" hidden>
+<script id="vibe-art" type="application/json">{}</script>
+<script id="vibe-data" type="application/json">null</script>
+<script id="vibe-player">__VIBE_PLAYER__</script>
+</body>
+</html>

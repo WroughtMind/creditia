@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="@@LANG@@">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>@@TITLE@@</title>
+<style>@@CSS@@</style>
+</head>
+<body>
+<header class="mast"><div class="wordmark">@@MARK@@ creditia</div><span class="mast-rule"></span><span data-zh="收藏工坊" data-en="Collector studio"></span><a id="back" target="_parent" href="./index.html" hidden data-zh="返回展墙 ↗" data-en="Artwork wall ↗"></a></header>
+<main>
+<section id="sealed" aria-labelledby="pack-title">
+  <div class="intro">
+    <div class="edition"><i></i><span id="edition-name"></span></div>
+    <h1 id="pack-title" data-zh="拆开卡包" data-en="Booster Pack"></h1>
+    <p class="contents" data-zh="四件项目收藏品，七枚可撕贴纸。" data-en="Four project artifacts and seven peelable stickers."></p>
+    <button id="rip" class="primary"><span data-zh="撕开卡包" data-en="Rip Open Pack"></span><span aria-hidden="true">↗</span></button>
+    <p class="gesture" data-zh="也可横向拖过封口，或按空格键。" data-en="Or drag across the seal or press Space."></p>
+  </div>
+  <div class="showcase">
+    <div class="orbit" aria-hidden="true"></div>
+    <div class="foil-wrap">
+    <div id="pack" class="packet tilt">
+      <div class="foil-face">
+        <div class="foil-trim"></div>
+        <div class="pack-brand"><span>@@MARK@@ CREDITIA</span><b>SSR</b></div>
+        <div class="pack-art"><img id="foil-art" alt=""><i></i></div>
+        <div class="pack-lettering">COLLECTOR<br>BOOSTER<br>PACK<span>.</span></div>
+        <div class="pack-band"><span class="pack-project"></span><span>2026</span></div>
+        <div class="pack-count">4 ARTIFACTS + 7 PEELABLE STICKERS</div>
+        <div class="crimp bottom"></div>
+      </div>
+      <div class="cap"><div class="crimp"></div></div>
+      <div id="tear-line" aria-hidden="true"><span></span><b>› › ›</b></div>
+    </div>
+    <div id="tear" aria-hidden="true"></div>
+    </div>
+  </div>
+</section>
+<section id="collection" hidden aria-labelledby="collection-title">
+  <div class="collection-head"><div><div class="edition"><i></i><span class="pack-project"></span></div><h1 id="collection-title" tabindex="-1" data-zh="你的收藏" data-en="Your collection"></h1></div>
+  <p data-zh="选一件，查看原图或撕下贴纸。" data-en="Choose a print to inspect it or peel a sticker."></p></div>
+  <div id="fan"></div>
+  <div class="shelf-actions">
+    <button data-export="zip" data-zh="整包下载 ZIP" data-en="Download all as ZIP"></button>
+    <button data-export="html" data-zh="保存离线卡包 HTML" data-en="Save offline pack HTML"></button>
+  </div>
+</section>
+</main>
+<dialog id="inspector" aria-labelledby="print-name">
+ <div class="inspect-top"><span class="wordmark">@@MARK@@ creditia</span><button id="close" data-zh="返回收藏 ×" data-en="Back to collection ×"></button></div>
+ <div class="inspect-body">
+  <div class="print-stage"><div id="print-tilt" class="tilt"><img id="print" alt=""></div></div>
+  <aside>
+   <div class="edition"><i></i><span class="pack-project"></span></div><h2 id="print-name"></h2><p id="print-size"></p>
+   <div class="export-row"><button data-export="png" class="primary" data-zh="下载 PNG（2×）" data-en="Download PNG (2×)"></button><button data-export="svg" data-zh="下载 SVG" data-en="Download SVG"></button></div>
+   <section id="peeler" hidden><h3 data-zh="撕一枚贴纸" data-en="Peel a sticker"></h3><p data-zh="点选一枚，下载透明 PNG。" data-en="Choose one to download its transparent PNG."></p><div id="dies"></div></section>
+   <div class="secondary-exports"><button data-export="zip" data-zh="整包下载 ZIP" data-en="Download all as ZIP"></button><button data-export="html" data-zh="保存离线卡包 HTML" data-en="Save offline pack HTML"></button></div>
+  </aside>
+ </div>
+</dialog>
+<p id="notice" role="status" aria-live="polite"></p>
+<script id="pack-data" type="application/json">@@DATA@@</script>
+<script>@@ZIP@@</script>
+<script>@@SCRIPT@@</script>
+</body></html>

@@ -34,7 +34,7 @@ function assertTextFits(a: Art, label: string) {
 
 test('Pop Capsule publishes every piece on the shared desktop and web wall', () => {
   const entry = catalog.styles.find(s => s.id === 'capsule')!;
-  assert.equal(pieces.length, 21);
+  assert.equal(pieces.length, 25);
   assert.equal(entry.en, 'Pop Capsule');
   assert.equal(entry.name, '胶囊波普');
   assert.equal(entry.motion.material, 'spring');
@@ -43,7 +43,7 @@ test('Pop Capsule publishes every piece on the shared desktop and web wall', () 
 });
 
 for (const [archiveId, raw] of Object.entries(archives)) for (const lang of ['zh', 'en'] as const) {
-  test(`all 21 ${archiveId}/${lang} artworks fit their canvas, rasterize and fit in one session`, async () => {
+  test(`all ${pieces.length} ${archiveId}/${lang} artworks fit their canvas, rasterize and fit in one session`, async () => {
     const session = createRenderSession(nativeBackend);
     const call = async (request: object) => {
       const response = await dispatchRender({ version: 1, id: 1, ...request }, nativeBackend, session);

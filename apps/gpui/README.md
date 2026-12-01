@@ -113,7 +113,7 @@ visibility suspension, decoded frame density, bounded texture chunks and whole
 process samples. The manifest and OS screenshots retain the observed state;
 this Linux gate does not imply equivalent GPU execution on other platforms.
 
-A separate Linux catalog job selects all 1,525 desktop artwork/layout rows through
+A separate Linux catalog job selects all 1,633 desktop artwork/layout rows through
 those production controls, waits for native image decoding, checks dimensions,
 visible bounds and hit-region counts, and captures every focused artwork. Its
 contact sheets contain actual native pixels. Every full-resolution window PNG is
@@ -180,7 +180,7 @@ waits for its bundled renderer to paint decoded artwork, retains an OS window
 capture and verifies normal quit. The Windows
 installer's uninstall path is also checked for preserving the user library.
 
-The `gpui-artworks` workflow compares all 1,781 catalog combinations and all
+The `gpui-artworks` workflow compares all 1,909 catalog combinations and all
 declared preference cases against the pinned original renderer. It also analyzes
 the original public Git repository and compares representative artworks from that
 real archive. Neither input is relabeled as private agent-log evidence.

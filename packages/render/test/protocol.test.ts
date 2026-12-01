@@ -190,7 +190,7 @@ test('every catalog style/piece/layout keeps the shared renderer data and geomet
     }
     t.diagnostic(`${style.id}: ${count} cumulative rows; memory=${JSON.stringify(process.memoryUsage())}`);
   }
-  assert.ok(count > 1525, `Expected complete desktop matrix plus default layouts; compared ${count}`);
+  assert.ok(count > 1633, `Expected complete desktop matrix plus default layouts; compared ${count}`);
 });
 
 test('sized scrolling GIF keeps both its viewport and chosen canvas', () => {
