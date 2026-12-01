@@ -53,8 +53,10 @@ if (hasApp) {
     credits: { catnap: sample },
     doctor: [{ id: 'claude-code', ok: true }, { id: 'codex', ok: true }, { id: 'cursor', ok: true }],
   };
-  const f = path.join(OUT, 'app/index.html');
-  writeFileSync(f, readFileSync(f, 'utf8').replace('<head>', `<head>\n<script>window.__CREDITIA_DEMO__ = ${JSON.stringify(demo)};</script>`));
+  for (const page of ['index.html', 'pack.html']) {
+    const f = path.join(OUT, 'app', page);
+    writeFileSync(f, readFileSync(f, 'utf8').replace('<head>', () => `<head>\n<script>window.__CREDITIA_DEMO__ = ${JSON.stringify(demo).replace(/</g, '\\u003c')};</script>`));
+  }
   cpSync(path.join(ROOT, 'packaging/icons/128x128@2x.png'), path.join(OUT, 'assets/app-icon.png'));
   console.log('✓ app');
 }

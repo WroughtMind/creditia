@@ -15,7 +15,8 @@ import { cachedMotion } from './motion-cache.ts';
 
 type Lang = 'zh' | 'en';
 type Preferences = { group: V.GroupOpt; named: boolean };
-export interface Tile { id: string; variant?: string; span?: number }
+import { CLASSIC_BOARD, V2_BOARD, type BoardTile as Tile } from '../../../packages/render/src/boards.ts';
+export type { Tile };
 export interface Kit {
   id: string;
   /** 导出带的字体：新风格按风格取；原版主题自己的作品文字已经是路径，借新风格画的作品按原版的字体取 */
@@ -55,20 +56,6 @@ export function setNamed(v: boolean) { named = v; }
 export const groupOf = (raw: any) => V.resolveGroup(raw, group);
 /** 档案里有没有记下模型：一个都没有就不用给分组开关 */
 export const hasModels = (raw: any) => (raw?.contributors ?? []).some((c: any) => !!V.agentOf(raw, c.id)?.model);
-
-const CLASSIC_BOARD: Tile[] = [
-  { id: 'share', span: 2 }, { id: 'tier' }, { id: 'people' }, { id: 'roll' }, { id: 'receipt' }, { id: 'donut' },
-  { id: 'asterisk' }, { id: 'ribbon', span: 2 }, { id: 'waffle' }, { id: 'mosaic' }, { id: 'versions' }, { id: 'area' },
-  { id: 'stream', span: 2 }, { id: 'survival' }, { id: 'evidence' }, { id: 'areas' },
-  { id: 'lanes' }, { id: 'clock' }, { id: 'settle' }, { id: 'app' }, { id: 'fetch' },
-  { id: 'codemap', span: 2 }, { id: 'calendar', span: 2 },
-  { id: 'byline', span: 2 }, { id: 'badge' }, { id: 'badge', variant: 'emblem' }, { id: 'badge', variant: 'stack' },
-];
-const V2_BOARD: Tile[] = [
-  { id: 'share', span: 2 }, { id: 'tier' }, { id: 'people' }, { id: 'roll' }, { id: 'receipt' }, { id: 'donut' }, { id: 'asterisk' },
-  { id: 'stream', span: 2 }, { id: 'waffle' }, { id: 'survival' }, { id: 'evidence' }, { id: 'versions' }, { id: 'areas' }, { id: 'lanes', span: 2 }, { id: 'clock', span: 2 },
-  { id: 'mosaic' }, { id: 'codemap', span: 2 }, { id: 'calendar', span: 2 }, { id: 'badge', variant: 'emblem' }, { id: 'badge', variant: 'stack' }, { id: 'badge', variant: 'flat' }, { id: 'byline', span: 2 },
-];
 
 /** 同一份档案只传给排版线程一次；每张作品只传形式、版式和显示偏好。 */
 let renderer: Worker | null = null, renderSeq = 0, sentRaw: any;
