@@ -34,7 +34,7 @@ function authorCredits(m: Model) {
   if (m.sign && !authors.some(a => a.lead || a.name === m.sign)) authors.unshift({ key: 'human', name: m.sign, lead: true, lines: 0, parts: [], commits: false });
   return authors;
 }
-export const authorNames = (m: Model) => authorCredits(m).map(a => a.name).join(' / ');
+export const authorNames = (m: Model) => authorCredits(m).filter(a => a.key !== 'people').map(a => a.name).join(' / ');
 const agents = (m: Model) => m.tools.flatMap(a => a.members ?? [a]).filter(a => a.kind === 'agent');
 export const isHumanRow = (a: Agent) => a.kind === 'person' || a.kind === 'people';
 export const isHumanKey = (k: string) => k === 'human' || k === 'people' || k.startsWith('h:');
@@ -61,7 +61,7 @@ export function capsuleShare(m: Model, t: number) {
   const { s } = canvas(m, st, 1200, 550, 40, true);
   const tools = agents(m), authors = authorNames(m), right = 1120;
   const count = new Set(tools.flatMap(a => a.models.map(q => q.id))).size;
-  tag(s, T(m, '项目署名', 'PROJECT CREDITS'), left, 76);
+  tag(s, T(m, '项目概览', 'OVERVIEW'), left, 76);
   text(s, range(m), right, 96, 16, 430, st.f.mono, soft, 'end');
   pop(s, t, 0, { x: left, y: 119, w: 640, h: 231 }, () => {
     st.title(s, m.project || 'Untitled', left, 197, 86, 'start', { maxW: 630 });
@@ -91,7 +91,7 @@ export function capsuleShare(m: Model, t: number) {
   });
   pop(s, t, .5, { x: 665, y: 469, w: 456, h: 89 }, () => {
     if (authors) {
-      st.label(s, T(m, '人类作者', 'HUMAN AUTHORS'), right, 493, { anchor: 'end', size: 15 });
+      st.label(s, T(m, '贡献者', 'CONTRIBUTORS'), right, 493, { anchor: 'end', size: 15 });
       text(s, authors, right, 542, 34, 433, st.f.display, ink, 'end');
     } else if (tools[0]) {
       st.label(s, T(m, '主要工具', 'LEADING TOOL'), right, 493, { anchor: 'end', size: 15 });
@@ -143,7 +143,7 @@ export function capsuleTier(m: Model, t: number) {
   });
   st.rule(s, left, y - 4, right - left);
   if (names) {
-    st.label(s, T(m, '人类作者', 'HUMAN AUTHORS'), left, y + 33, { size: 15 });
+    st.label(s, T(m, '贡献者', 'CONTRIBUTORS'), left, y + 33, { size: 15 });
     text(s, names, right, y + 34, 21, 555, st.f.body, ink, 'end'); y += 54;
   }
   if (m.unknown?.lines) text(s, T(m, `归属未确认的新增行　${fmt(m.unknown.lines)}`, `Unattributed additions   ${fmt(m.unknown.lines)} lines`), left, y + 23, 16, right - left, st.f.body, soft);
@@ -203,7 +203,7 @@ export function capsulePeople(m: Model, t: number) {
   const heights = people.map(a => 128 + a.parts.length * 31);
   const W = 920, right = W - left;
   const { s } = canvas(m, st, W, 185 + heights.reduce((sum, n) => sum + n, 0));
-  tag(s, T(m, '人类作者', 'HUMAN AUTHORS'), left, 66);
+  tag(s, T(m, '贡献记录', 'CONTRIBUTORS'), left, 66);
   text(s, m.project, right, 89, 18, 420, st.f.mono, soft, 'end');
   st.title(s, T(m, '贡献者', 'Contributors'), left, 161, 58, 'start', { maxW: right - left });
   let y = 199;
@@ -211,7 +211,7 @@ export function capsulePeople(m: Model, t: number) {
     const y0 = y, h = heights[i];
     pop(s, t, .05 + .4 * i / Math.max(1, people.length - 1), { x: left, y: y0, w: right - left, h }, () => {
       vinyl(s, { x: left, y: y0, w: right - left, h: h - 22 }, i % 2 ? '#FFF0F6' : '#F0E8FF', 20, 3, 4);
-      text(s, a.lead ? T(m, '项目作者', 'MAINTAINER') : T(m, '贡献者', 'CONTRIBUTOR'), left + 22, y0 + 33, 15, 320, st.f.mono, soft);
+      text(s, a.lead ? T(m, '维护者', 'MAINTAINER') : T(m, '贡献者', 'CONTRIBUTOR'), left + 22, y0 + 33, 15, 320, st.f.mono, soft);
       text(s, a.name, left + 22, y0 + 81, 36, 375, st.f.display);
       if (a.lines) {
         text(s, a.commits ? T(m, '提交行数', 'lines in commits') : T(m, '记录行数', 'recorded lines'), right - 24, y0 + 34, 16, 298, st.f.body, soft, 'end');
@@ -249,11 +249,11 @@ export function capsuleRoll(m: Model, t: number, sections: { head: string; credi
     const toolNames = sc.credits.filter(c => !c.key || !isHumanKey(c.key)).map(c => c.name);
     const humans = sc.credits.filter(c => c.key && isHumanKey(c.key)).map(c => people.find(p => p.key === c.key)?.name ?? c.name);
     const names = linesOf(toolNames, st.f.body, 20, nameWidth);
-    if (humans.length) names.push(...linesOf(humans.map(name => T(m, '人类作者　', 'Human author   ') + name), st.f.body, 20, nameWidth));
+    if (humans.length) names.push(...linesOf(humans, st.f.body, 20, nameWidth));
     return { heads, names, height: Math.max(heads.length, names.length) * 30 + 20 };
   });
   const { s } = canvas(m, st, W, creditsY + duties.reduce((n, duty) => n + duty.height, 0) + 38);
-  tag(s, T(m, '片尾署名', 'END CREDITS'), left, 68);
+  tag(s, T(m, '片尾名单', 'END CREDITS'), left, 68);
   text(s, range(m), right, 91, 16, 480, st.f.mono, soft, 'end');
   pop(s, t, 0, { x: left, y: 108, w: right - left, h: 153 }, () => {
     candyType(s, m.project || 'Untitled', left, 226, 104, 'start', pink, right - left - 224);
@@ -262,11 +262,11 @@ export function capsuleRoll(m: Model, t: number, sections: { head: string; credi
   });
   if (people.length) {
     vinyl(s, { x: left, y: 267, w: right - left, h: 29 + people.length * 47 }, yellow, 19, 3, 4);
-    st.label(s, T(m, '人类作者', 'HUMAN AUTHORS'), left + 22, 311, { size: 16, fill: ink });
+    st.label(s, T(m, '贡献者', 'CONTRIBUTORS'), left + 22, 311, { size: 16, fill: ink });
     people.forEach((a, i) => {
       const base = 317 + i * 47;
       text(s, a.name, left + 231, base, 32, 324, st.f.display);
-      text(s, a.lead ? T(m, '项目作者', 'Maintainer') : T(m, '贡献者', 'Contributor'), right - 22, base - 2, 18, 170, st.f.body, ink, 'end');
+      text(s, a.lead ? T(m, '维护者', 'Maintainer') : T(m, '贡献者', 'Contributor'), right - 22, base - 2, 18, 170, st.f.body, ink, 'end');
     });
   }
   let y = rolesY;

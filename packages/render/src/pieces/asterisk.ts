@@ -141,7 +141,7 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
   }
   y += 34;
   if (authors) {
-    st.label(s, (m.lang === 'zh' ? '人类作者　' : 'HUMAN AUTHORS   ') + authors, cx, y, { anchor: 'middle', size: 19, maxW: c.w - pad * 2 });
+    st.label(s, authors, cx, y, { anchor: 'middle', size: 19, maxW: c.w - pad * 2 });
     y += 45;
   }
   st.label(s, [summary(m), range(m)].filter(Boolean).join(' · '), cx, y, { anchor: 'middle', size: 15, fill: st.c.soft, maxW: c.w - pad * 2 });

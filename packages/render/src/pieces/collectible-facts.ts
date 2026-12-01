@@ -18,7 +18,7 @@ function humanDirector(m: Model) {
     ...m.authors.filter(a => a.me).map(a => a.name),
   ] : [];
   return m.sign || [...new Set(named)].join(' / ') || (m.named && (typeof author === 'string' ? author : author?.name))
-    || (m.named && m.authors[0]?.name) || T(m, '项目作者', 'Project author');
+    || (m.named && m.authors[0]?.name) || '';
 }
 
 function signals(m: Model) {

@@ -34,7 +34,7 @@ export const PIECES: Record<string, PieceDef> = {
   persona: { name: '写法画像', en: 'Builder Persona', q: '从提交和会话习惯看怎么写代码', qEn: 'Coding habits distilled from commits and sessions', animated: true, render: persona },
   stickers: { name: '模切贴纸', en: 'Sticker Sheet', q: '七枚可单独撕下的项目贴纸', qEn: 'Seven kiss-cut stickers from project milestones', animated: true, render: stickers },
   tcg: { name: '收藏闪卡', en: 'Collector Card', q: '做成集换式闪卡的项目档案', qEn: 'Project stats framed as a foil trading card', animated: true, render: tcg },
-  vinyl: { name: '黑胶唱盘', en: 'Vinyl Record', q: '做成唱片封套与曲目表的署名', qEn: 'Credits pressed as an album sleeve and tracklist', animated: true, render: vinyl },
+  vinyl: { name: '黑胶唱盘', en: 'Vinyl Record', q: '做成唱片封套与曲目表的项目档案', qEn: 'Project record pressed as an album sleeve and tracklist', animated: true, render: vinyl },
   asterisk: { name: '星号', en: 'Asterisk', q: '各家份额长成的 *', qEn: 'Shares grown into an asterisk', animated: true, render: asterisk },
   share: { name: '分享图', en: 'Share Card', q: '链接预览、社交媒体', qEn: 'Link previews, social posts', animated: true, render: share },
   hand: { name: '开发者', en: 'Developers', q: '提示词与审阅', qEn: 'Prompts and reviews', animated: true, render: hand },

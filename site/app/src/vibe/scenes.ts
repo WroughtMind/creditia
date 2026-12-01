@@ -43,11 +43,11 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   }
   if (scene === 2) {
     const lead = r.agents[0];
-    if (!lead) return stage(line(t('还没有工具归因记录','No tool breakdown yet'))+line(mark(t('这份档案还没有识别出 AI 工具。','No lines were attributed to an AI tool.')))+toy('gamepad')+hint('tools',t('查看项目署名','See project credits')));
+    if (!lead) return stage(line(t('还没有工具归因记录','No tool breakdown yet'))+line(mark(t('这份档案还没有识别出 AI 工具。','No lines were attributed to an AI tool.')))+toy('gamepad')+hint('tools',t('查看代码占比','See code breakdown')));
     const roast = lead.pct >= 75 ? t('理直气壮摸五分钟鱼。','five guilt-free minutes on your phone.') : lead.pct >= 40 ? t('刚好起身倒杯水。','just enough time to grab a drink.') : t('几家轮着上，谁也没闲着。','with the rest of the lineup right behind.');
     const setup = lead.pct >= 40 ? t('趁它挂着 Thinking，你刚好','Every Thinking spinner meant') : t('这次不止一家出力，','Shared across tools,');
     return stage(line(candy(lead.name,'orange','tool-word'))+line(t('写了 ','wrote ')+candy(lead.pct.toFixed(1)+'%','pink','stat','tools')+t(' 的新增代码。',' of the new lines.'))
-      +line(setup,'aside')+line(mark(roast),'punch')+toy('gamepad')+hint('tools',t('查看完整署名','See full breakdown')), 'partner');
+      +line(setup,'aside')+line(mark(roast),'punch')+toy('gamepad')+hint('tools',t('查看代码明细','See full breakdown')), 'partner');
   }
   if (scene === 3) {
     const b = burn(r);
@@ -103,5 +103,9 @@ export function details(r: Replay, lang: Lang, action: string, pi = 0, j = 0) {
     const value = (n: number|null) => n === null ? t('未记录','Unrecorded') : number(n);
     return `<h2>${esc(entryName(entry))}</h2><p>${esc(toolName(entry.tool))}</p><dl><dt>${t('整份档案 · 新增行','Archive · added lines')}</dt><dd>${value(entry.lines)}</dd><dt>${t('整份档案 · 工作会话','Archive · sessions')}</dt><dd>${value(entry.sessions)}</dd><dt>${t('该时段 · 新增行','Period · added lines')}</dt><dd>${value(row.lines)}</dd><dt>${t('该时段 · 开启会话','Period · sessions started')}</dt><dd>${value(row.sessions)}</dd></dl>`;
   }
-  return `<h2>${t('项目署名明细','Project credits')}</h2><p>${t('百分比的分母是全部新增代码行。','Shares are measured against all added lines.')}</p><div class="agent-bars">${r.agents.map(a=>`<div><span>${esc(a.name)}</span><b>${a.pct.toFixed(1)}%　+${number(a.lines)}</b><i style="--pct:${Math.min(a.pct,100)}%"></i></div>`).join('')}</div><h3>${t('人类作者','Human direction')}</h3><p>${esc(r.directors.join(', ') || t('项目作者','Project author'))}${r.humans.length ? `<br>${t('其他贡献者','Contributors')}　${esc(r.humans.join(', '))}` : ''}</p>${r.humanLines?`<p>${t(`其他贡献者名下另记 ${number(r.humanLines)} 行。`,`${number(r.humanLines)} lines are separately attributed to contributors.`)}</p>`:''}${r.botLines?`<p>${t('自动化任务','Automation')}　${number(r.botLines)}</p>`:''}${r.unknownLines?`<p>${t('未确认','Unattributed')}　${number(r.unknownLines)}</p>`:''}<p>${t('AI 参与度','AI share tier')}　${autopilot(r)}</p>`;
+  const peopleList = [...r.directors, ...r.humans].map(esc).join('、');
+  const peopleBlock = peopleList || r.humanLines
+    ? `<h3>${t('贡献者','Contributors')}</h3>${peopleList ? `<p>${peopleList}</p>` : ''}${r.humanLines ? `<p>${t(`另记非 AI 代码 ${number(r.humanLines)} 行。`,`${number(r.humanLines)} lines are recorded outside AI tools.`)}</p>` : ''}`
+    : '';
+  return `<h2>${t('代码占比明细','Code breakdown')}</h2><p>${t('百分比的分母是全部新增代码行。','Shares are measured against all added lines.')}</p><div class="agent-bars">${r.agents.map(a=>`<div><span>${esc(a.name)}</span><b>${a.pct.toFixed(1)}%　+${number(a.lines)}</b><i style="--pct:${Math.min(a.pct,100)}%"></i></div>`).join('')}</div>${peopleBlock}${r.botLines?`<p>${t('自动化任务','Automation')}　${number(r.botLines)}</p>`:''}${r.unknownLines?`<p>${t('未确认','Unattributed')}　${number(r.unknownLines)}</p>`:''}<p>${t('AI 参与度','AI share tier')}　${autopilot(r)}</p>`;
 }

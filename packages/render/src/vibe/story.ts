@@ -74,7 +74,7 @@ export function highlights(r: Replay, lang: Lang) {
     { label: t('最晚收工', 'Latest finish'), value: stop, detail: t('按凌晨六点换日，最晚结束的一次会话', 'Latest session end on a 6 AM–6 AM day'), unit: t('单次会话', 'last session'), color: 'violet' },
     { label: t('最长连续', 'Longest streak'), value: r.streak.length ? String(r.streak.length) : '—', detail: r.streak.length ? `${r.streak[0].date} → ${r.streak.at(-1)!.date}` : t('没有按天记录', 'No daily dates'), unit: t('天有提交', 'active days'), color: 'orange' },
     { label: t('代码留存', 'Retained'), value: pct, detail: t(`${number(r.surviving)} 行至今还在仓库里`, `${number(r.surviving)} lines still in the repo`), unit: t('至今还在', 'still in repo'), color: 'green' },
-    { label: t('AI 参与度', 'AI share'), value: level, detail: t('按 AI 署名行占全部新增行的比例分五档', 'Five levels based on AI share of added lines'), unit: t('最高 L5', 'out of L5'), color: 'violet' },
+    { label: t('AI 参与度', 'AI share'), value: level, detail: t('按 AI 代码占全部新增行的比例分五档', 'Five levels based on AI share of added lines'), unit: t('最高 L5', 'out of L5'), color: 'violet' },
     { label: t('模型阵容', 'Lineup'), value: String(r.modelCount), detail: t(`一共出现 ${r.modelCount} 个具名模型`, `${r.modelCount} named models in the archive`), unit: t('个具名模型', 'named models'), color: 'blue' },
   ];
 }

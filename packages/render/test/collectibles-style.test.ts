@@ -93,8 +93,7 @@ for (const style of [holo, keycap]) {
     }
     assert.ok(art('people', m, style)!.hits.some(hit => hit.t === 'Mara Okafor'));
     const hidden = art('share', buildModel(archives.catnap, { lang: 'en', named: false }), style)!;
-    assert.match(hidden.svg, /Contributor names hidden/);
-    assert.doesNotMatch(JSON.stringify(hidden), /Mara Okafor/);
+    assert.doesNotMatch(JSON.stringify(hidden), /Mara Okafor|Lin/);
     const mosaic = art('mosaic', m, style)!;
     for (const name of ['pick.ts', 'main.rs']) assert.ok(mosaic.svg.includes('>' + name + '<'), name);
     const unknown = buildModel(archives.creditia, { lang: 'en' });
