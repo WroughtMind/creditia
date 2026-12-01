@@ -1,0 +1,163 @@
+import { esc } from '../../../../packages/render/src/svg.ts';
+import { markSvg } from '../../../../packages/render/src/mark.ts';
+import { buildReplay, type Lang, type Replay } from '../../../../packages/render/src/vibe/archive.ts';
+import { fillReplay, type ReplayFile } from '../../../../packages/render/src/vibe/document.ts';
+import { posterIds, posterSvg } from '../../../../packages/render/src/vibe/posters.ts';
+import { number, pick, time, type ToyArt } from '../../../../packages/render/src/vibe/story.ts';
+import { details, initial, renderScene, sceneNames } from './scenes.ts';
+
+const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const read = (id: string) => JSON.parse($(id).textContent || 'null');
+const art: ToyArt = read('#vibe-art'), embedded: ReplayFile | null = read('#vibe-data');
+const framed = window.parent !== window && new URLSearchParams(location.search).has('project');
+const shell = '<!doctype html>\n'+document.documentElement.outerHTML;
+let r: Replay | null = embedded?.replay ?? null, v = initial(embedded?.lang === 'en' ? 'en' : 'zh');
+let includeNames = embedded?.named !== false;
+let uploadSeq = 0, noticeTimer = 0;
+const screen = $('#screen'), dialog = $<HTMLDialogElement>('#details'), input = $<HTMLInputElement>('#archive-input');
+const icon = (path: string) => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="${path}"/></svg>`;
+$('#creditia-mark').innerHTML = markSvg({ size: 23 });
+function status(message: string) {
+  const n = $('#notice');
+  n.textContent = message; n.hidden = false; clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(()=>{ n.hidden=true; },4600);
+}
+function paint() {
+  const t = pick(v.lang), names = sceneNames(v.lang);
+  document.documentElement.lang = v.lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = [r?.name,t('Vibe 放映室','Vibe Replay'),'Creditia'].filter(Boolean).join(' · ');
+  $('.project-label').textContent = r?.name ?? '';
+  const upload = $('header [data-act=upload]');
+  upload.innerHTML = icon('M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 9h18l-3 10H5Z') + (r?t('换档案','Switch file'):t('打开档案','Open file'));
+  $('header [data-act=exit]').hidden = !framed;
+  $('header [data-act=exit]').textContent = t('退出','Close');
+  for (const lang of ['zh','en']) $(`[data-act=${lang}]`).setAttribute('aria-pressed',String(lang===v.lang));
+  $('footer').hidden = !r;
+  if (!r) {
+    screen.innerHTML = `<section class="scene upload-view"><img class="toy" src="${art.scroll}" alt=""><h1>${t('Vibe 放映室','Vibe Replay')}</h1><button class="start" data-act="upload">${t('打开 credits.json','Open credits.json')} <span>→</span></button></section>`;
+    return;
+  }
+  screen.innerHTML = renderScene(r,v,art);
+  screen.scrollTop = 0;
+  const prev = $<HTMLButtonElement>('footer [data-act=prev]');
+  prev.disabled = v.scene===0;
+  prev.querySelector('span')!.textContent = v.deck?t('高光贴纸','Stickers'):t('上一幕','Previous');
+  $('footer [data-act=next] span').textContent = v.deck?t('重播','Replay'):v.scene===7?t('分享海报','Posters'):t('下一幕','Next');
+  $('.progress').textContent = `${String(v.scene+1).padStart(2,'0')} / 08`;
+  $('.progress').setAttribute('aria-label',`${v.scene+1} / 8 · ${names[v.scene]}`);
+  if (v.scene===4) screen.querySelector('.day-strip .on')?.scrollIntoView({block:'nearest',inline:'center'});
+}
+function move(step: number) {
+  if (!r) return;
+  if (v.deck) { v.deck=false; v.scene=step>0?0:7; }
+  else if (v.scene===7 && step>0) v.deck=true;
+  else v.scene=Math.max(0,Math.min(7,v.scene+step));
+  paint();
+}
+function poster(step: number) { v.poster=(v.poster+step+posterIds.length)%posterIds.length;paint(); }
+function disk(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href=url; a.download=filename; document.body.append(a); a.click(); a.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function download(kind: string) {
+  if (!r) return;
+  const prefix = (r.name || 'creditia').replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,80) || 'creditia';
+  if (kind==='html') return disk(new Blob([fillReplay(shell,{replay:r,lang:v.lang,named:includeNames})],{type:'text/html;charset=utf-8'}),prefix+'-vibe.html');
+  const id = posterIds[v.poster], filename = `${prefix}-${id}.${kind}`;
+  const face = $('#vibe-style').textContent?.match(/@font-face\{[^}]+\}/)?.[0] ?? '';
+  const license = $('#font-license').textContent ?? '';
+  const svg = posterSvg(r,v.lang,id,art).replace('<defs>',()=>`<metadata>${esc(license)}</metadata><defs><style>${face}</style>`);
+  if (kind==='svg') return disk(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}),filename);
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  await img.decode();
+  const canvas=document.createElement('canvas'); canvas.width=1080; canvas.height=1440;
+  const ctx=canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
+  if (!blob) throw new Error('PNG unavailable');
+  disk(blob,filename);
+}
+function showDetails(action: string, button: HTMLElement) {
+  if (!r) return;
+  $('.dialog-content').innerHTML=details(r,v.lang,action,Number(button.dataset.p),Number(button.dataset.j));
+  $('.dialog-content h2').id='detail-title';$('.dismiss').setAttribute('aria-label',pick(v.lang)('关闭','Close'));
+  dialog.showModal();
+}
+function activate(b: HTMLButtonElement) {
+  const action=b.dataset.act, t=pick(v.lang);
+  switch(action) {
+    case 'zh': case 'en': v.lang=action;paint();break;
+    case 'upload': input.click();break;
+    case 'prev': move(-1);break;
+    case 'next': move(1);break;
+    case 'exit': if (framed) window.parent.postMessage('creditia:close-vibe',location.origin);break;
+    case 'roll-up': case 'roll-down': {
+      const reel=$('.reel');
+      reel.scrollBy({top:(action==='roll-up'?-1:1)*reel.clientHeight*.78,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});break;
+    }
+    case 'price': case 'tools': case 'model': showDetails(action,b);break;
+    case 'dismiss': dialog.close();break;
+    case 'day': {
+      const d=r?.days.find(d=>d.date===b.dataset.date);
+      if (!d) break;
+      for(const btn of screen.querySelectorAll('.day-strip button')) {btn.setAttribute('aria-pressed',String(btn===b));btn.classList.toggle('on',btn===b);}
+      $('.day-detail').textContent = `${d.date}　${d.lines===null?t('新增行未记录','Additions unrecorded'):'+'+number(d.lines)+' '+t('行','lines')}`;break;
+    }
+    case 'hour': {
+      const h=Number(b.dataset.hour);
+      for(const btn of screen.querySelectorAll('.clock-strip button')) {btn.setAttribute('aria-pressed',String(btn===b));btn.classList.toggle('on',btn===b);}
+      $('.hour-detail').textContent=`${time(h*60)}–${time(h*60+59)}　${r?.hours[h]} ${t('次提交','commits')}`;break;
+    }
+    case 'trait': v.trait=Number(b.dataset.i);paint();screen.querySelector<HTMLElement>(`[data-act=trait][data-i="${v.trait}"]`)?.focus({preventScroll:true});break;
+    case 'bubble': b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));break;
+    case 'deck': v.deck=true;v.poster=0;paint();break;
+    case 'next-poster': poster(1);break;
+    case 'prev-poster': poster(-1);break;
+    case 'png': case 'svg': case 'html': download(action).catch(()=>status(t('导出失败，请再试一次。','Export failed. Please try again.')));break;
+  }
+}
+document.addEventListener('click',e=>{
+  const b=(e.target as Element).closest<HTMLButtonElement>('button[data-act]');
+  if(b&&!b.disabled)activate(b);
+  if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close();}
+});
+input.addEventListener('change',async()=>{
+  const file=input.files?.[0], seq=++uploadSeq;
+  if(!file)return;
+  input.value='';
+  try {
+    const raw=JSON.parse(await file.text()), next=buildReplay(raw,includeNames);
+    if(seq!==uploadSeq)return;
+    r=next;v=initial(v.lang);$('#notice').hidden=true;paint();
+  } catch { if(seq===uploadSeq)status(pick(v.lang)('读不了这份档案，请选择有效的 credits.json。','Could not read this archive. Choose a valid credits.json.')); }
+});
+if(framed) window.addEventListener('message',e=>{
+  if(e.source!==window.parent||e.origin!==location.origin||e.data?.type!=='creditia:vibe')return;
+  try{++uploadSeq;includeNames=e.data.named!==false;r=buildReplay(e.data.raw,includeNames);v=initial(e.data.lang==='en'?'en':'zh');paint();}
+  catch{status(pick(v.lang)('无法读取当前项目档案。','Could not read the current project archive.'));}
+});
+window.addEventListener('keydown',e=>{
+  if(dialog.open||e.altKey||e.ctrlKey||e.metaKey||!r)return;
+  if(e.key==='Escape'){if(v.deck){v.deck=false;paint();}else if(framed)window.parent.postMessage('creditia:close-vibe',location.origin);return;}
+  if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+  e.preventDefault();const step=e.key==='ArrowRight'?1:-1;
+  if(v.deck)poster(step);else move(step);
+});
+let start: {x:number;y:number}|null=null;
+screen.addEventListener('touchstart',e=>{
+  start=e.touches.length===1&&!(e.target as Element).closest('.day-strip,.traits,.reel')?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;
+},{passive:true});
+screen.addEventListener('touchend',e=>{
+  if(!start)return;
+  const dx=e.changedTouches[0].clientX-start.x, dy=e.changedTouches[0].clientY-start.y;start=null;
+  if(Math.abs(dx)<45||Math.abs(dx)<1.5*Math.abs(dy)||!r)return;
+  if(v.deck)poster(dx<0?1:-1);
+  else if(v.scene===7){v.deck=true;paint();}
+  else move(dx<0?1:-1);
+},{passive:true});
+screen.addEventListener('touchcancel',()=>{start=null;});
+paint();
+if (framed) window.parent.postMessage('creditia:vibe-ready',location.origin);

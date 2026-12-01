@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { build, defineConfig, type Plugin } from 'vite';
+import { buildReplayShell } from './tools/replay.mjs';
 import path from 'node:path';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 
@@ -35,9 +36,37 @@ const devSample = () => ({
   },
 });
 
+// Emit the replay as a portable HTML entry in both the desktop assets and the public Web App.
+function vibeReplay(): Plugin {
+  const html = () => buildReplayShell(async (entry: string) => {
+    const result = await build({
+      configFile: false, logLevel: 'silent',
+      build: { target: 'safari15', write: false, lib: { entry, name: 'CreditiaReplay', formats: ['iife'] } },
+    });
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap(r => 'output' in r ? r.output : []);
+    const script = outputs.find(item => item.type === 'chunk');
+    if (!script || script.type !== 'chunk') throw new Error('Missing replay player');
+    return script.code;
+  });
+  return {
+    name: 'creditia-vibe-replay',
+    configureServer(server) {
+      server.middlewares.use('/vibe.html', async (_req, res, next) => {
+        try { res.setHeader('content-type','text/html; charset=utf-8'); res.end(await html()); }
+        catch (error) { next(error); }
+      });
+    },
+    async generateBundle() { this.emitFile({ type: 'asset', fileName: 'vibe.html', source: await html() }); },
+  };
+}
+
 export default defineConfig({
   clearScreen: false,
   server: { port: 5183, strictPort: true, fs: { allow: [ROOT] } },
-  build: { target: 'safari15', assetsInlineLimit: 0, rollupOptions: { input: { wall: path.join(import.meta.dirname, 'index.html'), pack: path.join(import.meta.dirname, 'pack.html') } } },
-  plugins: [devSample()],
+  build: {
+    target: 'safari15',
+    assetsInlineLimit: 0,
+    rollupOptions: { input: { wall: path.join(import.meta.dirname, 'index.html'), pack: path.join(import.meta.dirname, 'pack.html') } },
+  },
+  plugins: [devSample(), vibeReplay()],
 });

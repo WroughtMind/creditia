@@ -1,5 +1,6 @@
 // creditia App：一面展墙。顶部切换项目，左下角圆点切换风格，所有作品直接摆出来；
 // 悬停看细节、换版式、选格式导出；拖起作品时下面浮出导出坞，松手就导出。
+import { openVibe } from './vibe/open.ts';
 import { buildModel, type Model } from '../../../packages/render/src/classic/data.ts';
 import { nameOf, resolveGroup, buildModel as buildText } from '../../../packages/render/src/data.ts';
 import { MODEL_VARIANTS } from '../../../packages/render/src/registry.ts';
@@ -303,7 +304,7 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; state.arts.clear(); state.variants = {};
+  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -353,6 +354,7 @@ async function swapRaw(raw: any) {
   await paint();
 }
 function rebuildModel() {
+  $('#vibe-open').hidden = !state.raw;
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -1408,6 +1410,7 @@ const stepStyle = (d: number) => { const i = KITS.indexOf(state.style); return u
 /** 页面里写死的字、无障碍标签、<html lang> */
 function applyLang() {
   document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+  $('.vibe-label').textContent = L('Vibe 放映', 'Vibe Replay');
   $('#booster-pack').textContent = L('拆卡包', 'Booster Pack');
   const gear = $('#gear');
   gear.title = `${L('设置', 'Settings')} (${MOD},)`; gear.setAttribute('aria-label', L('设置', 'Settings'));
@@ -1422,6 +1425,7 @@ function applyLang() {
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
 }
 function wireTop() {
+  $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
   const pill = $('#project');
   pill.onclick = () => toggleMenu();
   pill.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMenu(); } };
@@ -1762,6 +1766,7 @@ async function addProjects(paths: string[], each?: (path: string, st: 'run' | 'd
 // * 在标题上面：扫描时呼吸，分析时一瓣瓣长满，下面一行写着走到哪一步
 let welcomeDraw: (() => void) | null = null;
 function welcome() {
+  $('#vibe-open').hidden = true;
   const el = $('#welcome');
   el.hidden = false; $('#empty').hidden = true; $('#board').innerHTML = '';
   applyView();
