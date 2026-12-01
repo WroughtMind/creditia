@@ -38,6 +38,7 @@ const stylesIndex = 'packages/render/src/styles/index.ts';
 const exportFile = 'packages/render/src/export.ts';
 const classicBoard = value(boards, 'CLASSIC_BOARD');
 const v2Board = value(boards, 'V2_BOARD');
+const capsuleBoard = value(boards, 'CAPSULE_BOARD', { V2_BOARD: v2Board });
 const classicNames = value(classicCatalog, 'THEME_INFO');
 const classicOrder = value(classicCatalog, 'THEME_ORDER');
 const skipped = [...value('packages/render/src/protocol.ts', 'SKIP_STYLES')];
@@ -88,7 +89,7 @@ const themeSource = read('packages/render/src/classic/themes.ts');
 const themeFamilies = new Map([...themeSource.matchAll(/id: '([^']+)'[^\n]*family: '([^']+)'/g)].map(m => [m[1], m[2]]));
 themeFamilies.set('minimal-dark', 'minimal'); // source inherits minimalLight
 const styleDefinitions = new Map();
-for (const name of ['base', 'east', 'west', 'story', 'pop', 'cyber', 'collectibles']) {
+for (const name of ['base', 'east', 'west', 'story', 'pop', 'cyber', 'capsule', 'collectibles']) {
   const file = `packages/render/src/styles/${name}.ts`;
   const source = read(file);
   const starts = [...source.matchAll(/^export const (\w+)(?:\s*:\s*Style)? = defineStyle\(\{/gm)];
@@ -106,7 +107,7 @@ const styles = [
   ...classicOrder.map(id => ({ id, name: classicNames[id].zh, renderer: 'classic', family: themeFamilies.get(id), source: at(classicCatalog, id.includes('-') ? `'${id}':` : `  ${id}:`) })),
   ...styleOrder.filter(s => !skipped.includes(s.id)),
 ];
-if (styles.length !== 28 || !styles.every(s => s?.id)) throw new Error(`Expected 28 desktop styles; found ${styles.length}. Review changes explicitly.`);
+if (styles.length !== 29 || !styles.every(s => s?.id)) throw new Error(`Expected 29 desktop styles; found ${styles.length}. Review changes explicitly.`);
 const allStyles = [...styles.map(s=>({...s, desktop:true})), ...styleOrder.filter(s=>skipped.includes(s.id)).map(s=>({...s, desktop:false}))];
 
 const formats = value(exportFile, 'FORMATS').map(f => ({id:f.id, name:f.name, desktop:f.id !== 'embed', dragDock:!['gif','md','embed'].includes(f.id), condition:f.id === 'gif' ? 'animated artwork only' : f.id === 'md' ? 'clipboard with file fallback' : f.id === 'embed' ? 'shared declaration; hidden in desktop/CLI list' : null, source:at(exportFile,`{ id: '${f.id}'`)}));
@@ -116,13 +117,14 @@ const classicFontFamilies = uniq([...read('packages/render/src/classic/fonts.ts'
 const rows = [];
 for (const style of allStyles) {
   const pieces = style.renderer === 'classic' ? classicPieces : v2Pieces;
+  const board = style.id === 'capsule' ? capsuleBoard : style.renderer === 'classic' ? classicBoard : v2Board;
   for (const piece of pieces) {
     const variants = piece.variants.length ? piece.variants : ['default'];
     for (const variant of variants) {
       const defaultVariant = style.renderer === 'classic'
         ? piece.id === 'app' ? 'themed' : defaults[piece.id]?.[style.family] ?? (piece.id === 'roll' ? 'classic' : piece.id === 'receipt' ? 'slip' : extras[piece.id] ? 'original' : variants[0])
         : style.prefer[piece.id] ?? variants[0];
-      rows.push({style:style.id,renderer:style.renderer,piece:piece.id,variant,defaultVariant:variant === defaultVariant,desktop:style.desktop && piece.desktop,animated:piece.animated});
+      rows.push({style:style.id,renderer:style.renderer,piece:piece.id,variant,defaultVariant:variant === defaultVariant,desktop:style.desktop && board.some(tile => tile.id === piece.id),animated:piece.animated});
     }
   }
 }
@@ -132,14 +134,14 @@ const counts = {
   styles: styles.length,
   classicStyles: classicOrder.length,
   svgStyles: styles.length - classicOrder.length,
-  desktopUniquePieces: uniq([...classicBoard, ...v2Board].map(x => x.id)).length,
+  desktopUniquePieces: uniq([...classicBoard, ...v2Board, ...capsuleBoard].map(x => x.id)).length,
   sharedUniquePieces: uniq([...classicPieces, ...v2Pieces].map(x => x.id)).length,
   stylePieceLayoutRows: rows.length,
   desktopStylePieceLayoutRows: rows.filter(x => x.desktop).length,
 };
 const catalog = {
   styles, sharedSvgStyles: styleOrder.map(s => ({...s, desktop: !skipped.includes(s.id)})),
-  excludedSvgStyleAliases: skipped, boards: {classic: classicBoard, svg: v2Board},
+  excludedSvgStyleAliases: skipped, boards: {classic: classicBoard, svg: v2Board, capsule: capsuleBoard},
   pieces: {classic: classicPieces, svg: v2Pieces},
   variantNames: {classic: classicVariantNames, svg: variantNames}, formats, sizes,
   fonts: {...inventory.fonts, families: fontFamilies, classicFamilies: classicFontFamilies},

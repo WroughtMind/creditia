@@ -33,6 +33,9 @@ creditia export --piece roll --style cinema --variant scroll --format html --out
 creditia export --piece tier --style ink --format png --size og --out og.png
 creditia export --piece tier --style cyber --format gif --out tier.gif
 creditia board --style glass --out credits.html     全部作品一页，可交互
+creditia vibe --credits credits.json --out replay.html   八幕互动放映，可离线打开
+creditia vibe --credits credits.json --out persona.png   单张 1080 × 1440 人格卡
+creditia vibe --credits credits.json --out posters/      三张分享卡，各含 PNG 和 SVG
 creditia fetch                        终端名片
 ```
 

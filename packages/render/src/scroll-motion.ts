@@ -10,7 +10,7 @@ export const SCROLL_READING: Record<string, ScrollReading> = {
   glass: 'continuous', film: 'continuous', cinema: 'continuous', mono: 'continuous', neon: 'continuous',
   editorial: 'sections', broadsheet: 'sections', playbill: 'sections', gala: 'sections', poster: 'sections',
   ink: 'sections', ukiyoe: 'sections', woodblock: 'sections', baroque: 'sections', grimoire: 'sections',
-  manuscript: 'sections', pastel: 'sections', cutout: 'sections', meadow: 'sections', manga: 'sections',
+  manuscript: 'sections', pastel: 'sections', cutout: 'sections', meadow: 'sections', manga: 'sections', capsule: 'sections',
   terminal: 'lines', crt: 'lines', arcade: 'lines', cyber: 'lines',
   holo: 'continuous', keycap: 'lines',
 };

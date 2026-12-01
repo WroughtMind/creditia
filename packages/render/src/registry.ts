@@ -10,6 +10,7 @@ import { DONUT_VARIANTS, WAFFLE_VARIANTS, donut, waffle, stream, lanes, clock, v
 import { receipt, RECEIPT_VARIANTS, share, badge, BADGE_VARIANTS, byline, BYLINE_VARIANTS, hand } from './pieces/cards.ts';
 import { codemap } from './pieces/map.ts';
 import { asterisk } from './pieces/asterisk.ts';
+import { persona, stickers, tcg, vinyl } from './pieces/collectibles.ts';
 import { people } from './pieces/people.ts';
 import { historyLabels } from './history.ts';
 import { motionDuration } from './motion.ts';
@@ -30,6 +31,10 @@ export interface PieceDef {
 
 export const PIECES: Record<string, PieceDef> = {
   tier: { name: '署名榜', en: 'Credits', q: '工具与模型占比', qEn: 'Contribution shares by tool and model', variants: TIER_VARIANTS, animated: true, render: tier },
+  persona: { name: '主理人人格', en: 'Builder Persona', q: '项目主理人的 AI 协作人格', qEn: 'AI builder archetype from project habits', animated: true, render: persona },
+  stickers: { name: '模切贴纸板', en: 'Sticker Sheet', q: '整版可撕模切项目贴纸', qEn: 'Kiss-cut vinyl sticker sheet from project moments', animated: true, render: stickers },
+  tcg: { name: '全息构筑卡', en: 'Booster Card', q: '项目的 SSR 收藏对战卡', qEn: 'Holographic collector trading card', animated: true, render: tcg },
+  vinyl: { name: '黑胶唱片', en: 'Vinyl Dubplate', q: '把代码库压制成一张限量黑胶唱片', qEn: 'Codebase pressed as a limited-edition vinyl LP', animated: true, render: vinyl },
   asterisk: { name: '星号', en: 'Asterisk', q: '各家份额长成的 *', qEn: 'Shares grown into an asterisk', animated: true, render: asterisk },
   share: { name: '分享图', en: 'Share Card', q: '链接预览、社交媒体', qEn: 'Link previews, social posts', animated: true, render: share },
   hand: { name: '开发者', en: 'Developers', q: '提示词与审阅', qEn: 'Prompts and reviews', animated: true, render: hand },

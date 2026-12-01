@@ -12,7 +12,7 @@ export const MATERIAL_MOTIONS: Record<string, string> = {
   poster: '整版压印', terminal: '字符输出', crt: '扫描余辉', neon: '灯管通电', arcade: '像素拼装',
   ink: '落墨晕开', ukiyoe: '分色套版', woodblock: '印版压墨', baroque: '中轴展饰', grimoire: '印记描绘',
   manuscript: '逐行书写', pastel: '成对展开', cutout: '纸片拼贴', meadow: '顺势生长', manga: '分镜入格', cyber: '分区扫描',
-  holo: '箔面折光', keycap: '键程回弹',
+  capsule: '弹跳落贴', holo: '箔面折光', keycap: '键程回弹',
 };
 const identity = (st: Pick<Style, 'id'>) => st.id === 'minimal' ? 'minimal-light' : st.id === 'noir' ? 'minimal-dark' : st.id;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -468,6 +468,14 @@ export function materialEnter(s: Scene, st: Style, value: number, b: Bounds, dra
     case 'manga':
       x = -dx * rest; y = dy * rest * 0.4; attrs.opacity = phase(k, 0, .1);
       attrs.mask = illustratedSurface(s, k, b, id, role); break;
+    case 'capsule': {
+      // Damped travel overshoots the resting baseline. Quantitative shapes retain their coordinates.
+      const spring = Math.cos(2.15 * Math.PI * k) * rest ** 3;
+      y = Math.min(14, b.h * .18) * spring;
+      angle = (cx < s.w / 2 ? -1 : 1) * lean * spring;
+      attrs.opacity = data ? .65 + .35 * phase(k, 0, .6) : phase(k, 0, .13);
+      break;
+    }
     case 'cyber':
       x = Math.round(dx * rest / 3) * 3; attrs.opacity = phase(k, 0, .1);
       if (data || role === 'mark') attrs.mask = illustratedSurface(s, k, b, id, role);
@@ -532,7 +540,7 @@ export function materialReveal(s: Scene, st: Style, value: number, b: Bounds, di
   if (k >= 1) { draw(); return; }
   if (k <= 0) { const first = s.hits.length; drawGroup(s, { visibility: 'hidden' }, draw); s.hits.splice(first); return; }
   const id = identity(st);
-  if (['mono', 'neon', 'poster', 'manuscript', 'cutout', 'cyber', 'woodblock', 'grimoire', 'holo', 'keycap'].includes(id)) {
+  if (['mono', 'neon', 'poster', 'manuscript', 'cutout', 'cyber', 'woodblock', 'grimoire', 'capsule', 'holo', 'keycap'].includes(id)) {
     materialEnter(s, st, k, b, draw, 'data'); return;
   }
   const vertical = direction === 'down' || direction === 'up';

@@ -6,6 +6,9 @@ import type { Model } from '../data.ts';
 import { pct } from '../data.ts';
 import type { Style } from '../style.ts';
 import { markPaths, sharePetals } from '../mark.ts';
+import { candyFill, glint } from '../styles/capsule.ts';
+import { authorNames, isHumanRow } from './capsule.ts';
+import { circle, el, g } from '../svg.ts';
 import { colorOf, tip, canvas, range, summary, type PieceOpts } from './common.ts';
 
 export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
@@ -14,7 +17,8 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (!ag.length) return null;
   const W = 1080, M = 40, pad = 64;
   // 全部份额直接列出；小份额保留名字，放不下就换行。
-  const items = m.all.filter((a) => a.lines > 0).map((a) => ({ a, name: a.name, p: a.pct, w: 0 }));
+  const authors = st.id === 'capsule' ? authorNames(m) : '';
+  const items = m.all.filter((a) => a.lines > 0 && (st.id !== 'capsule' || !isHumanRow(a))).map((a) => ({ a, name: a.name, p: a.pct, w: 0 }));
   // 先在最宽的内容区里排好几行，再定画布高度
   const FS = 22, GAP = 40, maxW = W - M * 2 - pad * 2 - 40;
   const lines: { w: number; it: typeof items }[] = [{ w: 0, it: [] }];
@@ -26,7 +30,7 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
     it.w = w;
   }
   const SZ = 460;
-  const innerH = 70 + Math.round(SZ * 0.86) + 104 + 56 + lines.length * 46 + 34 + 30 + 60;
+  const innerH = 70 + Math.round(SZ * 0.86) + 104 + 56 + lines.length * 46 + 34 + 30 + 60 + (authors ? 45 : 0);
   const { s, c } = canvas(m, st, W, innerH, M);
   const cx = c.x + c.w / 2;
   let y = c.y + 70;
@@ -35,7 +39,22 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
     .map((p) => ({ ...p, len: (p.len ?? 1), opacity: (p.opacity ?? 1) }));
   const transform = `translate(${+(cx - SZ / 2).toFixed(2)} ${y}) scale(${+(SZ / 24).toFixed(4)})`;
   const paths = markPaths({ petals });
-  if (t >= 1) s.add(`<g transform="${transform}">${paths}</g>`);
+  if (st.id === 'capsule') {
+    const cy = y + SZ / 2;
+    s.add(circle(cx, cy, SZ * .51, { fill: '#F4EDFF' }),
+      el('ellipse', { cx, cy, rx: SZ * .63, ry: SZ * .22, transform: `rotate(-22 ${cx} ${cy})`, fill: 'none', stroke: '#B399E8', strokeWidth: 2 }));
+    glint(s, cx - SZ * .48, cy + SZ * .22, 17); glint(s, cx + SZ * .45, cy - SZ * .27, 21);
+    const faces = paths.match(/<path\b[^>]*\/>/g) ?? [];
+    petals.forEach((petal, i) => {
+      const at = i / petals.length;
+      // Use the full petal set to preserve polar spacing and the original head radius.
+      const face = faces[i];
+      const d = /\bd="([^"]+)"/.exec(face)![1];
+      materialEnter(s, st, phase(t, at * .43, .49 + at * .43), { x: cx - SZ / 2, y, w: SZ, h: SZ }, () =>
+        s.add(g({ transform, opacity: petal.opacity }, path(d, { transform: 'translate(.12 .29)', fill: st.c.ink, stroke: st.c.ink, strokeWidth: .12 }),
+          path(d, { fill: candyFill(s, petal.color), stroke: st.c.ink, strokeWidth: .11, strokeLinejoin: 'round' }))), 'data');
+    });
+  } else if (t >= 1) s.add(`<g transform="${transform}">${paths}</g>`);
   else if (st.id === 'ink') {
     // 恢复原来的逐瓣生长：圆头随长度一起展开，保留原来的错峰与缓出。
     const growing = petals.map((p, i) => {
@@ -121,6 +140,10 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
     y += 46;
   }
   y += 34;
+  if (authors) {
+    st.label(s, (m.lang === 'zh' ? '人类作者　' : 'HUMAN AUTHORS   ') + authors, cx, y, { anchor: 'middle', size: 19, maxW: c.w - pad * 2 });
+    y += 45;
+  }
   st.label(s, [summary(m), range(m)].filter(Boolean).join(' · '), cx, y, { anchor: 'middle', size: 15, fill: st.c.soft, maxW: c.w - pad * 2 });
   return s;
 }

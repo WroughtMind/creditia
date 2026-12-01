@@ -28,8 +28,7 @@ host to discard stale results after project, style or selection changes.
 {"version":1,"id":"catalog","op":"catalog"}
 ```
 
-The catalog contains 28 visible desktop styles: 15 classic themes and 13 SVG
-styles. Each entry has `id`, Chinese `name`, English `en`, `renderer`, and `pieces`.
+The desktop catalog offers 29 styles across 15 classic themes and 14 SVG styles. Each entry has `id`, Chinese `name`, English `en`, `renderer`, and `pieces`.
 Pieces contain `variants` (objects with `id`, `name`, `en`), `defaultVariant`,
 `animated`, and `requires`. Classic `profile` needs `projects`; `blame` needs a
 `blame` result. These two contextual pieces are included in the shared registry
@@ -138,6 +137,6 @@ node --test test/protocol.test.ts
 npm test
 ```
 
-The focused test uses the committed Catnap archive, checks all 28 style IDs,
+The focused test uses the committed Catnap archive, checks all 29 style IDs,
 compares shared output and hit regions, compares exact sampled motion, checks
 the five encoded formats, and exercises JSONL failure recovery and EOF.

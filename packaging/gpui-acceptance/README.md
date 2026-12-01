@@ -17,8 +17,8 @@ node packaging/gpui-acceptance/render-matrix.mjs \
   --output evidence/artworks --profile full --preferences all --motion --exports
 ```
 
-`full` covers all 1,824 distinct renderer/style/piece/layout rows, including the
-1,566 desktop-visible rows and the extra shared registrations. Hidden SVG aliases
+`full` covers all 2,003 distinct renderer/style/piece/layout rows, including the
+1,725 desktop-visible rows and the extra shared registrations. Hidden SVG aliases
 use the explicit `renderer: "svg"` option, so a classic theme with the same ID
 cannot accidentally replace them. `profile` and `blame` receive explicitly
 synthetic presentation contexts instead of silently skipping those works.

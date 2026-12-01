@@ -22,8 +22,10 @@ export function motionDuration(id: string, variant?: string, style?: string): nu
     : id === 'receipt' ? variant === 'itemized' ? 2200 : 1900
     : ['versions', 'calendar', 'clock'].includes(id) ? 2200
     : ['stream', 'survival', 'areas', 'area', 'lanes', 'settle', 'evidence'].includes(id) ? 2000
-    : id === 'asterisk' ? 1700
+    : id === 'stickers' ? 1900
+    : id === 'vinyl' || id === 'asterisk' ? 1700
     : ['badge', 'byline'].includes(id) ? 1300 : 1600;
+  if (style === 'capsule') return Math.round(duration * .8);
   return Math.round(duration * (style && ['film', 'cinema', 'playbill', 'gala', 'ink', 'meadow'].includes(style) ? 1.15 : 1));
 }
 
