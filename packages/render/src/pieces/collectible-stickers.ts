@@ -103,7 +103,8 @@ function drawSticker(s: Scene, d: Edition, m: Model, f: CollectorFacts) {
         const x = (i - (f.tools.length - 1) / 2) * step;
         s.add(circle(x, 0, step * .37, { fill: '#F6F4FF' }), logo(a.tool, x, 0, step * .52, ink));
       });
-      center(T(m, '+ 人类作者主导', '+ HUMAN LED'), 60, 15, 334, '#BDF5F4', mono, .1);
+      const sub = f.models.size ? T(m, f.ids.size + ' 个工具 · ' + f.models.size + ' 个模型', f.ids.size + ' TOOLS · ' + f.models.size + ' MODELS') : m.project;
+      center(sub, 60, 15, 334, '#BDF5F4', mono, .06);
       break;
     }
     case 'seal':
@@ -152,7 +153,7 @@ function stickerFact(id: Edition['id'], m: Model, f: CollectorFacts) {
     case 'peak-hour': return f.hour;
     case 'furnace': return fmt(f.tokens || m.linesAdded) + (f.tokens ? ' tokens' : T(m, ' 行', ' lines'));
     case 'survival': return f.days + T(m, ' 天 · 留存 ', ' days · retained ') + f.retained;
-    case 'ensemble': return f.tools.map(a => a.name).join(' / ') || f.director;
+    case 'ensemble': return f.tools.map(a => a.name).join(' / ') || m.project;
     case 'seal': return m.project + ' · ' + fmt(m.commits) + T(m, ' 次提交', ' commits');
   }
 }

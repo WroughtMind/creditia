@@ -76,6 +76,6 @@ export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
       body += `<g transform="rotate(-2 270 538)">${lettering(s, 'ink-blue','blue',270,554,sized(s,77,415))}</g>` + highlighted(t(r.work ? '行代码一次合入' : '行新增代码', r.work ? 'lines in one change' : 'lines added'),603,25,410);
     }
   }
-  const byline = r.directors.length ? t('人类作者  ', 'Directed by  ') + r.directors.join(', ') : span(r);
+  const byline = [r.directors.join(', '), span(r)].filter(Boolean).join('  ·  ');
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="${esc(p+' / '+title)}" width="540" height="720" viewBox="0 0 540 720">${defs}<rect width="540" height="720" fill="#fff"/><rect width="540" height="720" fill="url(#dots)" mask="url(#dot-mask)" opacity=".7"/><g transform="translate(30 31) scale(1.05)">${markPaths()}</g>${text('Creditia',64,52,19,800,'#141418','start')}${text(t('项目回顾', 'PROJECT REPLAY'),506,49,12,700,'#53525e','end')}${body}${text(clip(p,type,17,310),34,656,17,800,'#18171b','start')}${text(clip(byline,type,13,370),34,681,13,500,'#575561','start')}${text(String(posterIds.indexOf(id)+1).padStart(2,'0')+' / 03',506,680,12,700,'#54515d','end')}</svg>`;
 }

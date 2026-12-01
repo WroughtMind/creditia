@@ -125,7 +125,7 @@ function slip(m: Model, st: Style, itemized: boolean, o: PieceOpts): Scene {
   else materialReveal(s, st, barcodeInk, barcodeBox, 'right', barcode);
   print(y + 88, 28, () => s.text(`${m.project.toUpperCase()}-${m.commits}-${m.linesAdded}`, cx, y + 76, { font: mono, size: 12, fill: st.c.soft, anchor: 'middle', track: 0.2 }));
   if (st.id === 'capsule' && authorNames(m)) {
-    print(y + 120, 38, () => s.text(T(m, '人类作者　', 'Human authors   ') + authorNames(m), cx, y + 110,
+    print(y + 120, 38, () => s.text(authorNames(m), cx, y + 110,
       { font: st.f.body, size: 17, fill: st.c.ink, anchor: 'middle', maxW: pw - 80 }));
   }
   const hf = handFacts(m);
@@ -225,12 +225,10 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
   }
   s.text(summary(m), x0 + kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft });
   const hf = handFacts(m)[0];
-  const authors = st.separateAuthors ? (m.authors.length ? m.authors : m.people).map(a => a.name) : [];
+  const authors = st.separateAuthors && m.named
+    ? (m.authors.length ? m.authors : m.people.filter(p => p.key !== 'people')).map(a => a.name) : [];
   if (authors.length) {
-    const unnamed = !m.authors.length && m.people.every(p => p.key === 'people');
-    const credit = !m.named ? T(m, '贡献者姓名已隐藏', 'Contributor names hidden')
-      : unnamed ? T(m, '档案未列出贡献者姓名', 'Contributor names not listed')
-      : T(m, '贡献者', 'Contributors') + '  ' + authors.join(m.lang === 'zh' ? '、' : ', ');
+    const credit = T(m, '贡献者', 'Contributors') + '  ' + authors.join(m.lang === 'zh' ? '、' : ', ');
     s.text(credit, x1 - kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft, anchor: 'end', maxW: (x1 - x0) * .46 });
     s.hit(x1 - kx - (x1 - x0) * .46, c.y + c.h - 75, (x1 - x0) * .46, 36, { k: 'human', t: T(m, '贡献者', 'Contributors'), d: authors });
   } else if (hf) s.text(hf.text, x1 - kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft, anchor: 'end' });

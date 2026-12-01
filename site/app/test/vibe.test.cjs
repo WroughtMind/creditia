@@ -32,7 +32,7 @@ test('selectable model, tool, day, hour and persona views disclose the underlyin
   assert.match(details(r,'en','price'),/Haiku 4.5/);
   const c=buildReplay(samples[1]), credit=details(c,'en','tools'), [bars,people]=credit.split('<h3>');
   assert.ok(bars.includes('48.3%'));assert.doesNotMatch(bars,/Lin<|Mara Okafor/);
-  assert.match(people,/Human direction/);assert.match(people,/Lin/);assert.match(people,/Mara Okafor/);
+  assert.match(people,/Contributors/);assert.match(people,/Lin/);assert.match(people,/Mara Okafor/);
   assert.match(renderScene(r,{...v,scene:4},art),/data-date="2026-10-14"/);
   assert.equal((renderScene(r,{...v,scene:5},art).match(/data-act="hour"/g)||[]).length,24);
   for(const [index,trait] of personas(r,'zh').entries())assert.ok(renderScene(r,{...v,scene:6,trait:index},art).includes(trait.title));

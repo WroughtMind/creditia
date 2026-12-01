@@ -49,12 +49,14 @@ export function persona(m: Model, st: Style, o: PieceOpts = {}) {
       label(s, c.desc, x + (mark ? 108 : 100), 781, 16, mark ? 145 : 178, ink, bold, 'middle');
     });
     s.add(line(64, 832, 696, 832, { stroke: soft, strokeDasharray: '5 6' }));
-    label(s, T(m, '人类作者', 'AUTHOR'), 64, 862, 13, 270, soft, mono, 'start', .1);
-    label(s, f.director, 64, 894, 23, 291, text);
+    const leftTitle = f.director ? T(m, '作者', 'AUTHOR') : T(m, '代码留存', 'RETAINED');
+    const leftValue = f.director || (f.retained === '—' ? T(m, fmt(f.days) + ' 天', fmt(f.days) + ' days') : f.retained);
+    label(s, leftTitle, 64, 862, 13, 270, soft, mono, 'start', .1);
+    label(s, leftValue, 64, 894, 23, 291, text);
     label(s, T(m, '起止日期', 'DATE SPAN'), 696, 862, 13, 300, soft, mono, 'end', .1);
     label(s, f.dates, 696, 893, 17, 310, text, mono, 'end');
     s.hit(64, 676, 200, 124, { t: capsules[0].title, d: [f.proof] });
-    s.hit(64, 844, 294, 60, { t: 'Director', d: [f.director] });
+    s.hit(64, 844, 294, 60, { t: leftTitle, d: [leftValue] });
   });
   return s;
 }
@@ -114,7 +116,8 @@ export function tcg(m: Model, st: Style, o: PieceOpts = {}) {
       : T(m, '活跃 ' + f.days + ' 天，累计跑了 ' + fmt(f.tokens) + ' 个 Token。', fmt(f.tokens) + ' tokens across ' + f.days + ' active days.');
     attack(174, 748, ['#F8A8D3', '#FFD66F', '#79E8C5'], second, multi ? '×' + (f.models.size || f.ids.size) : f.hour, secondDesc, '#F472B6');
     s.add(box(60, 862, 620, 64, 12, '#151B2E', '#343C57'));
-    [[T(m, '高峰时段', 'PEAK HOUR'), f.hour], [T(m, '会话', 'SESSIONS'), fmt(f.sessions)], [T(m, '人类作者', 'AUTHOR'), f.director]].forEach(([name, val], i) => {
+    const third: [string, string] = f.director ? [T(m, '作者', 'AUTHOR'), f.director] : [T(m, '活跃天数', 'ACTIVE DAYS'), T(m, fmt(f.days) + ' 天', fmt(f.days) + 'd')];
+    [[T(m, '高峰时段', 'PEAK HOUR'), f.hour], [T(m, '会话', 'SESSIONS'), fmt(f.sessions)], third].forEach(([name, val], i) => {
       const x = 82 + i * 202;
       if (i) s.add(line(x - 16, 877, x - 16, 911, { stroke: '#434B68' }));
       label(s, name, x, 886, 12, 167, '#ADB8D5', mono, 'start', .04);
@@ -154,10 +157,11 @@ export function vinyl(m: Model, st: Style, o: PieceOpts = {}) {
   } else {
     drawGroup(s, { transform: 'translate(95 642) rotate(-90)' }, () => label(s, 'LIMITED PRESSING', 0, 22, 33, 466, jacket, display('LIMITED PRESSING'), 'start', .035));
   }
-  label(s, T(m, 'CREDITIA 唱片 · 代码署名档案', 'CREDITIA RECORDS · ARCHIVE LP'), 172, 118, 15, 405, '#DBDAE7', mono, 'start', .04);
+  label(s, T(m, 'CREDITIA 唱片 · 项目档案', 'CREDITIA RECORDS · ARCHIVE LP'), 172, 118, 15, 405, '#DBDAE7', mono, 'start', .04);
   s.add(circle(604, 110, 8, { fill: 'none', stroke: '#EFF0F8', strokeWidth: 1.5 }), circle(617, 110, 8, { fill: 'none', stroke: '#EFF0F8', strokeWidth: 1.5 }));
   label(s, m.project, 169, 192, 54, 459, '#FFFFFF', display(m.project));
-  label(s, T(m, f.director === '项目作者' ? '人类作者署名' : '人类作者 · ' + f.director, 'PRODUCED BY ' + f.director), 172, 238, 18, 455, lemon, bold);
+  const sleeveSub = f.director || T(m, fmt(m.commits) + ' 次提交 · 活跃 ' + fmt(f.days) + ' 天', fmt(m.commits) + ' COMMITS · ' + fmt(f.days) + ' ACTIVE DAYS');
+  label(s, sleeveSub, 172, 238, 18, 455, lemon, bold);
   s.add(line(172, 266, 636, 266, { stroke: '#747581' }));
   const side = (letter: string, title: string, y: number) => {
     s.add(box(172, y - 19, 63, 25, 12.5, lemon));
