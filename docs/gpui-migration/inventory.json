@@ -7,13 +7,13 @@
   "visualBaseline": "not_captured",
   "gpuiAcceptance": "pending",
   "counts": {
-    "styles": 27,
+    "styles": 29,
     "classicStyles": 15,
-    "svgStyles": 12,
+    "svgStyles": 14,
     "desktopUniquePieces": 30,
     "sharedUniquePieces": 32,
-    "stylePieceLayoutRows": 1909,
-    "desktopStylePieceLayoutRows": 1633,
+    "stylePieceLayoutRows": 2003,
+    "desktopStylePieceLayoutRows": 1725,
     "features": 37,
     "globalShortcuts": 10,
     "nativeCommands": 36
@@ -354,6 +354,38 @@
         "line": 82,
         "anchor": "id: 'capsule'"
       }
+    },
+    {
+      "id": "holo",
+      "name": "全息闪卡",
+      "renderer": "svg",
+      "prefer": {
+        "tier": "hud",
+        "roll": "card",
+        "badge": "emblem",
+        "receipt": "ticket"
+      },
+      "source": {
+        "path": "packages/render/src/styles/collectibles.ts",
+        "line": 65,
+        "anchor": "id: 'holo'"
+      }
+    },
+    {
+      "id": "keycap",
+      "name": "客制键帽",
+      "renderer": "svg",
+      "prefer": {
+        "tier": "rows",
+        "roll": "classic",
+        "badge": "emblem",
+        "receipt": "slip"
+      },
+      "source": {
+        "path": "packages/render/src/styles/collectibles.ts",
+        "line": 159,
+        "anchor": "id: 'keycap'"
+      }
     }
   ],
   "sharedSvgStyles": [
@@ -605,6 +637,40 @@
         "anchor": "id: 'terminal'"
       },
       "desktop": false
+    },
+    {
+      "id": "holo",
+      "name": "全息闪卡",
+      "renderer": "svg",
+      "prefer": {
+        "tier": "hud",
+        "roll": "card",
+        "badge": "emblem",
+        "receipt": "ticket"
+      },
+      "source": {
+        "path": "packages/render/src/styles/collectibles.ts",
+        "line": 65,
+        "anchor": "id: 'holo'"
+      },
+      "desktop": true
+    },
+    {
+      "id": "keycap",
+      "name": "客制键帽",
+      "renderer": "svg",
+      "prefer": {
+        "tier": "rows",
+        "roll": "classic",
+        "badge": "emblem",
+        "receipt": "slip"
+      },
+      "source": {
+        "path": "packages/render/src/styles/collectibles.ts",
+        "line": 159,
+        "anchor": "id: 'keycap'"
+      },
+      "desktop": true
     }
   ],
   "excludedSvgStyleAliases": [

@@ -156,7 +156,7 @@ export async function smoke(root, fixture, output) {
     await artifact('analysis-core-help.txt',execFileSync(paths.core, ['help'], { cwd: temporary, env, timeout: 30_000, stdio: 'pipe' }));
     report.tests.push({ name: 'bundled-analysis-core-launches', status: 'passed' });
     const catalog = await bridgeRequest(paths.node, paths.bridge, { version: 1, id: 'catalog', op: 'catalog' }, temporary);
-    if (catalog.styles.length !== 26) throw new Error(`Expected 26 desktop styles, got ${catalog.styles.length}`);
+    if (catalog.styles.length !== 28) throw new Error(`Expected 28 desktop styles, got ${catalog.styles.length}`);
     report.tests.push({ name: 'bundled-renderer-catalog', status: 'passed', styles: catalog.styles.length });
     const raw = JSON.parse(await fs.readFile(fixture, 'utf8'));
     const common = { version: 1, raw, style: 'minimal-light', piece: 'asterisk', lang: 'zh', group: 'auto', named: false };

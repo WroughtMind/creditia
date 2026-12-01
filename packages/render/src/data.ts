@@ -128,6 +128,8 @@ export interface Model {
 
 export interface Options {
   lang: Lang;
+  /** Ownership charts can group lines without AI evidence separately from named author credits. */
+  separateAuthors?: boolean;
   /** 写出贡献者的名字（档案里有才有；false 时都合成「其他贡献者」） */
   named: boolean;
   /** 署名（用户主动填写） */
@@ -244,6 +246,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     if (x?.harness) return { key: mg?.keyOf(id) ?? x.harness, kind: BOTS.has(x.harness) || x.kind === 'bot' ? 'bot' : 'agent' };
     if (id.startsWith('a:')) { const h = id.slice(2).split('/')[0]; return { key: mg?.keyOf(id) ?? h, kind: BOTS.has(h) ? 'bot' : 'agent' }; }
     // 贡献者按名字归并（同一个人用了几个邮箱只出一行）；档案里没有名字、或者选了不写名字，合成「其他贡献者」
+    if (o.separateAuthors) return { key: 'noai', kind: 'human', name: nameOf('noai', lang) };
     const name = o.named ? x?.name : undefined;
     return name ? { key: `h:${name.toLowerCase().trim()}`, kind: 'human', name } : { key: 'people', kind: 'human', name: nameOf('people', lang) };
   };
@@ -312,7 +315,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const people = [...peopleBy.values()].sort((a, b) => b.lines - a.lines);
   // 贡献者也是排名里的一行：颜色用风格给「人」的那个色，几位贡献者按 shade 分深浅
   const persons: Agent[] = people.map((p, i) => ({
-    key: p.key, name: p.name, tool: p.key, toolName: p.name, shade: i, kind: p.key === 'people' ? 'people' : 'person', lines: p.lines, pct: p.pct, surviving: p.surviving,
+    key: p.key, name: p.name, tool: p.key, toolName: p.name, shade: i, kind: p.key === 'people' || p.key === 'noai' ? 'people' : 'person', lines: p.lines, pct: p.pct, surviving: p.surviving,
     survival: p.lines ? Math.min(1, p.surviving / p.lines) : 0, verified: 0, models: [], providers: [], sessions: 0, tokens: 0, first: '', last: '', rank: i,
   }));
   const all = [...agents, ...persons].sort((a, b) => b.lines - a.lines);
@@ -372,7 +375,11 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const versions = versionBuckets(c, keyOf);
   const history = contributionHistory(c, keyOf);
   // 旧档案按天、按文件的统计里可能只写了工具名（不带 a:），原样当分组 key
-  const rowOf = (id: string) => { if (id.includes(':') || byId.has(id) || id === 'unattributed') return keyOf(id); return rowKey.get(id) ?? id; };
+  const rowOf = (id: string) => {
+    if (o.separateAuthors && (id === 'human' || id === 'people')) return 'noai';
+    if (id.includes(':') || byId.has(id) || id === 'unattributed') return keyOf(id);
+    return rowKey.get(id) ?? id;
+  };
   const regroup = (by: Record<string, number>) => {
     const out: Record<string, number> = {};
     for (const [id, v] of Object.entries(by ?? {})) { const k = rowOf(id); out[k] = (out[k] ?? 0) + n(v); }
@@ -406,6 +413,21 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     verifiedShare: total ? verifiedAll / total : 0,
     versions, history, weeks, days, clock: Array.isArray(c.clock) ? c.clock : [], files, areas, timeline, units: c.units ?? [], reviewers, raw: c,
   };
+}
+
+// Tool rankings and whole-code charts use the same denominator. Only the latter need a
+// neutral surface for the lines without an AI trace. Never assign those lines to an agent.
+const separateShares = new WeakMap<Model, { ownership: Model; tools: Model }>();
+export function separateAuthorShares(m: Model, toolRanking: boolean): Model {
+  let shares = separateShares.get(m);
+  if (!shares) {
+    const grouped = buildModel(m.raw, { lang: m.lang, named: m.named, sign: m.sign, group: m.group, separateAuthors: true });
+    const ownership = { ...grouped, people: m.people, authors: m.authors, showHand: m.showHand, groupAuto: m.groupAuto };
+    const withAI = (a: Agent) => a.key !== 'noai';
+    shares = { ownership, tools: { ...ownership, rows: grouped.rows.filter(withAI), all: grouped.all.filter(withAI), tools: grouped.tools.filter(withAI) } };
+    separateShares.set(m, shares);
+  }
+  return toolRanking ? shares.tools : shares.ownership;
 }
 
 // ───────────────────────── 格式化 ─────────────────────────

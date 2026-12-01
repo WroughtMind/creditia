@@ -15,7 +15,7 @@ import { valueBar } from './value-bar.ts';
 
 /** 图的外框：标签 + 标题 + 图例，返回绘图区 */
 function frame(m: Model, st: Style, W: number, plotH: number, kicker: string, title: string, legend = true, headerProgress = 1, fact?: [string, string]): { s: Scene; p: Box } {
-  const legendItems = legendRows(m);
+  const legendItems = legend ? legendRows(m) : [];
   const capsuleLegend: { a: Agent; dx: number; dy: number; w: number }[] = [];
   if (legend && st.id === 'capsule') {
     const available = W - 168;
@@ -26,7 +26,16 @@ function frame(m: Model, st: Style, W: number, plotH: number, kicker: string, ti
       capsuleLegend.push({ a, dx, dy, w }); dx += w + 18;
     }
   }
-  const legendH = legend ? 50 + (capsuleLegend.at(-1)?.dy ?? 0) : 0;
+  let legendH = legend ? 50 + (capsuleLegend.at(-1)?.dy ?? 0) : 0;
+  const labelWidth = (a: Agent) => measure(a.name, st.f.body, 15) + 22;
+  if (st.tile) {
+    const plotWidth = W - 168;
+    let used = 0;
+    for (const a of legendItems) {
+      if (used && used + labelWidth(a) > plotWidth) { legendH += 29; used = 0; }
+      used += labelWidth(a) + 24;
+    }
+  }
   // 没有图例时绘图区和下面的刻度一直排到底：底板角上有装饰就留出它的高度，刻度不压在角花上
   const corner = legend ? 0 : plateCorner(st, W);
   const { s, c } = canvas(m, st, W, Math.max(170 + plotH + legendH + 50, 160 + plotH + 36 + corner), 34);
@@ -53,7 +62,7 @@ function frame(m: Model, st: Style, W: number, plotH: number, kicker: string, ti
   }, 'title');
   if (legend) {
     let x = hx0;
-    const y = c.y + 170 + plotH + 40;
+    let y = c.y + 170 + plotH + 40;
     if (st.id === 'capsule') for (const { a, dx, dy, w } of capsuleLegend) {
       const fill = a.key === 'unattributed' ? st.hatch(s) : colorOf(st, a);
       st.block!(s, x + dx, y + dy - 13, 17, 17, fill);
@@ -61,7 +70,9 @@ function frame(m: Model, st: Style, W: number, plotH: number, kicker: string, ti
       s.hit(x + dx, y + dy - 23, w, 31, tip(m, a));
     }
     else for (const a of legendItems) {
-      if (x > hx1 - 120) break;
+      if (st.tile) {
+        if (x > hx0 && x + labelWidth(a) > hx1) { x = hx0; y += 29; }
+      } else if (x > hx1 - 120) break;
       if (a.key === 'unattributed') s.add(rect(x, y - 11, 14, 14, { fill: st.hatch(s), rx: 3 }));
       else s.add(rect(x, y - 11, 14, 14, { fill: colorOf(st, a), rx: Math.min(3, st.radius) }));
       const w = s.text(a.name, x + 22, y + 1, { font: st.f.body, size: 15, fill: st.c.soft });
@@ -77,6 +88,12 @@ const fillKey = (s: Scene, st: Style, m: Model, k: string) => (k === 'unattribut
 const tipKey = (m: Model, k: string) => { const a = agentOf(m, k); return a ? tip(m, a) : k === 'human' ? handTip(m) : { k, t: k }; };
 /** 一组数据里出现的 key，按排名排序；按模型分组时同一工具的模型挨在一起（堆叠图里成一整块，深浅相邻） */
 const orderKeys = (m: Model, keys: Iterable<string>) => [...new Set(keys)].sort((a, b) => keyRank(m, a) - keyRank(m, b));
+
+/** Keep the area/ownership paint of each cell while giving physical materials their own face. */
+function chartTile(s: Scene, st: Style, x: number, y: number, w: number, h: number, fill: string, rx: number, opacity?: number) {
+  if (st.tile) st.tile(s, x, y, w, h, fill, opacity);
+  else s.add(rect(x, y, w, h, { fill, opacity, rx }));
+}
 
 // ───────────────────────── 环形 ─────────────────────────
 
@@ -337,11 +354,9 @@ export function waffle(m: Model, st: Style, o: PieceOpts): Scene | null {
     const k = st.id === 'ukiyoe' ? phase(styleProgress(st, t), at * .55, at * .55 + .45)
       : phase(styleProgress(st, t), at * 0.84, at * 0.84 + 0.16);
     if (k <= 0) return;
-    const ss = size;
     waffleCell(s, st, k, t, st.id === 'ukiyoe' ? p : { x, y, w: size, h: size }, () => {
-      if (st.id === 'capsule') st.block!(s, x, y, ss, ss, colorOf(st, a));
-      else if (a.key === 'unattributed') s.add(rect(x + (size - ss) / 2, y + (size - ss) / 2, ss, ss, { fill: st.hatch(s), rx: Math.min(st.radius, ss / 4) }));
-      else s.add(rect(x + (size - ss) / 2, y + (size - ss) / 2, ss, ss, { fill: colorOf(st, a), rx: Math.min(st.radius, ss / 4) }));
+      if (st.id === 'capsule') st.block!(s, x, y, size, size, colorOf(st, a));
+      else chartTile(s, st, x, y, size, size, a.key === 'unattributed' ? st.hatch(s) : colorOf(st, a), Math.min(st.radius, size / 4));
       s.hit(x, y, size, size, tip(m, a));
     });
   });
@@ -396,11 +411,10 @@ function blocks(m: Model, st: Style, o: PieceOpts): Scene | null {
     const cellProgress = st.id === 'ukiyoe' ? phase(styleProgress(st, t), plate * .6, plate * .6 + .4)
       : phase(k, cellOrder * 0.8, cellOrder * 0.8 + 0.2);
     if (cellProgress <= 0) return;
-    const ss = size;
     const fill = c.a.key === 'unattributed' ? st.hatch(s) : c.q.color;
     waffleCell(s, st, cellProgress, t, st.id === 'ukiyoe' ? p : { x, y, w: size, h: size }, () => {
-      if (st.id === 'capsule') st.block!(s, x, y, ss, ss, fill);
-      else s.add(rect(x + (size - ss) / 2, y + (size - ss) / 2, ss, ss, { fill, rx: Math.min(st.radius, ss / 4) }));
+      if (st.id === 'capsule') st.block!(s, x, y, size, size, fill);
+      else chartTile(s, st, x, y, size, size, fill, Math.min(st.radius, size / 4));
       s.hit(x, y, size, size, segsOf(m, st, c.a).length > 1 ? segTip(m, c.a, c.q) : tip(m, c.a));
     });
   });
@@ -665,6 +679,18 @@ export function clock(m: Model, st: Style, o: PieceOpts): Scene | null {
       // 屏幕材质先准备外缘，其余整枚落定；大小和浓度不参与插值。
       const at = materialOrder(st, d * 24 + hr, 7 * 24, 24);
       const k = activityPhase(st, t, at), radius = Math.max(1.5, rr);
+      if (st.tile) {
+        // Each switch has a fixed position. Its face goes from unlit to fully lit
+        // with activity; the tooltip retains the exact commit count for that hour.
+        const side = Math.min(cw, ch) * .83;
+        const fill = v ? mix(st.c.paper, st.series[0], .28 + .72 * Math.sqrt(v / max)) : mix(st.c.paper, st.c.faint, .15);
+        const cell = { x: cx - side / 2, y: cy - side / 2, w: side, h: side };
+        activityEnter(s, st, k, cell, () => {
+          st.tile!(s, cell.x, cell.y, side, side, fill);
+          if (v) s.hit(cx - cw / 2, cy - ch / 2, cw, ch, { t: `${m.lang === 'zh' ? '周' + days[d] : days[d]} ${hr}:00`, d: [T(m, `${v} 次提交`, `${v} commits`)] });
+        }, true);
+        return;
+      }
       if (grouped) {
         // 半日成对、完整星期行或六小时分镜一起归位；空网点也跟随它所属的时间组。
         bandFor(d, hr).draw.push(() => {
@@ -796,8 +822,12 @@ export function mosaic(m: Model, st: Style, o: PieceOpts): Scene | null {
     let x = b.x;
     for (const key of keys) {
       const w = ((f.by[key] ?? 0) / f.lines) * b.w;
-      if (st.id === 'capsule') st.block!(s, x, b.y, w, b.h, fillKey(s, st, m, key));
-      else if (w > 0) s.add(rect(x, b.y, w, b.h, { fill: fillKey(s, st, m, key), opacity: 0.95 }));
+      if (w > 0) {
+        const fill = fillKey(s, st, m, key);
+        if (st.id === 'capsule') st.block!(s, x, b.y, w, b.h, fill);
+        else if (st.tile) st.tile(s, x, b.y, w, b.h, fill);
+        else s.add(rect(x, b.y, w, b.h, { fill, opacity: 0.95 }));
+      }
       x += w;
     }
     // 文件全画：很小的格子描边跟着变细，不然整格被边线盖住
@@ -809,6 +839,10 @@ export function mosaic(m: Model, st: Style, o: PieceOpts): Scene | null {
           s.add(rect(b.x + 6, b.y + 6, width + 10, 22, { rx: 5, fill: '#FFFFFF', fillOpacity: .94 }));
           s.text(name, b.x + 11, b.y + 22, { font: st.f.mono, size: 13, fill: st.c.ink });
         }
+      } else if (st.tile) {
+        const w = Math.min(b.w - 14, Math.ceil(width) + 14);
+        s.add(rect(b.x + 5, b.y + 5, w, 22, { fill: st.c.paper, rx: 2 }));
+        s.text(name, b.x + 12, b.y + 21, { font: st.f.mono, size: 13, fill: st.c.ink, maxW: w - 14, overflow: 'clip' });
       } else s.text(name, b.x + 10, b.y + 22, { font: st.f.mono, size: 13, fill: st.on(fillKey(s, st, m, keys[0])), maxW: b.w - 20, overflow: 'clip' });
     }
     s.hit(b.x, b.y, b.w, b.h, { t: f.path || T(m, '文件', 'file'), d: [T(m, `${fmt(f.lines)} 行`, `${fmt(f.lines)} lines`), ...keys.filter((q) => f.by[q]).slice(0, 4).map((q) => `${agentOf(m, q)?.name ?? (q === 'human' ? nameOf('people', m.lang) : q)} ${Math.round((f.by[q] / f.lines) * 100)}%`)] });
@@ -890,15 +924,18 @@ export function calendar(m: Model, st: Style, o: PieceOpts): Scene | null {
     };
     const tot = by ? Object.values(by).reduce((a, b) => a + b, 0) : 0;
     if (!tot) {
-      const draw = () => s.add(rect(x, y, cell, cell, { fill: st.c.ink, opacity: 0.05, rx: Math.min(st.radius, 4) }));
+      const draw = () => st.tile
+        ? st.tile(s, x, y, cell, cell, mix(st.c.paper, st.c.faint, .15))
+        : s.add(rect(x, y, cell, cell, { fill: st.c.ink, opacity: 0.05, rx: Math.min(st.radius, 4) }));
       if (grouped) weeksDrawn[weekday ? d : w].push(draw); else { draw(); dateLabel(); }
       continue;
     }
     const top = Object.entries(by!).sort((a, b) => b[1] - a[1])[0][0];
+    const hitDay = () => s.hit(x, y, cell, cell, { k: top, t: day, d: [T(m, `${fmt(tot)} 行`, `${fmt(tot)} lines`), ...Object.entries(by!).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([q, v]) => `${agentOf(m, q)?.name ?? (q === 'human' ? nameOf('people', m.lang) : q === 'unattributed' ? T(m, '未确认', 'Unattributed') : q)} ${fmt(v)}`)] });
     if (grouped) {
       weeksDrawn[weekday ? d : w].push(() => {
         s.add(rect(x, y, cell, cell, { fill: fillKey(s, st, m, top), opacity: 0.3 + 0.7 * Math.sqrt(tot / max), rx: Math.min(st.radius, 4) }));
-        s.hit(x, y, cell, cell, { k: top, t: day, d: [T(m, `${fmt(tot)} 行`, `${fmt(tot)} lines`), ...Object.entries(by!).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([q, v]) => `${agentOf(m, q)?.name ?? (q === 'human' ? nameOf('people', m.lang) : q === 'unattributed' ? T(m, '未确认', 'Unattributed') : q)} ${fmt(v)}`)] });
+        hitDay();
       });
       continue;
     }
@@ -907,17 +944,22 @@ export function calendar(m: Model, st: Style, o: PieceOpts): Scene | null {
       : materialOrder(st, d * weeks + w, weeks * 7, weeks);
     const k = activityPhase(st, t, at);
     activityCue(s, st, k, { x, y, w: cell, h: cell }, false);
-    if (!['terminal', 'crt', 'neon'].includes(st.id)) activityEnter(s, st, k, { x, y, w: cell, h: cell },
-      () => {
-        const col = fillKey(s, st, m, top), strength = .3 + .7 * Math.sqrt(tot / max);
-        if (capsule) {
-          st.block!(s, x, y, cell, cell, top === 'unattributed' ? col : mix('#F0EBF8', col, strength));
-          s.add(rect(x + cell * .2, y + cell * .15, cell * .5, Math.max(.9, cell * .055), { rx: 1, fill: '#FFFFFF', opacity: strength }));
-          dateLabel();
-        } else s.add(rect(x, y, cell, cell, { fill: col, opacity: strength, rx: Math.min(st.radius, 4) }));
-      }, false);
-    else if (t >= 1 || k >= 0.4) s.add(rect(x, y, cell, cell, { fill: fillKey(s, st, m, top), opacity: 0.3 + 0.7 * Math.sqrt(tot / max), rx: Math.min(st.radius, 4) }));
-    s.hit(x, y, cell, cell, { k: top, t: day, d: [T(m, `${fmt(tot)} 行`, `${fmt(tot)} lines`), ...Object.entries(by!).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([q, v]) => `${agentOf(m, q)?.name ?? (q === 'human' ? nameOf('people', m.lang) : q === 'unattributed' ? T(m, '未确认', 'Unattributed') : q)} ${fmt(v)}`)] });
+    const drawDay = () => {
+      const col = fillKey(s, st, m, top), strength = .3 + .7 * Math.sqrt(tot / max);
+      if (capsule) {
+        st.block!(s, x, y, cell, cell, top === 'unattributed' ? col : mix('#F0EBF8', col, strength));
+        s.add(rect(x + cell * .2, y + cell * .15, cell * .5, Math.max(.9, cell * .055), { rx: 1, fill: '#FFFFFF', opacity: strength }));
+        dateLabel();
+      } else {
+        chartTile(s, st, x, y, cell, cell, col, Math.min(st.radius, 4), strength);
+      }
+    };
+    if (st.tile) activityEnter(s, st, k, { x, y, w: cell, h: cell }, () => { drawDay(); hitDay(); }, false);
+    else {
+      if (!['terminal', 'crt', 'neon'].includes(st.id)) activityEnter(s, st, k, { x, y, w: cell, h: cell }, drawDay, false);
+      else if (t >= 1 || k >= 0.4) drawDay();
+      hitDay();
+    }
   }
   if (grouped) weeksDrawn.forEach((draws, w) => {
     const at = weekday ? w / 6

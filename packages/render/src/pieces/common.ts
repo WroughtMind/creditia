@@ -24,7 +24,7 @@ const personColor = (st: Style, a: Agent) => {
   if (a.kind === 'people') return mix(base, st.c.paper, 0.45);
   return a.shade === 0 ? base : mix(base, a.shade % 2 ? st.c.ink : st.c.paper, Math.min(0.6, 0.2 * Math.ceil(a.shade / 2)));
 };
-export const colorOf = (st: Style, a: Agent) => (a.kind === 'person' || a.kind === 'people' ? personColor(st, a) : st.color(a.key, a.rank));
+export const colorOf = (st: Style, a: Agent) => (a.key === 'noai' ? st.c.faint : a.kind === 'person' || a.kind === 'people' ? personColor(st, a) : st.color(a.key, a.rank));
 export const fillOf = (s: Scene, st: Style, a: Agent) => (a.key === 'unattributed' ? st.hatch(s) : colorOf(st, a));
 export const tip = tipOf;
 

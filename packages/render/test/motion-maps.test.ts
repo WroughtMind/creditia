@@ -64,7 +64,7 @@ test('代码地图拼贴按完整文件片段入位，套版按完整归属色�
   for (const [color, strokes] of partial) assert.deepEqual(strokes, complete.get(color), `${color}: complete color plate`);
 });
 
-test('全部风格的代码地图的汇总份额条始终完整，不沿数值轴裁开归属', () => {
+test('全部风格代码地图的汇总份额条始终完整，不沿数值轴裁开归属', () => {
   const styles = [...THEMES.map(bridgeStyle), ...STYLES.filter(st => !['minimal', 'noir', 'glass', 'cinema', 'terminal'].includes(st.id))];
   const summaryBars = (svg: string) => {
     const stack: { tag: string; xml: string }[] = [], bars: { xml: string; x: number; y: number; w: number; parents: string[] }[] = [];

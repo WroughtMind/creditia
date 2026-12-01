@@ -12,6 +12,7 @@ export const SCROLL_READING: Record<string, ScrollReading> = {
   ink: 'sections', ukiyoe: 'sections', woodblock: 'sections', baroque: 'sections', grimoire: 'sections',
   manuscript: 'sections', pastel: 'sections', cutout: 'sections', meadow: 'sections', manga: 'sections', capsule: 'sections',
   terminal: 'lines', crt: 'lines', arcade: 'lines', cyber: 'lines',
+  holo: 'continuous', keycap: 'lines',
 };
 export function scrollMotion(style: string, viewW: number, viewH: number, height: number, sections: { y: number; h: number }[], lines: number[]): ScrollMotion {
   const travel = Math.max(0, height - viewH), mode = SCROLL_READING[style];

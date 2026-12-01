@@ -42,7 +42,7 @@ const manifest = { schema_version: 1, kind: 'native-ui', complete: report.comple
     checks: requiredChecks.map(id => ({ ...checks.get(id), id, passed: checks.get(id)?.passed === true })),
     feature_checks, artifacts, actions: report.actions, error: report.error ?? null }],
   scope: { tested_artwork: 'minimal-light/share', actual_installed_binary: true, operating_system_input: true,
-    limitation: 'One real streaming path at native DPI2. Cadence uses decoded frame-selection timestamps before GPU presentation; OS screenshots independently verify sampled painted output. This does not establish all 27 styles, other operating systems, physical-GPU metrics or a visual sharpness review.' } };
+    limitation: 'One real streaming path at native DPI2. Cadence uses decoded frame-selection timestamps before GPU presentation; OS screenshots independently verify sampled painted output. This does not establish all desktop styles, other operating systems, physical-GPU metrics or a visual sharpness review.' } };
 fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 console.log(JSON.stringify({ output, passed }));
 if (!passed) process.exitCode = 1;

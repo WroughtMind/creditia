@@ -1,3 +1,4 @@
+import { baselineSvgIds, withoutImageBytes } from './svg-assertions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,8 @@ import { bridgeStyle } from '../src/classic/bridge.ts';
 const model = buildModel(JSON.parse(readFileSync(new URL('../fixtures/catnap.json', import.meta.url), 'utf8')));
 const shapes = (svg: string) => [...svg.replace(/<defs>[\s\S]*?<\/defs>/g, '').matchAll(/<path\b[^>]*\bd="([^"]+)"/g)].map((m) => m[1]);
 const normalized = (svg: string) => svg.replace(/\bc[0-9a-z]+-/g, 'scene-');
+const materialTiles = (svg: string) => new Map([...normalized(svg).matchAll(/<use href="#scene-(?:pbt|facet)-[^"]+" x="([^"]+)" y="([^"]+)" fill="[^"]+"[^>]*\/>/g)]
+  .map(m => [`${m[1]}/${m[2]}`, m[0]]));
 
 // 16 种风格静态终帧；终端只移除纸面外的代码雨，数据几何或文字不能随动画改变。
 const chartHashes: Record<string, string> = {
@@ -37,10 +40,10 @@ test('全部统计图版式在全部风格中有实际展开，终帧保持原�
       assert.ok(frames.every(Boolean), `${st.id}/${key}`);
       assert.equal(new Set(frames.map((f) => `${f.w}/${f.h}`)).size, 1, `${st.id}/${key}: stable canvas`);
       assert.ok(new Set(frames.map((f) => normalized(f.svg))).size >= 3, `${st.id}/${key}: actual motion`);
-      for (const frame of frames) assert.doesNotMatch(frame.svg, /NaN|Infinity/, `${st.id}/${key}`);
+      for (const frame of frames) assert.doesNotMatch(withoutImageBytes(frame.svg), /NaN|Infinity/, `${st.id}/${key}`);
       const final = normalized(frames.at(-1)!.svg);
       assert.equal(normalized(art(id, model, st, { variant })!.svg), final, `${st.id}/${key}: static export`);
-      if (st.id !== 'capsule') finals.push(final); // Original sixteen-style fingerprint.
+      if (baselineSvgIds.has(st.id)) finals.push(final);
     }
     assert.equal(createHash('sha256').update(finals.join('\n')).digest('hex'), hash, key);
   }
@@ -103,10 +106,11 @@ test('作息圆点显示时已经是最终大小和强度，不把进度误作�
   const circles = (svg: string) => new Map([...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"[^>]*opacity="([^"]+)"[^>]*\/>/g)]
     .filter((m) => Number(m[3]) >= 1.5).map((m) => [`${m[1]}/${m[2]}`, m[0]]));
   for (const st of STYLES) {
-    const full = circles(art('clock', model, st)!.svg);
+    const marks = st.tile ? materialTiles : circles;
+    const full = marks(art('clock', model, st)!.svg);
     let partial = false;
     for (const t of [.15, .35, .5, .8]) {
-      const current = circles(art('clock', model, st, { t })!.svg);
+      const current = marks(art('clock', model, st, { t })!.svg);
       partial ||= current.size > 0 && current.size < full.size;
       for (const [position, circle] of current) assert.equal(circle, full.get(position), `${st.id}/${t}/${position}`);
     }
@@ -129,7 +133,7 @@ test('留存分阶段显现，所有中间帧的条长始终是真实留存量',
   }
 });
 
-test('全部风格的留存和证据条显现时保留完整数值宽度，不被横向材质窗裁短', () => {
+test('全部风格留存和证据条显现时保留完整数值宽度，不被横向材质窗裁短', () => {
   const styles = [...THEMES.map(bridgeStyle), ...STYLES.filter(st => !['minimal', 'noir', 'glass', 'cinema', 'terminal'].includes(st.id))];
   for (const st of styles) for (const id of ['survival', 'evidence']) {
     const bars = (t: number) => {
@@ -151,7 +155,7 @@ test('全部风格的留存和证据条显现时保留完整数值宽度，不�
   }
 });
 
-test('全部风格的版本列出现时具有真实全高和完整上下份额，不从统一窗口长高', () => {
+test('全部风格版本列出现时具有真实全高和完整上下份额，不从统一窗口长高', () => {
   const styles = [...THEMES.map(bridgeStyle), ...STYLES.filter(st => !['minimal', 'noir', 'glass', 'cinema', 'terminal'].includes(st.id))];
   const add = Scene.prototype.add;
   for (const st of styles) {
@@ -351,10 +355,11 @@ test('日历中已出现的日期沿用最终活动强度，不把淡入程度�
     const end = art('calendar', model, style)!;
     const dates = end.hits.filter(hit => /^\d{4}-\d{2}-\d{2}$/.test(hit.t));
     const top = Math.min(...dates.map(hit => hit.y)), bottom = Math.max(...dates.map(hit => hit.y + hit.h));
-    const full = cells(end.svg, top, bottom);
+    const marks = style.tile ? materialTiles : (svg: string) => cells(svg, top, bottom);
+    const full = marks(end.svg);
     let partial = false;
     for (const t of [.15, .35, .5, .8]) {
-      const current = cells(art('calendar', model, style, { t })!.svg, top, bottom);
+      const current = marks(art('calendar', model, style, { t })!.svg);
       partial ||= current.size > 0 && current.size < full.size;
       for (const [position, opacity] of current) assert.equal(opacity, full.get(position), `${style.id}/${t}/${position}`);
     }
@@ -412,7 +417,7 @@ test('浮世绘模块图按真实归属色版套印，已落版份额跨模块�
   }
 });
 
-test('全部风格的模块份额不会沿数值轴裁短或只留下中间归属', () => {
+test('全部风格模块份额不会沿数值轴裁短或只留下中间归属', () => {
   const styles = [...THEMES.map(bridgeStyle), ...STYLES.filter(s => !['minimal', 'noir', 'glass', 'cinema', 'terminal'].includes(s.id))];
   const shares = (style: typeof styles[number], t: number) => art('areas', model, style, { t })!.hits.filter(h => h.d?.[0]?.includes('里'));
   const moduleOf = (h: ReturnType<typeof shares>[number]) => h.d![0].split('里')[0];

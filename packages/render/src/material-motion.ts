@@ -11,7 +11,8 @@ export const MATERIAL_MOTIONS: Record<string, string> = {
   editorial: '排版基线', broadsheet: '分栏压印', playbill: '对开幕布', gala: '聚光揭幕', mono: '轮廓显影',
   poster: '整版压印', terminal: '字符输出', crt: '扫描余辉', neon: '灯管通电', arcade: '像素拼装',
   ink: '落墨晕开', ukiyoe: '分色套版', woodblock: '印版压墨', baroque: '中轴展饰', grimoire: '印记描绘',
-  manuscript: '逐行书写', pastel: '成对展开', cutout: '纸片拼贴', meadow: '顺势生长', manga: '分镜入格', cyber: '分区扫描', capsule: '弹跳落贴',
+  manuscript: '逐行书写', pastel: '成对展开', cutout: '纸片拼贴', meadow: '顺势生长', manga: '分镜入格', cyber: '分区扫描',
+  capsule: '弹跳落贴', holo: '箔面折光', keycap: '键程回弹',
 };
 const identity = (st: Pick<Style, 'id'>) => st.id === 'minimal' ? 'minimal-light' : st.id === 'noir' ? 'minimal-dark' : st.id;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -155,6 +156,15 @@ export function activityEnter(s: Scene, st: Style, value: number, b: Bounds, dra
   if (k <= 0) return;
   if (k >= 1) { draw(); return; }
   const id = identity(st), rest = 1 - k;
+  if (id === 'holo' || id === 'keycap') {
+    // The tile is already its real intensity. Move the complete face to its seat.
+    const x = id === 'holo' ? -Math.min(2.5, b.w * .1) * rest : 0;
+    const y = id === 'keycap' ? -Math.min(3, b.h * .13) * rest * Math.cos(Math.PI * k) : 0;
+    const first = s.hits.length;
+    drawGroup(s, { transform: `translate(${r(x)} ${r(y)})` }, draw);
+    for (const hit of s.hits.slice(first)) { hit.x += r(x); hit.y += r(y); }
+    return;
+  }
   if (['pastel', 'cutout', 'meadow', 'manga', 'cyber'].includes(id)) {
     if (groupSide !== undefined) {
       // 调用方交给这里真实半日、星期或周列，而不是把单个小圆点无限放大位移。
@@ -297,6 +307,8 @@ export function materialOrder(st: Pick<Style, 'id'>, index: number, total: numbe
     case 'pastel': case 'baroque': case 'playbill': return clamp(row / Math.max(1, rows - 1) * 0.65 + center * 0.35);
     case 'meadow': return clamp((rows - row - 1 + col * 0.6) / Math.max(1, rows - 1 + (cols - 1) * 0.6));
     case 'cyber': return clamp((row + col) / Math.max(1, rows + cols - 2));
+    case 'holo': return clamp((row * .5 + col) / Math.max(1, (rows - 1) * .5 + cols - 1));
+    case 'keycap': return clamp((row * cols + (row % 2 ? cols - 1 - col : col)) / Math.max(1, rows * cols - 1));
     case 'broadsheet': case 'editorial': case 'film': return column;
     case 'neon': case 'grimoire': return clamp(fromCenter(index, total));
     case 'poster': return clamp(Math.floor(linear * 4) / 4);
@@ -361,6 +373,21 @@ export function materialEnter(s: Scene, st: Style, value: number, b: Bounds, dra
   const lean = Math.min(2.4, Math.atan2(Math.min(6, b.h * 0.1), Math.max(1, b.w / 2)) * 180 / Math.PI);
   switch (id) {
     case 'minimal-light': y = 4 * rest; break;
+    case 'holo': {
+      // A travelling diffraction band lights the existing ink in place.
+      const at = 1.5 * k - .25, base = .6 + .4 * k;
+      const foil = s.url(unique(s, 'foil-reflection'), id => el('linearGradient', { id, x1: 0, y1: 1, x2: 1, y2: 0 },
+        ...[[0, base], [clamp(at - .19), base], [clamp(at), 1], [clamp(at + .12), base], [1, base]].map(([offset, opacity]) =>
+          el('stop', { offset, stopColor: '#fff', stopOpacity: opacity }))));
+      attrs.mask = s.url(unique(s, 'foil-light'), id => el('mask', { id, maskContentUnits: 'objectBoundingBox' }, rect(0, 0, 1, 1, { fill: foil })));
+      attrs.opacity = phase(k, 0, .18);
+      break;
+    }
+    case 'keycap':
+      // The stem bottoms out, then releases. Data uses the contact pressure only.
+      y = k < .32 ? -dy * (1 - k / .32) : dy * .36 * Math.sin((k - .32) / .68 * Math.PI) * rest;
+      attrs.opacity = data ? .54 + .46 * phase(k, 0, .6) : phase(k, 0, .24);
+      break;
     case 'minimal-dark':
       attrs.opacity = phase(k, 0.08, 0.72);
       if (role === 'mark') attrs.filter = optical(s, st, k, 'outline', b, role);
@@ -513,7 +540,7 @@ export function materialReveal(s: Scene, st: Style, value: number, b: Bounds, di
   if (k >= 1) { draw(); return; }
   if (k <= 0) { const first = s.hits.length; drawGroup(s, { visibility: 'hidden' }, draw); s.hits.splice(first); return; }
   const id = identity(st);
-  if (['mono', 'neon', 'poster', 'manuscript', 'cutout', 'cyber', 'capsule', 'woodblock', 'grimoire'].includes(id)) {
+  if (['mono', 'neon', 'poster', 'manuscript', 'cutout', 'cyber', 'woodblock', 'grimoire', 'capsule', 'holo', 'keycap'].includes(id)) {
     materialEnter(s, st, k, b, draw, 'data'); return;
   }
   const vertical = direction === 'down' || direction === 'up';

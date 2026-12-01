@@ -29,6 +29,8 @@ export interface Style {
   radius: number;
   /** 各作品的默认版式 */
   prefer: Record<string, string>;
+  /** Human credits have their own byline. Tool shares retain the archive's all-lines denominator. */
+  separateAuthors?: boolean;
   /** 底图（天空、远山、海浪）占用的上下边距：作品内容避开这一块 */
   reserve: { top: number; bottom: number };
   /** 小圆点：24×24 里画出风格的样子（App 左下角） */
@@ -40,6 +42,10 @@ export interface Style {
   strip?(s: Scene, b: Box, m: Model, aside: Box): void;
   /** 可选：板块这类大色块的画法（不写就是实色圆角矩形）。原版霓虹用它把色块画成灯管 */
   block?(s: Scene, x: number, y: number, w: number, h: number, color: string): void;
+  /** Material of a single matrix cell or file segment, including small and empty cells. */
+  tile?(s: Scene, x: number, y: number, w: number, h: number, color: string, opacity?: number): void;
+  /** Die-cut badge stock. The badge keeps its own real logo, lettering and percentage. */
+  emblem?(s: Scene, size: number): void;
   /** 可选：字符格的格距。和 cells 一起写：河流这类平滑图形按全图同一套格子画，一格一个方块字（原版终端） */
   grid?: number;
   /** 可选：把这块区域画成落在字符格上的方块字（■）；opacity 用来画浅一层的底 */

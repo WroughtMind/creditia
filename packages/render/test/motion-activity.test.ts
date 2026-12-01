@@ -1,3 +1,4 @@
+import { baselineSvgIds } from './svg-assertions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,8 @@ test('26 个产品风格的作息与日历终帧保持 ca5869a 静态作品', ()
     calendar: 'f0e49fe0d8718463f3dbd7d5ca7cb9d114aa5e2a72c9dd5703cca8c16aea2125',
   };
   for (const [id, expected] of Object.entries(hashes)) {
-    const svg = styles.filter(st => st.id !== 'capsule').map(st => normalize(art(id, model, st, { t: 1 })!.svg)).join('\n');
+    const svg = styles.filter(st => baselineSvgIds.has(st.id) || THEMES.some(theme => theme.id === st.id))
+      .map(st => normalize(art(id, model, st, { t: 1 })!.svg)).join('\n');
     assert.equal(createHash('sha256').update(svg).digest('hex'), expected, id);
   }
 });

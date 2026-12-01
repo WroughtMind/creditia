@@ -74,7 +74,7 @@ cargo test --manifest-path apps/gpui/Cargo.toml --features visual-test --test re
 node packaging/gpui/seal-evidence.mjs evidence/native
 ```
 
-The default fixture scope covers 27 desktop styles in Chinese and English,
+The default fixture scope covers 29 desktop styles in Chinese and English,
 captured with light and dark application themes. Empty, loading, failure,
 analysis-progress and export-progress states are also captured in both languages
 and themes. The input case opens an artwork and changes its actual layout.
@@ -113,7 +113,7 @@ visibility suspension, decoded frame density, bounded texture chunks and whole
 process samples. The manifest and OS screenshots retain the observed state;
 this Linux gate does not imply equivalent GPU execution on other platforms.
 
-A separate Linux catalog job selects all 1,633 desktop artwork/layout rows through
+A separate Linux catalog job selects all 1,725 desktop artwork/layout rows through
 those production controls, waits for native image decoding, checks dimensions,
 visible bounds and hit-region counts, and captures every focused artwork. Its
 contact sheets contain actual native pixels. Every full-resolution window PNG is
@@ -144,7 +144,7 @@ cargo run --manifest-path apps/gpui/Cargo.toml --release --example playback_conf
 Use the renderer overrides above when these release executables run outside a
 package. The profile reports SVG generation and prepared native pixels at DPI 2,
 not monitor FPS. The comparison records exact pixel identity and PSNR separately:
-it checks representative native font shaping for all 27 styles in both languages,
+it checks representative native font shaping for all 29 styles in both languages,
 missing-glyph fallback, and selected production frames with raster lanes and
 layer/noise caches. These diagnostics report measured raster differences for
 visual review, including edge/filter sampling across resvg releases and
@@ -180,7 +180,7 @@ waits for its bundled renderer to paint decoded artwork, retains an OS window
 capture and verifies normal quit. The Windows
 installer's uninstall path is also checked for preserving the user library.
 
-The `gpui-artworks` workflow compares all 1,909 catalog combinations and all
+The `gpui-artworks` workflow compares all 2,003 catalog combinations and all
 declared preference cases against the pinned original renderer. It also analyzes
 the original public Git repository and compares representative artworks from that
 real archive. Neither input is relabeled as private agent-log evidence.
