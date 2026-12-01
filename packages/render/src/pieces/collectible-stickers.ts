@@ -8,13 +8,13 @@ import { collectibleFacts, type CollectorFacts } from './collectible-facts.ts';
 import { barcode, bold, box, display, dots, gradient, imageOf, ink, label, lemon, mono, pink, star } from './collectible-design.ts';
 
 const editions = [
-  { id: 'co-pilot', zh: '主力搭档', en: 'Main co-pilot', cx: 260, cy: 235, w: 370, h: 210, rot: -2.5 },
-  { id: 'persona', zh: '主理人人格', en: 'Builder persona', cx: 695, cy: 235, w: 380, h: 215, rot: 2.5 },
-  { id: 'peak-hour', zh: '高能时刻', en: 'Peak hour', cx: 195, cy: 525, w: 244, h: 244, rot: 3 },
-  { id: 'furnace', zh: '火力全开', en: 'Full throttle', cx: 485, cy: 525, w: 250, h: 235, rot: -2 },
-  { id: 'survival', zh: '留存印章', en: 'Survival stamp', cx: 770, cy: 525, w: 240, h: 230, rot: 3.5 },
-  { id: 'ensemble', zh: '联合出品', en: 'Shipped with', cx: 315, cy: 835, w: 450, h: 175, rot: -1.5 },
-  { id: 'seal', zh: '认证封签', en: 'Verification seal', cx: 735, cy: 835, w: 290, h: 185, rot: 2 },
+  { id: 'co-pilot', zh: '主力工具', en: 'Main tool', cx: 260, cy: 235, w: 370, h: 210, rot: -2.5 },
+  { id: 'persona', zh: '写法画像', en: 'Builder persona', cx: 695, cy: 235, w: 380, h: 215, rot: 2.5 },
+  { id: 'peak-hour', zh: '高峰时段', en: 'Peak hour', cx: 195, cy: 525, w: 244, h: 244, rot: 3 },
+  { id: 'furnace', zh: 'Token 用量', en: 'Token volume', cx: 485, cy: 525, w: 250, h: 235, rot: -2 },
+  { id: 'survival', zh: '活跃与留存', en: 'Days & retention', cx: 770, cy: 525, w: 240, h: 230, rot: 3.5 },
+  { id: 'ensemble', zh: '参与工具', en: 'Built with', cx: 315, cy: 835, w: 450, h: 175, rot: -1.5 },
+  { id: 'seal', zh: '提交核验章', en: 'Commits seal', cx: 735, cy: 835, w: 290, h: 185, rot: 2 },
 ] as const;
 type Edition = typeof editions[number];
 
@@ -57,19 +57,16 @@ function drawSticker(s: Scene, d: Edition, m: Model, f: CollectorFacts) {
       label(s, name, f.top ? 9 : 0, -55, 24, 202, ink, bold, 'middle');
       center(value, 40, 78, 295, '#77123E', display(value));
       center(value, 35, 78, 295, pink, display(value));
-      center(T(m, '主力搭档', 'MAIN CO-PILOT'), 76, 18, 246, ink, mono, .12);
+      center(T(m, '主力工具', 'MAIN TOOL'), 76, 18, 246, ink, mono, .1);
       break;
     }
     case 'persona': {
       s.add(imageOf(f.persona.toy, -175, -58, 110));
-      label(s, 'BUILDER PERSONA', -50, -56, 12, 213, '#645777', mono, 'start', .09);
-      const title = f.persona.title, font = display(title), size = m.lang === 'zh' ? 29 : 28;
-      const zhPair = m.lang === 'zh' ? /^(.{3,7}?(?:同堂|AI\s*|初版|到底|一页|双模|Token\s*|一尊))(.{3,7})$/.exec(title) : null;
-      const rows = zhPair
-        ? [zhPair[1].trim(), zhPair[2].trim()]
-        : m.lang === 'zh' && !title.includes(' ') && title.length >= 8 && title.length <= 14
-          ? [title.slice(0, Math.ceil(title.length / 2)), title.slice(Math.ceil(title.length / 2))]
-          : wrap(title, font, size, 210);
+      label(s, T(m, '写法画像', 'PERSONA'), -50, -56, 13, 213, '#645777', mono, 'start', .09);
+      const title = f.persona.title, font = display(title), size = m.lang === 'zh' ? 28 : 28;
+      const rows = m.lang === 'zh' && !title.includes(' ') && title.length >= 8
+        ? [title.slice(0, Math.ceil(title.length / 2)), title.slice(Math.ceil(title.length / 2))]
+        : wrap(title, font, size, 212);
       drawGroup(s, { transform: 'rotate(-2 51 5)' }, () => rows.forEach((row, i) => {
         const y = 12 + (i - (rows.length - 1) / 2) * 38, width = Math.min(210, measure(row, font, size));
         s.add(rect(-55, y - size + 1, width + 12, size + 7, { fill: lemon }));
@@ -83,37 +80,37 @@ function drawSticker(s: Scene, d: Edition, m: Model, f: CollectorFacts) {
         { stroke: i % 5 ? '#706984' : '#D9D0E9', strokeWidth: i % 5 ? 1 : 3, transform: 'rotate(' + i * 6 + ')' }));
       s.add(star(-11, -76, 22, lemon));
       center(f.hour, 15, 53, 193, lemon, display(f.hour));
-      center(T(m, '高能时刻', 'PEAK HOUR'), 54, 16, 162, '#F4F1FF', mono, .10);
+      center(T(m, '提交高峰', 'PEAK HOUR'), 54, 16, 162, '#F4F1FF', mono, .10);
       break;
     case 'furnace': {
       s.add(imageOf('token_furnace', -57.5, -101, 115));
       const amount = compact(f.tokens || m.linesAdded);
       center(amount, 58, 38, 201, '#3C1B58', display(amount));
-      center((f.tokens ? 'TOKENS' : 'LINES') + ' / ' + T(m, '火力全开', 'FULL THROTTLE'), 87, 12, 195, '#4D365E');
+      center(f.tokens ? T(m, '累计 Token', 'TOTAL TOKENS') : T(m, '新增代码行', 'LINES ADDED'), 87, 13, 195, '#4D365E');
       break;
     }
     case 'survival':
       center(T(m, '活跃天数', 'ACTIVE DAYS'), -71, 15, 181, ink, mono, .10);
       center(fmt(f.days), -6, 63, 185, ink, display(fmt(f.days)));
-      center('DAYS', 21, 18, 159, ink, mono, .16);
+      center(T(m, '天', 'DAYS'), 22, 18, 159, ink, mono, .14);
       s.add(line(-94, 44, 94, 44, { stroke: ink, strokeDasharray: '4 5' }));
-      center(f.retained + T(m, ' 留存', ' KEPT'), 82, 23, 178, ink, bold);
+      center(T(m, '留存 ' + f.retained, f.retained + ' KEPT'), 82, 23, 178, ink, bold);
       break;
     case 'ensemble': {
-      center('SHIPPED WITH', -43, 18, 336, '#F6EBFF', mono, .15);
+      center(T(m, '参与工具', 'BUILT WITH'), -43, 18, 336, '#F6EBFF', mono, .12);
       const step = Math.min(58, 335 / Math.max(1, f.tools.length));
       f.tools.forEach((a, i) => {
         const x = (i - (f.tools.length - 1) / 2) * step;
         s.add(circle(x, 0, step * .37, { fill: '#F6F4FF' }), logo(a.tool, x, 0, step * .52, ink));
       });
-      center('+ HUMAN LEAD', 60, 15, 334, '#BDF5F4', mono, .13);
+      center(T(m, '+ 人类作者主导', '+ HUMAN LED'), 60, 15, 334, '#BDF5F4', mono, .1);
       break;
     }
     case 'seal':
       s.add(el('ellipse', { cx: 0, cy: 0, rx: 128, ry: 75, fill: 'none', stroke: '#56576E', strokeWidth: 1.2 }),
         star(-23, -65, 46));
       center(fmt(m.commits), 12, 30, 192, '#282740', display(fmt(m.commits)));
-      center('COMMITS VERIFIED', 36, 12, 186, '#282740', mono, .07);
+      center(T(m, '次提交已核对', 'COMMITS ON RECORD'), 36, 12, 186, '#282740', mono, .06);
       center(m.project, 58, 14, 166, '#32324A', bold);
   }
 }
@@ -127,7 +124,7 @@ export function stickers(m: Model, st: Style, o: PieceOpts = {}) {
     box(24, 20, 912, 1060, 32, dots(s, dark ? '#2F3348' : '#D2D4E1')),
     box(420, 44, 120, 24, 12, s.bg, dark ? '#56536B' : '#CACDDA'),
     star(66, 46, 24));
-  label(s, 'KISS-CUT VINYL SHEET · 7 PCS', 100, 63, 14, 300, type, mono, 'start', .05);
+  label(s, T(m, '模切贴纸 · 7 枚', 'KISS-CUT STICKERS · 7 PCS'), 100, 63, 14, 300, type, mono, 'start', .05);
   label(s, 'CREDITIA', 889, 64, 19, 202, type, display('CREDITIA'), 'end');
   const profile = motionProfile(st.id);
   editions.forEach((d, i) => {
@@ -143,7 +140,7 @@ export function stickers(m: Model, st: Style, o: PieceOpts = {}) {
     s.hit(d.cx - w / 2, y - h / 2, w, h, { k: d.id, t: d[m.lang], d: [stickerFact(d.id, m, f)] });
   });
   s.add(line(64, 992, 896, 992, { stroke: dark ? '#676D83' : '#83869A', strokeDasharray: '5 6' }));
-  label(s, m.project + ' · PEEL & STICK EDITION', 66, 1042, 17, 642, type, mono, 'start', .04);
+  label(s, T(m, m.project + ' · 可单独揭下导出透明 PNG', m.project + ' · PEELABLE TRANSPARENT PNGS'), 66, 1042, 17, 642, type, mono, 'start', .04);
   barcode(s, 748, 1023, 22, String(m.commits).slice(-5), type);
   return s;
 }

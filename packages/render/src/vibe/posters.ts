@@ -5,7 +5,7 @@ import { headline, highlights, number, pick, span, type ToyArt, type Toy } from 
 
 export const posterIds = ['persona', 'highlights', 'quote'] as const;
 export type PosterId = typeof posterIds[number];
-export const posterName = (id: PosterId, lang: Lang) => ({ persona: pick(lang)('Builder 人格卡', 'Builder persona'), highlights: pick(lang)('高光贴纸卡', 'Highlight stickers'), quote: pick(lang)('代表作金句卡', 'Signature work') })[id];
+export const posterName = (id: PosterId, lang: Lang) => ({ persona: pick(lang)('写法画像卡', 'Builder persona'), highlights: pick(lang)('高光贴纸卡', 'Highlight stickers'), quote: pick(lang)('代表提交卡', 'Biggest change') })[id];
 const type = { family: 'Inter, PingFang SC, Noto Sans SC, sans-serif', weight: 700 };
 const black = { family: 'Archivo Black, Arial Black, PingFang SC, Noto Sans SC, sans-serif', weight: 400 };
 export const enamelColors: Record<string, [string, string, string]> = {
@@ -47,12 +47,12 @@ export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
   const defs = `<defs>${Object.entries(enamelColors).map(([k,v]) => gradient('ink-'+k, v)).join('')}<pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#d4d4e1"/></pattern><radialGradient id="fade"><stop offset="0" stop-color="white"/><stop offset=".56" stop-color="white"/><stop offset="1"/></radialGradient><mask id="dot-mask"><rect width="540" height="720" fill="url(#fade)"/></mask></defs>`;
   let body = '';
   if (id === 'persona') {
-    body = text(t('你的', 'Your'), 270, 153, 32, 800)
+    body = text(t('这个项目的', 'Your'), 270, 153, 30, 800)
       + `<g transform="rotate(-2 270 217)">${lettering('Builder', 'ink-pink', 'pink', 270, 245, 89)}</g>`
-      + text(t('人格是', 'persona is'), 270, 303, 38, 800)
-      + highlighted(h.title, 374, 39, 400) + toy(art, h.toy, 196, 453, 148, 149, -7);
+      + text(t('写法画像', 'persona'), 270, 303, 36, 800)
+      + highlighted(h.title, 374, 39, 436) + toy(art, h.toy, 196, 453, 148, 149, -7);
   } else if (id === 'highlights') {
-    body = text(t('把这一程', 'The replay,'), 270, 129, 28, 800) + highlighted(t('贴在这里。', 'in stickers.'), 179, 41, 405);
+    body = text(t('关键数字', 'Project numbers,'), 270, 129, 28, 800) + highlighted(t('一页贴齐', 'all on one sheet'), 179, 41, 405);
     const metrics = highlights(r, lang);
     for (let i = 0; i < 9; i++) {
       const x = 125 + (i % 3) * 145, y = 271 + Math.floor(i / 3) * 128;
@@ -65,17 +65,17 @@ export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
       body += `<g transform="rotate(${[-7,3,-4,4,0,-3,-5,6,-4][i]} ${x} ${y})"><circle cx="${x+1}" cy="${y+3}" r="64" fill="#e4e2e9"/><circle cx="${x}" cy="${y}" r="64" fill="#fff" stroke="#f0eef2"/>${text(b.label,x,y-27,13)}${centerArt}${text(b.unit,x,y+37,12,600)}</g>`;
     }
   } else {
-    const quote = r.work?.title || t('故事从第一次提交开始', 'Every story starts with a commit');
-    body = toy(art,'pencils', 210,103,120,126,8) + text(t('代表作', 'Signature work'),270,269,22);
+    const quote = r.work?.title || t('从第一次提交开始记录', 'Recorded from the first commit');
+    body = toy(art,'pencils', 210,103,120,126,8) + text(t('单次最大改动', 'Biggest single change'),270,269,22);
     const lines = wrap(quote,type,34,411).slice(0,4);
     if (wrap(quote,type,34,411).length > lines.length) lines[3] = clip(lines[3]+'…',type,34,400);
     body += lines.map((s,i)=>text(clip(s,type,34,420),270,327+i*43,34,800)).join('');
     const added = r.work ? r.work.lines : r.lines;
     if (added !== null) {
       const s = number(added);
-      body += `<g transform="rotate(-2 270 538)">${lettering(s, 'ink-blue','blue',270,554,sized(s,77,415))}</g>` + highlighted(t('行，落在了纸上。', 'lines on the page.'),603,25,410);
+      body += `<g transform="rotate(-2 270 538)">${lettering(s, 'ink-blue','blue',270,554,sized(s,77,415))}</g>` + highlighted(t(r.work ? '行代码一次合入' : '行新增代码', r.work ? 'lines in one change' : 'lines added'),603,25,410);
     }
   }
-  const byline = r.directors.length ? t('主导  ', 'Directed by  ') + r.directors.join(', ') : span(r);
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="${esc(p+' / '+title)}" width="540" height="720" viewBox="0 0 540 720">${defs}<rect width="540" height="720" fill="#fff"/><rect width="540" height="720" fill="url(#dots)" mask="url(#dot-mask)" opacity=".7"/><g transform="translate(30 31) scale(1.05)">${markPaths()}</g>${text('Creditia',64,52,19,800,'#141418','start')}${text('VIBE REPLAY',506,49,11,700,'#53525e','end')}${body}${text(clip(p,type,17,310),34,656,17,800,'#18171b','start')}${text(clip(byline,type,13,370),34,681,13,500,'#575561','start')}${text(String(posterIds.indexOf(id)+1).padStart(2,'0')+' / 03',506,680,12,700,'#54515d','end')}</svg>`;
+  const byline = r.directors.length ? t('人类作者  ', 'Directed by  ') + r.directors.join(', ') : span(r);
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="${esc(p+' / '+title)}" width="540" height="720" viewBox="0 0 540 720">${defs}<rect width="540" height="720" fill="#fff"/><rect width="540" height="720" fill="url(#dots)" mask="url(#dot-mask)" opacity=".7"/><g transform="translate(30 31) scale(1.05)">${markPaths()}</g>${text('Creditia',64,52,19,800,'#141418','start')}${text(t('项目回顾', 'PROJECT REPLAY'),506,49,12,700,'#53525e','end')}${body}${text(clip(p,type,17,310),34,656,17,800,'#18171b','start')}${text(clip(byline,type,13,370),34,681,13,500,'#575561','start')}${text(String(posterIds.indexOf(id)+1).padStart(2,'0')+' / 03',506,680,12,700,'#54515d','end')}</svg>`;
 }

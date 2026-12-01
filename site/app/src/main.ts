@@ -1410,8 +1410,8 @@ const stepStyle = (d: number) => { const i = KITS.indexOf(state.style); return u
 /** 页面里写死的字、无障碍标签、<html lang> */
 function applyLang() {
   document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
-  $('.vibe-label').textContent = L('Vibe 放映', 'Vibe Replay');
-  $('#booster-pack').textContent = L('拆卡包', 'Booster Pack');
+  $('.vibe-label').textContent = L('项目回顾', 'Replay');
+  $('#booster-pack').textContent = L('纪念卡包', 'Card Pack');
   const gear = $('#gear');
   gear.title = `${L('设置', 'Settings')} (${MOD},)`; gear.setAttribute('aria-label', L('设置', 'Settings'));
   $('#project').setAttribute('aria-label', L('切换项目', 'Switch project'));

@@ -43,7 +43,7 @@ async function open() {
     item.svg = await portable.text();
   }
   const frame = document.createElement('iframe');
-  frame.title = document.title = pack.project + (lang === 'zh' ? ' · 拆卡工坊' : ' · Booster Studio');
+  frame.title = document.title = pack.project + (lang === 'zh' ? ' · 纪念卡包' : ' · Card Pack');
   frame.srcdoc = packDocument(pack, { html, css, script, zip: '/*' + zipLicense + '*/\n' + zipLibrary });
   document.body.replaceChildren(frame);
 }

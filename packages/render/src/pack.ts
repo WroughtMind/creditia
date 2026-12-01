@@ -21,7 +21,7 @@ export type CollectorPack = ReturnType<typeof collectorPack>;
 export interface PackTemplate { html: string; css: string; script: string; zip: string }
 export function packDocument(pack: CollectorPack, template: PackTemplate) {
   const parts: Record<string, string> = {
-    LANG: pack.lang, TITLE: esc(pack.project + (pack.lang === 'zh' ? ' · 拆卡工坊' : ' · Booster Studio')),
+    LANG: pack.lang, TITLE: esc(pack.project + (pack.lang === 'zh' ? ' · 纪念卡包' : ' · Card Pack')),
     MARK: markSvg(), CSS: template.css, ZIP: template.zip, SCRIPT: template.script,
     DATA: JSON.stringify(pack).replace(/</g, '\\u003c'),
   };

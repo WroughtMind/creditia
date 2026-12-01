@@ -29,7 +29,7 @@ function authorCredits(m: Model) {
   const authors = m.authors.map(a => ({ key: a.key, name: a.me && m.sign ? m.sign : a.name, lead: a.me, lines: a.lines, parts: a.parts, commits: true }));
   for (const p of m.people) {
     if (m.authors.some(a => a.key === p.key || a.name === p.name)) continue;
-    authors.push({ key: p.key, name: p.key === 'people' ? T(m, '未具名贡献者', 'Unnamed contributors') : p.name, lead: false, lines: p.lines, parts: [], commits: false });
+    authors.push({ key: p.key, name: p.key === 'people' ? T(m, '其他贡献者', 'Other contributors') : p.name, lead: false, lines: p.lines, parts: [], commits: false });
   }
   if (m.sign && !authors.some(a => a.lead || a.name === m.sign)) authors.unshift({ key: 'human', name: m.sign, lead: true, lines: 0, parts: [], commits: false });
   return authors;
@@ -77,7 +77,7 @@ export function capsuleShare(m: Model, t: number) {
   });
   const composition = agentComposition(m);
   if (composition.rows.length) {
-    st.label(s, T(m, 'AI 新增行分布', 'AI LINE MIX'), left, 446, { size: 15 });
+    st.label(s, T(m, '工具占比', 'AI SHARE'), left, 446, { size: 15 });
     shareStrip(s, composition, composition.rows, left + 162, 427, right - left - 162, 25, 42, t);
   }
   const stats = [[T(m, '次提交', 'Commits'), fmt(m.commits)], [T(m, '个 AI 工具', 'AI tools'), fmt(tools.length)], [T(m, '个模型', 'Models'), fmt(count)]];
@@ -214,7 +214,7 @@ export function capsulePeople(m: Model, t: number) {
       text(s, a.lead ? T(m, '项目作者', 'MAINTAINER') : T(m, '贡献者', 'CONTRIBUTOR'), left + 22, y0 + 33, 15, 320, st.f.mono, soft);
       text(s, a.name, left + 22, y0 + 81, 36, 375, st.f.display);
       if (a.lines) {
-        text(s, a.commits ? T(m, '其提交中的新增行', 'lines in their commits') : T(m, '档案归于作者的行', 'lines credited in archive'), right - 24, y0 + 34, 16, 298, st.f.body, soft, 'end');
+        text(s, a.commits ? T(m, '提交行数', 'lines in commits') : T(m, '记录行数', 'recorded lines'), right - 24, y0 + 34, 16, 298, st.f.body, soft, 'end');
         candyType(s, fmt(a.lines), right - 24, y0 + 81, 43, 'end', violet, 290);
       }
       a.parts.forEach((part, j) => {
@@ -322,7 +322,7 @@ export function capsuleBadge(m: Model, variant: string, t: number) {
   const W = variant === 'flat' ? 540 : 620, H = variant === 'flat' ? 78 : variant === 'split' ? 152 + 23 * Math.max(...list.map(a => a.models.length)) : 142;
   const s = new Scene(W, H);
   vinyl(s, { x: 4, y: 4, w: W - 14, h: H - 15 }, paper, 24, 4, 6);
-  const tagW = tag(s, T(m, 'AI 新增行分布', 'AI LINE MIX'), 20, variant === 'flat' ? 24 : 13, yellow);
+  const tagW = tag(s, T(m, '工具占比', 'AI SHARE'), 20, variant === 'flat' ? 24 : 13, yellow);
   if (variant !== 'flat') shareStrip(s, composition, variant === 'split' ? composition.tools : composition.rows, 24, 56, W - 53, 14, 26, t);
   const x0 = variant === 'flat' ? 34 + tagW : 24, rowY = variant === 'flat' ? 44 : 104, cw = (W - x0 - 22) / list.length;
   list.forEach((a, i) => {

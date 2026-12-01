@@ -25,24 +25,24 @@ function status(message: string) {
 function paint() {
   const t = pick(v.lang), names = sceneNames(v.lang);
   document.documentElement.lang = v.lang === 'zh' ? 'zh-CN' : 'en';
-  document.title = [r?.name,t('Vibe 放映室','Vibe Replay'),'Creditia'].filter(Boolean).join(' · ');
+  document.title = [r?.name,t('项目回顾','Replay'),'Creditia'].filter(Boolean).join(' · ');
   $('.project-label').textContent = r?.name ?? '';
   const upload = $('header [data-act=upload]');
   upload.innerHTML = icon('M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 9h18l-3 10H5Z') + (r?t('换档案','Switch file'):t('打开档案','Open file'));
   $('header [data-act=exit]').hidden = !framed;
-  $('header [data-act=exit]').textContent = t('退出','Close');
+  $('header [data-act=exit]').textContent = t('返回','Close');
   for (const lang of ['zh','en']) $(`[data-act=${lang}]`).setAttribute('aria-pressed',String(lang===v.lang));
   $('footer').hidden = !r;
   if (!r) {
-    screen.innerHTML = `<section class="scene upload-view"><img class="toy" src="${art.scroll}" alt=""><h1>${t('Vibe 放映室','Vibe Replay')}</h1><button class="start" data-act="upload">${t('打开 credits.json','Open credits.json')} <span>→</span></button></section>`;
+    screen.innerHTML = `<section class="scene upload-view"><img class="toy" src="${art.scroll}" alt=""><h1>${t('项目回顾','Project Replay')}</h1><button class="start" data-act="upload">${t('打开 credits.json','Open credits.json')} <span>→</span></button></section>`;
     return;
   }
   screen.innerHTML = renderScene(r,v,art);
   screen.scrollTop = 0;
   const prev = $<HTMLButtonElement>('footer [data-act=prev]');
   prev.disabled = v.scene===0;
-  prev.querySelector('span')!.textContent = v.deck?t('高光贴纸','Stickers'):t('上一幕','Previous');
-  $('footer [data-act=next] span').textContent = v.deck?t('重播','Replay'):v.scene===7?t('分享海报','Posters'):t('下一幕','Next');
+  prev.querySelector('span')!.textContent = v.deck?t('返回贴纸','Stickers'):t('上一页','Previous');
+  $('footer [data-act=next] span').textContent = v.deck?t('从头看','Replay'):v.scene===7?t('分享海报','Posters'):t('下一页','Next');
   $('.progress').textContent = `${String(v.scene+1).padStart(2,'0')} / 08`;
   $('.progress').setAttribute('aria-label',`${v.scene+1} / 8 · ${names[v.scene]}`);
   if (v.scene===4) screen.querySelector('.day-strip .on')?.scrollIntoView({block:'nearest',inline:'center'});

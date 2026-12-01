@@ -78,8 +78,8 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 全部卡片、版式、风格、格式
-  vibe           --credits FILE --out HTML|PNG|SVG|目录   Vibe 放映室与三张分享海报
-  pack           --credits FILE --out 目录或卡包.html   四张收藏卡与七枚透明贴纸，或离线拆包工坊
+  vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
+  pack           --credits FILE --out 目录或卡包.html   四张纪念卡与七枚透明贴纸，或离线拆包页面
   board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
   fetch                                                 终端名片
   site           [--out 目录] [--style S]               一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
@@ -126,8 +126,8 @@ Credits and pieces
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 every piece, layout, style and format
-  vibe           --credits FILE --out HTML|PNG|SVG|DIR   Vibe Replay and three share posters
-  pack           --credits FILE --out DIR|pack.html     four collectible prints and seven stickers, or a standalone booster studio
+  vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
+  pack           --credits FILE --out DIR|pack.html     four collectible cards and seven stickers, or an offline pack page
   board          [--style S] [--out credits.html]       every piece on one interactive HTML page
   fetch                                                 terminal card
   site           [--out DIR] [--style S]                a small site: all pieces on the home page, one page per style (for GitHub Pages)

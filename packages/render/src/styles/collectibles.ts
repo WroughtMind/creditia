@@ -63,7 +63,7 @@ function foilTile(s: Scene, x: number, y: number, w: number, h: number, fill: st
 
 export const holo: Style = defineStyle({
   id: 'holo', name: '全息闪卡', en: 'Prismatic Foil',
-  note: '衍射箔的光谱沿卡边折返，水晶星徽嵌在烟灰色钛面上。', noteEn: 'Diffractive foil wraps a smoked titanium face set with a crystal star.', dark: true,
+  note: '深色金属卡面、彩虹折光边条和棱镜切面色块', noteEn: 'Dark titanium card stock with rainbow foil borders and faceted blocks', dark: true,
   c: { bg: obsidian, paper: titanium, ink: ice, soft: '#C7D4E8', faint: '#A9B9D0', line: '#35445A', accent: '#85EAFF', accent2: '#E7BCFF' },
   series: foilColors, separateAuthors: true, on: overprint,
   f: { display: { family: 'Chakra Petch, Noto Sans SC', weight: 700 }, body: { family: 'Inter, Noto Sans SC', weight: 500 },
@@ -157,7 +157,7 @@ function chassis(s: Scene, b: Box) {
 
 export const keycap: Style = defineStyle({
   id: 'keycap', name: '客制键帽', en: 'Tactile Keycap',
-  note: '喷砂铝机身、内凹键面和橙蓝树脂把贡献数据排成一台乐器。', noteEn: 'A bead-blasted instrument with dished keytops and a two-tone resin artisan key.', dark: false,
+  note: '喷砂灰铝外壳、内凹球面键帽和橙蓝双色字符', noteEn: 'Bead-blasted aluminum case, dished PBT keycaps and orange-blue legends', dark: false,
   c: { bg: putty, paper: porcelain, ink: '#181A1E', soft: '#34383E', faint: '#52575C', line: '#B6B7AF', accent: '#A73100', accent2: '#003FAF' },
   series: keyColors, separateAuthors: true, on: overprint, radius: 5, labelTrack: .065,
   f: { display: { family: 'Jost, Noto Sans SC', weight: 900 }, body: { family: 'Inter, Noto Sans SC', weight: 500 },
