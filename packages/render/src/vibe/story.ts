@@ -41,26 +41,26 @@ export function personas(r: Replay, lang: Lang) {
   function add(ok: unknown, id: string, toy: Toy, title: [string, string], short: [string, string], reason: string) {
     if (ok) traits.push({ id, toy, title: t(...title), short: t(...short), reason });
   }
-  add(r.firstCredit, 'signature', 'stamp', ['写完初版立马署名之人', 'Signed on day one'], ['首日署名', 'Day-one credit'],
-    t('项目开工第一天，提交标题里就出现了署名档案。', 'A commit on the very first day already mentions the project credits.'));
-  add(r.brandCount >= 5, 'conductor', 'visor', ['五家模型同堂批阅之人', 'Conducts a whole model orchestra'], ['模型联席', 'Orchestra'],
-    t(`${r.brandCount} 家厂商的模型都在这份档案里留下了名字。`, `Models from ${r.brandCount} different makers show up in the archive.`));
-  add(perPrompt >= 100, 'edict', 'scroll', ['说一字逼 AI 写百行之人', 'One prompt, a hundred lines'], ['惜字如金', 'Brief briefs'],
-    t(`平均每条提示，对应 ${fmt(perPrompt)} 行归到 AI 名下的新增代码。`, `Each recorded prompt works out to ${fmt(perPrompt)} agent-attributed lines.`));
-  add(r.shared, 'duet', 'pencils', ['同一页也要双模联名之人', 'Two models, one byline'], ['双模联名', 'Duet'],
-    t(`${r.shared?.path || '同一份文件'} 里留下了 ${r.shared?.models.length ?? 0} 个模型的代码。`, `${r.shared?.path || 'One file'} carries surviving lines from ${r.shared?.models.length ?? 0} models.`));
-  add(night > 0 && r.peak !== null && r.peak < 6, 'night', 'lamp', ['凌晨还不放 AI 下班之人', 'Keeps the night shift open'], ['凌晨开工', 'Night owl'],
-    t(`零点到清晨六点之前，仓库一共收下 ${fmt(night)} 次提交。`, `${fmt(night)} commits landed between midnight and 6 am.`));
-  add(r.streak.length >= 7, 'finisher', 'trophy', ['死磕到底绝不烂尾之人', 'Ships right through the weekend'], ['连更到底', 'Finisher'],
-    t(`最长那一段，连续 ${r.streak.length} 天都有活动记录。`, `The longest run spans ${r.streak.length} consecutive active days.`));
-  add((r.tokens ?? 0) >= 1e6, 'burner', 'laptop', ['把 Token 当水烧之人', 'Boils tokens by the kettle'], ['Token 烧水', 'Token kettle'],
-    t(`这一程一共用掉 ${number(r.tokens)} 个 Token。`, `The archive counts ${number(r.tokens)} tokens in all.`));
-  add(lead && lead.lines * 2 > r.agentLines, 'favorite', 'gamepad', ['独宠一尊御用主笔之人', 'Has a favorite ghostwriter'], ['御用主笔', 'Favorite pen'],
-    t(`${lead?.name ?? ''} 写下了 AI 署名行里的 ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}%。`, `${lead?.name ?? ''} accounts for ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}% of agent-attributed lines.`));
+  add(r.brandCount >= 5, 'conductor', 'visor', ['多模型混编玩家', 'Multi-Maker Director'], ['多模混编', 'Multi-maker'],
+    t(`前后调了 ${r.brandCount} 家厂商的模型一起写代码。`, `Put models from ${r.brandCount} different makers to work on one repo.`));
+  add(night > 0 && r.peak !== null && r.peak < 6, 'night', 'lamp', ['凌晨高产夜猫子', 'Midnight Shift Owl'], ['凌晨赶工', 'Night shift'],
+    t(`零点到早上六点之间，一共交了 ${fmt(night)} 次代码。`, `${fmt(night)} commits landed between midnight and 6 AM.`));
+  add(perPrompt >= 100, 'edict', 'scroll', ['惜字如金的甲方', 'Two-Word Spec Boss'], ['惜字如金', 'Short prompts'],
+    t(`平均每发一条提示词，AI 往下写 ${fmt(perPrompt)} 行新增代码。`, `Averaged ${fmt(perPrompt)} AI-written lines per recorded prompt.`));
+  add((r.tokens ?? 0) >= 1e6, 'burner', 'laptop', ['Token 消耗大户', 'Heavy Token Burner'], ['Token 大户', 'Token heavy'],
+    t(`累计跑掉了 ${number(r.tokens)} 个 Token。`, `Ran through ${number(r.tokens)} recorded tokens in total.`));
+  add(r.shared, 'duet', 'pencils', ['换模接力合写派', 'Two-Model Relay'], ['同页合写', 'Co-op file'],
+    t(`${r.shared?.path || '同一份文件'} 里同时留着 ${r.shared?.models.length ?? 0} 个模型写的代码。`, `${r.shared?.path || 'One file'} holds surviving lines from ${r.shared?.models.length ?? 0} models.`));
+  add(r.streak.length >= 7, 'finisher', 'trophy', ['日更代码实干派', 'Daily Ship Streak'], ['连续提交', 'Full streak'],
+    t(`最长连续 ${r.streak.length} 天都有提交记录。`, `Committed code for ${r.streak.length} consecutive days.`));
+  add((r.lines ?? 0) >= 200 && r.agentLines / (r.lines || 1) >= .85, 'autopilot', 'stamp', ['只管拍板的主程', 'Hands-Off Tech Lead'], ['拍板合入', 'Hands-off'],
+    t(`AI 写了 ${Math.round(100 * r.agentLines / (r.lines || 1))}% 的新增代码，你负责定方向和把关合入。`, `AI wrote ${Math.round(100 * r.agentLines / (r.lines || 1))}% of added lines while you steered and merged.`));
+  add(lead && lead.lines * 2 > r.agentLines, 'favorite', 'gamepad', ['认准主力专一派', 'One-Tool Mainstay'], ['认准主力', 'Mainstay'],
+    t(`AI 写的代码里，${lead?.name ?? ''} 占了 ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}%。`, `${lead?.name ?? ''} wrote ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}% of all AI-attributed lines.`));
   return traits;
 }
 export function headline(r: Replay, lang: Lang) {
-  return personas(r, lang)[0] ?? { id: 'opening', toy: 'scroll' as Toy, title: pick(lang)('故事刚翻开第一页', 'The story is just beginning'), reason: pick(lang)('这份档案还没有足够的记录来认领一种人格。', 'There is too little recorded activity to name a builder persona yet.') };
+  return personas(r, lang)[0] ?? { id: 'opening', toy: 'scroll' as Toy, title: pick(lang)('刚开新坑热身派', 'Fresh Repo Starter'), reason: pick(lang)('提交记录还不多，再写几轮就能看出习惯。', 'Only a few commits so far — a few more sessions will show your habits.') };
 }
 
 export function highlights(r: Replay, lang: Lang) {
@@ -68,13 +68,13 @@ export function highlights(r: Replay, lang: Lang) {
   const pct = r.surviving !== null && r.lines ? `${Math.round(100 * r.surviving / r.lines)}%` : '—';
   const stop = r.roll.lastStop === null ? '—' : time(r.roll.lastStop);
   return [
-    { label: t('本命搭档', 'Lead partner'), value: lead?.name ?? '—', detail: t(`${number(lead?.lines ?? null)} 行新增`, `${number(lead?.lines ?? null)} lines added`), unit: t('工具', 'tool'), color: 'pink' },
-    { label: t('累计狂飙行', 'Lines added'), value: shortNumber(r.lines, lang), detail: t(`累计新增 ${number(r.lines)} 行`, `${number(r.lines)} lines added in all`), unit: t('行新增', 'lines'), color: 'blue' },
-    { label: t('Token 火力', 'Token burn'), value: shortNumber(r.tokens, lang), detail: t(`记录了 ${number(r.tokens)} 个 Token`, `${number(r.tokens)} recorded tokens`), unit: 'tokens', color: 'orange' },
-    { label: t('最晚收工', 'Last lights out'), value: stop, detail: t('按早六点换日，取最晚的会话结束时刻', 'Latest session end on a 6 am–6 am clock'), unit: t('会话结束', 'session end'), color: 'violet' },
-    { label: t('最长连更', 'Best streak'), value: r.streak.length ? String(r.streak.length) : '—', detail: r.streak.length ? `${r.streak[0].date} → ${r.streak.at(-1)!.date}` : t('缺少逐日记录', 'No dated activity'), unit: t('天', 'days'), color: 'orange' },
-    { label: t('代码留存', 'Still here'), value: pct, detail: t(`共 ${number(r.surviving)} 行留在仓库里`, `${number(r.surviving)} lines remain`), unit: t('仍在库中', 'surviving'), color: 'green' },
-    { label: t('自动驾驶度', 'Autopilot'), value: level, detail: t('AI 署名行占全部新增的比例，每 20 个百分点升一级。', 'One level per 20 percentage points of agent-attributed additions.'), unit: t('驾驶等级', 'level'), color: 'violet' },
-    { label: t('参与模型数', 'Model roll'), value: String(r.modelCount), detail: t(`${r.modelCount} 个具名创作模型`, `${r.modelCount} named authoring models`), unit: t('个具名模型', 'named models'), color: 'blue' },
+    { label: t('主力工具', 'Main tool'), value: lead?.name ?? '—', detail: t(`写了 ${number(lead?.lines ?? null)} 行新增代码`, `${number(lead?.lines ?? null)} lines added`), unit: t('写得最多', 'top writer'), color: 'pink' },
+    { label: t('新增代码', 'Code added'), value: shortNumber(r.lines, lang), detail: t(`一共新增 ${number(r.lines)} 行`, `${number(r.lines)} lines added in total`), unit: t('累计行数', 'total lines'), color: 'blue' },
+    { label: t('累计消耗', 'Total usage'), value: shortNumber(r.tokens, lang), detail: t(`记录到 ${number(r.tokens)} 个 Token`, `${number(r.tokens)} recorded tokens`), unit: t('Token', 'tokens'), color: 'orange' },
+    { label: t('最晚收工', 'Latest finish'), value: stop, detail: t('按凌晨六点换日，最晚结束的一次会话', 'Latest session end on a 6 AM–6 AM day'), unit: t('单次会话', 'last session'), color: 'violet' },
+    { label: t('最长连续', 'Longest streak'), value: r.streak.length ? String(r.streak.length) : '—', detail: r.streak.length ? `${r.streak[0].date} → ${r.streak.at(-1)!.date}` : t('没有按天记录', 'No daily dates'), unit: t('天有提交', 'active days'), color: 'orange' },
+    { label: t('代码留存', 'Retained'), value: pct, detail: t(`${number(r.surviving)} 行至今还在仓库里`, `${number(r.surviving)} lines still in the repo`), unit: t('至今还在', 'still in repo'), color: 'green' },
+    { label: t('AI 参与度', 'AI share'), value: level, detail: t('按 AI 署名行占全部新增行的比例分五档', 'Five levels based on AI share of added lines'), unit: t('最高 L5', 'out of L5'), color: 'violet' },
+    { label: t('模型阵容', 'Lineup'), value: String(r.modelCount), detail: t(`一共出现 ${r.modelCount} 个具名模型`, `${r.modelCount} named models in the archive`), unit: t('个具名模型', 'named models'), color: 'blue' },
   ];
 }

@@ -3,12 +3,12 @@ import { compact, fmt, modelName, pct, type Model } from '../data.ts';
 import { T } from './common.ts';
 
 const archetypes = {
-  council_crown: ['五家模型同堂批阅之人', 'Grand Council Director'],
-  midnight_lamp: ['凌晨还不放 AI 下班之人', '4 AM Midnight Taskmaster'],
-  edict_toy: ['说一字逼 AI 写百行之人', 'One-Word Hundred-Line Auteur'],
-  token_furnace: ['把 Token 当水烧之人', 'Billion-Token Furnace'],
-  duo_controllers: ['同一页也要双模联名之人', 'Twin-Model Co-Op Producer'],
-  resin_stamp: ['写完初版立马署名之人', 'Day-One Credits Purist'],
+  council_crown: ['多模型混编玩家', 'Multi-Model Director'],
+  midnight_lamp: ['凌晨高产夜猫子', 'Midnight Shift Owl'],
+  edict_toy: ['惜字如金的甲方', 'Two-Word Spec Boss'],
+  token_furnace: ['Token 消耗大户', 'Heavy Token Burner'],
+  duo_controllers: ['换模接力合写派', 'Two-Model Relay'],
+  resin_stamp: ['稳扎稳打实干派', 'Steady Shipper'],
 } as const;
 
 function humanDirector(m: Model) {
@@ -60,7 +60,9 @@ function choose(m: Model, f: ReturnType<typeof signals>) {
 
 export function resolvePersona(m: Model, evidence = signals(m)) {
   const toy = choose(m, evidence);
-  const [zh, en] = archetypes[toy];
+  const aiLines = evidence.tools.reduce((sum, a) => sum + a.lines, 0);
+  const [zh, en] = toy === 'resin_stamp' && m.linesAdded >= 200 && aiLines / m.linesAdded >= .8
+    ? ['只管拍板的主程', 'Hands-Off Tech Lead'] : archetypes[toy];
   return { toy, zh, en, title: T(m, zh, en) };
 }
 
@@ -68,9 +70,9 @@ function readFacts(m: Model) {
   const f = signals(m), top = f.tools[0];
   const dropped = m.linesAdded ? 100 * Math.min(1, m.linesSurviving / m.linesAdded) : null;
   const tokenPrint = m.lang === 'zh' && f.tokens >= 1e8 ? (f.tokens / 1e8).toFixed(1) + ' 亿' : compact(f.tokens);
-  const lead = top ? T(m, top.name + ' 主笔 ' + pct(top.pct), top.name + ' wrote ' + pct(top.pct)) : T(m, '档案收录 ' + fmt(m.commits) + ' 次提交', fmt(m.commits) + ' commits on record');
-  const spent = f.tokens ? T(m, fmt(f.sessions) + ' 场会话用掉 ' + tokenPrint + ' Token', tokenPrint + ' tokens in ' + fmt(f.sessions) + ' sessions')
-    : T(m, '累计新增 ' + fmt(m.linesAdded) + ' 行', fmt(m.linesAdded) + ' lines added');
+  const lead = top ? T(m, top.name + ' 写了 ' + pct(top.pct), top.name + ' wrote ' + pct(top.pct)) : T(m, '记录了 ' + fmt(m.commits) + ' 次提交', fmt(m.commits) + ' commits on record');
+  const spent = f.tokens ? T(m, fmt(f.sessions) + ' 次会话，共 ' + tokenPrint + ' Token', tokenPrint + ' tokens in ' + fmt(f.sessions) + ' sessions')
+    : T(m, '一共新增 ' + fmt(m.linesAdded) + ' 行', fmt(m.linesAdded) + ' lines added');
   return { ...f, top, persona: resolvePersona(m, f), director: humanDirector(m),
     modelNames: [...f.models].map(modelName), proof: lead + ' · ' + spent,
     hour: f.peak === null ? '—' : String(f.peak).padStart(2, '0') + ':00',

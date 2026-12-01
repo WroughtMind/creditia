@@ -103,10 +103,10 @@ test('human authors, model versions and percentages reflect the archive and name
   }
   const people = art('people', m, style)!;
   assert.ok(people.svg.includes('Mara Okafor'));
-  assert.ok(people.svg.includes('lines in their commits'));
+  assert.ok(people.svg.includes('lines in commits'));
   const anonymous = art('people', buildModel(archives.catnap, { lang: 'en', named: false }), style)!;
   assert.ok(!JSON.stringify(anonymous).includes('Mara Okafor'));
   const legacy = art('people', buildModel(archives.credits, { lang: 'en' }), style)!;
-  assert.ok(legacy.svg.includes('Unnamed contributors'));
-  assert.ok(legacy.svg.includes('lines credited in archive'));
+  assert.ok(legacy.svg.includes('Other contributors'));
+  assert.ok(legacy.svg.includes('recorded lines'));
 });

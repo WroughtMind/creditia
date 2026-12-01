@@ -193,12 +193,6 @@ export function buildReplay(input: unknown, named = true) {
   const peak = hours.some(Boolean) ? hours.indexOf(Math.max(...hours)) : null;
   const titleOf = (title: string) => title?.split(/\s+Creditia-(?:Harness|Model|Lines):/i)[0]?.trim() ?? '';
   const units = (raw.units ?? []).filter(u => titleOf(u.title));
-  const firstCredit = units.find(u => {
-    if (!from || u.date !== from) return false;
-    const title = titleOf(u.title);
-    return !/删除|移除|撤销|\b(?:remove|delete|revert)\b/i.test(title)
-      && /(?:自己|项目)的\s*credits\s*档案|(?:新增|加入|添加|生成|新建|创建|写入).*CREDITS\.md|\b(?:add(?:ed)?|creat(?:e|ed)|introduc(?:e|ed))\s+(?:the |project |initial |a )*credits(?:\.md)?\b/i.test(title);
-  });
   const work = units.reduce<typeof units[number] | null>((a, b) => !a || count(b.lines) > count(a.lines) ? b : a, null);
   const namedModels = roll.entries.filter(e => e.model);
   const tokens = validCount(raw.totals?.tokens) ? raw.totals.tokens : null;
@@ -210,7 +204,6 @@ export function buildReplay(input: unknown, named = true) {
     humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak,
     modelCount: new Set(namedModels.map(e => splitModel(e.model, e.family).name)).size,
     brandCount: new Set(namedModels.map(e => splitModel(e.model, e.family).brand).filter(b => b !== 'unknown')).size,
-    firstCredit: firstCredit ? { date: firstCredit.date, title: titleOf(firstCredit.title) } : null,
     shared: sharedFile(raw), work: work ? { title: titleOf(work.title), date: day(work.date), lines: validCount(work.lines) ? work.lines : null } : null,
   };
 }

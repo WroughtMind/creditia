@@ -80,7 +80,7 @@ function keycap(s: Scene, x: number, y: number, w: number, h: number, col: strin
 
 export const capsule: Style = defineStyle({
   id: 'capsule', name: '胶囊波普', en: 'Pop Capsule',
-  note: '白色模切贴纸、荧光黄记号和覆着糖衣的立体字。', noteEn: 'Die-cut vinyl, highlighter yellow and glossy resin lettering.', dark: false,
+  note: '白底模切贴纸、荧光黄马克笔和糖果色立体字', noteEn: 'Die-cut vinyl stickers, highlighter yellow and glossy 3D lettering', dark: false,
   c: { bg: '#FAFAFA', paper: white, ink, soft: '#473952', faint: '#63576B', line: '#D9D2E3', accent: pink, accent2: violet },
   series: [pink, violet, '#008DD4', '#FF823A', '#0ABCA5', '#B58AFB', '#BC4184'],
   f: { display, body, num: display, label: mono, mono },

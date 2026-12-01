@@ -18,14 +18,14 @@ export function persona(m: Model, st: Style, o: PieceOpts = {}) {
   const k = materialProgress(motionProfile(st.id), o.t ?? 1);
   move(s, k, 0, 62, () => {
     s.add(box(34, 34, 704, 904, 28, text), box(28, 28, 704, 904, 28, plate, text, 2.5));
-    const header = '2026 BUILDER PERSONA · ' + m.project;
+    const header = T(m, '写法画像 · ' + m.project, 'BUILDER PERSONA · ' + m.project);
     const width = Math.min(600, measure(header, mono, 16, .035) + 64);
     s.add(box(380 - width / 2, 57, width, 40, 20, plate, text, 1.5), star(393 - width / 2, 66, 23));
     label(s, header, 380 + 13, 83, 16, width - 60, text, mono, 'middle', .035);
     const aura = s.url('aura', id => el('radialGradient', { id }, el('stop', { offset: 0, stopColor: pink }),
       el('stop', { offset: .72, stopColor: '#B05AFF', stopOpacity: .7 }), el('stop', { offset: 1, stopColor: '#B05AFF', stopOpacity: 0 })));
     s.add(circle(380, 256, 128, { fill: aura, opacity: .14 }), imageOf(f.persona.toy, 250, 126, 260));
-    label(s, T(m, '这份代码档案认证的主理人人格', 'CERTIFIED BUILDER ARCHETYPE'), 380, 432, 22, 600, soft, bold, 'middle', .025);
+    label(s, T(m, '按提交与会话记录生成', 'FROM COMMITS & SESSIONS'), 380, 432, 22, 600, soft, bold, 'middle', .025);
     const name = f.persona.title, font = display(name), size = 46, rows = wrap(name, font, size, 574);
     drawGroup(s, { transform: 'rotate(-1.5 380 533)' }, () => rows.forEach((row, i) => {
       const y = rows.length === 1 ? 546 : 518 + i * 59;
@@ -35,9 +35,9 @@ export function persona(m: Model, st: Style, o: PieceOpts = {}) {
     }));
     label(s, f.proof, 380, 626, 20, 616, text, body, 'middle');
     const capsules = [
-      { title: T(m, '主力搭档', 'TOP PARTNER'), value: f.top ? pct(f.top.pct) : '—', desc: f.top?.name || T(m, '暂无记录', 'Unrecorded'), fill: '#FFD3E6' },
-      { title: T(m, '累计火力', 'TOTAL FIREPOWER'), value: fmt(m.linesAdded), desc: T(m, '行 / ' + fmt(m.commits) + ' 次提交', 'lines / ' + fmt(m.commits) + ' commits'), fill: '#E3DDFF' },
-      { title: T(m, '创作习惯', 'SIGNATURE HABIT'), value: f.peak === null ? fmt(f.days) : f.hour, desc: f.peak === null ? T(m, '活跃天数', 'active days') : T(m, '提交高峰', 'peak commit hour'), fill: '#D4F7EC' },
+      { title: T(m, '主力工具', 'MAIN TOOL'), value: f.top ? pct(f.top.pct) : '—', desc: f.top?.name || T(m, '暂无记录', 'Unrecorded'), fill: '#FFD3E6' },
+      { title: T(m, '新增代码', 'LINES ADDED'), value: fmt(m.linesAdded), desc: T(m, '行 / ' + fmt(m.commits) + ' 次提交', 'lines / ' + fmt(m.commits) + ' commits'), fill: '#E3DDFF' },
+      { title: T(m, f.peak === null ? '活跃天数' : '高峰时段', f.peak === null ? 'ACTIVE DAYS' : 'PEAK HOUR'), value: f.peak === null ? fmt(f.days) : f.hour, desc: f.peak === null ? T(m, '天有提交', 'active days') : T(m, '提交最多', 'most commits'), fill: '#D4F7EC' },
     ];
     capsules.forEach((c, i) => {
       const x = 64 + i * 212;
@@ -49,9 +49,9 @@ export function persona(m: Model, st: Style, o: PieceOpts = {}) {
       label(s, c.desc, x + (mark ? 108 : 100), 781, 16, mark ? 145 : 178, ink, bold, 'middle');
     });
     s.add(line(64, 832, 696, 832, { stroke: soft, strokeDasharray: '5 6' }));
-    label(s, 'DIRECTOR', 64, 862, 13, 270, soft, mono, 'start', .12);
+    label(s, T(m, '人类作者', 'AUTHOR'), 64, 862, 13, 270, soft, mono, 'start', .1);
     label(s, f.director, 64, 894, 23, 291, text);
-    label(s, T(m, '档案日期', 'ARCHIVE DATES'), 696, 862, 13, 300, soft, mono, 'end', .1);
+    label(s, T(m, '起止日期', 'DATE SPAN'), 696, 862, 13, 300, soft, mono, 'end', .1);
     label(s, f.dates, 696, 893, 17, 310, text, mono, 'end');
     s.hit(64, 676, 200, 124, { t: capsules[0].title, d: [f.proof] });
     s.hit(64, 844, 294, 60, { t: 'Director', d: [f.director] });
@@ -69,10 +69,10 @@ export function tcg(m: Model, st: Style, o: PieceOpts = {}) {
       box(36, 36, 668, 968, 24, dark),
       box(36, 36, 668, 968, 24, gradient(s, 'sheen', ['#131827', '#0D111E', '#1B1D34', '#0D111E', '#171D2A'])),
       box(60, 64, 116, 30, 15, silver));
-    label(s, 'STAGE · SSR', 118, 84, 14, 98, ink, mono, 'middle');
+    label(s, T(m, '纪念卡 · SSR', 'STAGE · SSR'), 118, 84, 14, 98, ink, mono, 'middle');
     const hp = fmt(m.linesAdded), hpWidth = Math.min(106, measure(hp, bold, 27));
     label(s, hp, 640, 88, 27, 106, gold, bold, 'end');
-    label(s, 'LINES', 632 - hpWidth, 86, 12, 44, silver, mono, 'end');
+    label(s, T(m, '行', 'LINES'), 632 - hpWidth, 86, 12, 44, silver, mono, 'end');
     label(s, m.project, 190, 88, 32, Math.min(310, 628 - hpWidth - 53 - 190), '#FFFFFF', bold);
     s.add(circle(666, 78, 18, { fill: '#E4F6FF', stroke: '#8FD3FF', strokeWidth: 2 }));
     if (f.top) s.add(logo(f.top.tool, 666, 78, 24, ink));
@@ -92,7 +92,7 @@ export function tcg(m: Model, st: Style, o: PieceOpts = {}) {
       });
     });
     s.add(box(80, 494, 580, 28, 6, '#1A2138'));
-    label(s, 'NO. ' + fmt(m.commits) + '  ·  SPAN ' + f.span + 'D  ·  SURVIVAL ' + f.retained, 370, 513, 13, 555, '#DFE6FC', mono, 'middle', .04);
+    label(s, T(m, '提交 ' + fmt(m.commits) + '  ·  历时 ' + f.span + ' 天  ·  留存 ' + f.retained, 'COMMITS ' + fmt(m.commits) + '  ·  SPAN ' + f.span + 'D  ·  KEPT ' + f.retained), 370, 513, 13, 555, '#DFE6FC', mono, 'middle', .04);
     const attack = (x: number, y: number, colors: string[], name: string, damage: string, desc: string, accent: string) => {
       colors.forEach((c, i) => s.add(circle(82 + 32 * i, y - 8, 13, { fill: c, stroke: '#FFFFFF', strokeWidth: 1.2 }),
         star(75 + 32 * i, y - 15, 14, '#182038')));
@@ -102,27 +102,27 @@ export function tcg(m: Model, st: Style, o: PieceOpts = {}) {
       const width = 672 - x;
       wrap(desc, body, 16, width - 8).forEach((row, i) => label(s, row, x, y + 36 + i * 23, 16, width, '#CBD5F3', body));
     };
-    const opening = f.top ? T(m, '主笔齐射 · ', 'Lead Salvo · ') + f.top.name : T(m, '初次压印', 'First Impression');
-    const leadDesc = f.top ? T(m, f.top.name + ' 在 ' + fmt(f.top.sessions) + ' 场编写会话中留下 ' + fmt(f.top.lines) + ' 行新增记录。',
-      fmt(f.top.lines) + ' lines attributed to ' + f.top.name + ' · ' + fmt(f.top.sessions) + ' recorded writing sessions.')
-      : T(m, '档案收录 ' + fmt(m.commits) + ' 次提交。', fmt(m.commits) + ' commits on record.');
+    const opening = f.top ? T(m, '主力工具 · ', 'Lead Tool · ') + f.top.name : T(m, '提交记录', 'Commit Record');
+    const leadDesc = f.top ? T(m, f.top.name + ' 参与 ' + fmt(f.top.sessions) + ' 次会话，写了 ' + fmt(f.top.lines) + ' 行新增代码。',
+      fmt(f.top.lines) + ' lines from ' + f.top.name + ' across ' + fmt(f.top.sessions) + ' recorded sessions.')
+      : T(m, '一共记录 ' + fmt(m.commits) + ' 次提交。', fmt(m.commits) + ' commits on record.');
     attack(142, 586, ['#68DEFF', '#BAABFF'], opening, f.top ? pct(f.top.pct) : '—', leadDesc, '#38BDF8');
     s.add(rect(64, 690, 612, 1.5, { fill: metal }));
     const multi = f.models.size > 1 || f.ids.size > 1;
-    const second = multi ? T(m, '多模协奏', 'Co-Op Surge') : T(m, '高峰突进', 'Peak Blitz');
-    const secondDesc = multi ? T(m, f.models.size + ' 款模型、' + f.ids.size + ' 种工具参与这份档案。', f.models.size + ' models and ' + f.ids.size + ' tools appear in the project credits.')
-      : T(m, '活跃 ' + f.days + ' 天，累计使用 ' + fmt(f.tokens) + ' Token。', fmt(f.tokens) + ' tokens across ' + f.days + ' active days.');
+    const second = multi ? T(m, '多模型轮班', 'Model Lineup') : T(m, '集中开发', 'Focused Run');
+    const secondDesc = multi ? T(m, '一共用了 ' + f.ids.size + ' 个工具、' + f.models.size + ' 个模型。', f.models.size + ' models across ' + f.ids.size + ' tools in this repo.')
+      : T(m, '活跃 ' + f.days + ' 天，累计跑了 ' + fmt(f.tokens) + ' 个 Token。', fmt(f.tokens) + ' tokens across ' + f.days + ' active days.');
     attack(174, 748, ['#F8A8D3', '#FFD66F', '#79E8C5'], second, multi ? '×' + (f.models.size || f.ids.size) : f.hour, secondDesc, '#F472B6');
     s.add(box(60, 862, 620, 64, 12, '#151B2E', '#343C57'));
-    [['PEAK HOUR', f.hour], ['SESSIONS', fmt(f.sessions)], ['HUMAN DIRECTOR', f.director]].forEach(([name, val], i) => {
+    [[T(m, '高峰时段', 'PEAK HOUR'), f.hour], [T(m, '会话', 'SESSIONS'), fmt(f.sessions)], [T(m, '人类作者', 'AUTHOR'), f.director]].forEach(([name, val], i) => {
       const x = 82 + i * 202;
       if (i) s.add(line(x - 16, 877, x - 16, 911, { stroke: '#434B68' }));
       label(s, name, x, 886, 12, 167, '#ADB8D5', mono, 'start', .04);
       label(s, val, x, 912, 19, 168, '#FFFFFF', bold);
     });
     s.add(path('M70 952Q71 957 76 958Q71 959 70 964Q69 959 64 958Q69 957 70 952Z', { fill: silver }));
-    label(s, 'ILLUS. CREDITIA STUDIO', 81, 963, 12, 185, silver, mono);
-    label(s, '★★★ ULTRA RARE', 370, 963, 14, 170, gold, mono, 'middle');
+    label(s, 'CREDITIA', 81, 963, 12, 185, silver, mono);
+    label(s, T(m, 'SSR · 纪念闪卡', 'SSR · COLLECTOR FOIL'), 370, 963, 14, 180, gold, mono, 'middle');
     label(s, f.dates, 676, 963, 12, 195, silver, mono, 'end');
     s.hit(64, 555, 612, 112, { t: opening, d: [leadDesc] });
     s.hit(64, 713, 612, 119, { t: second, d: [secondDesc] });
@@ -142,22 +142,26 @@ export function vinyl(m: Model, st: Style, o: PieceOpts = {}) {
     label(s, m.project, 720, 343, 21, 99, ink, display(m.project), 'middle');
     s.add(circle(720, 370, 11, { fill: s.bg, stroke: '#A496A3', strokeWidth: 2 }));
     label(s, '33⅓ RPM', 720, 413, 14, 98, ink, mono, 'middle');
-    label(s, fmt(m.commits) + ' CUTS', 720, 435, 12, 92, ink, mono, 'middle');
+    label(s, T(m, fmt(m.commits) + ' 次提交', fmt(m.commits) + ' COMMITS'), 720, 435, 12, 92, ink, mono, 'middle');
   });
   const shadow = s.url('sleeve-shadow', id => el('filter', { id, x: '-10%', y: '-12%', width: '130%', height: '130%' },
     el('feGaussianBlur', { stdDeviation: 14 })));
   s.add(rect(66, 70, 616, 616, { rx: 8, fill: '#000000', opacity: .38, filter: shadow }),
     box(52, 62, 616, 616, 8, jacket, '#363744'), rect(76, 62, 68, 616, { fill: pink }),
     star(87, 82, 45, jacket), line(83, 142, 137, 142, { stroke: jacket }));
-  drawGroup(s, { transform: 'translate(95 642) rotate(-90)' }, () => label(s, 'LIMITED PRESSING', 0, 22, 33, 466, jacket, display('LIMITED PRESSING'), 'start', .035));
-  label(s, 'CREDITIA RECORDS · STEREO ARCHIVE', 172, 118, 15, 405, '#DBDAE7', mono, 'start', .04);
+  if (m.lang === 'zh') {
+    ['限', '量', '压', '片'].forEach((ch, i) => label(s, ch, 110, 290 + i * 78, 34, 52, jacket, display(ch), 'middle'));
+  } else {
+    drawGroup(s, { transform: 'translate(95 642) rotate(-90)' }, () => label(s, 'LIMITED PRESSING', 0, 22, 33, 466, jacket, display('LIMITED PRESSING'), 'start', .035));
+  }
+  label(s, T(m, 'CREDITIA 唱片 · 代码署名档案', 'CREDITIA RECORDS · ARCHIVE LP'), 172, 118, 15, 405, '#DBDAE7', mono, 'start', .04);
   s.add(circle(604, 110, 8, { fill: 'none', stroke: '#EFF0F8', strokeWidth: 1.5 }), circle(617, 110, 8, { fill: 'none', stroke: '#EFF0F8', strokeWidth: 1.5 }));
   label(s, m.project, 169, 192, 54, 459, '#FFFFFF', display(m.project));
-  label(s, 'PRODUCED & DIRECTED BY ' + f.director, 172, 238, 18, 455, lemon, bold);
+  label(s, T(m, f.director === '项目作者' ? '人类作者署名' : '人类作者 · ' + f.director, 'PRODUCED BY ' + f.director), 172, 238, 18, 455, lemon, bold);
   s.add(line(172, 266, 636, 266, { stroke: '#747581' }));
   const side = (letter: string, title: string, y: number) => {
     s.add(box(172, y - 19, 63, 25, 12.5, lemon));
-    label(s, 'SIDE ' + letter, 203.5, y, 14, 53, ink, mono, 'middle');
+    label(s, T(m, letter + ' 面', 'SIDE ' + letter), 203.5, y, 14, 53, ink, mono, 'middle');
     label(s, title, 246, y, 17, 382, '#FFFFFF', bold, 'start', .03);
   };
   const track = (index: string, name: string, val: string, y: number, tool?: string) => {
@@ -171,15 +175,15 @@ export function vinyl(m: Model, st: Style, o: PieceOpts = {}) {
     if (x + used + 10 < right - valueW - 7) s.add(line(x + used + 7, y - 3, right - valueW - 6, y - 3, { stroke: '#7B7C91', strokeWidth: 1.4, strokeDasharray: '1.5 4' }));
     label(s, val, right, y, 14, Math.max(1, valueW), '#FFFFFF', mono, 'end');
   };
-  side('A', 'AI ENSEMBLE', 301);
+  side('A', T(m, '工具与模型', 'TOOLS & MODELS'), 301);
   f.tools.slice(0, 4).forEach((a, i) => {
     const model = a.models[0]?.name;
     track('A' + (i + 1), a.name + (model ? ' (' + model + ')' : ''), pct(a.pct), 337 + i * 34, a.tool);
   });
-  if (!f.tools.length) label(s, T(m, '档案未记录 AI 搭档', 'No AI partner recorded'), 172, 337, 16, 450, '#C2C1CE', body);
+  if (!f.tools.length) label(s, T(m, '未记录 AI 工具', 'No AI tools recorded'), 172, 337, 16, 450, '#C2C1CE', body);
   s.add(line(172, 461, 636, 461, { stroke: '#575864' }));
-  side('B', 'MASTERING TELEMETRY', 493);
-  [['LINES PRESSED', fmt(m.linesAdded)], ['SURVIVING CUTS', fmt(m.linesSurviving)], ['STUDIO SESSIONS', fmt(f.sessions)], ['RECORDING SPAN', f.dates]]
+  side('B', T(m, '项目记录', 'ARCHIVE TOTALS'), 493);
+  [[T(m, '新增代码', 'LINES ADDED'), fmt(m.linesAdded)], [T(m, '留存代码', 'LINES KEPT'), fmt(m.linesSurviving)], [T(m, '工作会话', 'SESSIONS'), fmt(f.sessions)], [T(m, '起止日期', 'DATE SPAN'), f.dates]]
     .forEach(([name, val], i) => track('B' + (i + 1), name, val, 525 + i * 27));
   s.add(line(172, 625, 636, 625, { stroke: '#575864' }));
   barcode(s, 172, 637, 17, String(m.commits).slice(-5), '#F1F1F6');

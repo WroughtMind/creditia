@@ -22,7 +22,7 @@ test('Creditia facts retain source totals, exact per-period lines and sessions, 
   const idx=r.roll.entries.findIndex(e=>e.model==='claude-opus-5-5');
   assert.equal(r.roll.entries[idx].lines,54375);
   assert.equal(r.roll.groups[0].rows.find(row=>row.index===idx)?.lines,2929+9237);
-  assert.equal(r.firstCredit?.date,r.from);assert.equal(r.shared!.models.length>=2,true);
+  assert.equal(r.shared!.models.length>=2,true);
 });
 
 test('catnap keeps human direction and contributors separate, and uses its dated model-level weekly rows',()=>{
@@ -77,11 +77,13 @@ test('each of eight personas can win on its own evidence in both languages',()=>
   const group=(names:string[])=>({contributors:names.map((model,i)=>({id:`a:t${i}`,kind:'agent',harness:`t${i}`,model,roles:['author']})),breakdown:names.map((_,i)=>({contributor:`a:t${i}`,linesAdded:100}))});
   const midnight=Array(24).fill(0);midnight[1]=3;
   const cases=[
-    ['signature',{days:days(1),units:[{title:'Add CREDITS.md',date:'2026-02-01'}]}],
     ['conductor',group(['claude-3','gpt-5','gemini-3','qwen3','grok-4'])],
+    ['night',{clock:[midnight]}],
     ['edict',{...group(['gpt-5']),human:{prompts:1}}],
+    ['burner',{totals:{tokens:2e6}}],
     ['duet',{...group(['gpt-5','gpt-6']),files:[{path:'a.ts',by:{'a:t0':1,'a:t1':1},lines:2}]}],
-    ['night',{clock:[midnight]}],['finisher',{days:days(7)}],['burner',{totals:{tokens:2e6}}],
+    ['finisher',{days:days(7)}],
+    ['autopilot',{contributors:[{id:'a:t0',kind:'agent',harness:'t0',model:'gpt-5'},{id:'a:t1',kind:'agent',harness:'t1',model:'claude-4'}],breakdown:[{contributor:'a:t0',linesAdded:150},{contributor:'a:t1',linesAdded:150}]}],
     ['favorite',group(['gpt-5'])],
   ] as const;
   for(const [id,fields] of cases){

@@ -1520,7 +1520,7 @@
       },
       {
         "id": "persona",
-        "name": "主理人人格",
+        "name": "写法画像",
         "variants": [],
         "animated": true,
         "desktop": true,
@@ -1538,7 +1538,7 @@
       },
       {
         "id": "stickers",
-        "name": "模切贴纸板",
+        "name": "模切贴纸",
         "variants": [],
         "animated": true,
         "desktop": true,
@@ -1556,7 +1556,7 @@
       },
       {
         "id": "tcg",
-        "name": "全息构筑卡",
+        "name": "收藏闪卡",
         "variants": [],
         "animated": true,
         "desktop": true,
@@ -1574,7 +1574,7 @@
       },
       {
         "id": "vinyl",
-        "name": "黑胶唱片",
+        "name": "黑胶唱盘",
         "variants": [],
         "animated": true,
         "desktop": true,
@@ -1615,50 +1615,50 @@
       },
       {
         "id": "persona",
-        "name": "主理人人格",
+        "name": "写法画像",
         "variants": [],
         "animated": true,
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
           "line": 34,
-          "anchor": "  persona: { name: '主理人人格', en: 'Builder Persona', q: '项目主理人的 AI 协作人格', qEn: 'AI builder archetype from project habits', animated: true, render: persona },"
+          "anchor": "  persona: { name: '写法画像', en: 'Builder Persona', q: '从提交和会话习惯看怎么写代码', qEn: 'Coding habits distilled from commits and sessions', animated: true, render: persona },"
         }
       },
       {
         "id": "stickers",
-        "name": "模切贴纸板",
+        "name": "模切贴纸",
         "variants": [],
         "animated": true,
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
           "line": 35,
-          "anchor": "  stickers: { name: '模切贴纸板', en: 'Sticker Sheet', q: '整版可撕模切项目贴纸', qEn: 'Kiss-cut vinyl sticker sheet from project moments', animated: true, render: stickers },"
+          "anchor": "  stickers: { name: '模切贴纸', en: 'Sticker Sheet', q: '七枚可单独撕下的项目贴纸', qEn: 'Seven kiss-cut stickers from project milestones', animated: true, render: stickers },"
         }
       },
       {
         "id": "tcg",
-        "name": "全息构筑卡",
+        "name": "收藏闪卡",
         "variants": [],
         "animated": true,
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
           "line": 36,
-          "anchor": "  tcg: { name: '全息构筑卡', en: 'Booster Card', q: '项目的 SSR 收藏对战卡', qEn: 'Holographic collector trading card', animated: true, render: tcg },"
+          "anchor": "  tcg: { name: '收藏闪卡', en: 'Collector Card', q: '做成集换式闪卡的项目档案', qEn: 'Project stats framed as a foil trading card', animated: true, render: tcg },"
         }
       },
       {
         "id": "vinyl",
-        "name": "黑胶唱片",
+        "name": "黑胶唱盘",
         "variants": [],
         "animated": true,
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
           "line": 37,
-          "anchor": "  vinyl: { name: '黑胶唱片', en: 'Vinyl Dubplate', q: '把代码库压制成一张限量黑胶唱片', qEn: 'Codebase pressed as a limited-edition vinyl LP', animated: true, render: vinyl },"
+          "anchor": "  vinyl: { name: '黑胶唱盘', en: 'Vinyl Record', q: '做成唱片封套与曲目表的署名', qEn: 'Credits pressed as an album sleeve and tracklist', animated: true, render: vinyl },"
         }
       },
       {

@@ -1,6 +1,6 @@
 export function openVibe(raw: unknown, lang: string, named: boolean) {
   const dialog = document.createElement('dialog'), frame = document.createElement('iframe');
-  const title = lang === 'en' ? 'Vibe Replay' : 'Vibe 放映室';
+  const title = lang === 'en' ? 'Project Replay' : '项目回顾';
   dialog.className = 'vibe-theater'; dialog.setAttribute('aria-label',title);
   frame.title = title; frame.src = new URL('vibe.html?project',document.baseURI).href;
   function reply(e: MessageEvent) {

@@ -15,7 +15,7 @@
   }
   document.querySelectorAll('[data-zh]').forEach(el => { el.textContent = el.dataset[pack.lang]; });
   document.querySelectorAll('.pack-project').forEach(el => { el.textContent = pack.project; });
-  byId('edition-name').textContent = pack.project + ' / COLLECTOR EDITION';
+  byId('edition-name').textContent = pack.project + (pack.lang === 'zh' ? ' · 项目纪念卡包' : ' · CARD PACK');
   byId('foil-art').src = pack.foil;
   if (location.href === 'about:srcdoc') byId('back').hidden = false;
 
