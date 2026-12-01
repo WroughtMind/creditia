@@ -4,6 +4,7 @@ import { themeById } from '../../../packages/render/src/classic/themes.ts';
 import { ORDERED_THEMES, themeDot, themeName, themeNote, pieceName as cPiece, pieceQ as cQ, variantName as cVariant } from '../../../packages/render/src/classic/catalog.ts';
 import { variantsOf, defaultVariant, animatedClassic } from '../../../packages/render/src/classic/art.ts';
 import { isBridged, bridgeStyle } from '../../../packages/render/src/classic/bridge.ts';
+import { CLASSIC_BOARD, svgBoard, type BoardTile } from '../../../packages/render/src/boards.ts';
 import { STYLES } from '../../../packages/render/src/styles/index.ts';
 import * as V from '../../../packages/render/src/data.ts';
 import { PIECES, variantName as v2Variant } from '../../../packages/render/src/registry.ts';
@@ -15,8 +16,7 @@ import { cachedMotion } from './motion-cache.ts';
 
 type Lang = 'zh' | 'en';
 type Preferences = { group: V.GroupOpt; named: boolean };
-import { CLASSIC_BOARD, V2_BOARD, type BoardTile as Tile } from '../../../packages/render/src/boards.ts';
-export type { Tile };
+export type Tile = BoardTile;
 export interface Kit {
   id: string;
   /** 导出带的字体：新风格按风格取；原版主题自己的作品文字已经是路径，借新风格画的作品按原版的字体取 */
@@ -150,7 +150,7 @@ const SKIP = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
 const v2Kits: Kit[] = STYLES.filter((s) => !SKIP.has(s.id)).map((s) => ({
   id: s.id, style: s, dot: s.dot(),
   name: (lang) => (lang === 'zh' ? s.name : s.en), note: (lang) => (lang === 'zh' ? s.note : s.noteEn),
-  board: V2_BOARD,
+  board: svgBoard(s.id),
   render: async (raw, lang, id, variant) => { const grouping = group, names = named; await ready(s); return renderAway(raw, s.id, lang, id, variant, false, grouping, names); },
   frames: (raw, lang, id, variant, preferences = { group, named }) => framesAway<Art[]>(raw, s.id, lang, id, variant, false, preferences, false),
   motion: (raw, lang, id, variant, signal) => motionAway(raw, s.id, lang, id, variant, false, signal),

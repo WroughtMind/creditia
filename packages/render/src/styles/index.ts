@@ -6,6 +6,7 @@ import { cinema, baroque, grimoire } from './west.ts';
 import { manuscript, meadow, pastel, cutout } from './story.ts';
 import { manga, terminal } from './pop.ts';
 import { cyber } from './cyber.ts';
+import { capsule } from './capsule.ts';
 
-export const STYLES: Style[] = [minimal, noir, glass, ink, ukiyoe, woodblock, cinema, baroque, grimoire, manuscript, pastel, cutout, meadow, manga, cyber, terminal];
+export const STYLES: Style[] = [minimal, noir, glass, ink, ukiyoe, woodblock, cinema, baroque, grimoire, manuscript, pastel, cutout, meadow, manga, cyber, capsule, terminal];
 export const styleById = (id: string) => STYLES.find((s) => s.id === id);

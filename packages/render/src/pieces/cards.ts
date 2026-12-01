@@ -7,6 +7,7 @@ import { T, zh, colorOf, tip, handFacts, handTip, canvas, range, summary, modelL
 import { segsOf, segTip } from './tier.ts';
 import { drawGroup, styleProgress } from '../motion.ts';
 import { materialEnter, materialReveal, materialOrder } from '../material-motion.ts';
+import { capsuleShare, capsuleReceipt, capsuleBadge, capsuleByline, authorNames } from './capsule.ts';
 import { valueBar } from './value-bar.ts';
 
 
@@ -20,23 +21,25 @@ const tracing = (k: number, length: number) => k >= 1 ? {} : { strokeDasharray: 
 
 export const RECEIPT_VARIANTS = ['slip', 'ticket', 'itemized'];
 
-function effort(m: Model): { k: string; v: string; d?: string }[] {
+type EffortItem = { k: string; v: string; d?: string; metric?: 'commits' | 'lines' };
+function effort(m: Model): EffortItem[] {
   const h = m.hand;
-  const items: { k: string; v: string; d?: string }[] = [];
+  const items: EffortItem[] = [];
   if (m.spanDays) items.push({ k: T(m, '历时', 'Span'), v: T(m, `${m.spanDays} 天`, `${m.spanDays} days`), d: range(m) });
   if (m.activeDays) items.push({ k: T(m, '活跃天数', 'Active days'), v: T(m, `${m.activeDays} 天`, `${m.activeDays} days`) });
   if (m.sessions) items.push({ k: T(m, '会话', 'Sessions'), v: fmt(m.sessions) });
   if (m.tokens) items.push({ k: 'Token', v: compact(m.tokens) });
   if (h.prompts) items.push({ k: T(m, '提示词', 'Prompts'), v: fmt(h.prompts) });
-  items.push({ k: T(m, '提交', 'Commits'), v: fmt(m.commits) });
+  items.push({ k: T(m, '提交', 'Commits'), v: fmt(m.commits), metric: 'commits' });
   if (h.written) items.push({ k: T(m, '新增', 'Added'), v: T(m, `${fmt(h.written)} 行`, `${fmt(h.written)} lines`) });
-  items.push({ k: T(m, '提交', 'Committed'), v: T(m, `${fmt(m.linesAdded)} 行`, `${fmt(m.linesAdded)} lines`) });
+  items.push({ k: T(m, '提交', 'Committed'), v: T(m, `${fmt(m.linesAdded)} 行`, `${fmt(m.linesAdded)} lines`), metric: 'lines' });
   if (m.linesSurviving) items.push({ k: T(m, '留存', 'Retained'), v: T(m, `${fmt(m.linesSurviving)} 行`, `${fmt(m.linesSurviving)} lines`) });
   return items;
 }
 
 export function receipt(m: Model, st: Style, o: PieceOpts): Scene | null {
   const v = o.variant ?? st.prefer.receipt;
+  if (st.id === 'capsule' && v === 'slip') return capsuleReceipt(m, o.t ?? 1, effort(m).filter(it => !it.metric));
   if (v === 'ticket') return ticket(m, st, o);
   return slip(m, st, v === 'itemized', o);
 }
@@ -45,7 +48,8 @@ export function receipt(m: Model, st: Style, o: PieceOpts): Scene | null {
 function slip(m: Model, st: Style, itemized: boolean, o: PieceOpts): Scene {
   const items = effort(m);
   const W = 720, P = 70, lh = 46;
-  const list = itemized ? m.tools : m.rows;
+  const list = st.id === 'capsule' ? m.tools.flatMap(a => a.members ?? [a]).filter(a => a.kind === 'agent')
+    : itemized ? m.tools : m.rows;
   const subs = (a: Agent) => { if (!itemized) return []; const q = segsOf(m, st, a); return q.length > 1 ? q : []; };
   const inner = 250 + items.length * lh + 60 + list.reduce((h, a) => h + 40 + subs(a).length * 30, 0) + 250;
   const { s, c } = canvas(m, st, W, inner, 40);
@@ -120,6 +124,10 @@ function slip(m: Model, st: Style, itemized: boolean, o: PieceOpts): Scene {
   if (st.id === 'playbill') materialEnter(s, st, barcodeInk, barcodeBox, barcode, 'data', 'x');
   else materialReveal(s, st, barcodeInk, barcodeBox, 'right', barcode);
   print(y + 88, 28, () => s.text(`${m.project.toUpperCase()}-${m.commits}-${m.linesAdded}`, cx, y + 76, { font: mono, size: 12, fill: st.c.soft, anchor: 'middle', track: 0.2 }));
+  if (st.id === 'capsule' && authorNames(m)) {
+    print(y + 120, 38, () => s.text(T(m, '人类作者　', 'Human authors   ') + authorNames(m), cx, y + 110,
+      { font: st.f.body, size: 17, fill: st.c.ink, anchor: 'middle', maxW: pw - 80 }));
+  }
   const hf = handFacts(m);
   if (hf.length) print(y + 126, 36, () => { s.text(hf.slice(0, 2).map((f) => f.text).join(T(m, '，', ', ')), cx, y + 112, { font: st.f.body, size: 14, fill: st.c.soft, anchor: 'middle', maxW: pw - 80 }); s.hit(x0, y + 92, x1 - x0, 28, handTip(m)); });
   return s;
@@ -169,6 +177,7 @@ function ticket(m: Model, st: Style, o: PieceOpts): Scene {
 // ───────────────────────── 分享图（1200×630） ─────────────────────────
 
 export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
+  if (st.id === 'capsule') return capsuleShare(m, o.t ?? 1);
   const t = o.t ?? 1;
   const W = 1200;
   const { s, c } = canvas(m, st, W, 550, 40, true);
@@ -224,7 +233,8 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
 export const BADGE_VARIANTS = ['flat', 'stack', 'emblem', 'split'];
 
 export function badge(m: Model, st: Style, o: PieceOpts): Scene | null {
-  const v = o.variant ?? 'flat';
+  const v = o.variant ?? st.prefer.badge ?? 'flat';
+  if (st.id === 'capsule') return capsuleBadge(m, v, o.t ?? 1);
   const t = o.t ?? 1;
   const lead = m.rows.filter((a) => a.kind === 'agent').slice(0, 3);
   if (!lead.length) return null;
@@ -354,7 +364,8 @@ function splitBadge(m: Model, st: Style, t: number): Scene | null {
 export const BYLINE_VARIANTS = ['line', 'models'];
 
 export function byline(m: Model, st: Style, o: PieceOpts): Scene | null {
-  const models = o.variant === 'models';
+  const models = (o.variant ?? st.prefer.byline) === 'models';
+  if (st.id === 'capsule') return capsuleByline(m, models, o.t ?? 1);
   const t = o.t ?? 1;
   const lead = (models ? m.tools : m.rows).filter((a) => a.kind === 'agent');
   if (!lead.length) return null;

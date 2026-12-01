@@ -7,13 +7,13 @@
   "visualBaseline": "not_captured",
   "gpuiAcceptance": "pending",
   "counts": {
-    "styles": 26,
+    "styles": 27,
     "classicStyles": 15,
-    "svgStyles": 11,
-    "desktopUniquePieces": 29,
+    "svgStyles": 12,
+    "desktopUniquePieces": 30,
     "sharedUniquePieces": 32,
-    "stylePieceLayoutRows": 1862,
-    "desktopStylePieceLayoutRows": 1586,
+    "stylePieceLayoutRows": 1909,
+    "desktopStylePieceLayoutRows": 1633,
     "features": 37,
     "globalShortcuts": 10,
     "nativeCommands": 36
@@ -337,6 +337,23 @@
         "line": 9,
         "anchor": "id: 'cyber'"
       }
+    },
+    {
+      "id": "capsule",
+      "name": "胶囊波普",
+      "renderer": "svg",
+      "prefer": {
+        "tier": "grouped",
+        "receipt": "slip",
+        "roll": "card",
+        "badge": "emblem",
+        "byline": "models"
+      },
+      "source": {
+        "path": "packages/render/src/styles/capsule.ts",
+        "line": 82,
+        "anchor": "id: 'capsule'"
+      }
     }
   ],
   "sharedSvgStyles": [
@@ -557,6 +574,24 @@
       "desktop": true
     },
     {
+      "id": "capsule",
+      "name": "胶囊波普",
+      "renderer": "svg",
+      "prefer": {
+        "tier": "grouped",
+        "receipt": "slip",
+        "roll": "card",
+        "badge": "emblem",
+        "byline": "models"
+      },
+      "source": {
+        "path": "packages/render/src/styles/capsule.ts",
+        "line": 82,
+        "anchor": "id: 'capsule'"
+      },
+      "desktop": true
+    },
+    {
       "id": "terminal",
       "name": "终端",
       "renderer": "svg",
@@ -694,6 +729,100 @@
       },
       {
         "id": "tcg"
+      },
+      {
+        "id": "stickers"
+      },
+      {
+        "id": "vinyl",
+        "span": 2
+      },
+      {
+        "id": "tier"
+      },
+      {
+        "id": "people"
+      },
+      {
+        "id": "roll"
+      },
+      {
+        "id": "receipt"
+      },
+      {
+        "id": "donut"
+      },
+      {
+        "id": "asterisk"
+      },
+      {
+        "id": "stream",
+        "span": 2
+      },
+      {
+        "id": "waffle"
+      },
+      {
+        "id": "survival"
+      },
+      {
+        "id": "evidence"
+      },
+      {
+        "id": "versions"
+      },
+      {
+        "id": "areas"
+      },
+      {
+        "id": "lanes",
+        "span": 2
+      },
+      {
+        "id": "clock",
+        "span": 2
+      },
+      {
+        "id": "mosaic"
+      },
+      {
+        "id": "codemap",
+        "span": 2
+      },
+      {
+        "id": "calendar",
+        "span": 2
+      },
+      {
+        "id": "badge",
+        "variant": "emblem"
+      },
+      {
+        "id": "badge",
+        "variant": "stack"
+      },
+      {
+        "id": "badge",
+        "variant": "flat"
+      },
+      {
+        "id": "byline",
+        "span": 2
+      }
+    ],
+    "capsule": [
+      {
+        "id": "share",
+        "span": 2
+      },
+      {
+        "id": "persona"
+      },
+      {
+        "id": "tcg"
+      },
+      {
+        "id": "hand"
       },
       {
         "id": "stickers"

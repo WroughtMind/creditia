@@ -1,7 +1,7 @@
 // Every desktop material has a named, deterministic entrance. Piece renderers
 // still own their data motion (shares, rings, cells, chronology and scrolling).
 export type MaterialMotion = 'line' | 'split' | 'glass' | 'shutter' | 'curtain' | 'columns' | 'page' | 'iris'
-  | 'blocks' | 'scan' | 'neon' | 'pixels' | 'ink' | 'bands' | 'press' | 'writing' | 'bubbles' | 'folds' | 'leaves' | 'panels' | 'slices';
+  | 'blocks' | 'scan' | 'neon' | 'pixels' | 'ink' | 'bands' | 'press' | 'writing' | 'bubbles' | 'folds' | 'leaves' | 'panels' | 'slices' | 'spring';
 export interface MotionProfile {
   material: MaterialMotion; durationMs: number; starMs: number; stagger: number; parts: number; distance: number; steps?: number;
 }
@@ -33,6 +33,7 @@ export const MOTION_PROFILES: Record<string, MotionProfile> = {
   cutout: profile('folds', 1700, 2000, .42, 4, 26),
   meadow: profile('leaves', 2300, 2500, .45, 5, 18),
   manga: profile('panels', 1600, 1900, .4, 4, 28),
+  capsule: profile('spring', 1250, 1500, .30, 3, 14),
   cyber: profile('slices', 1500, 1900, .5, 9, 20, 12),
 };
 const aliases: Record<string, string> = { minimal: 'minimal-light', noir: 'minimal-dark' };

@@ -44,9 +44,7 @@ def main():
     if set(pieces) != expected:
         raise ValueError(f"Review scope differs from the catalog: {sorted(pieces ^ expected)}")
 
-    # Match each style to a different work where possible; then add the
-    # remaining families. This avoids mistaking 26 versions of tier for a review
-    # of the artwork system. Choosing default variants is only a readability aid.
+    # Match styles to distinct families before adding the remaining families.
     matched = {}
 
     def assign(style, visited):
@@ -91,7 +89,7 @@ def main():
         sheet.save(output / name)
         pages.append({"path": name, "sha256": sha((output / name).read_bytes()), "rows": [r["row"] for r in group]})
     index = {"schema_version": 1, "candidate_sha": args.candidate_sha, "status": "review_input_only",
-             "scope": "One Chinese, auto-grouped, named static image per family, covering all 26 desktop styles and 28 shared families. All underlying images already match the original pixel-for-pixel. Contacts are resized for inspection; the original images remain available in each referenced case. No native or motion verdict is implied.",
+             "scope": f"One Chinese, auto-grouped, named static image per family, covering all {len(styles)} desktop styles and {len(pieces)} shared families. All underlying images already match the original pixel-for-pixel. Contacts are resized for inspection; the original images remain available in each referenced case. No native or motion verdict is implied.",
              "cases": records, "pages": pages}
     (output / "review-input.json").write_text(json.dumps(index, indent=2) + "\n")
     print(json.dumps({"output": str(output), "styles": len(set(matched.values())), "families": len(records), "pages": len(pages)}))
