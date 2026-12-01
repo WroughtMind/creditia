@@ -63,6 +63,10 @@ function vibeReplay(): Plugin {
 export default defineConfig({
   clearScreen: false,
   server: { port: 5183, strictPort: true, fs: { allow: [ROOT] } },
-  build: { target: 'safari15', assetsInlineLimit: 0 },
+  build: {
+    target: 'safari15',
+    assetsInlineLimit: 0,
+    rollupOptions: { input: { wall: path.join(import.meta.dirname, 'index.html'), pack: path.join(import.meta.dirname, 'pack.html') } },
+  },
   plugins: [devSample(), vibeReplay()],
 });

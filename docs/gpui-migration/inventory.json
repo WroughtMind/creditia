@@ -10,10 +10,10 @@
     "styles": 26,
     "classicStyles": 15,
     "svgStyles": 11,
-    "desktopUniquePieces": 25,
-    "sharedUniquePieces": 28,
-    "stylePieceLayoutRows": 1738,
-    "desktopStylePieceLayoutRows": 1482,
+    "desktopUniquePieces": 29,
+    "sharedUniquePieces": 32,
+    "stylePieceLayoutRows": 1862,
+    "desktopStylePieceLayoutRows": 1586,
     "features": 37,
     "globalShortcuts": 10,
     "nativeCommands": 36
@@ -586,6 +586,19 @@
         "span": 2
       },
       {
+        "id": "persona"
+      },
+      {
+        "id": "tcg"
+      },
+      {
+        "id": "stickers"
+      },
+      {
+        "id": "vinyl",
+        "span": 2
+      },
+      {
         "id": "tier"
       },
       {
@@ -674,6 +687,19 @@
     "svg": [
       {
         "id": "share",
+        "span": 2
+      },
+      {
+        "id": "persona"
+      },
+      {
+        "id": "tcg"
+      },
+      {
+        "id": "stickers"
+      },
+      {
+        "id": "vinyl",
         "span": 2
       },
       {
@@ -775,7 +801,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -793,7 +819,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -814,7 +840,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -842,7 +868,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -881,7 +907,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -899,7 +925,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -917,7 +943,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -935,7 +961,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": "projects and person"
@@ -953,7 +979,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -971,7 +997,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": "blame result"
@@ -992,7 +1018,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1013,7 +1039,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1034,7 +1060,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1052,7 +1078,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1070,7 +1096,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1088,7 +1114,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1106,7 +1132,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1124,7 +1150,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1148,7 +1174,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1166,7 +1192,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1184,7 +1210,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1202,7 +1228,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1220,7 +1246,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1238,7 +1264,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1256,7 +1282,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1274,7 +1300,7 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1292,7 +1318,79 @@
         },
         "variantSource": {
           "path": "packages/render/src/classic/art.ts",
-          "line": 165,
+          "line": 167,
+          "anchor": "export const variantsOf ="
+        },
+        "needsContext": null
+      },
+      {
+        "id": "persona",
+        "name": "主理人人格",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/classic/bridge.ts",
+          "line": 183,
+          "anchor": "export const BRIDGED ="
+        },
+        "variantSource": {
+          "path": "packages/render/src/classic/art.ts",
+          "line": 167,
+          "anchor": "export const variantsOf ="
+        },
+        "needsContext": null
+      },
+      {
+        "id": "stickers",
+        "name": "模切贴纸板",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/classic/bridge.ts",
+          "line": 183,
+          "anchor": "export const BRIDGED ="
+        },
+        "variantSource": {
+          "path": "packages/render/src/classic/art.ts",
+          "line": 167,
+          "anchor": "export const variantsOf ="
+        },
+        "needsContext": null
+      },
+      {
+        "id": "tcg",
+        "name": "全息构筑卡",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/classic/bridge.ts",
+          "line": 183,
+          "anchor": "export const BRIDGED ="
+        },
+        "variantSource": {
+          "path": "packages/render/src/classic/art.ts",
+          "line": 167,
+          "anchor": "export const variantsOf ="
+        },
+        "needsContext": null
+      },
+      {
+        "id": "vinyl",
+        "name": "黑胶唱片",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/classic/bridge.ts",
+          "line": 183,
+          "anchor": "export const BRIDGED ="
+        },
+        "variantSource": {
+          "path": "packages/render/src/classic/art.ts",
+          "line": 167,
           "anchor": "export const variantsOf ="
         },
         "needsContext": null
@@ -1316,8 +1414,56 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 32,
+          "line": 33,
           "anchor": "  tier: { name: '署名榜', en: 'Credits', q: '工具与模型占比', qEn: 'Contribution shares by tool and model', variants: TIER_VARIANTS, animated: true, render: tier },"
+        }
+      },
+      {
+        "id": "persona",
+        "name": "主理人人格",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/registry.ts",
+          "line": 34,
+          "anchor": "  persona: { name: '主理人人格', en: 'Builder Persona', q: '项目主理人的 AI 协作人格', qEn: 'AI builder archetype from project habits', animated: true, render: persona },"
+        }
+      },
+      {
+        "id": "stickers",
+        "name": "模切贴纸板",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/registry.ts",
+          "line": 35,
+          "anchor": "  stickers: { name: '模切贴纸板', en: 'Sticker Sheet', q: '整版可撕模切项目贴纸', qEn: 'Kiss-cut vinyl sticker sheet from project moments', animated: true, render: stickers },"
+        }
+      },
+      {
+        "id": "tcg",
+        "name": "全息构筑卡",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/registry.ts",
+          "line": 36,
+          "anchor": "  tcg: { name: '全息构筑卡', en: 'Booster Card', q: '项目的 SSR 收藏对战卡', qEn: 'Holographic collector trading card', animated: true, render: tcg },"
+        }
+      },
+      {
+        "id": "vinyl",
+        "name": "黑胶唱片",
+        "variants": [],
+        "animated": true,
+        "desktop": true,
+        "source": {
+          "path": "packages/render/src/registry.ts",
+          "line": 37,
+          "anchor": "  vinyl: { name: '黑胶唱片', en: 'Vinyl Dubplate', q: '把代码库压制成一张限量黑胶唱片', qEn: 'Codebase pressed as a limited-edition vinyl LP', animated: true, render: vinyl },"
         }
       },
       {
@@ -1328,7 +1474,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 33,
+          "line": 38,
           "anchor": "  asterisk: { name: '星号', en: 'Asterisk', q: '各家份额长成的 *', qEn: 'Shares grown into an asterisk', animated: true, render: asterisk },"
         }
       },
@@ -1340,7 +1486,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 34,
+          "line": 39,
           "anchor": "  share: { name: '分享图', en: 'Share Card', q: '链接预览、社交媒体', qEn: 'Link previews, social posts', animated: true, render: share },"
         }
       },
@@ -1352,7 +1498,7 @@
         "desktop": false,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 35,
+          "line": 40,
           "anchor": "  hand: { name: '开发者', en: 'Developers', q: '提示词与审阅', qEn: 'Prompts and reviews', animated: true, render: hand },"
         }
       },
@@ -1364,7 +1510,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 36,
+          "line": 41,
           "anchor": "  people: { name: '贡献者', en: 'Contributors', q: '每位提交者的提交里各工具占多少', qEn: 'What each committer\\'s commits were written with', animated: true, render: people },"
         }
       },
@@ -1380,7 +1526,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 37,
+          "line": 42,
           "anchor": "  receipt: { name: '小票', en: 'Receipt', q: '工期、会话与 Token', qEn: 'Time, sessions, and tokens spent', variants: RECEIPT_VARIANTS, animated: true, render: receipt },"
         }
       },
@@ -1397,7 +1543,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 38,
+          "line": 43,
           "anchor": "  badge: { name: '徽章', en: 'Badge', q: 'README、个人主页', qEn: 'README, profile page', variants: BADGE_VARIANTS, animated: true, render: badge },"
         }
       },
@@ -1412,7 +1558,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 39,
+          "line": 44,
           "anchor": "  byline: { name: '署名行', en: 'Byline', q: '页脚、关于页', qEn: 'Footer, about page', variants: BYLINE_VARIANTS, animated: true, render: byline },"
         }
       },
@@ -1433,7 +1579,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 40,
+          "line": 45,
           "anchor": "  roll: { name: '片尾字幕', en: 'Credits Roll', q: '分工与角色表', qEn: 'Contributors and roles', variants: ROLL_VARIANTS, animated: true, render: roll },"
         }
       },
@@ -1448,7 +1594,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 41,
+          "line": 46,
           "anchor": "  donut: { name: '环形图', en: 'Donut', q: '代码占比', qEn: 'Shares', variants: DONUT_VARIANTS, animated: true, render: donut },"
         }
       },
@@ -1463,7 +1609,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 42,
+          "line": 47,
           "anchor": "  waffle: { name: '华夫饼图', en: 'Waffle', q: '百格占比', qEn: 'One square is 1%', variants: WAFFLE_VARIANTS, animated: true, render: waffle },"
         }
       },
@@ -1475,7 +1621,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 43,
+          "line": 48,
           "anchor": "  stream: { name: '河流图', en: 'Stream', q: '每周新增', qEn: 'New code each week', animated: true, render: stream },"
         }
       },
@@ -1487,7 +1633,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 44,
+          "line": 49,
           "anchor": "  lanes: { name: '会话泳道', en: 'Sessions', q: '会话时间线', qEn: 'Session timeline by tool', animated: true, render: lanes },"
         }
       },
@@ -1499,7 +1645,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 45,
+          "line": 50,
           "anchor": "  clock: { name: '作息打卡', en: 'Punch Card', q: '活跃时段', qEn: 'Weekday × hour', animated: true, render: clock },"
         }
       },
@@ -1511,7 +1657,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 46,
+          "line": 51,
           "anchor": "  versions: { name: '版本柱状图', en: 'Releases', q: '各版本贡献', qEn: 'Code contributions per release', animated: true, render: versions },"
         }
       },
@@ -1523,7 +1669,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 47,
+          "line": 52,
           "anchor": "  survival: { name: '留存', en: 'Retention', q: '新增与留存对比', qEn: 'Code retention comparison', animated: true, render: survival },"
         }
       },
@@ -1535,7 +1681,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 48,
+          "line": 53,
           "anchor": "  mosaic: { name: '文件马赛克', en: 'File Mosaic', q: '各文件代码归属', qEn: 'Current codebase composition', animated: true, render: mosaic },"
         }
       },
@@ -1547,7 +1693,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 49,
+          "line": 54,
           "anchor": "  calendar: { name: '日历', en: 'Calendar', q: '活跃日历', qEn: 'Daily activity calendar', animated: true, render: calendar },"
         }
       },
@@ -1559,7 +1705,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 50,
+          "line": 55,
           "anchor": "  evidence: { name: '出处', en: 'Evidence', q: '归因依据', qEn: 'Evidence levels for each line', animated: true, render: evidence },"
         }
       },
@@ -1571,7 +1717,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 51,
+          "line": 56,
           "anchor": "  areas: { name: '板块', en: 'Areas', q: '各模块代码归属', qEn: 'Contributions by area and folder', animated: true, render: areas },"
         }
       },
@@ -1583,7 +1729,7 @@
         "desktop": true,
         "source": {
           "path": "packages/render/src/registry.ts",
-          "line": 52,
+          "line": 57,
           "anchor": "  codemap: { name: '代码地图', en: 'Code Map', q: '代码归属地图', qEn: 'Line-by-line attribution map', animated: true, render: codemap },"
         }
       }

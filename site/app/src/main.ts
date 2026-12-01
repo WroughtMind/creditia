@@ -1411,6 +1411,7 @@ const stepStyle = (d: number) => { const i = KITS.indexOf(state.style); return u
 function applyLang() {
   document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
   $('.vibe-label').textContent = L('Vibe 放映', 'Vibe Replay');
+  $('#booster-pack').textContent = L('拆卡包', 'Booster Pack');
   const gear = $('#gear');
   gear.title = `${L('设置', 'Settings')} (${MOD},)`; gear.setAttribute('aria-label', L('设置', 'Settings'));
   $('#project').setAttribute('aria-label', L('切换项目', 'Switch project'));
@@ -1435,6 +1436,12 @@ function wireTop() {
   const t = $('#toast');
   t.onmouseenter = () => clearTimeout(toastTimer);
   t.onmouseleave = () => { if (toastMs > 0) toastTimer = setTimeout(() => (t.hidden = true), 1500); };
+  $('#booster-pack').onclick = () => {
+    if (!state.raw || !state.current) return toast(L('请先打开项目档案', 'Open a project archive first'));
+    const params = new URLSearchParams({ project: state.current.id, style: state.style.id, lang: state.lang, group: groupPref(), named: String(namesOn()) });
+    if (state.current.all) for (const p of state.projects) params.append('member', p.id);
+    location.assign('./pack.html?' + params);
+  };
   $('#gear').onclick = () => settings();
 }
 /** 换界面语言：顶栏、风格条、导出坞和墙上的字一起换 */
