@@ -7,7 +7,8 @@ import { isBridged, bridgeStyle } from '../../../packages/render/src/classic/bri
 import { CLASSIC_BOARD, svgBoard, type BoardTile } from '../../../packages/render/src/boards.ts';
 import { STYLES } from '../../../packages/render/src/styles/index.ts';
 import * as V from '../../../packages/render/src/data.ts';
-import { PIECES, variantName as v2Variant } from '../../../packages/render/src/registry.ts';
+import { printTitle } from '../../../packages/render/src/imprint/edition.ts';
+import { PIECES, pieceVariants, variantName as v2Variant } from '../../../packages/render/src/registry.ts';
 import type { Style } from '../../../packages/render/src/style.ts';
 import type { Art } from '../../../packages/render/src/export.ts';
 import { historyBasis, historyLabels } from '../../../packages/render/src/history.ts';
@@ -26,7 +27,7 @@ export interface Kit {
   note(lang: Lang): string;
   board: Tile[];
   /** raw 档案 → 这一套的模型（按语言缓存） */
-  render(raw: any, lang: Lang, id: string, variant?: string): Promise<Art | null>;
+  render(raw: any, lang: Lang, id: string, variant?: string, preferences?: Preferences): Promise<Art | null>;
   frames?(raw: any, lang: Lang, id: string, variant?: string, preferences?: Preferences): Art[] | Promise<Art[]>;
   /** 放大视图专属任务；取消直接停止排版，不占用展墙或导出的线程。 */
   motion(raw: any, lang: Lang, id: string, variant: string | undefined, signal: AbortSignal): Promise<Blob[]>;
@@ -151,13 +152,16 @@ const v2Kits: Kit[] = STYLES.filter((s) => !SKIP.has(s.id)).map((s) => ({
   id: s.id, style: s, dot: s.dot(),
   name: (lang) => (lang === 'zh' ? s.name : s.en), note: (lang) => (lang === 'zh' ? s.note : s.noteEn),
   board: svgBoard(s.id),
-  render: async (raw, lang, id, variant) => { const grouping = group, names = named; await ready(s); return renderAway(raw, s.id, lang, id, variant, false, grouping, names); },
+  render: async (raw, lang, id, variant, preferences = { group, named }) => {
+    await ready(s);
+    return renderAway(raw, s.id, lang, id, variant, false, preferences.group, preferences.named);
+  },
   frames: (raw, lang, id, variant, preferences = { group, named }) => framesAway<Art[]>(raw, s.id, lang, id, variant, false, preferences, false),
   motion: (raw, lang, id, variant, signal) => motionAway(raw, s.id, lang, id, variant, false, signal),
-  variants: (id) => PIECES[id]?.variants ?? [],
+  variants: (id) => pieceVariants(s, id),
   current: (id, variant) => variant ?? s.prefer[id] ?? PIECES[id]?.variants?.[0],
   animated: (id) => !!PIECES[id]?.animated,
-  pieceName: (id, lang, raw) => id === 'versions' && raw ? historyLabels(historyBasis(raw), lang).name : (lang === 'zh' ? PIECES[id]?.name : PIECES[id]?.en) ?? id,
+  pieceName: (id, lang, raw) => s.id === 'imprint' ? printTitle(id, lang, raw && historyBasis(raw)) : id === 'versions' && raw ? historyLabels(historyBasis(raw), lang).name : (lang === 'zh' ? PIECES[id]?.name : PIECES[id]?.en) ?? id,
   pieceQ: (id, lang) => (lang === 'zh' ? PIECES[id]?.q : PIECES[id]?.qEn) ?? '',
   variantName: v2Variant,
   preview: (art) => previewAway(art, s.id, false),

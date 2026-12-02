@@ -18,4 +18,13 @@ export const V2_BOARD: BoardTile[] = [
 
 // The developer piece appears on this wall when the archive has prompts, reviews or written lines.
 export const CAPSULE_BOARD: BoardTile[] = [...V2_BOARD.slice(0, 3), { id: 'hand' }, ...V2_BOARD.slice(3)];
-export const svgBoard = (style: string) => style === 'capsule' ? CAPSULE_BOARD : V2_BOARD;
+export const svgBoard = (style: string) => style === 'capsule' || style === 'imprint' ? CAPSULE_BOARD : V2_BOARD;
+
+// The folio prints each artwork once. The wall also offers alternate badge layouts.
+export const IMPRINT_BOARD: BoardTile[] = [
+  { id: 'share' }, { id: 'calendar' }, { id: 'receipt' }, { id: 'tier' }, { id: 'clock' },
+  { id: 'persona' }, { id: 'tcg' }, { id: 'stickers' }, { id: 'vinyl' }, { id: 'hand' },
+  { id: 'roll' }, { id: 'people' }, { id: 'asterisk' }, { id: 'donut' }, { id: 'waffle' },
+  { id: 'survival' }, { id: 'evidence' }, { id: 'stream' }, { id: 'versions' }, { id: 'areas' },
+  { id: 'lanes' }, { id: 'mosaic' }, { id: 'codemap' }, { id: 'badge' }, { id: 'byline' },
+];

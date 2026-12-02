@@ -36,6 +36,8 @@ creditia board --style glass --out credits.html     全部作品一页，可交�
 creditia vibe --credits credits.json --out replay.html   八页项目回顾，可离线打开
 creditia vibe --credits credits.json --out persona.png   单张 1080 × 1440 画像卡
 creditia vibe --credits credits.json --out posters/      三张分享海报，各含 PNG 和 SVG
+creditia imprint --credits credits.json --out folio.html   离线作品册，可放大和逐件下载
+creditia imprint --credits credits.json --out folio.zip    作品册、SVG 原图与 2× PNG
 creditia pack --credits credits.json --out pack.html     四张纪念卡与七枚透明贴纸（支持离线拆卡与单张揭下）
 creditia fetch                        终端名片
 ```

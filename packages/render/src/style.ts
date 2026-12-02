@@ -88,7 +88,7 @@ export function logo(key: string, cx: number, cy: number, size: number, fill: st
     const k = size / Math.max(vw, vh);
     return el('path', { d: lg.d, fill, fillRule: lg.rule, transform: `translate(${r(cx - (vw * k) / 2)} ${r(cy - (vh * k) / 2)}) scale(${r(k * 1000) / 1000})` });
   }
-  if (key === 'unattributed' || key === 'other' || key === 'people') return '';
+  if (key === 'unattributed' || key === 'other' || key === 'people' || key === 'noai') return '';
   // 贡献者（h:名字）画名字的首字母，中文名取第一个字
   const nm = key.startsWith('h:') ? key.slice(2).trim() : '';
   const initials = (/^[⺀-鿿]/.test(nm) ? [...nm][0] : (nm || key).replace(/[^a-z0-9]/gi, ' ').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()) || '?';
@@ -119,6 +119,7 @@ export function defineStyle(d: StyleDef): Style {
     track(s, x, y, w, h) { s.add(rect(x, y, w, h, { fill: st.c.line, rx: Math.min(st.radius, h / 2) })); },
     mark(s, key, cx, cy, size, color) {
       if (key === 'unattributed') { s.add(circle(cx, cy, size * 0.32, { fill: 'none', stroke: st.c.faint, strokeWidth: Math.max(1.2, size / 12), strokeDasharray: `${r(size / 8)} ${r(size / 10)}` })); return; }
+      if (key === 'noai' || key === 'people' || key === 'other') { s.add(circle(cx, cy, size * 0.28, { fill: color ?? st.c.soft })); return; }
       s.add(logo(key, cx, cy, size, color ?? st.c.ink, st.f.display));
     },
     rule(s, x, y, w) { s.add(line(x, y, x + w, y, { stroke: st.c.line, strokeWidth: 1 })); },

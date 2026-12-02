@@ -115,16 +115,18 @@ pub fn projects() -> Res<Value> {
             let credits = PathBuf::from(&p.path).join(".creditia/credits.json");
             let path_kinds = path_kinds(&lib, &p);
             let paths: Vec<&String> = path_kinds.keys().collect();
-            json!({
+            let has_snapshot = lib.has_snapshot(&p.id)?;
+            Ok(json!({
                 "id": p.id, "name": p.name, "path": p.path, "remotes": p.remotes, "paths": paths, "pathKinds": path_kinds,
                 "lastHead": p.last_head,
                 "lastAnalyzed": p.last_analyzed,
                 "evidence": lib.evidence_count(&p.id),
                 "exists": PathBuf::from(&p.path).is_dir(),
-                "hasCredits": credits.exists(),
-            })
+                "hasCredits": credits.is_file(),
+                "hasSnapshot": has_snapshot,
+            }))
         })
-        .collect();
+        .collect::<Res<_>>()?;
     Ok(json!(list))
 }
 

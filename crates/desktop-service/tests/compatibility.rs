@@ -98,6 +98,7 @@ fn existing_library_live_archive_and_snapshot_keep_their_contract() {
     assert_eq!(list[0]["pathKinds"]["/previous/project"], "linked");
     assert_eq!(list[0]["exists"], true);
     assert_eq!(list[0]["hasCredits"], true);
+    assert_eq!(list[0]["hasSnapshot"], true);
     assert_eq!(
         service::credits(project.id.clone()).unwrap()["project"]["name"],
         "live"
@@ -110,6 +111,9 @@ fn existing_library_live_archive_and_snapshot_keep_their_contract() {
         "snapshot"
     );
     std::fs::remove_file(&live).unwrap();
+    let offline = service::projects().unwrap();
+    assert_eq!(offline[0]["hasCredits"], false);
+    assert_eq!(offline[0]["hasSnapshot"], true);
     assert_eq!(
         service::stamp(project.id.clone()).unwrap(),
         format!("0:{}", stored.last_analyzed.unwrap_or(0))

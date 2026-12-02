@@ -12,7 +12,7 @@ export const MATERIAL_MOTIONS: Record<string, string> = {
   poster: '整版压印', terminal: '字符输出', crt: '扫描余辉', neon: '灯管通电', arcade: '像素拼装',
   ink: '落墨晕开', ukiyoe: '分色套版', woodblock: '印版压墨', baroque: '中轴展饰', grimoire: '印记描绘',
   manuscript: '逐行书写', pastel: '成对展开', cutout: '纸片拼贴', meadow: '顺势生长', manga: '分镜入格', cyber: '分区扫描',
-  capsule: '弹跳落贴', holo: '箔面折光', keycap: '键程回弹',
+  capsule: '弹跳落贴', holo: '箔面折光', keycap: '键程回弹', imprint: '轻落压印',
 };
 const identity = (st: Pick<Style, 'id'>) => st.id === 'minimal' ? 'minimal-light' : st.id === 'noir' ? 'minimal-dark' : st.id;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -372,6 +372,10 @@ export function materialEnter(s: Scene, st: Style, value: number, b: Bounds, dra
   let x = 0, y = 0, angle = 0;
   const lean = Math.min(2.4, Math.atan2(Math.min(6, b.h * 0.1), Math.max(1, b.w / 2)) * 180 / Math.PI);
   switch (id) {
+    case 'imprint':
+      if (!valueAxis) y = -dy * rest * rest;
+      attrs.opacity = phase(k, 0, .32);
+      break;
     case 'minimal-light': y = 4 * rest; break;
     case 'holo': {
       // A travelling diffraction band lights the existing ink in place.
@@ -540,7 +544,7 @@ export function materialReveal(s: Scene, st: Style, value: number, b: Bounds, di
   if (k >= 1) { draw(); return; }
   if (k <= 0) { const first = s.hits.length; drawGroup(s, { visibility: 'hidden' }, draw); s.hits.splice(first); return; }
   const id = identity(st);
-  if (['mono', 'neon', 'poster', 'manuscript', 'cutout', 'cyber', 'woodblock', 'grimoire', 'capsule', 'holo', 'keycap'].includes(id)) {
+  if (['mono', 'neon', 'poster', 'manuscript', 'cutout', 'cyber', 'woodblock', 'grimoire', 'capsule', 'holo', 'keycap', 'imprint'].includes(id)) {
     materialEnter(s, st, k, b, draw, 'data'); return;
   }
   const vertical = direction === 'down' || direction === 'up';

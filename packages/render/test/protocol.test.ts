@@ -39,19 +39,19 @@ test('the installed bridge serves requests through a directory alias', () => {
     });
     const response = JSON.parse(output);
     assert.equal(response.id, 'alias');
-    assert.equal(response.result.styles.length, 29);
+    assert.equal(response.result.styles.length, 30);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('native catalog preserves all 29 desktop styles and registry variants', async () => {
+test('native catalog preserves all 30 desktop styles and registry variants', async () => {
   const result = unwrap(await renderRequest({ version: 1, id: 'catalog', op: 'catalog' }));
-  assert.equal(result.styles.length, 29);
-  assert.equal(new Set(result.styles.map(s => s.id)).size, 29);
+  assert.equal(result.styles.length, 30);
+  assert.equal(new Set(result.styles.map(s => s.id)).size, 30);
   assert.equal(result.styles.filter(s => s.renderer === 'classic').length, 15);
   assert.deepEqual(result.formats.map(f => f.id), ['png', 'svg', 'pdf', 'gif', 'html', 'md', 'embed', 'txt', 'json']);
-  assert.equal(result.sharedStyles.length, 19);
+  assert.equal(result.sharedStyles.length, 20);
   for (const style of result.styles) assert.ok(style.board.length >= 20);
   for (const style of result.styles) {
     assert.ok(style.pieces.some(p => p.id === 'asterisk'));

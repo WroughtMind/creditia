@@ -667,6 +667,7 @@ impl Creditia {
             path: "".into(),
             exists: true,
             has_credits: true,
+            has_snapshot: false,
             evidence: 0,
             last_analyzed: None,
         });
@@ -751,6 +752,7 @@ impl Creditia {
             path: String::new(),
             exists: true,
             has_credits: true,
+            has_snapshot: false,
             evidence: 0,
             last_analyzed: None,
         });

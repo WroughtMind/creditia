@@ -122,9 +122,16 @@ test('终端署名条的越界代码雨不会使静态或动画导出崩溃', ()
 test('分享图和堆叠徽章沿厚度揭示整张份额图，不逐段改写中间比例', () => {
   for (const st of [...STYLES, ...THEMES.map(bridgeStyle)]) for (const [id, variant, finalHeight] of [['share', '', 42], ['badge', 'stack', 26], ['badge', 'split', 26]] as const) {
     const final = art(id, model, st, { variant: variant || undefined, t: 1 })!;
+    const middle = art(id, model, st, { variant: variant || undefined, t: .4 })!;
+    if (id === 'share' && st.prefer.share === 'imprint') {
+      // The resin cover prints one milestone, which must stay legible and truthful throughout its entrance.
+      assert.ok(final.hits[0].d?.length);
+      assert.deepEqual(middle.hits, final.hits);
+      assert.notEqual(normalize(middle.svg), normalize(final.svg));
+      continue;
+    }
     const bars = final.hits.filter(hit => hit.h === finalHeight);
     assert.ok(bars.length > 1);
-    const middle = art(id, model, st, { variant: variant || undefined, t: .4 })!;
     for (const end of bars) {
       const visible = middle.hits.find(hit => hit.k === end.k && hit.t === end.t && Math.abs(hit.x - end.x) < .01);
       assert.ok(visible, `${st.id}/${id}/${variant}/${end.t}: all shares enter together`);

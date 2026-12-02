@@ -11,6 +11,11 @@ import { bridgeStyle } from '../src/classic/bridge.ts';
 const model = buildModel(JSON.parse(readFileSync(new URL('../fixtures/catnap.json', import.meta.url), 'utf8')));
 const shapes = (svg: string) => [...svg.replace(/<defs>[\s\S]*?<\/defs>/g, '').matchAll(/<path\b[^>]*\bd="([^"]+)"/g)].map((m) => m[1]);
 const normalized = (svg: string) => svg.replace(/\bc[0-9a-z]+-/g, 'scene-');
+// The studio clock uses bars, and the desk calendar uses dated paper tabs.
+const printMarks = (svg: string, attribute: string) => new Map([...svg.matchAll(/<rect\b[^>]*\/>/g)].flatMap(([mark]) => {
+  const value = mark.match(new RegExp(attribute + '="([^"]+)"'));
+  return value ? [[value[1], mark] as const] : [];
+}));
 const materialTiles = (svg: string) => new Map([...normalized(svg).matchAll(/<use href="#scene-(?:pbt|facet)-[^"]+" x="([^"]+)" y="([^"]+)" fill="[^"]+"[^>]*\/>/g)]
   .map(m => [`${m[1]}/${m[2]}`, m[0]]));
 
@@ -106,7 +111,7 @@ test('作息圆点显示时已经是最终大小和强度，不把进度误作�
   const circles = (svg: string) => new Map([...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"[^>]*opacity="([^"]+)"[^>]*\/>/g)]
     .filter((m) => Number(m[3]) >= 1.5).map((m) => [`${m[1]}/${m[2]}`, m[0]]));
   for (const st of STYLES) {
-    const marks = st.tile ? materialTiles : circles;
+    const marks = st.prefer.clock === 'imprint' ? (svg: string) => printMarks(svg, 'data-hour') : st.tile ? materialTiles : circles;
     const full = marks(art('clock', model, st)!.svg);
     let partial = false;
     for (const t of [.15, .35, .5, .8]) {
@@ -355,7 +360,7 @@ test('日历中已出现的日期沿用最终活动强度，不把淡入程度�
     const end = art('calendar', model, style)!;
     const dates = end.hits.filter(hit => /^\d{4}-\d{2}-\d{2}$/.test(hit.t));
     const top = Math.min(...dates.map(hit => hit.y)), bottom = Math.max(...dates.map(hit => hit.y + hit.h));
-    const marks = style.tile ? materialTiles : (svg: string) => cells(svg, top, bottom);
+    const marks = style.prefer.calendar === 'imprint' ? (svg: string) => printMarks(svg, 'data-date') : style.tile ? materialTiles : (svg: string) => cells(svg, top, bottom);
     const full = marks(end.svg);
     let partial = false;
     for (const t of [.15, .35, .5, .8]) {

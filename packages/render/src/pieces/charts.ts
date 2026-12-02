@@ -11,10 +11,12 @@ import { segsOf, segTip } from './tier.ts';
 import { historyLabels, historyEmpty } from '../history.ts';
 import { candyFill, candyType, sticker } from '../styles/capsule.ts';
 import { agentComposition, isHumanKey } from './capsule.ts';
+import { printCaption } from '../imprint/captions.ts';
 import { valueBar } from './value-bar.ts';
 
 /** 图的外框：标签 + 标题 + 图例，返回绘图区 */
-function frame(m: Model, st: Style, W: number, plotH: number, kicker: string, title: string, legend = true, headerProgress = 1, fact?: [string, string]): { s: Scene; p: Box } {
+function frame(piece: string, m: Model, st: Style, W: number, plotH: number, kicker: string, title: string, legend = true, headerProgress = 1, fact?: [string, string]): { s: Scene; p: Box } {
+  if (st.id === 'imprint') title = printCaption(piece, m, title);
   const legendItems = legend ? legendRows(m) : [];
   const capsuleLegend: { a: Agent; dx: number; dy: number; w: number }[] = [];
   if (legend && st.id === 'capsule') {
@@ -165,7 +167,7 @@ export function donut(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (o.variant === 'nested') return nested(m, st, o);
   if (!m.rows.length) return null;
   const t = o.t ?? 1;
-  const { s, p } = frame(m, st, 1000, 640, T(m, '代码占比', 'SHARE'), st.id === 'capsule' ? T(m, 'AI 新增行占比', 'Share of AI additions') : m.group === 'model' ? T(m, '各模型占比', 'Shares by model') : T(m, '工具与模型占比', 'Shares by tool & model'), st.id !== 'capsule');
+  const { s, p } = frame('donut', m, st, 1000, 640, T(m, '代码占比', 'SHARE'), st.id === 'capsule' ? T(m, 'AI 新增行占比', 'Share of AI additions') : m.group === 'model' ? T(m, '各模型占比', 'Shares by model') : T(m, '工具与模型占比', 'Shares by tool & model'), st.id !== 'capsule');
   const cx = p.x + p.w * 0.36, cy = p.y + p.h / 2, R1 = 270, R0 = 170;
   let a0 = -Math.PI / 2;
   const cellSegs: { a0: number; a1: number; fill: string }[] = [];
@@ -239,7 +241,7 @@ function gridRing(s: Scene, st: Style, cx: number, cy: number, R0: number, R1: n
 function nested(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (!m.tools.length) return null;
   const t = o.t ?? 1;
-  const { s, p } = frame(m, st, 1000, 640, T(m, '占比', 'SHARE'), st.id === 'capsule' ? T(m, 'AI 工具与模型', 'AI tools and models') : st.id === 'capsule' ? T(m, 'AI 新增行按模型分布', 'AI lines by model') : T(m, '工具和模型', 'Tools and models'), false);
+  const { s, p } = frame('donut', m, st, 1000, 640, T(m, '占比', 'SHARE'), st.id === 'capsule' ? T(m, 'AI 工具与模型', 'AI tools and models') : st.id === 'capsule' ? T(m, 'AI 新增行按模型分布', 'AI lines by model') : T(m, '工具和模型', 'Tools and models'), false);
   const cx = p.x + p.w * 0.31, cy = p.y + p.h / 2;
   // 字符格风格：两环之间至少空出一格，不然格子连成一圈分不出内外
   const grid = !!(st.grid && st.cells);
@@ -336,7 +338,7 @@ export function waffle(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (o.variant === 'blocks') return blocks(m, st, o);
   if (!m.rows.length) return null;
   const t = o.t ?? 1;
-  const { s, p } = frame(m, st, 1000, 560, T(m, '一格 = 1%', 'ONE CELL = 1%'), st.id === 'capsule' ? T(m, 'AI 新增行的分布', 'AI code in 100 cells') : T(m, '一百格', 'A hundred cells'));
+  const { s, p } = frame('waffle', m, st, 1000, 560, T(m, '一格 = 1%', 'ONE CELL = 1%'), st.id === 'capsule' ? T(m, 'AI 新增行的分布', 'AI code in 100 cells') : T(m, '一百格', 'A hundred cells'));
   // 最大余数法分配 100 格
   const raw = m.rows.map((a) => a.pct);
   const base = raw.map(Math.floor);
@@ -367,7 +369,7 @@ export function waffle(m: Model, st: Style, o: PieceOpts): Scene | null {
 function blocks(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (!m.tools.length) return null;
   const t = o.t ?? 1;
-  const { s, p } = frame(m, st, 1000, 560, T(m, '一格 = 1%', 'ONE CELL = 1%'), T(m, '工具和模型', 'Tools and models'), false);
+  const { s, p } = frame('waffle', m, st, 1000, 560, T(m, '一格 = 1%', 'ONE CELL = 1%'), T(m, '工具和模型', 'Tools and models'), false);
   // 先按段（工具下的模型）用最大余数法分 100 格
   const segs = m.tools.flatMap((a) => segsOf(m, st, a).map((q) => ({ a, q })));
   const raw = segs.map((x) => x.q.pct);
@@ -427,7 +429,7 @@ function blocks(m: Model, st: Style, o: PieceOpts): Scene | null {
 export function stream(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (m.weeks.length < 3) return null;
   const t = o.t ?? 1;
-  const { s, p } = frame(m, st, 1400, 520, T(m, '每周新增', 'PER WEEK'), T(m, '每周新增', 'Lines added per week'), true, 1, [fmt(m.weeks.length), T(m, '周', 'WEEKS')]);
+  const { s, p } = frame('stream', m, st, 1400, 520, T(m, '每周新增', 'PER WEEK'), T(m, '每周新增', 'Lines added per week'), true, 1, [fmt(m.weeks.length), T(m, '周', 'WEEKS')]);
   const keys = orderKeys(m, m.weeks.flatMap((w) => Object.keys(w.by)));
   const tot = m.weeks.map((w) => keys.reduce((s2, k) => s2 + (w.by[k] ?? 0), 0));
   const max = Math.max(...tot, 1);
@@ -565,7 +567,7 @@ export function lanes(m: Model, st: Style, o: PieceOpts): Scene | null {
   const t = o.t ?? 1;
   const keys = orderKeys(m, ss.map((x) => x.key));
   const laneH = 64;
-  const { s, p } = frame(m, st, 1400, keys.length * laneH, T(m, '会话', 'SESSIONS'), m.group === 'model' ? T(m, '各模型会话时间线', 'Session timeline by model') : T(m, '各工具会话时间线', 'Session timeline by tool'), false, 1, [fmt(ss.length), T(m, '条时间记录', 'RECORDED INTERVALS')]);
+  const { s, p } = frame('lanes', m, st, 1400, keys.length * laneH, T(m, '会话', 'SESSIONS'), m.group === 'model' ? T(m, '各模型会话时间线', 'Session timeline by model') : T(m, '各工具会话时间线', 'Session timeline by tool'), false, 1, [fmt(ss.length), T(m, '条时间记录', 'RECORDED INTERVALS')]);
   const t0 = Math.min(...ss.map((x) => x.start)), t1 = Math.max(...ss.map((x) => x.end));
   const X = (v: number) => p.x + 170 + ((v - t0) / Math.max(1, t1 - t0)) * (p.w - 170);
   keys.forEach((k, li) => {
@@ -652,7 +654,7 @@ export function clock(m: Model, st: Style, o: PieceOpts): Scene | null {
   const t = o.t ?? 1;
   const hours = Array.from({ length: 24 }, (_, hour) => m.clock.reduce((n, day) => n + (day[hour] ?? 0), 0));
   const peak = hours.indexOf(Math.max(...hours));
-  const { s, p } = frame(m, st, 1400, 420, T(m, '星期 × 小时', 'DAY × HOUR'), T(m, '活跃时段', 'Active hours'), false, styleProgress(st, t, 0, .44),
+  const { s, p } = frame('clock', m, st, 1400, 420, T(m, '星期 × 小时', 'DAY × HOUR'), T(m, '活跃时段', 'Active hours'), false, styleProgress(st, t, 0, .44),
     Math.max(...hours) > 0 ? [String(peak).padStart(2, '0') + ':00', T(m, '提交最多的小时', 'PEAK COMMIT HOUR')] : undefined);
   const max = Math.max(...m.clock.flat(), 1);
   const days = T(m, '一二三四五六日', 'MTWTFSS');
@@ -735,7 +737,7 @@ export function versions(m: Model, st: Style, o: PieceOpts): Scene | null {
   const { buckets, basis } = m.history;
   const labels = historyLabels(basis, m.lang);
   const t = o.t ?? 1;
-  const { s, p } = frame(m, st, Math.max(1200, buckets.length * 170 + 168), 520, labels.kicker, labels.caption, buckets.length > 0, 1, [compact(m.linesAdded), T(m, '行新增代码', 'LINES ADDED')]);
+  const { s, p } = frame('versions', m, st, Math.max(1200, buckets.length * 170 + 168), 520, labels.kicker, labels.caption, buckets.length > 0, 1, [compact(m.linesAdded), T(m, '行新增代码', 'LINES ADDED')]);
   if (!buckets.length) {
     s.text(historyEmpty(m.history, m.lang), p.x + p.w / 2, p.y + p.h / 2, { font: st.f.body, size: 22, fill: st.c.soft, anchor: 'middle', maxW: p.w });
     return s;
@@ -779,7 +781,7 @@ export function survival(m: Model, st: Style, o: PieceOpts): Scene | null {
   if (!list.length || !m.linesSurviving) return null;
   const t = o.t ?? 1;
   const rowH = 74;
-  const { s, p } = frame(m, st, 1200, list.length * rowH, T(m, '留存', 'RETENTION'), T(m, '新增与留存对比', 'Retention comparison'), false, 1, [compact(m.linesSurviving), T(m, '行留存代码', 'LINES RETAINED')]);
+  const { s, p } = frame('survival', m, st, 1200, list.length * rowH, T(m, '留存', 'RETENTION'), T(m, '新增与留存对比', 'Retention comparison'), false, 1, [compact(m.linesSurviving), T(m, '行留存代码', 'LINES RETAINED')]);
   const max = Math.max(...list.map((a) => a.lines));
   list.forEach((a, i) => {
     const y = p.y + i * rowH;
@@ -808,7 +810,7 @@ export function mosaic(m: Model, st: Style, o: PieceOpts): Scene | null {
   const files = m.files.filter((f) => f.lines > 0).sort((a, b) => b.lines - a.lines);
   if (files.length < 3) return null;
   const t = o.t ?? 1;
-  const { s, p } = frame(m, st, 1200, 640, T(m, '文件', 'FILES'), T(m, '各文件代码归属', 'Code by file'), true, 1, [fmt(files.length), T(m, '个文件', 'FILES')]);
+  const { s, p } = frame('mosaic', m, st, 1200, 640, T(m, '文件', 'FILES'), T(m, '各文件代码归属', 'Code by file'), true, 1, [fmt(files.length), T(m, '个文件', 'FILES')]);
   const total = files.reduce((x, f) => x + f.lines, 0);
   const rects = squarify(files.map((f) => f.lines / total * p.w * p.h), { ...p });
   rects.forEach((b, i) => {
@@ -890,7 +892,7 @@ export function calendar(m: Model, st: Style, o: PieceOpts): Scene | null {
   const cell = month ? 58 : capsule ? Math.max(8, Math.min(46, 770 / weeks - 4)) : Math.min(26, 1100 / weeks - 4);
   const W = month ? 960 : Math.max(900, weeks * (cell + 4) + (capsule ? 530 : 230));
   const plotH = month ? 36 + weeks * (cell + 4) + 46 : 7 * (cell + 4) + (capsule ? 46 : 0);
-  const { s, p } = frame(m, st, W, plotH, T(m, '日历', 'CALENDAR'), T(m, '活跃日历', 'Activity calendar'), true, styleProgress(st, t, 0, .44));
+  const { s, p } = frame('calendar', m, st, W, plotH, T(m, '日历', 'CALENDAR'), T(m, '活跃日历', 'Activity calendar'), true, styleProgress(st, t, 0, .44));
   const byDate = new Map(m.days.map((d) => [d.date, d.by]));
   if (capsule) {
     const right = p.x + p.w, center = p.y + p.h / 2, days = m.lang === 'zh' ? [...'一二三四五六日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -991,7 +993,7 @@ export function evidence(m: Model, st: Style, o: PieceOpts): Scene | null {
   const t = o.t ?? 1;
   const rowH = 74;
   const head = 150;
-  const { s, p } = frame(m, st, 1200, head + list.length * rowH + 40, T(m, '出处', 'EVIDENCE'), T(m, '归因依据', 'Attribution evidence'), false);
+  const { s, p } = frame('evidence', m, st, 1200, head + list.length * rowH + 40, T(m, '出处', 'EVIDENCE'), T(m, '归因依据', 'Attribution evidence'), false);
   // 头条：全部 AI 行里有逐行证据的比例
   // 核验结论整枚落位，避免扫到一半时只留下半个数字。
   materialEnter(s, st, styleProgress(st, t, 0.72, 1), { x: p.x, y: p.y, w: 220, h: 78 }, () => st.num(s, `${Math.round(m.verifiedShare * 100)}%`, p.x, p.y + 64, 64, 'start'));
@@ -1063,7 +1065,7 @@ export function areas(m: Model, st: Style, o: PieceOpts): Scene | null {
   const t = o.t ?? 1;
   const rowH = 86;
   const legendModel = st.id === 'capsule' ? { ...m, rows: m.rows.filter(a => rows.some(row => row.by.some(([k]) => k === a.key))) } : m;
-  const { s, p } = frame(legendModel, st, 1200, rows.length * rowH, T(m, '板块', 'AREAS'), T(m, '各模块代码归属', 'Code by module'), true, 1, [fmt(rows.length), T(m, '个模块', 'MODULES')]);
+  const { s, p } = frame('areas', legendModel, st, 1200, rows.length * rowH, T(m, '板块', 'AREAS'), T(m, '各模块代码归属', 'Code by module'), true, 1, [fmt(rows.length), T(m, '个模块', 'MODULES')]);
   const x0 = p.x + 200, w = p.w - 200;
   const plateKeys = orderKeys(m, rows.flatMap(row => row.by.map(([key]) => key)));
   rows.forEach((r, i) => {

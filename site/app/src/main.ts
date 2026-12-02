@@ -1,5 +1,6 @@
 // creditia App：一面展墙。顶部切换项目，左下角圆点切换风格，所有作品直接摆出来；
 // 悬停看细节、换版式、选格式导出；拖起作品时下面浮出导出坞，松手就导出。
+import { openImprint } from './imprint.ts';
 import { openVibe } from './vibe/open.ts';
 import { buildModel, type Model } from '../../../packages/render/src/classic/data.ts';
 import { nameOf, resolveGroup, buildModel as buildText } from '../../../packages/render/src/data.ts';
@@ -415,7 +416,7 @@ async function setPlug(k: 'hook' | 'release', on: boolean, quiet = false) {
 type GroupPref = 'auto' | 'tool' | 'model';
 /** 写不写其他贡献者的名字：设置里的开关，默认写 */
 const namesOn = () => store.get('names') !== 'off';
-const groupPref = (): GroupPref => { const g = state.current ? store.get('group.' + state.current.id) : null; return g === 'tool' || g === 'model' ? g : 'auto'; };
+const groupPref = (id = state.current?.id): GroupPref => { const g = id ? store.get('group.' + id) : null; return g === 'tool' || g === 'model' ? g : 'auto'; };
 function renderGroup() {
   const el = $('#group');
   if (!state.raw || !hasModels(state.raw)) { el.hidden = true; return; }
@@ -1620,6 +1621,7 @@ function rowMenu(btn: HTMLElement) {
   const menu = $('#menu'), box = document.createElement('div');
   box.className = 'rowmenu glass'; box.setAttribute('role', 'menu');
   box.innerHTML = `<button data-r="re" role="menuitem" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh')}${L('重新分析', 'Re-analyze')}${p === state.current ? `<kbd>${MOD}R</kbd>` : ''}</button>
+    <button data-r="imprint" role="menuitem" ${p.hasCredits || p.hasSnapshot || p.id === state.current?.id && state.raw || demo?.credits[p.id] ? '' : 'disabled'}>${icon('export')}${L('生成立体手记', 'Export Imprint Folio')}</button>
     <button data-r="open" role="menuitem" disabled>${icon('folder')}${esc(revealLabel())}</button>
     <button data-r="settings" role="menuitem">${icon('info')}${L('项目设置…', 'Project settings…')}${p === state.current ? `<kbd>${MOD}I</kbd>` : ''}</button>
     <i class="sep"></i>
@@ -1635,7 +1637,10 @@ function rowMenu(btn: HTMLElement) {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]'); if (!b || b.disabled) return;
     closeRowMenu(); closeMenu();
     const r = b.dataset.r;
-    if (r === 're') void reanalyze(p);
+    if (r === 'imprint') {
+      const raw = p.id === state.current?.id ? state.raw : null;
+      void openImprint(() => raw ?? api('credits', { projectId: p.id }), state.lang, groupPref(p.id), namesOn(), $('#project'));
+    } else if (r === 're') void reanalyze(p);
     else projectSettings(p, r === 'remove');
   };
 }

@@ -13,7 +13,7 @@ export { stickers, individualStickers } from './collectible-stickers.ts';
 export function persona(m: Model, st: Style, o: PieceOpts = {}) {
   const s = new Scene(760, 960), f = collectibleFacts(m);
   const plate = st.dark ? st.c.paper : '#FFFFFF', text = st.dark ? st.c.ink : ink, soft = st.dark ? st.c.soft : '#575763';
-  s.bg = st.dark ? st.c.bg : '#FAFAFA';
+  s.bg = st.dark || st.id === 'imprint' ? st.c.bg : '#FAFAFA';
   s.add(rect(0, 0, s.w, s.h, { fill: s.bg }), rect(0, 0, s.w, s.h, { fill: dots(s, st.dark ? '#414156' : '#E4E4EE') }));
   const k = materialProgress(motionProfile(st.id), o.t ?? 1);
   move(s, k, 0, 62, () => {
@@ -64,7 +64,7 @@ export function persona(m: Model, st: Style, o: PieceOpts = {}) {
 export function tcg(m: Model, st: Style, o: PieceOpts = {}) {
   const s = new Scene(740, 1040), f = collectibleFacts(m), silver = '#C9D1E4';
   const metal = foil(s), dark = '#0D111E', gold = '#FACC15';
-  s.bg = st.dark ? st.c.bg : '#F2F2F7';
+  s.bg = st.dark || st.id === 'imprint' ? st.c.bg : '#F2F2F7';
   s.add(rect(0, 0, s.w, s.h, { fill: s.bg }));
   move(s, materialProgress(motionProfile(st.id), o.t ?? 1), 0, 74, () => {
     s.add(box(16, 16, 708, 1008, 36, metal), box(23, 23, 694, 994, 30, 'none', '#FFFFFF', 1.25),
@@ -135,8 +135,8 @@ export function tcg(m: Model, st: Style, o: PieceOpts = {}) {
 
 export function vinyl(m: Model, st: Style, o: PieceOpts = {}) {
   const s = new Scene(1080, 740), f = collectibleFacts(m), jacket = '#12131A';
-  s.bg = st.dark ? st.c.bg : '#EDE9EA';
-  s.add(rect(0, 0, s.w, s.h, { fill: gradient(s, 'studio', st.dark ? [st.c.bg, '#272631', st.c.bg] : ['#F9F6F7', '#E7E2E5', '#D9D3D9']) }));
+  s.bg = st.dark || st.id === 'imprint' ? st.c.bg : '#EDE9EA';
+  s.add(rect(0, 0, s.w, s.h, { fill: gradient(s, 'studio', st.dark ? [st.c.bg, '#272631', st.c.bg] : st.id === 'imprint' ? ['#FCFBFF', '#F2ECF8', '#DBD3EB'] : ['#F9F6F7', '#E7E2E5', '#D9D3D9']) }));
   const k = materialProgress(motionProfile(st.id), o.t ?? 1);
   drawGroup(s, { transform: 'translate(' + Math.round(-334 * (1 - k)) + ' 0)' }, () => {
     s.add(imageOf('vinyl_disc', 424, 74, 592));

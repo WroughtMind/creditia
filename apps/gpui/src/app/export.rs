@@ -945,6 +945,53 @@ impl Creditia {
                 return;
             }
         };
+        self.prompt_export(snapshot, cx);
+    }
+
+    pub(super) fn export_project_imprint(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.export_prompt_busy || !self.export_history_writable() {
+            self.panel = Some(Panel::Exports);
+            cx.notify();
+            return;
+        }
+        let open_archive = (self.selected.as_ref() == Some(&id))
+            .then(|| self.raw.clone())
+            .flatten();
+        let lang = self.preferences.language.code();
+        let named = self.preferences.named;
+        let group = self.preferences.project(Some(&id)).group;
+        self.export_prompt_busy = true;
+        cx.notify();
+        self.export_dialog_task = Some(cx.spawn(async move |this, cx| {
+            let archive = cx
+                .background_spawn(async move {
+                    match open_archive {
+                        Some(raw) => Ok((*raw).clone()),
+                        None => service::credits(id),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.export_prompt_busy = false;
+                match archive {
+                    Ok(raw) => view.prompt_export(
+                        json!({"version":1, "op":"imprint", "raw":raw,
+                        "format":"zip", "lang":lang, "group":group, "named":named}),
+                        cx,
+                    ),
+                    Err(error) => {
+                        view.error = Some(crate::ui_reports::failure(
+                            &error,
+                            &view.preferences.language,
+                        ))
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn prompt_export(&mut self, mut snapshot: Value, cx: &mut Context<Self>) {
         let directory = match service::default_export_dir() {
             Ok(directory) => directory,
             Err(error) => {
@@ -965,15 +1012,40 @@ impl Creditia {
                     Ok(Ok(Some(_))) if !view.export_history_writable() => {
                         view.panel = Some(Panel::Exports);
                     }
-                    Ok(Ok(Some(path))) => match view.export_queue.enqueue(snapshot, path, filename)
-                    {
-                        Ok(_) => {
-                            view.failed_export = None;
-                            view.persist_exports();
-                            view.pump_exports(cx);
+                    Ok(Ok(Some(path))) => {
+                        if snapshot["op"] == "imprint" {
+                            let extension = path
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("")
+                                .to_ascii_lowercase();
+                            if !matches!(extension.as_str(), "zip" | "html") {
+                                view.error = Some(
+                                    view.text(
+                                        "作品册文件名需要以 .zip 或 .html 结尾",
+                                        "Choose a .zip or .html folio filename",
+                                    )
+                                    .into(),
+                                );
+                                cx.notify();
+                                return;
+                            }
+                            snapshot["format"] = json!(extension);
                         }
-                        Err(error) => view.error = Some(error),
-                    },
+                        let label = path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(&filename)
+                            .to_owned();
+                        match view.export_queue.enqueue(snapshot, path, label) {
+                            Ok(_) => {
+                                view.failed_export = None;
+                                view.persist_exports();
+                                view.pump_exports(cx);
+                            }
+                            Err(error) => view.error = Some(error),
+                        }
+                    }
                     Ok(Ok(None)) => {}
                     Ok(Err(error)) => view.error = Some(error.to_string()),
                     Err(error) => view.error = Some(error.to_string()),

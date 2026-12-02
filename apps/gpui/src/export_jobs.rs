@@ -127,16 +127,15 @@ fn encoded_bytes(value: &Value) -> Result<usize, String> {
         .map_err(|error| error.to_string())
 }
 fn validate_parameters(value: &Value) -> Result<(), String> {
-    if !value.is_object()
-        || value["version"] != 1
-        || value["op"] != "export"
-        || !value["format"].as_str().is_some_and(|format| {
-            [
-                "png", "svg", "pdf", "gif", "html", "md", "txt", "json", "embed",
-            ]
-            .contains(&format)
-        })
-    {
+    let supported = match (value["op"].as_str(), value["format"].as_str()) {
+        (Some("imprint"), Some("zip" | "html")) => true,
+        (
+            Some("export"),
+            Some("png" | "svg" | "pdf" | "gif" | "html" | "md" | "txt" | "json" | "embed"),
+        ) => true,
+        _ => false,
+    };
+    if value["version"] != 1 || !supported {
         return Err("Invalid queued export request".into());
     }
     Ok(())
@@ -772,6 +771,35 @@ mod tests {
         assert_eq!(queue.active().unwrap().attempt, retry.attempt);
         assert!(queue.finish(first.id, retry.attempt, Ok(())));
         assert_eq!(queue.input_bytes(), 0);
+    }
+    #[test]
+    fn imprint_retries_with_its_project_and_only_accepts_folio_formats() {
+        for format in ["zip", "html"] {
+            let mut queue = Queue::default();
+            let input = json!({"version":1,"op":"imprint","format":format,"raw":{"project":{"name":"Folio"}},"lang":"en","named":false});
+            let job = queue
+                .enqueue(input, path(&format!("folio.{format}")), "Folio".into())
+                .unwrap();
+            let mut resumed = Queue::from_snapshot(queue.snapshot()).unwrap();
+            resumed.retry(job.id).unwrap();
+            let request = resumed.start_next().unwrap().renderer_request();
+            assert_eq!(request["op"], "imprint");
+            assert_eq!(request["format"], format);
+            assert_eq!(request["raw"]["project"]["name"], "Folio");
+            assert_eq!(request["named"], false);
+        }
+        let mut queue = Queue::default();
+        let invalid = json!({"version":1,"op":"imprint","format":"svg","raw":{}});
+        assert!(
+            queue
+                .enqueue(invalid, path("folio.svg"), "Folio".into())
+                .is_err()
+        );
+        assert!(
+            queue
+                .enqueue(request("zip"), path("piece.zip"), "Piece".into())
+                .is_err()
+        );
     }
     #[test]
     fn shared_archives_are_stored_once_and_recovery_never_starts_a_save_automatically() {

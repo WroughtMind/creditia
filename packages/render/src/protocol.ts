@@ -1,7 +1,7 @@
 // One platform-neutral request contract for native, browser and CLI rendering.
 import { agentOf, buildModel, resolveGroup, type GroupOpt, type Lang } from './data.ts';
 import { STYLES } from './styles/index.ts';
-import { PIECES, art, frame, variantName } from './registry.ts';
+import { PIECES, art, frame, pieceVariants, variantName } from './registry.ts';
 import { FORMS, type Ctx } from './classic/registry.ts';
 import { buildModel as classicModel, type Model as ClassicModel } from './classic/data.ts';
 import { ORDERED_THEMES, themeName, themeDot, pieceName, pieceQ, variantName as classicVariantName } from './classic/catalog.ts';
@@ -17,6 +17,8 @@ import { creditsBlock, fetchSegs, embedSnippet } from './text.ts';
 import { mergeCredits } from './merge.ts';
 import { motionProfile } from './motion-profiles.ts';
 import { markSvg, sharePetals } from './mark.ts';
+import { imprintFile } from './imprint/archive.ts';
+import { printTitle } from './imprint/edition.ts';
 import { nativeFonts } from './fonts.ts';
 
 export const PROTOCOL_VERSION = 1;
@@ -99,8 +101,8 @@ export function renderCatalog() {
   const sharedStyles = STYLES.map(s => ({
     id: s.id, name: s.name, en: s.en, renderer: 'svg', visible: !SKIP_STYLES.has(s.id),
     dot: s.dot(), colors: [s.c.bg, s.c.ink, s.c.accent], board: svgBoard(s.id), motion: motionProfile(s.id),
-    pieces: Object.entries(PIECES).map(([id, p]) => ({ id, name: p.name, en: p.en, q: p.q, qEn: p.qEn,
-      variants: (p.variants ?? []).map(v => ({ id: v, name: variantName(v, 'zh'), en: variantName(v, 'en') })),
+    pieces: Object.entries(PIECES).map(([id, p]) => ({ id, name: s.id === 'imprint' ? printTitle(id, 'zh') : p.name, en: s.id === 'imprint' ? printTitle(id, 'en') : p.en, q: p.q, qEn: p.qEn,
+      variants: pieceVariants(s, id).map(v => ({ id: v, name: variantName(v, 'zh'), en: variantName(v, 'en') })),
       defaultVariant: s.prefer[id] ?? p.variants?.[0] ?? null, animated: !!p.animated, requires: [],
     })),
   }));
@@ -133,7 +135,7 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
     if (id === null) fail('invalid_request', 'id must be a string or safe integer');
     if (encoder.encode(JSON.stringify(input)).byteLength > MAX_REQUEST_BYTES) fail('request_too_large', 'Request exceeds 8 MiB');
     const op = input.op;
-    const simple: Record<string, string[]> = { catalog: [], status: [], archive: ['archiveId', 'raw', 'projects'], release: ['archiveId'], merge: ['projects', 'lang'], mark: ['raw', 'archiveId', 'lang', 'group', 'named', 'sign'] };
+    const simple: Record<string, string[]> = { catalog: [], status: [], imprint: ['archiveId', 'raw', 'lang', 'group', 'named', 'sign', 'format'], archive: ['archiveId', 'raw', 'projects'], release: ['archiveId'], merge: ['projects', 'lang'], mark: ['raw', 'archiveId', 'lang', 'group', 'named', 'sign'] };
     const common = ['style', 'renderer', 'piece', 'variant', 'lang', 'group', 'named', 'sign', 'raw', 'archiveId', 'projects', 'person', 'blame', 'transparent', 'fontMode', 'reducedMotion'];
     const extra = op === 'render' ? ['t', 'flatten', 'size'] : op === 'frames' ? ['frameCount', 'flatten'] : op === 'export' ? ['format', 'size', 'frameCount', 'scale', 'width', 'by'] : simple[op];
     if (!extra) fail('invalid_request', 'Unknown operation');
@@ -192,6 +194,11 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
       });
     }
     const format = input.format;
+    if (op === 'imprint') {
+      if (format !== 'zip' && format !== 'html') fail('invalid_request', 'Imprint format must be zip or html');
+      const file = await imprintFile(textModel(), format, boundedRaster(backend.raster));
+      return output(id, file.bytes, format === 'zip' ? 'application/zip' : 'text/html', format);
+    }
     if (op === 'export' && TEXT_FORMATS.has(format) && format !== 'embed') {
       if (input.by !== undefined && !['tool', 'contributor'].includes(input.by)) fail('invalid_request', 'by must be tool or contributor');
       const view = input.by ?? 'tool';

@@ -62,6 +62,7 @@ function vibeReplay(): Plugin {
 
 export default defineConfig({
   clearScreen: false,
+  resolve: { alias: [{ find: /^\.\/plates\.ts$/, replacement: path.resolve(import.meta.dirname, 'src/imprint-plates.ts') }] },
   server: { port: 5183, strictPort: true, fs: { allow: [ROOT] } },
   build: {
     target: 'safari15',

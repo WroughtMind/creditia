@@ -4,6 +4,7 @@ import * as V from '../../../packages/render/src/data.ts';
 import { themeById } from '../../../packages/render/src/classic/themes.ts';
 import { prepare, warm, render as classicRender, frames as classicFrames } from '../../../packages/render/src/classic/browser.ts';
 import { STYLES } from '../../../packages/render/src/styles/index.ts';
+import { loadPrintMasters } from './imprint-plates.ts';
 import { art as v2Art, frames as v2Frames } from '../../../packages/render/src/registry.ts';
 import { fontFiles, fontBytes } from './fonts.ts';
 import { bridgeStyle } from '../../../packages/render/src/classic/bridge.ts';
@@ -36,6 +37,7 @@ self.onmessage = async ({ data }) => {
     if (data.svg) { self.postMessage({ seq, preview: await preview(data.svg, style, classic) }); return; }
     if ('raw' in data) raw = data.raw;
     const current = raw;
+    if (style === 'imprint') await loadPrintMasters();
     if (!modelKey || modelKey[0] !== current || modelKey[1] !== lang || modelKey[2] !== group || modelKey[3] !== classic || modelKey[4] !== named) {
       model = classic ? C.buildModel(current, { director: false, lang, group, named }) : V.buildModel(current, { lang, named, sign: '', group });
       modelKey = [current, lang, group, classic, named];

@@ -146,6 +146,13 @@ export const ROW_SLOTS = 6;
 const BOTS = new Set(['github-actions', 'dependabot', 'renovate']);
 const ZH: Record<string, string> = { other: '其他', unattributed: '未确认', human: '贡献者', hand: '贡献者', people: '其他贡献者', me: '项目作者', noai: '没有 AI 记录' };
 const EN: Record<string, string> = { other: 'Others', unattributed: 'Unattributed', human: 'Contributors', hand: 'Contributors', people: 'Other contributors', me: 'Maintainer', noai: 'No AI trace' };
+/** Older archives sometimes store display placeholders in a person's name field. */
+export function recordedPersonName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if ([ZH.people, EN.people, ZH.human, EN.human, ZH.me, EN.me].some(label => label.toLowerCase() === name.toLowerCase())) return '';
+  return /^(?:(?:人类|项目)作者|(?:姓名|名称)(?:已)?隐藏|(?:未具名|匿名)贡献者|(?:human|project) author|unnamed contributor|name hidden)$/i.test(name) ? '' : name;
+}
+
 export const nameOf = (k: string, lang: Lang = 'zh') => (lang === 'en' ? EN : ZH)[k] ?? TOOL_NAMES[k] ?? k;
 
 /** 模型 id → 好读的名字：claude-opus-5-5 → Claude Opus 5.5，gpt-5.6-sol → GPT-5.6 Sol */
@@ -169,13 +176,16 @@ export function modelName(id: string): string {
 
 // ───────────────────────── 分组 ─────────────────────────
 
-/** 贡献者 id → (工具, 模型)；人、未确认返回 null */
-export function agentOf(c: any, id: string): { tool: string; model: string } | null {
-  const x = (c.contributors ?? []).find((q: any) => q.id === id);
-  if (id === 'unattributed' || x?.kind === 'unattributed') return null;
+function agentIdentity(id: string, x?: { kind?: string; harness?: string; model?: string | null }) {
+  if (id === 'unattributed' || x?.kind === 'unattributed' || x?.kind === 'human' || id.startsWith('h:')) return null;
   if (x?.harness) return { tool: x.harness, model: x.model ?? '' };
   if (id.startsWith('a:')) { const [tool, ...rest] = id.slice(2).split('/'); return { tool, model: rest.join('/') }; }
   return null;
+}
+
+/** A recorded human identity takes precedence over an attached tool or model. */
+export function agentOf(c: any, id: string): { tool: string; model: string } | null {
+  return agentIdentity(id, (c.contributors ?? []).find((q: any) => q.id === id));
 }
 
 /** 每个工具下各模型的行数（不含机器人） */
@@ -243,8 +253,8 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const groupOf = (id: string): { key: string; kind: 'agent' | 'bot' | 'human' | 'unknown'; name?: string } => {
     const x = byId.get(id);
     if (id === 'unattributed' || x?.kind === 'unattributed') return { key: 'unattributed', kind: 'unknown' };
-    if (x?.harness) return { key: mg?.keyOf(id) ?? x.harness, kind: BOTS.has(x.harness) || x.kind === 'bot' ? 'bot' : 'agent' };
-    if (id.startsWith('a:')) { const h = id.slice(2).split('/')[0]; return { key: mg?.keyOf(id) ?? h, kind: BOTS.has(h) ? 'bot' : 'agent' }; }
+    const agent = agentIdentity(id, x);
+    if (agent) return { key: mg?.keyOf(id) ?? agent.tool, kind: BOTS.has(agent.tool) || x?.kind === 'bot' ? 'bot' : 'agent' };
     // 贡献者按名字归并（同一个人用了几个邮箱只出一行）；档案里没有名字、或者选了不写名字，合成「其他贡献者」
     if (o.separateAuthors) return { key: 'noai', kind: 'human', name: nameOf('noai', lang) };
     const name = o.named ? x?.name : undefined;

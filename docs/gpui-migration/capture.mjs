@@ -89,7 +89,7 @@ const themeSource = read('packages/render/src/classic/themes.ts');
 const themeFamilies = new Map([...themeSource.matchAll(/id: '([^']+)'[^\n]*family: '([^']+)'/g)].map(m => [m[1], m[2]]));
 themeFamilies.set('minimal-dark', 'minimal'); // source inherits minimalLight
 const styleDefinitions = new Map();
-for (const name of ['base', 'east', 'west', 'story', 'pop', 'cyber', 'capsule', 'collectibles']) {
+for (const name of ['base', 'east', 'west', 'story', 'pop', 'cyber', 'capsule', 'collectibles', 'imprint']) {
   const file = `packages/render/src/styles/${name}.ts`;
   const source = read(file);
   const starts = [...source.matchAll(/^export const (\w+)(?:\s*:\s*Style)? = defineStyle\(\{/gm)];
@@ -107,7 +107,7 @@ const styles = [
   ...classicOrder.map(id => ({ id, name: classicNames[id].zh, renderer: 'classic', family: themeFamilies.get(id), source: at(classicCatalog, id.includes('-') ? `'${id}':` : `  ${id}:`) })),
   ...styleOrder.filter(s => !skipped.includes(s.id)),
 ];
-if (styles.length !== 29 || !styles.every(s => s?.id)) throw new Error(`Expected 29 desktop styles; found ${styles.length}. Review changes explicitly.`);
+if (styles.length !== 30 || !styles.every(s => s?.id)) throw new Error(`Expected 30 desktop styles; found ${styles.length}. Review changes explicitly.`);
 const allStyles = [...styles.map(s=>({...s, desktop:true})), ...styleOrder.filter(s=>skipped.includes(s.id)).map(s=>({...s, desktop:false}))];
 
 const formats = value(exportFile, 'FORMATS').map(f => ({id:f.id, name:f.name, desktop:f.id !== 'embed', dragDock:!['gif','md','embed'].includes(f.id), condition:f.id === 'gif' ? 'animated artwork only' : f.id === 'md' ? 'clipboard with file fallback' : f.id === 'embed' ? 'shared declaration; hidden in desktop/CLI list' : null, source:at(exportFile,`{ id: '${f.id}'`)}));
@@ -117,9 +117,9 @@ const classicFontFamilies = uniq([...read('packages/render/src/classic/fonts.ts'
 const rows = [];
 for (const style of allStyles) {
   const pieces = style.renderer === 'classic' ? classicPieces : v2Pieces;
-  const board = style.id === 'capsule' ? capsuleBoard : style.renderer === 'classic' ? classicBoard : v2Board;
+  const board = ['capsule', 'imprint'].includes(style.id) ? capsuleBoard : style.renderer === 'classic' ? classicBoard : v2Board;
   for (const piece of pieces) {
-    const variants = piece.variants.length ? piece.variants : ['default'];
+    const variants = style.prefer?.[piece.id] === 'imprint' ? [...piece.variants, 'imprint'] : piece.variants.length ? piece.variants : ['default'];
     for (const variant of variants) {
       const defaultVariant = style.renderer === 'classic'
         ? piece.id === 'app' ? 'themed' : defaults[piece.id]?.[style.family] ?? (piece.id === 'roll' ? 'classic' : piece.id === 'receipt' ? 'slip' : extras[piece.id] ? 'original' : variants[0])

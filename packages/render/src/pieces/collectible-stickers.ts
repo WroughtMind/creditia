@@ -118,7 +118,7 @@ function drawSticker(s: Scene, d: Edition, m: Model, f: CollectorFacts) {
 
 export function stickers(m: Model, st: Style, o: PieceOpts = {}) {
   const s = new Scene(960, 1100), f = collectibleFacts(m), dark = st.dark;
-  s.bg = dark ? st.c.bg : '#FFFFFF';
+  s.bg = dark || st.id === 'imprint' ? st.c.bg : '#FFFFFF';
   const plate = dark ? '#131622' : '#F1F2F6', type = dark ? '#F3F3FD' : ink;
   s.add(rect(0, 0, s.w, s.h, { fill: s.bg }),
     box(24, 24, 912, 1060, 32, dark ? '#35374B' : '#C9CAD6'), box(24, 20, 912, 1060, 32, plate),

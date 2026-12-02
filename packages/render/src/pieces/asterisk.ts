@@ -54,6 +54,16 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
         s.add(g({ transform, opacity: petal.opacity }, path(d, { transform: 'translate(.12 .29)', fill: st.c.ink, stroke: st.c.ink, strokeWidth: .12 }),
           path(d, { fill: candyFill(s, petal.color), stroke: st.c.ink, strokeWidth: .11, strokeLinejoin: 'round' }))), 'data');
     });
+  } else if (st.id === 'imprint') {
+    const faces = paths.match(/<path\b[^>]*\/>/g) ?? [];
+    faces.forEach((face, i) => {
+      const gloss = s.url('petal-gloss-' + i, id => el('linearGradient', { id, x2: '100%', y2: '80%' },
+        el('stop', { offset: 0, stopColor: petals[i].color }), el('stop', { offset: '.29', stopColor: '#F1EAF7' }),
+        el('stop', { offset: '.5', stopColor: petals[i].color }), el('stop', { offset: 1, stopColor: petals[i].color })));
+      const k = phase(t, i / petals.length * .32, .62 + i / petals.length * .32);
+      materialEnter(s, st, k, { x: cx - SZ / 2, y, w: SZ, h: SZ }, () =>
+        s.add(g({ transform }, face.replace(/fill="[^"]*"/, 'fill="' + gloss + '"'))), 'mark');
+    });
   } else if (t >= 1) s.add(`<g transform="${transform}">${paths}</g>`);
   else if (st.id === 'ink') {
     // 恢复原来的逐瓣生长：圆头随长度一起展开，保留原来的错峰与缓出。

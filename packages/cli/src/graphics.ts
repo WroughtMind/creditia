@@ -35,7 +35,7 @@ export function findLook(id?: string): Look | undefined {
 export const exOf = (l: Look) => (l.kind === 'classic' ? ex : exV2);
 /** 新风格的 hand 只写人这一侧的数字，作品里不再写人 */
 const V2_PIECES = Object.keys(V2.PIECES).filter((id) => id !== 'hand');
-export const piecesOf = (l: Look) => (l.kind === 'classic' ? PIECE_IDS : V2_PIECES);
+export const piecesOf = (l: Look) => (l.kind === 'classic' ? PIECE_IDS : l.s.id === 'imprint' ? Object.keys(V2.PIECES) : V2_PIECES);
 export const LOOKS: Look[] = [...ORDERED_THEMES.map((t) => ({ kind: 'classic' as const, t })), ...V2_STYLES.map((s) => ({ kind: 'v2' as const, s }))];
 
 type ArtOptions = Pick<Options, 'lang' | 'named' | 'group'> & { lang: 'zh' | 'en' };

@@ -742,6 +742,7 @@ impl Creditia {
             .and_then(|(id, position)| {
                 let project = self.projects.iter().find(|p| &p.id == id)?;
                 let analyze = id.clone();
+                let imprint = id.clone();
                 let settings = id.clone();
                 let remove = id.clone();
                 let path = project.path.clone();
@@ -787,6 +788,27 @@ impl Creditia {
                                                 Some(analyze.clone()),
                                                 cx,
                                             )
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    row_button(
+                                        "row-imprint",
+                                        self.text("生成立体手记", "Export Imprint Folio"),
+                                        "export",
+                                    )
+                                    .h(px(32.))
+                                    .disabled(
+                                        self.export_prompt_busy
+                                            || !(project.has_credits
+                                                || project.has_snapshot
+                                                || (self.selected.as_ref() == Some(id)
+                                                    && self.raw.is_some())),
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.project_row_menu = None;
+                                            view.export_project_imprint(imprint.clone(), cx);
                                         },
                                     )),
                                 )

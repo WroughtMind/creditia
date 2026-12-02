@@ -1,5 +1,5 @@
 // 卡片清单：id → 渲染函数与说明。Node 和浏览器共用。
-import { separateAuthorShares, type Model } from './data.ts';
+import { recordedPersonName, separateAuthorShares, type Model } from './data.ts';
 import type { Style } from './style.ts';
 import type { Art } from './export.ts';
 import type { Scene } from './svg.ts';
@@ -12,6 +12,8 @@ import { codemap } from './pieces/map.ts';
 import { asterisk } from './pieces/asterisk.ts';
 import { persona, stickers, tcg, vinyl } from './pieces/collectibles.ts';
 import { people } from './pieces/people.ts';
+import { printPieces, printPeople, printRollModel } from './imprint/pieces.ts';
+import { printTitle } from './imprint/edition.ts';
 import { historyLabels } from './history.ts';
 import { motionDuration } from './motion.ts';
 import { scrollSamples, scrollY } from './scroll-motion.ts';
@@ -59,6 +61,7 @@ export const PIECES: Record<string, PieceDef> = {
 
 /** 版式的中文名 */
 export const VARIANT_NAMES: Record<string, [string, string]> = {
+  imprint: ['立体手记', 'Imprint'],
   rows: ['条形', 'Rows'], center: ['对称', 'Centered'], podium: ['领奖台', 'Podium'], vertical: ['竖排', 'Vertical'], hud: ['面板', 'HUD'], stats: ['能力', 'Stats'],
   classic: ['双栏', 'Classic'], scroll: ['银幕滚动', 'Scrolling'], card: ['终卡', 'End card'], ed: ['动画片尾', 'Anime ED'], billing: ['海报', 'Billing'], terminal: ['终端', 'Terminal'],
   split: ['分段', 'Split'], grouped: ['分组', 'Grouped'], nested: ['内外环', 'Nested'], ring: ['单环', 'Ring'],
@@ -71,15 +74,23 @@ export const MODEL_VARIANTS: Record<string, string[]> = {
 };
 export const variantName = (v: string, lang: 'zh' | 'en') => VARIANT_NAMES[v]?.[lang === 'zh' ? 0 : 1] ?? v;
 
+/** Only the Imprint kit offers its photographic layouts. */
+export function pieceVariants(st: Style, id: string): string[] {
+  const variants = PIECES[id]?.variants ?? [];
+  return st.prefer[id] === 'imprint' ? [...variants, 'imprint'] : variants;
+}
 /** 渲染成可导出的卡片 */
 export function art(id: string, m: Model, st: Style, o: PieceOpts = {}): Art | null {
   const p = PIECES[id];
   if (!p) throw new Error(`未知卡片：${id}`);
-  const model = st.separateAuthors && !['people', 'hand', 'roll'].includes(id)
+  const isPrint = st.id === 'imprint', variant = o.variant ?? st.prefer[id];
+  if (isPrint && m.sign && recordedPersonName(m.sign) !== m.sign) m = { ...m, sign: recordedPersonName(m.sign) };
+  const model = isPrint && id === 'roll' ? printRollModel(m) : st.separateAuthors && !['people', 'hand', 'roll'].includes(id)
     ? separateAuthorShares(m, ['tier', 'asterisk', 'share', 'badge', 'byline'].includes(id)) : m;
-  const s = p.render(model, st, { ...o, variant: o.variant ?? st.prefer[id] });
+  const render = isPrint && id === 'people' ? printPeople : isPrint && variant === 'imprint' ? (printPieces[id] ?? p.render) : p.render;
+  const s = render(model, st, { ...o, variant });
   if (!s) return null;
-  const name = id === 'versions' ? historyLabels(m.history.basis, m.lang).name : m.lang === 'en' ? p.en : p.name;
+  const name = isPrint ? printTitle(id, m.lang, m.history.basis) : id === 'versions' ? historyLabels(m.history.basis, m.lang).name : m.lang === 'en' ? p.en : p.name;
   return { w: s.w, h: s.h, svg: s.toString(), hits: s.hits, bg: s.bg, title: `${m.project} · ${name}`, motion: (s as any).motion, selection: { style: st.id, piece: id, lang: m.lang, variant: o.variant ?? st.prefer[id] } };
 }
 /** 桌面播放和导出使用同一时刻采样；full 可复用已经排好的长卷。 */

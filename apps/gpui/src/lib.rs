@@ -14,6 +14,8 @@ pub struct Project {
     #[serde(default)]
     pub has_credits: bool,
     #[serde(default)]
+    pub has_snapshot: bool,
+    #[serde(default)]
     pub evidence: u64,
     #[serde(default)]
     pub last_analyzed: Option<i64>,
@@ -304,6 +306,19 @@ pub fn export_filename(request: &Value) -> String {
         }
     };
     let format = request["format"].as_str().unwrap_or("png");
+    if request["op"] == "imprint" {
+        let name = component(
+            request["raw"]["project"]["name"]
+                .as_str()
+                .unwrap_or("Creditia"),
+        );
+        let title = if request["lang"] == "en" {
+            "Imprint"
+        } else {
+            "立体手记"
+        };
+        return format!("{name}-{title}.{format}");
+    }
     let extension = if format == "embed" { "html" } else { format };
     format!(
         "{}-{}-{}-{}-{}{}.{}",

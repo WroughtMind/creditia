@@ -1,5 +1,5 @@
 // The collector edition keeps human production credits separate from recorded AI work.
-import { compact, fmt, modelName, pct, type Model } from '../data.ts';
+import { compact, fmt, modelName, pct, recordedPersonName, type Model } from '../data.ts';
 import { T } from './common.ts';
 
 const archetypes = {
@@ -17,8 +17,9 @@ function humanDirector(m: Model) {
     ...((m.raw.directors ?? []).map((p: { name?: string }) => p.name).filter(Boolean)),
     ...m.authors.filter(a => a.me).map(a => a.name),
   ] : [];
-  return m.sign || [...new Set(named)].join(' / ') || (m.named && (typeof author === 'string' ? author : author?.name))
-    || (m.named && m.authors[0]?.name) || '';
+  return recordedPersonName(m.sign) || [...new Set(named.map(recordedPersonName).filter(Boolean))].join(' / ')
+    || (m.named && recordedPersonName(typeof author === 'string' ? author : author?.name))
+    || (m.named && recordedPersonName(m.authors[0]?.name)) || '';
 }
 
 function signals(m: Model) {

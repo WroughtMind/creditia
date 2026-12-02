@@ -78,6 +78,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 全部卡片、版式、风格、格式
+  imprint        [--credits FILE] [--out 手记.zip|手记.html]   立体手记作品册，含 SVG 与双倍分辨率 PNG
   vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
   pack           --credits FILE --out 目录或卡包.html   四张纪念卡与七枚透明贴纸，或离线拆包页面
   board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
@@ -126,6 +127,7 @@ Credits and pieces
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 every piece, layout, style and format
+  imprint        [--credits FILE] [--out folio.zip|folio.html]   imprint folio with SVGs and 2× PNGs
   vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
   pack           --credits FILE --out DIR|pack.html     four collectible cards and seven stickers, or an offline pack page
   board          [--style S] [--out credits.html]       every piece on one interactive HTML page
@@ -301,6 +303,16 @@ async function main() {
   if (PASS.has(cmd) || on.has('refresh') || on.has('all-projects') || cmd === 'summary' || (!hasCredits && !on.has('list') && !stampsOnly)) coreBin = await ensureCore();
   if (PASS.has(cmd)) process.exit(core(argv).code);
   switch (cmd) {
+    case 'imprint': {
+      const out = flags.out ?? L('Creditia-立体手记.zip', 'Creditia-Imprint.zip');
+      const format = path.extname(out).slice(1).toLowerCase();
+      if (format !== 'html' && format !== 'zip') die(L('作品册文件名需要以 .zip 或 .html 结尾', 'Choose a .zip or .html folio filename'));
+      const raw = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
+      const { imprintFile } = await import('../../render/src/imprint/archive.ts');
+      const { raster } = await import('../../render/src/index.ts');
+      const file = await imprintFile(textModel(raw), format, raster);
+      return write(out, file.bytes);
+    }
     case 'vibe': {
       const raw = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
       const { exportVibe } = await import('./vibe.ts');
@@ -385,7 +397,7 @@ function listAll(graphics: Graphics) {
   const { PIECE_IDS, PIECES, LOOKS, FORMATS, SIZES, pieceName, pieceQ, variantsOf, animatedClassic, themeNote, variantName } = graphics;
   const lang = LANG();
   const pieces = PIECE_IDS.map((id) => ({ id, name: pieceName(id, lang), question: pieceQ(id, lang), variants: variantsOf(id), animated: animatedClassic(id) }));
-  const v2pieces = Object.entries(PIECES).filter(([id]) => id !== 'hand').map(([id, p]) => ({ id, name: lang === 'en' ? p.en : p.name, question: lang === 'en' ? p.qEn : p.q, variants: p.variants ?? [], animated: !!p.animated }));
+  const v2pieces = Object.entries(PIECES).map(([id, p]) => ({ id, name: lang === 'en' ? p.en : p.name, question: lang === 'en' ? p.qEn : p.q, variants: p.variants ?? [], animated: !!p.animated }));
   const styles = LOOKS.map((l) => ({ id: lookId(l), name: lookName(graphics, l, 'zh'), en: lookName(graphics, l, 'en'), renderer: l.kind, note: l.kind === 'classic' ? themeNote(l.t, lang) : lang === 'en' ? l.s.noteEn : l.s.note }));
   const formats = FORMATS.filter((f) => f.id !== 'embed').map((f) => ({ ...f, note: lang === 'en' ? FORMAT_EN[f.id] ?? f.note : f.note }));
   if (json) return console.log(JSON.stringify({ pieces, v2pieces, styles, formats: [...formats.map((f) => f.id), 'json'], sizes: SIZES.map((s) => s.id) }));

@@ -9,5 +9,7 @@ import { cyber } from './cyber.ts';
 import { capsule } from './capsule.ts';
 import { holo, keycap } from './collectibles.ts';
 
-export const STYLES: Style[] = [minimal, noir, glass, ink, ukiyoe, woodblock, cinema, baroque, grimoire, manuscript, pastel, cutout, meadow, manga, cyber, capsule, terminal, holo, keycap];
+import { imprint } from './imprint.ts';
+
+export const STYLES: Style[] = [minimal, noir, glass, ink, ukiyoe, woodblock, cinema, baroque, grimoire, manuscript, pastel, cutout, meadow, manga, cyber, capsule, terminal, holo, keycap, imprint];
 export const styleById = (id: string) => STYLES.find((s) => s.id === id);

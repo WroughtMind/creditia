@@ -23,7 +23,7 @@ function sample(st: typeof styles[number], axis: 'x' | 'y', k: number) {
 }
 
 test('all material value bars preserve each visible segment along the measured axis', () => {
-  assert.equal(styles.length, 29);
+  assert.equal(styles.length, 30);
   for (const st of styles) for (const axis of ['x', 'y'] as const) for (const k of [.15, .4, .75, 1]) {
     const middle = sample(st, axis, k), final = sample(st, axis, 1);
     assert.equal(middle.hits.length, 3, `${st.id}/${axis}/${k}: every real segment is present`);

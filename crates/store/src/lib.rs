@@ -378,6 +378,12 @@ impl Library {
         Ok(v)
     }
 
+    /// A project can still be printed from the library after its working folder moves.
+    pub fn has_snapshot(&self, project: &str) -> Result<bool, String> {
+        self.conn.query_row("select exists(select 1 from snapshots where project=?1)", [project], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    }
+
     /// 最新一份快照的 JSON（App 浏览档案用）
     pub fn snapshot_json(&self, project: &str) -> Result<Option<String>, String> {
         self.conn
@@ -683,9 +689,11 @@ mod tests {
     #[test]
     fn snapshots_latest_wins() {
         let l = lib();
+        assert!(!l.has_snapshot("p-snap").unwrap());
         assert_eq!(l.snapshot_json("p-snap").unwrap(), None);
         l.save_snapshot("p-snap", "h1", "2026-01-01T00:00:00Z", r#"{"n":1}"#).unwrap();
         l.save_snapshot("p-snap", "h2", "2026-02-01T00:00:00Z", r#"{"n":2}"#).unwrap();
+        assert!(l.has_snapshot("p-snap").unwrap());
         assert_eq!(l.snapshot_json("p-snap").unwrap().as_deref(), Some(r#"{"n":2}"#));
         assert_eq!(l.snapshots("p-snap").unwrap().iter().map(|(h, _)| h.as_str()).collect::<Vec<_>>(), ["h1", "h2"]);
     }

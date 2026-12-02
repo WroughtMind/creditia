@@ -7,7 +7,7 @@ import { drawGroup } from '../motion.ts';
 export function valueBar(s: Scene, st: Style, k: number, b: Pick<Box, 'x' | 'y' | 'w' | 'h'>, axis: 'x' | 'y', draw: () => void): void {
   k = Math.max(0, Math.min(1, k));
   if (k >= 1) { draw(); return; }
-  if (['editorial', 'mono', 'cinema', 'playbill'].includes(st.id)) {
+  if (['editorial', 'mono', 'cinema', 'playbill', 'imprint'].includes(st.id)) {
     materialEnter(s, st, k, b, draw, 'data', axis);
     return;
   }
