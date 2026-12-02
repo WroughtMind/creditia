@@ -11,7 +11,7 @@ const read = (id: string) => JSON.parse($(id).textContent || 'null');
 const art: ToyArt = read('#vibe-art'), embedded: ReplayFile | null = read('#vibe-data');
 const framed = window.parent !== window && new URLSearchParams(location.search).has('project');
 const shell = '<!doctype html>\n'+document.documentElement.outerHTML;
-let r: Replay | null = embedded?.replay ?? null, v = initial(embedded?.lang === 'en' ? 'en' : 'zh');
+let r: Replay | null = embedded?.replay ?? null, v = initial((embedded?.lang ?? new URLSearchParams(location.search).get('lang')) === 'en' ? 'en' : 'zh');
 let includeNames = embedded?.named !== false;
 let uploadSeq = 0, noticeTimer = 0;
 const screen = $('#screen'), dialog = $<HTMLDialogElement>('#details'), input = $<HTMLInputElement>('#archive-input');
@@ -82,7 +82,7 @@ async function download(kind: string) {
 }
 function showDetails(action: string, button: HTMLElement) {
   if (!r) return;
-  $('.dialog-content').innerHTML=details(r,v.lang,action,Number(button.dataset.p),Number(button.dataset.j));
+  $('.dialog-content').innerHTML=details(r,v.lang,action,Number(button.dataset.p),Number(button.dataset.j),!embedded);
   $('.dialog-content h2').id='detail-title';$('.dismiss').setAttribute('aria-label',pick(v.lang)('关闭','Close'));
   dialog.showModal();
 }

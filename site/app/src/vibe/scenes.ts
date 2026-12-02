@@ -92,7 +92,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   }).join('')}</div><div class="deck-controls"><button data-act="prev-poster" aria-label="${t('上一张海报','Previous poster')}">←</button><strong>${posterName(posterIds[v.poster],lang)}</strong><button data-act="next-poster" aria-label="${t('下一张海报','Next poster')}">→</button></div><div class="poster-dots" aria-hidden="true">${posterIds.map((_,i)=>`<i class="${i===v.poster?'on':''}"></i>`).join('')}</div><div class="downloads"><button data-act="png">↓ PNG <small>2×</small></button><button data-act="svg">↓ SVG</button><button data-act="html">${t('保存离线 HTML','Save offline HTML')}</button></div>`, 'sharing');
 }
 
-export function details(r: Replay, lang: Lang, action: string, pi = 0, j = 0) {
+export function details(r: Replay, lang: Lang, action: string, pi = 0, j = 0, studioAvailable = true) {
   const t = pick(lang);
   if (action === 'price') {
     const b = burn(r);
@@ -101,7 +101,9 @@ export function details(r: Replay, lang: Lang, action: string, pi = 0, j = 0) {
   if (action === 'model') {
     const row = r.roll.groups[pi].rows[j], entry = r.roll.entries[row.index];
     const value = (n: number|null) => n === null ? t('未记录','Unrecorded') : number(n);
-    return `<h2>${esc(entryName(entry))}</h2><p>${esc(toolName(entry.tool))}</p><dl><dt>${t('整份档案 · 新增行','Archive · added lines')}</dt><dd>${value(entry.lines)}</dd><dt>${t('整份档案 · 工作会话','Archive · sessions')}</dt><dd>${value(entry.sessions)}</dd><dt>${t('该时段 · 新增行','Period · added lines')}</dt><dd>${value(row.lines)}</dd><dt>${t('该时段 · 开启会话','Period · sessions started')}</dt><dd>${value(row.sessions)}</dd></dl>`;
+    const typeface = entry.model && studioAvailable
+      ? `<a href="./models.html?lang=${lang}#${encodeURIComponent(entry.model)}" target="_blank" rel="noopener">${t('查看立体字样','3D Typeface')} ↗</a>` : '';
+    return `<h2>${esc(entryName(entry))}</h2><p>${esc(toolName(entry.tool))}</p><dl><dt>${t('整份档案 · 新增行','Archive · added lines')}</dt><dd>${value(entry.lines)}</dd><dt>${t('整份档案 · 工作会话','Archive · sessions')}</dt><dd>${value(entry.sessions)}</dd><dt>${t('该时段 · 新增行','Period · added lines')}</dt><dd>${value(row.lines)}</dd><dt>${t('该时段 · 开启会话','Period · sessions started')}</dt><dd>${value(row.sessions)}</dd></dl>${typeface}`;
   }
   const peopleList = [...r.directors, ...r.humans].map(esc).join('、');
   const peopleBlock = peopleList || r.humanLines

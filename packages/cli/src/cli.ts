@@ -80,6 +80,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   export         --list                                 全部卡片、版式、风格、格式
   vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
   pack           --credits FILE --out 目录或卡包.html   四张纪念卡与七枚透明贴纸，或离线拆包页面
+  model-art      <模型名称或 ID> [--out FILE.png|FILE.svg]  导出透明 2× PNG 或静态 SVG，默认按模型名保存 PNG
   board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
   fetch                                                 终端名片
   site           [--out 目录] [--style S]               一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
@@ -128,6 +129,7 @@ Credits and pieces
   export         --list                                 every piece, layout, style and format
   vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
   pack           --credits FILE --out DIR|pack.html     four collectible cards and seven stickers, or an offline pack page
+  model-art      <model ID or name> [--out FILE.png|FILE.svg]  transparent 2x PNG (default) or static SVG
   board          [--style S] [--out credits.html]       every piece on one interactive HTML page
   fetch                                                 terminal card
   site           [--out DIR] [--style S]                a small site: all pieces on the home page, one page per style (for GitHub Pages)
@@ -293,6 +295,16 @@ async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
   if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
   if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
+  if (cmd === 'model-art') {
+    const name = pos.join(' ').trim();
+    if (!name) die(L('请输入模型名称或 ID', 'Provide a model ID or name'));
+    if (on.has('out') || flags.out === '') die(L('--out 需要文件路径', '--out needs a file path'));
+    const out = flags.out ?? name.replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-') + '.png';
+    const ext = path.extname(out).toLowerCase();
+    if (ext !== '.png' && ext !== '.svg') die(L('请选择 .png 或 .svg 文件', 'Choose a .png or .svg file'));
+    const { modelArt } = await import('./model-art.ts');
+    return write(out, modelArt(name, ext === '.png' ? 'png' : 'svg'));
+  }
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
   const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));

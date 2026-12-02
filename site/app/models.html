@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>模型字样与动作 · Creditia</title>
+  <link rel="stylesheet" href="./src/models/studio.css">
+</head>
+<body>
+  <header class="wrap topbar">
+    <a class="brand" href="./index.html"><span id="brand-mark" aria-hidden="true"></span>creditia</a>
+    <nav>
+      <a href="./index.html" data-copy="wall">作品墙</a>
+      <a href="./vibe.html" id="recap" data-copy="recap">项目回顾</a>
+      <span class="languages" role="group" aria-label="Language">
+        <button type="button" lang="zh-CN" data-lang="zh" aria-pressed="true">中文</button>
+        <button type="button" lang="en" data-lang="en" aria-pressed="false">EN</button>
+      </span>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div><h1 data-copy="title">模型字样与动作</h1><p data-copy="intro">挑一个模型，看看它的字形、材质和出场动作。</p></div>
+      <a class="browse" href="#catalog"><span data-copy="browse">浏览字样</span><span aria-hidden="true">↓</span></a>
+    </div>
+    <section class="studio" id="studio" tabindex="-1" aria-labelledby="name-label">
+      <figure class="stage" id="paper">
+        <div class="badge" id="brand-label"></div>
+        <div class="art-frame"><div id="live" class="typeface"></div></div>
+        <figcaption><button type="button" id="replay">↻ 重播动作</button><code id="raw-id"></code></figcaption>
+      </figure>
+      <aside class="inspector">
+        <label id="name-label" for="name" data-copy="field">试排模型</label>
+        <input id="name" autocomplete="off" spellcheck="false" placeholder="输入任意模型名称试排">
+        <div id="variants" class="variants" role="group"></div>
+        <div class="notes"><p id="material"></p><p id="gesture"></p></div>
+        <div class="exports">
+          <button type="button" class="primary" id="png" data-copy="png">保存透明 PNG ↓</button>
+          <button type="button" id="still" data-copy="still">静态 SVG ↓</button>
+          <button type="button" id="animated" data-copy="animated">动效 SVG ↓</button>
+        </div>
+        <div class="text-actions">
+          <button type="button" id="editable" data-copy="editable">可改字 SVG</button>
+          <a id="origin" target="_blank" rel="noopener noreferrer" data-copy="source">型号出处 ↗</a>
+        </div>
+        <span class="status" id="status" role="status"></span>
+      </aside>
+    </section>
+    <section class="catalog" id="catalog" aria-labelledby="catalog-title">
+      <div class="catalog-head"><h2 id="catalog-title" data-copy="catalog">厂商字样册</h2><p id="count"></p></div>
+      <div id="matrix"></div>
+    </section>
+  </main>
+  <script type="module" src="./src/models/model-specimen.ts"></script>
+</body>
+</html>

@@ -66,7 +66,7 @@ export default defineConfig({
   build: {
     target: 'safari15',
     assetsInlineLimit: 0,
-    rollupOptions: { input: { wall: path.join(import.meta.dirname, 'index.html'), pack: path.join(import.meta.dirname, 'pack.html') } },
+    rollupOptions: { input: { wall: path.join(import.meta.dirname, 'index.html'), pack: path.join(import.meta.dirname, 'pack.html'), models: path.join(import.meta.dirname, 'models.html') } },
   },
   plugins: [devSample(), vibeReplay()],
 });
