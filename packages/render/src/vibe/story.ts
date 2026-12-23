@@ -1,8 +1,9 @@
 import { fmt } from '../data.ts';
+import { classifyPersonas, resolvePrimaryPersona, VIBE_TOYS, type PersonaDefinition, type PersonaSignals, type VibeToy } from '../persona.ts';
 import type { Replay, Lang } from './archive.ts';
 
-export const toys = ['scroll', 'visor', 'lamp', 'stamp', 'laptop', 'gamepad', 'pencils', 'trophy'] as const;
-export type Toy = typeof toys[number];
+export const toys = VIBE_TOYS;
+export type Toy = VibeToy;
 export type ToyArt = Record<Toy, string>;
 export const pick = (lang: Lang) => (zh: string, en: string) => lang === 'zh' ? zh : en;
 export const number = (value: number | null) => value === null ? '—' : fmt(value);
@@ -32,35 +33,87 @@ export function burn(r: Replay) {
 export const dollarsText = (n: number) => n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 2 : 0 });
 export const autopilot = (r: Replay) => r.lines && r.agents.length ? `L${Math.min(5, Math.ceil(5 * r.agentLines / r.lines))}` : '—';
 
-export function personas(r: Replay, lang: Lang) {
+function replaySignals(r: Replay): PersonaSignals {
+  return {
+    modelCount: r.modelCount,
+    toolCount: r.toolCount,
+    peak: r.peak,
+    nightShare: r.nightShare,
+    linesAdded: r.lines ?? 0,
+    agentLines: r.agentLines,
+    leadAgentLines: r.agents[0]?.lines ?? 0,
+    prompts: r.prompts,
+    sessions: r.sessions,
+    tokens: r.tokens ?? r.sessionTokens,
+    coOp: r.coOp,
+    streak: r.streak.length,
+  };
+}
+
+function reasonFor(p: PersonaDefinition, r: Replay, lang: Lang): string {
   const t = pick(lang), lead = r.agents[0];
-  const night = r.hours.slice(0, 6).reduce((a, b) => a + b, 0);
-  const perPrompt = r.prompts ? Math.floor(r.agentLines / r.prompts) : 0;
-  // Most specific signatures first. Common traits still appear as selectable stickers.
-  const traits: { id: string; title: string; short: string; toy: Toy; reason: string }[] = [];
-  function add(ok: unknown, id: string, toy: Toy, title: [string, string], short: [string, string], reason: string) {
-    if (ok) traits.push({ id, toy, title: t(...title), short: t(...short), reason });
+  switch (p.id) {
+    case 'conductor':
+      if (r.modelCount >= 4 && r.toolCount >= 2) {
+        return t(`前后调了 ${r.toolCount} 个工具、${r.modelCount} 个模型一起写代码。`, `Put ${r.modelCount} models across ${r.toolCount} tools to work on one repo.`);
+      }
+      if (r.modelCount >= 4) {
+        return t(`前后调了 ${r.modelCount} 个模型一起写代码。`, `Put ${r.modelCount} different models to work on one repo.`);
+      }
+      return t(`前后调了 ${r.toolCount} 个 AI 工具一起写代码。`, `Put ${r.toolCount} different AI tools to work on one repo.`);
+    case 'night': {
+      const night = r.hours.slice(0, 6).reduce((a, b) => a + b, 0);
+      return t(`零点到早上六点之间，一共交了 ${fmt(night)} 次代码。`, `${fmt(night)} commits landed between midnight and 6 AM.`);
+    }
+    case 'edict': {
+      const lines = r.lines ?? 0;
+      if (r.prompts > 0) {
+        const perPrompt = Math.floor(lines / r.prompts);
+        return t(`平均每发一条提示词，对应新增 ${fmt(perPrompt)} 行代码。`, `Averaged ${fmt(perPrompt)} added lines per recorded prompt.`);
+      }
+      const perSession = Math.floor(lines / Math.max(1, r.sessions));
+      return t(`平均每次会话新增 ${fmt(perSession)} 行代码。`, `Averaged ${fmt(perSession)} added lines per recorded session.`);
+    }
+    case 'burner':
+      return t(`累计跑掉了 ${number(r.tokens ?? r.sessionTokens)} 个 Token。`, `Ran through ${number(r.tokens ?? r.sessionTokens)} recorded tokens in total.`);
+    case 'duet':
+      if (r.shared) {
+        if (r.shared.models.length >= 2) {
+          return t(`${r.shared.path || '同一份文件'} 里同时留着 ${r.shared.models.length} 个模型写的代码。`, `${r.shared.path || 'One file'} holds surviving lines from ${r.shared.models.length} models.`);
+        }
+        return t(`${r.shared.path || '同一份文件'} 里同时留着 ${r.shared.tools.length} 个工具写的代码。`, `${r.shared.path || 'One file'} holds surviving lines from ${r.shared.tools.length} tools.`);
+      }
+      return t('多个 AI 工具各贡献了至少 10% 的新增代码，接力完成了仓库。', 'Multiple AI tools each contributed at least 10% of added lines across the repo.');
+    case 'finisher':
+      return t(`最长连续 ${r.streak.length} 天都有提交记录。`, `Committed code for ${r.streak.length} consecutive days.`);
+    case 'autopilot':
+      return t(`AI 写了 ${Math.round(100 * r.agentLines / (r.lines || 1))}% 的新增代码，你负责定方向和把关合入。`, `AI wrote ${Math.round(100 * r.agentLines / (r.lines || 1))}% of added lines while you steered and merged.`);
+    case 'favorite':
+      return t(`AI 写的代码里，${lead?.name ?? ''} 占了 ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}%。`, `${lead?.name ?? ''} wrote ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}% of all AI-attributed lines.`);
+    case 'opening':
+      return t('提交记录还不多，再写几轮就能看出习惯。', 'Only a few commits so far — a few more sessions will show your habits.');
   }
-  add(r.brandCount >= 5, 'conductor', 'visor', ['多模型混编玩家', 'Multi-Maker Director'], ['多模混编', 'Multi-maker'],
-    t(`前后调了 ${r.brandCount} 家厂商的模型一起写代码。`, `Put models from ${r.brandCount} different makers to work on one repo.`));
-  add(night > 0 && r.peak !== null && r.peak < 6, 'night', 'lamp', ['凌晨高产夜猫子', 'Midnight Shift Owl'], ['凌晨赶工', 'Night shift'],
-    t(`零点到早上六点之间，一共交了 ${fmt(night)} 次代码。`, `${fmt(night)} commits landed between midnight and 6 AM.`));
-  add(perPrompt >= 100, 'edict', 'scroll', ['惜字如金的甲方', 'Two-Word Spec Boss'], ['惜字如金', 'Short prompts'],
-    t(`平均每发一条提示词，AI 往下写 ${fmt(perPrompt)} 行新增代码。`, `Averaged ${fmt(perPrompt)} AI-written lines per recorded prompt.`));
-  add((r.tokens ?? 0) >= 1e6, 'burner', 'laptop', ['Token 消耗大户', 'Heavy Token Burner'], ['Token 大户', 'Token heavy'],
-    t(`累计跑掉了 ${number(r.tokens)} 个 Token。`, `Ran through ${number(r.tokens)} recorded tokens in total.`));
-  add(r.shared, 'duet', 'pencils', ['换模接力合写派', 'Two-Model Relay'], ['同页合写', 'Co-op file'],
-    t(`${r.shared?.path || '同一份文件'} 里同时留着 ${r.shared?.models.length ?? 0} 个模型写的代码。`, `${r.shared?.path || 'One file'} holds surviving lines from ${r.shared?.models.length ?? 0} models.`));
-  add(r.streak.length >= 7, 'finisher', 'trophy', ['日更代码实干派', 'Daily Ship Streak'], ['连续提交', 'Full streak'],
-    t(`最长连续 ${r.streak.length} 天都有提交记录。`, `Committed code for ${r.streak.length} consecutive days.`));
-  add((r.lines ?? 0) >= 200 && r.agentLines / (r.lines || 1) >= .85, 'autopilot', 'stamp', ['只管拍板的主程', 'Hands-Off Tech Lead'], ['拍板合入', 'Hands-off'],
-    t(`AI 写了 ${Math.round(100 * r.agentLines / (r.lines || 1))}% 的新增代码，你负责定方向和把关合入。`, `AI wrote ${Math.round(100 * r.agentLines / (r.lines || 1))}% of added lines while you steered and merged.`));
-  add(lead && lead.lines * 2 > r.agentLines, 'favorite', 'gamepad', ['认准主力专一派', 'One-Tool Mainstay'], ['认准主力', 'Mainstay'],
-    t(`AI 写的代码里，${lead?.name ?? ''} 占了 ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}%。`, `${lead?.name ?? ''} wrote ${r.agentLines ? (100 * (lead?.lines ?? 0) / r.agentLines).toFixed(1) : 0}% of all AI-attributed lines.`));
-  return traits;
+}
+
+export function personas(r: Replay, lang: Lang) {
+  const t = pick(lang);
+  return classifyPersonas(replaySignals(r)).map((p) => ({
+    id: p.id,
+    toy: p.vibeToy,
+    title: t(p.zh, p.en),
+    short: t(p.shortZh, p.shortEn),
+    reason: reasonFor(p, r, lang),
+  }));
 }
 export function headline(r: Replay, lang: Lang) {
-  return personas(r, lang)[0] ?? { id: 'opening', toy: 'scroll' as Toy, title: pick(lang)('刚开新坑热身派', 'Fresh Repo Starter'), reason: pick(lang)('提交记录还不多，再写几轮就能看出习惯。', 'Only a few commits so far — a few more sessions will show your habits.') };
+  const t = pick(lang);
+  const p = resolvePrimaryPersona(replaySignals(r));
+  return {
+    id: p.id,
+    toy: p.vibeToy,
+    title: t(p.zh, p.en),
+    reason: reasonFor(p, r, lang),
+  };
 }
 
 export function highlights(r: Replay, lang: Lang) {
