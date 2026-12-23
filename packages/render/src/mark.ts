@@ -26,7 +26,7 @@ function petal(cx: number, cy: number, a: number, len: number, rb: number, gap: 
   return 'M' + pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L') + 'Z';
 }
 
-export interface MarkOpts {
+interface MarkOpts {
   /** 瓣，默认标准五色 */
   petals?: Petal[];
   /** 单色：每瓣都用 ink，瓣在中心连成一个实心的 * */

@@ -2,7 +2,7 @@
 // 加得起来的（行数、按天、按周、作息、会话、证据等级、板块）相加；版本是各项目自己的，不合并；
 // 文件路径、项（PR / 提交）前面加上项目名，免得不同项目的同名文件、同号 PR 混在一起。
 
-export interface Part { name: string; raw: any }
+interface Part { name: string; raw: any }
 
 const num = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : 0);
 /** 两个只含数字（可以嵌套）的对象相加 */

@@ -1,7 +1,7 @@
 import { LOGOS } from '../logos.ts';
 import { LOGO_OF } from '../agent-brands.ts';
 
-export interface Material { color: string; light: string; shade: string; logo?: string }
+interface Material { color: string; light: string; shade: string; logo?: string }
 const brands = {
   claude:   ['Claude',   'claude',       '#ff7542', '#ffe7b4', '#872b20'],
   gpt:      ['GPT',      'openai',       '#12bc94', '#c3ffe8', '#075047'],
@@ -30,7 +30,7 @@ const aliases: [Brand, RegExp][] = [
   ['nova', /nova|amazon|\baws\b/i], ['command', /command|cohere/i],
 ];
 const unknown: Material = { color: '#b28aaf', light: '#fff0f8', shade: '#51334e' };
-export interface ModelWord { brand: Brand | 'unknown'; family: string; series: string; variant: string; name: string }
+interface ModelWord { brand: Brand | 'unknown'; family: string; series: string; variant: string; name: string }
 export function material(brand: ModelWord['brand']): Material {
   if (brand === 'unknown') return unknown;
   const [, logo, color, light, shade] = brands[brand];

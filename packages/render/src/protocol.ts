@@ -21,7 +21,7 @@ import { nativeFonts } from './fonts.ts';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
-export const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const SKIP_STYLES = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
 const GRAPHIC_FORMATS = new Set(['png', 'svg', 'pdf', 'gif', 'html']);
 const TEXT_FORMATS = new Set(['md', 'txt', 'json', 'embed']);
@@ -33,8 +33,8 @@ export interface RenderBackend {
   classicArt(id: string, model: ClassicModel, theme: Theme, ctx: Ctx): Promise<Art | null>;
   classicFrames(id: string, model: ClassicModel, theme: Theme, ctx: Ctx, n: number, times?: readonly number[]): Promise<Art[]>;
 }
-export type RequestId = string | number | null;
-export type RenderResponse =
+type RequestId = string | number | null;
+type RenderResponse =
   | { version: 1; id: RequestId; ok: true; result: unknown }
   | { version: 1; id: RequestId; ok: false; error: { code: string; message: string } };
 class ProtocolError extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
@@ -44,7 +44,7 @@ const string = (x: unknown, name: string, limit = 128): string =>
   typeof x === 'string' && x.length > 0 && x.length <= limit ? x : fail('invalid_request', `${name} must be a nonempty string of at most ${limit} characters`);
 
 /** Bounded, restartable session. Eviction is explicit: clients re-register archives. */
-export class RenderSession {
+class RenderSession {
   private archives = new Map<string, { raw: any; projects?: any[]; bytes: number }>();
   private archiveBytes = 0;
   private models = new Map<string, any>();
@@ -292,7 +292,7 @@ function bounded(response: RenderResponse): RenderResponse {
   if (encoder.encode(JSON.stringify(response)).byteLength > MAX_RESPONSE_BYTES) fail('response_too_large', 'Response exceeds 64 MiB');
   return response;
 }
-export function boundedRaster(raster: Raster): Raster {
+function boundedRaster(raster: Raster): Raster {
   const check = (svg: string, width?: number) => {
     const root = /^<svg\b[^>]*>/.exec(svg)?.[0] ?? '';
     const w = Number(/\bwidth="([\d.]+)"/.exec(root)?.[1]), h = Number(/\bheight="([\d.]+)"/.exec(root)?.[1]);

@@ -15,9 +15,9 @@ import { rasterExtent } from './raster-viewport.ts';
 /** 一张可导出的作品 */
 export interface Art { w: number; h: number; svg: string; hits: Hit[]; bg: string; title: string; selection?: { style: string; piece: string; lang: 'zh' | 'en'; variant?: string }; motion?: Motion; crop?: Crop; frameDelay?: number }
 /** 滚动片尾字幕的一帧：整卷 svg 里从 y 开始、高 h 的一段 */
-export interface Crop { svg: string; w: number; h: number; y: number; motion?: ScrollMotion; progress?: number; /** 调整画幅后，裁窗在输出画布内的位置 */ viewport?: { x: number; y: number; w: number; h: number } }
+interface Crop { svg: string; w: number; h: number; y: number; motion?: ScrollMotion; progress?: number; /** 调整画幅后，裁窗在输出画布内的位置 */ viewport?: { x: number; y: number; w: number; h: number } }
 /** HTML 里的动态：scroll = 片尾字幕在银幕里滚动 */
-export type Motion = ScrollMotion;
+type Motion = ScrollMotion;
 
 export interface Raster {
   png(svg: string, width?: number): Uint8Array;

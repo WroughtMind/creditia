@@ -4,13 +4,13 @@ import { TOOL_NAMES } from '../tool-names.ts';
 import { splitModel } from './models.ts';
 
 export type Lang = 'zh' | 'en';
-export type Day = { date: string; lines: number | null };
+type Day = { date: string; lines: number | null };
 type Archive = Credits & { directors?: { id: string; name?: string }[] };
-export interface RollEntry {
+interface RollEntry {
   key: string; tool: string; model: string; family: string; lines: number | null; sessions: number | null;
 }
-export interface Appearance { index: number; lines: number | null; sessions: number | null }
-export interface Period { date: string; rows: Appearance[] }
+interface Appearance { index: number; lines: number | null; sessions: number | null }
+interface Period { date: string; rows: Appearance[] }
 const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const count = (n: unknown) => validCount(n) ? n : 0;
 const sum = (by: Record<string, number>) => Object.values(by).reduce((a, b) => a + count(b), 0);

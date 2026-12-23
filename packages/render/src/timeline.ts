@@ -3,9 +3,9 @@ import type { Art } from './export.ts';
 import { motionProfile } from './motion-profiles.ts';
 import { motionDuration } from './motion.ts';
 
-export interface Timeline { durationMs: number; holdMs: number; fps: number; loop: boolean }
+interface Timeline { durationMs: number; holdMs: number; fps: number; loop: boolean }
 export interface Animation { frames: Art[]; times: number[]; timeline: Timeline }
-export const clamp = (t: number) => Math.max(0, Math.min(1, t));
+const clamp = (t: number) => Math.max(0, Math.min(1, t));
 
 export function timelineFor(style: string, piece: string, art: Art, reducedMotion = false): Timeline {
   if (reducedMotion) return { durationMs: 0, holdMs: 0, fps: 20, loop: false };

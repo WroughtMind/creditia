@@ -10,7 +10,7 @@ const T = (m: Model, a: string, b: string) => (zh(m) ? a : b);
 const clean = (s: string) => s.replace(/\s*\(#\d+\)\s*$/, '');
 
 /** 一项的主要贡献方（按工具合并） */
-export function unitLead(m: Model, u: any): string {
+function unitLead(m: Model, u: any): string {
   const by = new Map<string, number>();
   const contribs = m.raw.contributors ?? [];
   for (const s of u.shares ?? []) {
@@ -26,7 +26,7 @@ export function unitLead(m: Model, u: any): string {
 /** 按工具 / 模型看（默认），或按贡献者看（要档案里有 authors） */
 export type View = 'tool' | 'contributor';
 /** 按贡献者看的一行说明：Claude Code 44.0% · Codex 14.0% · 未确认 10.0% */
-export const authorParts = (a: Model['authors'][number]) => a.parts.map((p) => `${p.name} ${pct(p.pct)}`).join(' · ');
+const authorParts = (a: Model['authors'][number]) => a.parts.map((p) => `${p.name} ${pct(p.pct)}`).join(' · ');
 
 /** CREDITS.md 标记区间里的内容：一张表（按工具或按贡献者）、版本段落 */
 export function creditsBlock(m: Model, maxPerSection = 10, view: View = 'tool'): string {
@@ -183,7 +183,7 @@ export function stampedBadgeShares(cs: Stamped[]): [string, number][] {
 }
 
 /** 把一段署名放进已有的文字（Release 说明、PR 评论）：有标记就换掉标记之间的，没有就接在后面 */
-export const RELEASE_START = '<!-- creditia:release -->', RELEASE_END = '<!-- /creditia:release -->';
+const RELEASE_START = '<!-- creditia:release -->', RELEASE_END = '<!-- /creditia:release -->';
 export function mergeMarked(existing: string, block: string, start = RELEASE_START, end = RELEASE_END): string {
   const wrapped = `${start}\n${block.trim()}\n${end}`;
   const a = existing.indexOf(start), b = existing.indexOf(end);
@@ -204,7 +204,7 @@ export function embedSnippet(piece: string, style: string, src = '/.creditia/cre
 const cols = (s: string) => [...s].reduce((n, ch) => n + (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 2 : 1), 0);
 const padCols = (s: string, n: number) => s + ' '.repeat(Math.max(0, n - cols(s)));
 
-export interface Seg { text: string; color?: string; dim?: boolean; bold?: boolean }
+interface Seg { text: string; color?: string; dim?: boolean; bold?: boolean }
 /** 终端名片（neofetch 式） */
 export function fetchSegs(m: Model, view: View = 'tool'): Seg[][] {
   const lines: Seg[][] = [];

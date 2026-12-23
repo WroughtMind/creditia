@@ -1,6 +1,6 @@
 // 设计 token + 版式家族。风格之间的差异不只在颜色和字体：family 决定排版结构，
 // 同一种形式在十四个家族里是不同的画法（见 forms.ts）。
-export type Family =
+type Family =
   | 'minimal' | 'film' | 'terminal' | 'glass' | 'editorial' | 'mono'
   // 第二轮追加的体裁：各有装饰语汇，不是换色
   | 'cinema' | 'playbill' | 'gala' | 'broadsheet' | 'crt' | 'arcade' | 'neon' | 'poster';

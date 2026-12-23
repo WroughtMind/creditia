@@ -6,11 +6,11 @@ import { Scene, el, g, rect, circle, line, path, r, rng, hash, measure, esc } fr
 
 const K = '#111111', W = '#FFFFFF', MAG = '#B0287A', PUR = '#5B2A86', YEL = '#FFD23F';
 /** 网点：圆点大小渐变（screentone） */
-export function screentone(s: Scene, name: string, color = K, size = 7, dot = 1.6) {
+function screentone(s: Scene, name: string, color = K, size = 7, dot = 1.6) {
   return s.url(`mg-tone-${name}`, (id) => el('pattern', { id, width: size, height: size, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, circle(size / 2, size / 2, dot, { fill: color })));
 }
 /** 集中线：从中心向外的黑色细三角 */
-export function speedLines(s: Scene, cx: number, cy: number, R0: number, R1: number, n: number, seed: number, color = K, at: Record<string, string> = {}) {
+function speedLines(s: Scene, cx: number, cy: number, R0: number, R1: number, n: number, seed: number, color = K, at: Record<string, string> = {}) {
   const rnd = rng(seed);
   const parts: string[] = [];
   for (let i = 0; i < n; i++) {
@@ -22,7 +22,7 @@ export function speedLines(s: Scene, cx: number, cy: number, R0: number, R1: num
   s.add(g(at, ...parts));
 }
 /** 拟声字：描边、倾斜、错落 */
-export function sfx(s: Scene, text: string, x: number, y: number, size: number, rot: number, color = PUR) {
+function sfx(s: Scene, text: string, x: number, y: number, size: number, rot: number, color = PUR) {
   s.text(text, x, y, { font: { family: 'Dela Gothic One, Noto Sans SC', weight: 400 }, size, fill: color, stroke: W, strokeW: size * 0.12, rotate: rot, anchor: 'middle' });
 }
 export const manga: Style = defineStyle({

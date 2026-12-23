@@ -1,7 +1,7 @@
 import { scrollPaperPose, scrollPaperTexture } from './scroll-paper.ts';
 import { scrollY, scrollLayerTimings, type ScrollMotion, type ScrollLayer } from './scroll-motion.ts';
 
-export interface ScrollPixels { w: number; h: number; data: Uint8Array | Uint8ClampedArray }
+interface ScrollPixels { w: number; h: number; data: Uint8Array | Uint8ClampedArray }
 export interface ScrollAtlas { svg: string; w: number; h: number; originalW: number; originalH: number; layers: ScrollLayer[] }
 
 /** 三个并排平面共享相同像素相位：原卷、无章节字组的原纸、透明章节前景。只栅格化这个 atlas 一次。 */

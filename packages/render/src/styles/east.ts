@@ -6,7 +6,7 @@ import type { Model } from '../data.ts';
 // ───────────────────────── 共用笔触 ─────────────────────────
 
 /** 山脊线：几段正弦叠加 + 尖峰，种子决定形状 */
-export function ridge(x0: number, w: number, base: number, amp: number, seed: number, step = 6): string {
+function ridge(x0: number, w: number, base: number, amp: number, seed: number, step = 6): string {
   const rnd = rng(seed);
   const ph = [rnd() * 6, rnd() * 6, rnd() * 6];
   const peaks = [rnd(), rnd(), rnd()].map((p, i) => ({ at: x0 + w * (0.15 + 0.3 * i + p * 0.2), h: 0.5 + rnd() * 0.5, sp: w * (0.08 + rnd() * 0.12) }));
@@ -21,7 +21,7 @@ export function ridge(x0: number, w: number, base: number, amp: number, seed: nu
 }
 
 /** 毛笔横画：起笔饱满、收笔飞白。用于条形 */
-export function brushBar(s: Scene, x: number, y: number, w: number, h: number, color: string, seed: number) {
+function brushBar(s: Scene, x: number, y: number, w: number, h: number, color: string, seed: number) {
   if (w <= 0) return;
   const rnd = rng(seed + 11);
   const f = roughen(s, 'brush', Math.max(1.5, Math.min(4, h * 0.18)), 0.06, 3);
@@ -190,7 +190,7 @@ export const ukiyoe: Style = defineStyle({
 });
 
 /** 青海波：一排排扇形同心圆，后排先画 */
-export function seigaiha(s: Scene, x: number, y: number, w: number, h: number, R: number) {
+function seigaiha(s: Scene, x: number, y: number, w: number, h: number, R: number) {
   const clip = s.def(`sgclip${Math.round(x)}-${Math.round(y)}-${Math.round(w)}`, (id) => el('clipPath', { id }, rect(x, y, w, h)));
   const parts: string[] = [];
   const rows = Math.ceil(h / (R / 2)) + 2;
