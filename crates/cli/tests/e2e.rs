@@ -2543,3 +2543,63 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+/// CLI 语言检测：无环境变量默认英文，支持 POSIX 区域变量（LC_ALL > LC_MESSAGES > LANG），
+/// 空值继续向后解析，LC_ALL=C 覆盖 LANG=zh_CN.UTF-8，显式 --lang / CREDITIA_LANG 优先。
+#[test]
+fn cli_locale_detection_and_english_default() {
+    let run_help = |args: &[&str], extra_env: &[(&str, &str)]| -> String {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_creditia-core"));
+        cmd.args(args).env_clear().env("PATH", std::env::var("PATH").unwrap_or_default());
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "args={args:?} env={extra_env:?} stderr={}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+
+    // 1. Default (no locale env vars) -> English
+    let out = run_help(&["--help"], &[]);
+    assert!(out.starts_with("Usage: creditia-core"), "expected English default, got: {out}");
+
+    // 2. Chinese OS locale -> Chinese
+    let out = run_help(&["--help"], &[("LANG", "zh_CN.UTF-8")]);
+    assert!(out.starts_with("用法：creditia-core"), "expected Chinese for LANG=zh_CN.UTF-8, got: {out}");
+
+    // 3. LC_ALL=C / POSIX / C.UTF-8 overrides LANG=zh_CN.UTF-8 -> English
+    for neutral in ["C", "POSIX", "C.UTF-8"] {
+        let out = run_help(&["--help"], &[("LC_ALL", neutral), ("LANG", "zh_CN.UTF-8")]);
+        assert!(out.starts_with("Usage: creditia-core"), "expected English for LC_ALL={neutral}, got: {out}");
+    }
+
+    // 4. Empty CREDITIA_LANG and LC_ALL fall through to LANG=zh_CN.UTF-8 -> Chinese
+    let out = run_help(&["--help"], &[("CREDITIA_LANG", ""), ("LC_ALL", ""), ("LANG", "zh_CN.UTF-8")]);
+    assert!(out.starts_with("用法：creditia-core"), "expected Chinese fallthrough, got: {out}");
+
+    // 5. Explicit CREDITIA_LANG and --lang overrides (including locale prefixes)
+    let out = run_help(&["--help"], &[("CREDITIA_LANG", "en"), ("LANG", "zh_CN.UTF-8")]);
+    assert!(out.starts_with("Usage: creditia-core"), "expected English for CREDITIA_LANG=en, got: {out}");
+
+    let out = run_help(&["--help", "--lang", "zh-CN"], &[("LC_ALL", "C")]);
+    assert!(out.starts_with("用法：creditia-core"), "expected Chinese for --lang zh-CN, got: {out}");
+
+    let out = run_help(&["--help", "--lang", "en_US"], &[("CREDITIA_LANG", "zh"), ("LANG", "zh_CN.UTF-8")]);
+    assert!(out.starts_with("Usage: creditia-core"), "expected English for --lang en_US, got: {out}");
+
+    // 6. release install writes `lang: en` by default when no locale env is set
+    let env = setup();
+    let rs = env.repo.display().to_string();
+    let o = Command::new(env!("CARGO_BIN_EXE_creditia-core"))
+        .args(["release", "install", "--repo", &rs])
+        .env_clear()
+        .envs(&env.vars)
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let wf = fs::read_to_string(env.repo.join(".github/workflows/creditia.yml")).unwrap();
+    assert!(wf.contains("lang: en"), "expected lang: en in workflow, got:\n{wf}");
+    let _ = fs::remove_dir_all(&env.root);
+}
+

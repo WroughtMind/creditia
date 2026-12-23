@@ -248,9 +248,11 @@ mod tests {
     fn load_reports_bad_files() {
         let dir = std::env::temp_dir().join(format!("creditia-config-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(Config::load(&dir.join("missing.json")).unwrap_err().contains("读取"));
+        let missing_err = Config::load(&dir.join("missing.json")).unwrap_err();
+        assert!(missing_err.contains(if crate::i18n::en() { "read" } else { "读取" }), "{missing_err}");
         std::fs::write(dir.join("bad.json"), "{ not json").unwrap();
-        assert!(Config::load(&dir.join("bad.json")).unwrap_err().contains("解析"));
+        let bad_err = Config::load(&dir.join("bad.json")).unwrap_err();
+        assert!(bad_err.contains(if crate::i18n::en() { "parse" } else { "解析" }), "{bad_err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
