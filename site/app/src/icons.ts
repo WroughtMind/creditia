@@ -22,6 +22,8 @@ const PATHS: Record<string, string> = {
   close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
   prev: '<path d="M9.75 3.75 5.5 8l4.25 4.25"/>',
   next: '<path d="M6.25 3.75 10.5 8l-4.25 4.25"/>',
+  up: '<path d="M3.75 9.75 8 5.5l4.25 4.25"/>',
+  down: '<path d="M3.75 6.25 8 10.5l4.25-4.25"/>',
   updown: '<path d="M5.5 6.25 8 3.75l2.5 2.5M5.5 9.75 8 12.25l2.5-2.5"/>',
   more: '<circle cx="3.75" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.25" cy="8" r=".6"/>',
   search: '<circle cx="7.25" cy="7.25" r="4.25"/><path d="M10.5 10.5l3 3"/>',
