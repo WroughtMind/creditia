@@ -5,6 +5,7 @@ import { fillReplay, type ReplayFile } from '../../../../packages/render/src/vib
 import { posterIds, posterSvg } from '../../../../packages/render/src/vibe/posters.ts';
 import { number, pick, time, type ToyArt } from '../../../../packages/render/src/vibe/story.ts';
 import { details, initial, renderScene, sceneNames } from './scenes.ts';
+import { canShareImage, copyPng, sharePng } from '../share.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const read = (id: string) => JSON.parse($(id).textContent || 'null');
@@ -46,6 +47,10 @@ function paint() {
   $('.progress').textContent = `${String(v.scene+1).padStart(2,'0')} / 08`;
   $('.progress').setAttribute('aria-label',`${v.scene+1} / 8 · ${names[v.scene]}`);
   if (v.scene===4) screen.querySelector('.day-strip .on')?.scrollIntoView({block:'nearest',inline:'center'});
+  if (v.deck) {
+    const shareBtn = screen.querySelector<HTMLButtonElement>('[data-act="share-png"]');
+    if (shareBtn) shareBtn.hidden = !canShareImage();
+  }
 }
 function move(step: number) {
   if (!r) return;
@@ -60,15 +65,16 @@ function disk(blob: Blob, filename: string) {
   a.href=url; a.download=filename; document.body.append(a); a.click(); a.remove();
   window.setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-async function download(kind: string) {
-  if (!r) return;
-  const prefix = (r.name || 'creditia').replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,80) || 'creditia';
-  if (kind==='html') return disk(new Blob([fillReplay(shell,{replay:r,lang:v.lang,named:includeNames})],{type:'text/html;charset=utf-8'}),prefix+'-vibe.html');
-  const id = posterIds[v.poster], filename = `${prefix}-${id}.${kind}`;
+function posterPrefix() {
+  return (r?.name || 'creditia').replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,80) || 'creditia';
+}
+function posterSvgDoc(id: (typeof posterIds)[number]) {
   const face = $('#vibe-style').textContent?.match(/@font-face\{[^}]+\}/)?.[0] ?? '';
   const license = $('#font-license').textContent ?? '';
-  const svg = posterSvg(r,v.lang,id,art).replace('<defs>',()=>`<metadata>${esc(license)}</metadata><defs><style>${face}</style>`);
-  if (kind==='svg') return disk(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}),filename);
+  return posterSvg(r!,v.lang,id,art).replace('<defs>',()=>`<metadata>${esc(license)}</metadata><defs><style>${face}</style>`);
+}
+async function renderPosterPng(id: (typeof posterIds)[number]): Promise<Blob> {
+  const svg = posterSvgDoc(id);
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
   await img.decode();
@@ -78,7 +84,37 @@ async function download(kind: string) {
   ctx.drawImage(img,0,0,canvas.width,canvas.height);
   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
   if (!blob) throw new Error('PNG unavailable');
-  disk(blob,filename);
+  return blob;
+}
+async function download(kind: string) {
+  if (!r) return;
+  const prefix = posterPrefix();
+  if (kind==='html') return disk(new Blob([fillReplay(shell,{replay:r,lang:v.lang,named:includeNames})],{type:'text/html;charset=utf-8'}),prefix+'-vibe.html');
+  const id = posterIds[v.poster], filename = `${prefix}-${id}.${kind}`;
+  if (kind==='svg') return disk(new Blob([posterSvgDoc(id)],{type:'image/svg+xml;charset=utf-8'}),filename);
+  disk(await renderPosterPng(id),filename);
+}
+function copyPoster() {
+  if (!r) return;
+  const t = pick(v.lang), id = posterIds[v.poster], filename = `${posterPrefix()}-${id}.png`;
+  const pngPromise = renderPosterPng(id);
+  void copyPng(pngPromise, async () => { disk(await pngPromise, filename); }).then((res) => {
+    if (res.status === 'copied') status(t('图片已复制到剪贴板。','Image copied to clipboard.'));
+    else status(t('剪贴板不可用，已改为下载 PNG。','Clipboard unavailable — downloaded PNG instead.'));
+  }).catch(() => status(t('导出失败，请再试一次。','Export failed. Please try again.')));
+}
+function sharePoster() {
+  if (!r) return;
+  const t = pick(v.lang), id = posterIds[v.poster], filename = `${posterPrefix()}-${id}.png`;
+  const title = [r.name, t('项目回顾','Replay'), 'Creditia'].filter(Boolean).join(' · ');
+  const pngPromise = renderPosterPng(id);
+  void sharePng(pngPromise, filename, { title }).then(async (res) => {
+    if (res.status === 'shared') status(t('已打开系统分享。','Shared image.'));
+    else if (res.status === 'unsupported' || res.status === 'failed') {
+      disk(await pngPromise, filename);
+      status(t('系统分享不可用，已改为下载 PNG。','Native share unavailable — downloaded PNG instead.'));
+    }
+  }).catch(() => status(t('分享失败，请再试一次。','Share failed. Please try again.')));
 }
 function showDetails(action: string, button: HTMLElement) {
   if (!r) return;
@@ -117,6 +153,8 @@ function activate(b: HTMLButtonElement) {
     case 'next-poster': poster(1);break;
     case 'prev-poster': poster(-1);break;
     case 'png': case 'svg': case 'html': download(action).catch(()=>status(t('导出失败，请再试一次。','Export failed. Please try again.')));break;
+    case 'copy-png': copyPoster();break;
+    case 'share-png': sharePoster();break;
   }
 }
 document.addEventListener('click',e=>{

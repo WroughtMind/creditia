@@ -130,9 +130,67 @@
       announce(local('已撕下：', 'Peeled: ') + item.name);
     });
   }
+  function canCopyImage() {
+    return typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem === 'function';
+  }
+  function canShareImage() {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function' || typeof File !== 'function') return false;
+    try { return Boolean(navigator.canShare({ files: [new File([new Uint8Array(1)], 'creditia.png', { type: 'image/png' })] })); }
+    catch { return false; }
+  }
+  const shareButton = document.querySelector('[data-export="share-png"]');
+  if (shareButton) shareButton.hidden = !canShareImage();
+  async function copyPngItem(item) {
+    const outName = filename + '-' + item.id + '.png';
+    const pngPromise = png(item);
+    if (!canCopyImage()) {
+      save(await pngPromise, outName);
+      announce(local('剪贴板不可用，已改为下载 PNG', 'Clipboard unavailable — downloaded PNG instead'));
+      return;
+    }
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngPromise })]);
+      announce(local('图片已复制到剪贴板', 'Image copied to clipboard'));
+      return;
+    } catch {
+      const blob = await pngPromise;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        announce(local('图片已复制到剪贴板', 'Image copied to clipboard'));
+      } catch {
+        save(blob, outName);
+        announce(local('剪贴板不可用，已改为下载 PNG', 'Clipboard unavailable — downloaded PNG instead'));
+      }
+    }
+  }
+  async function sharePngItem(item) {
+    const outName = filename + '-' + item.id + '.png';
+    const blob = await png(item);
+    if (!canShareImage()) {
+      save(blob, outName);
+      announce(local('系统分享不可用，已改为下载 PNG', 'Native share unavailable — downloaded PNG instead'));
+      return;
+    }
+    const file = new File([blob], outName, { type: 'image/png' });
+    try {
+      if (!navigator.canShare({ files: [file] })) {
+        save(blob, outName);
+        announce(local('系统分享不可用，已改为下载 PNG', 'Native share unavailable — downloaded PNG instead'));
+        return;
+      }
+      await navigator.share({ files: [file], title: pack.project + ' · ' + item.name });
+      announce(local('已打开系统分享', 'Shared image'));
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      save(blob, outName);
+      announce(local('系统分享不可用，已改为下载 PNG', 'Native share unavailable — downloaded PNG instead'));
+    }
+  }
   document.querySelectorAll('[data-export]').forEach(button => {
     button.onclick = () => run(button, async () => {
       const kind = button.dataset.export, item = current;
+      if (kind === 'copy-png') return copyPngItem(item);
+      if (kind === 'share-png') return sharePngItem(item);
       if (kind === 'zip') {
         announce(local('正在整理卡片和贴纸…', 'Packing cards and stickers…'));
         save(await exportAll(), filename + '-pack.zip');

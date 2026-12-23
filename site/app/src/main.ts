@@ -20,6 +20,7 @@ import { LOGOS, DEFAULT_LOGO, logoSvg } from './logo.ts';
 import { markPaths, sharePetals, type Petal } from '../../../packages/render/src/mark.ts';
 import { icon } from './icons.ts';
 import { LiveMark, fly, BRAND, GHOST as UNREAD } from './live-mark.ts';
+import { canShareImage, copyPng, sharePng } from './share.ts';
 
 /** 官网上的演示：页面先放好样例档案（window.__CREDITIA_DEMO__），导出的文件交给外层页面摆到「桌面」上 */
 const demo = (window as any).__CREDITIA_DEMO__ as { projects: any[]; credits: Record<string, any>; doctor: any[] } | undefined;
@@ -750,14 +751,19 @@ function toggleFormats(host: HTMLElement, id: string, run: (fmt: string) => void
   const box = document.createElement('div');
   box.className = 'fmts glass';
   const last = store.get('fmt');
-  box.innerHTML = `<button class="act" data-f="md">${icon('copy', 14)}${L('复制 CREDITS.md 区块', 'Copy CREDITS.md block')}</button><i class="rule"></i>`
+  const actions = [
+    `<button class="act" data-f="copy-png">${icon('copy', 14)}${L('复制图片', 'Copy image')}</button>`,
+    ...(canShareImage() ? [`<button class="act" data-f="share-png">${icon('share', 14)}${L('分享', 'Share')}</button>`] : []),
+    `<button class="act" data-f="md">${icon('copy', 14)}${L('复制 CREDITS.md 区块', 'Copy CREDITS.md block')}</button>`,
+  ].join('');
+  box.innerHTML = `${actions}<i class="rule"></i>`
     + exportsFor(id, kit).filter((f) => f.id !== 'md').map((f) => `<button data-f="${f.id}" class="${f.id === last ? 'last' : ''}">${f.name}</button>`).join('')
     + `<div class="szs" role="group" aria-label="${L('尺寸', 'Size')}">${sizeButtons()}</div>`;
   box.onclick = (e) => {
     e.stopPropagation();
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.dataset.s) { setSize(b.dataset.s); return; }
-    closeFormats(); if (b.dataset.f !== 'md') store.set('fmt', b.dataset.f!); run(b.dataset.f!);
+    closeFormats(); if (!['md', 'copy-png', 'share-png'].includes(b.dataset.f!)) store.set('fmt', b.dataset.f!); run(b.dataset.f!);
   };
   host.appendChild(box); host.classList.add('menuopen');
   setTimeout(() => document.addEventListener('click', function off() { box.remove(); host.classList.remove('menuopen'); document.removeEventListener('click', off); }), 0);
@@ -824,6 +830,32 @@ async function doExport(fmtId: string, id: string, k: string, o: { kit?: Kit; ar
       const text = mergeCreditsMd(null, creditsBlock(buildText(raw, { lang, ...preferences })));
       try { await navigator.clipboard.writeText(text); return toast(L('CREDITS.md 区块已复制', 'CREDITS.md block copied')); }
       catch { return toast(L('没能写进剪贴板', 'Could not copy to the clipboard'), 8000, { acts: [{ label: L('存成文件', 'Save as a file'), run: () => saveBytes('CREDITS.md', new TextEncoder().encode(text), 'text/markdown').catch((e) => toast(errText(e), 5000)) }] }); }
+    }
+    if (fmtId === 'copy-png' || fmtId === 'share-png') {
+      const sz = size !== 'native' ? `-${size}` : '';
+      const filename = `${base}${sz}.png`;
+      let pngPromise: Promise<Blob> | null = null;
+      const renderPng = () => (pngPromise ??= (async () => {
+        const a = o.art ?? await drawArt(id, variant, kit);
+        if (!a) throw new Error(L('当前档案无法生成这个版式', 'This layout is unavailable for the current project'));
+        const out = await exportArt('png', kit.style, a, size);
+        return new Blob([out.bytes], { type: 'image/png' });
+      })());
+      const downloadFallback = async () => {
+        const blob = await renderPng();
+        await saveBytes(filename, new Uint8Array(await blob.arrayBuffer()), 'image/png', false);
+      };
+      if (fmtId === 'copy-png') {
+        const res = await copyPng(renderPng(), downloadFallback);
+        if (res.status === 'copied') return toast(L('图片已复制到剪贴板', 'Image copied to clipboard'));
+        return toast(L('剪贴板不可用，已改为下载 PNG', 'Clipboard unavailable — downloaded PNG instead'), 6000);
+      }
+      const title = `${m.project || 'creditia'} · ${kit.pieceName(id, lang, raw)}`;
+      const res = await sharePng(renderPng(), filename, { title });
+      if (res.status === 'shared') return toast(L('已打开系统分享', 'Shared image'));
+      if (res.status === 'cancelled') return;
+      await downloadFallback();
+      return toast(L('系统分享不可用，已改为下载 PNG', 'Native share unavailable — downloaded PNG instead'), 6000);
     }
     const key = JSON.stringify([base, fmtId, size, lang, preferences]);
     if ([...exportJobs].some(j => j.status === 'running' && j.key === key && j.raw === raw)) return;

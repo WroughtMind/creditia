@@ -29,3 +29,4 @@ export const exporter = makeExporter(raster);
 export * from './registry.ts';
 export { buildModel, DEFAULTS, type Model, type Options } from './data.ts';
 export { STYLES, styleById } from './styles/index.ts';
+export { SITE_ORIGIN, defaultOgImage, socialMeta, injectSocialMeta, type SocialMetaOptions } from './social-meta.ts';
