@@ -207,28 +207,47 @@ pub fn export_snapshot(
             .as_array()
             .is_some_and(|formats| formats.iter().any(|item| item["id"] == format))
     {
-        return Err("The selected export format is unavailable".into());
+        return Err(language
+            .text(
+                "所选导出格式不可用",
+                "The selected export format is unavailable",
+            )
+            .into());
     }
     if !catalog["sizes"]
         .as_array()
         .is_some_and(|sizes| sizes.iter().any(|item| item["id"] == size))
     {
-        return Err("The selected export size is unavailable".into());
+        return Err(language
+            .text(
+                "所选导出尺寸不可用",
+                "The selected export size is unavailable",
+            )
+            .into());
     }
     let (style_index, piece_index, variant_index) = selection;
     let style = catalog["styles"]
         .as_array()
         .and_then(|styles| styles.get(style_index))
-        .ok_or("The selected style is unavailable")?;
+        .ok_or_else(|| language.text("所选样式不可用", "The selected style is unavailable"))?;
     let piece = style["pieces"]
         .as_array()
         .and_then(|pieces| pieces.get(piece_index))
-        .ok_or("The selected piece is unavailable")?;
+        .ok_or_else(|| language.text("所选作品不可用", "The selected piece is unavailable"))?;
     if format == "gif" && piece["animated"].as_bool() != Some(true) {
-        return Err("This piece does not support GIF animation".into());
+        return Err(language
+            .text(
+                "该作品不支持 GIF 动画",
+                "This piece does not support GIF animation",
+            )
+            .into());
     }
-    let style_id = style["id"].as_str().ok_or("The selected style has no id")?;
-    let piece_id = piece["id"].as_str().ok_or("The selected piece has no id")?;
+    let style_id = style["id"]
+        .as_str()
+        .ok_or_else(|| language.text("所选样式缺少标识", "The selected style has no id"))?;
+    let piece_id = piece["id"]
+        .as_str()
+        .ok_or_else(|| language.text("所选作品缺少标识", "The selected piece has no id"))?;
     let mut request = json!({
         "version":1,"id":"native-export","op":"export","raw":raw,
         "style":style_id,"piece":piece_id,"lang":language.code(),
@@ -241,7 +260,7 @@ pub fn export_snapshot(
         let variant = variants
             .get(variant_index)
             .and_then(|item| item["id"].as_str())
-            .ok_or("The selected layout is unavailable")?;
+            .ok_or_else(|| language.text("所选布局不可用", "The selected layout is unavailable"))?;
         request["variant"] = json!(variant);
     }
     Ok(request)
@@ -407,39 +426,139 @@ mod tests {
             "formats":[{"id":"png"},{"id":"gif"}], "sizes":[{"id":"native"}],
             "styles":[{"id":"ink","pieces":[{"id":"receipt","animated":false,"variants":[{"id":"slip"}]}]}]
         });
-        assert!(
-            export_snapshot(
-                &json!({}),
-                &catalog,
-                (0, 0, 0),
-                &Language::Zh,
-                "gif",
-                "native"
-            )
-            .is_err()
-        );
-        assert!(
-            export_snapshot(
-                &json!({}),
-                &catalog,
-                (0, 0, 4),
-                &Language::Zh,
-                "png",
-                "native"
-            )
-            .is_err()
-        );
-        assert!(
-            export_snapshot(
-                &json!({}),
-                &catalog,
-                (0, 0, 0),
-                &Language::Zh,
-                "png",
-                "unknown"
-            )
-            .is_err()
-        );
+        let gif_zh = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 0),
+            &Language::Zh,
+            "gif",
+            "native",
+        )
+        .unwrap_err();
+        let gif_en = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 0),
+            &Language::En,
+            "gif",
+            "native",
+        )
+        .unwrap_err();
+        assert_eq!(gif_zh, "该作品不支持 GIF 动画");
+        assert_eq!(gif_en, "This piece does not support GIF animation");
+
+        let layout_zh = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 4),
+            &Language::Zh,
+            "png",
+            "native",
+        )
+        .unwrap_err();
+        let layout_en = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 4),
+            &Language::En,
+            "png",
+            "native",
+        )
+        .unwrap_err();
+        assert_eq!(layout_zh, "所选布局不可用");
+        assert_eq!(layout_en, "The selected layout is unavailable");
+
+        let size_zh = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 0),
+            &Language::Zh,
+            "png",
+            "unknown",
+        )
+        .unwrap_err();
+        let size_en = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 0),
+            &Language::En,
+            "png",
+            "unknown",
+        )
+        .unwrap_err();
+        assert_eq!(size_zh, "所选导出尺寸不可用");
+        assert_eq!(size_en, "The selected export size is unavailable");
+
+        let format_zh = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 0),
+            &Language::Zh,
+            "webp",
+            "native",
+        )
+        .unwrap_err();
+        let format_en = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 0, 0),
+            &Language::En,
+            "webp",
+            "native",
+        )
+        .unwrap_err();
+        assert_eq!(format_zh, "所选导出格式不可用");
+        assert_eq!(format_en, "The selected export format is unavailable");
+
+        let style_zh = export_snapshot(
+            &json!({}),
+            &catalog,
+            (5, 0, 0),
+            &Language::Zh,
+            "png",
+            "native",
+        )
+        .unwrap_err();
+        let style_en = export_snapshot(
+            &json!({}),
+            &catalog,
+            (5, 0, 0),
+            &Language::En,
+            "png",
+            "native",
+        )
+        .unwrap_err();
+        assert_eq!(style_zh, "所选样式不可用");
+        assert_eq!(style_en, "The selected style is unavailable");
+
+        let piece_zh = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 5, 0),
+            &Language::Zh,
+            "png",
+            "native",
+        )
+        .unwrap_err();
+        let piece_en = export_snapshot(
+            &json!({}),
+            &catalog,
+            (0, 5, 0),
+            &Language::En,
+            "png",
+            "native",
+        )
+        .unwrap_err();
+        assert_eq!(piece_zh, "所选作品不可用");
+        assert_eq!(piece_en, "The selected piece is unavailable");
+
+        for message in [
+            &gif_zh, &gif_en, &layout_zh, &layout_en, &size_zh, &size_en, &format_zh, &format_en,
+            &style_zh, &style_en, &piece_zh, &piece_en,
+        ] {
+            assert!(!message.contains("io:"));
+            assert!(!message.contains("core_failed:"));
+        }
     }
 }
 
