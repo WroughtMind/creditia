@@ -177,6 +177,23 @@ struct FocusTransition {
     from: Rect,
     started: Instant,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WallLayoutKey {
+    width_bits: u32,
+    version: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RoamLayoutKey {
+    x_bits: u32,
+    y_bits: u32,
+    zoom_bits: u32,
+    width_bits: u32,
+    height_bits: u32,
+    dimensions_version: u64,
+    layout_generation: u64,
+}
+
 struct DragState {
     tile: Option<usize>,
     clicked_tile: Option<usize>,
@@ -305,8 +322,17 @@ pub struct Creditia {
     dimensions: BTreeMap<String, (f32, f32)>,
     rects: Vec<Rect>,
     wall_height: f32,
+    wall_layout_version: u64,
+    wall_layout_key: Option<WallLayoutKey>,
     roam_layout: Option<crate::roam::RoamLayout>,
     roam_dimensions: BTreeMap<String, (f32, f32)>,
+    roam_dimensions_version: u64,
+    roam_layout_generation: u64,
+    roam_layout_key: Option<RoamLayoutKey>,
+    #[cfg(test)]
+    wall_layout_computations: usize,
+    #[cfg(test)]
+    roam_layout_computations: usize,
     viewport: Viewport,
     viewport_size: (f32, f32),
     display_scale: f32,
@@ -552,8 +578,17 @@ impl Creditia {
             dimensions: BTreeMap::new(),
             rects: vec![],
             wall_height: 0.,
+            wall_layout_version: 0,
+            wall_layout_key: None,
             roam_layout: None,
             roam_dimensions: BTreeMap::new(),
+            roam_dimensions_version: 0,
+            roam_layout_generation: 0,
+            roam_layout_key: None,
+            #[cfg(test)]
+            wall_layout_computations: 0,
+            #[cfg(test)]
+            roam_layout_computations: 0,
             viewport: Viewport::default(),
             viewport_size: (1000., 700.),
             display_scale: 1.,
