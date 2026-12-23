@@ -1,6 +1,6 @@
 //! 分析流水线：git → 日志证据 → 归因 → 存活代码 → credits.json。增量：提交按 base..head，日志按文件指纹。
 
-use crate::detect_config;
+use crate::detect_config_with_meta;
 use creditia_adapters as ad;
 use creditia_core::config::Config;
 use creditia_core::engine::{self, Engine};
@@ -8,6 +8,7 @@ use creditia_core::model::{area, vendor, BlameFile, Commit, CommitAttr, FileGrou
 use creditia_core::util::{date_at, date_local, now_iso, week_at};
 use creditia_store::{cache_dir, load_json, save_json, Library, Project};
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::BufWriter;
@@ -88,24 +89,49 @@ fn save_cache(path: &Path, value: &impl serde::Serialize) -> Result<(), String> 
     result
 }
 
+/// 请求级仓库元数据缓存：同一命令内对目标仓库最多查询一次 `identity` 与 `worktrees`
+pub struct RepoMeta<'a> {
+    repo: &'a Path,
+    identity: OnceCell<(String, Vec<String>)>,
+    worktrees: OnceCell<Vec<String>>,
+}
+
+impl<'a> RepoMeta<'a> {
+    pub fn new(repo: &'a Path) -> Self {
+        Self { repo, identity: OnceCell::new(), worktrees: OnceCell::new() }
+    }
+
+    pub fn identity(&self) -> &(String, Vec<String>) {
+        self.identity.get_or_init(|| ad::git::identity(self.repo))
+    }
+
+    pub fn worktrees(&self) -> &[String] {
+        self.worktrees.get_or_init(|| ad::git::worktrees(self.repo))
+    }
+}
+
 /// 读配置：指定了就用指定的；仓库里有就用仓库的；都没有就现场探测（不落盘）。空着的字段自动补
-pub fn load_config(repo: &Path, override_path: Option<&Path>) -> Config {
+pub fn load_config(repo: &Path, override_path: Option<&Path>, meta: &RepoMeta<'_>) -> Config {
     let p = override_path.map(|x| x.to_path_buf()).unwrap_or(repo.join(".creditia/config.json"));
-    let mut c = Config::load(&p).unwrap_or_else(|_| detect_config(repo));
-    c.repo = repo.display().to_string();
-    if c.name.is_empty() {
-        c.name = crate::project_name(repo);
+    match Config::load(&p) {
+        Err(_) => detect_config_with_meta(repo, meta),
+        Ok(mut c) => {
+            c.repo = repo.display().to_string();
+            if c.name.is_empty() {
+                c.name = crate::project_name_from_remotes(repo, &meta.identity().1);
+            }
+            if c.remotes.is_empty() {
+                c.remotes = meta.identity().1.clone();
+            }
+            if c.markers.is_empty() {
+                c.markers = crate::derive_markers_with_worktrees(repo, &c.remotes, meta.worktrees());
+            }
+            if c.exclude_markers.is_empty() {
+                c.exclude_markers = crate::detect_excludes_with_root(repo, &c.remotes, &meta.identity().0);
+            }
+            c
+        }
     }
-    if c.remotes.is_empty() {
-        c.remotes = ad::git::identity(repo).1;
-    }
-    if c.markers.is_empty() {
-        c.markers = crate::derive_markers(repo, &c.remotes);
-    }
-    if c.exclude_markers.is_empty() {
-        c.exclude_markers = crate::detect_excludes(repo, &c.remotes);
-    }
-    c
 }
 
 fn analysis_head(repo: &Path, revision: &str) -> Result<String, String> {
@@ -120,12 +146,12 @@ fn analysis_head(repo: &Path, revision: &str) -> Result<String, String> {
 
 /// 项目身份：根提交 + 远程地址。同一仓库的不同克隆、worktree、搬过家的目录认作同一个项目；
 /// 根提交相同但远程地址完全不同的（fork）分开记
-pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>) -> Project {
-    let (root, remotes) = ad::git::identity(repo);
+pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>, meta: &RepoMeta<'_>) -> Project {
+    let (root, remotes) = meta.identity();
     let base = if root.is_empty() { cfg.name.clone() } else { root[..12.min(root.len())].to_string() };
     let mut id = base.clone();
     if !root.is_empty() {
-        let same: Vec<Project> = lib.and_then(|l| l.project_identities().ok()).unwrap_or_default().into_iter().filter(|p| p.root_commit == root).collect();
+        let same: Vec<Project> = lib.and_then(|l| l.project_identities().ok()).unwrap_or_default().into_iter().filter(|p| p.root_commit == *root).collect();
         let fits = |p: &Project| p.remotes.is_empty() || remotes.is_empty() || p.remotes.iter().any(|r| remotes.contains(r));
         if let Some(p) = same.iter().find(|p| fits(p)) {
             id = p.id.clone();
@@ -135,13 +161,13 @@ pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>) -> Project {
             id = format!("{base}-{:06x}", h & 0xffffff);
         }
     }
-    Project { id, name: cfg.name.clone(), path: repo.display().to_string(), root_commit: root, remotes, last_head: None, last_analyzed: None }
+    Project { id, name: cfg.name.clone(), path: repo.display().to_string(), root_commit: root.clone(), remotes: remotes.clone(), last_head: None, last_analyzed: None }
 }
 
 /// 本项目所有已知的根路径：当前目录、各 worktree、作品库登记过的路径、配置里手写的路径
-pub fn known_roots(repo: &Path, cfg: &Config, lib: Option<&Library>, project: &str) -> Vec<String> {
+pub fn known_roots(repo: &Path, cfg: &Config, lib: Option<&Library>, project: &str, meta: &RepoMeta<'_>) -> Vec<String> {
     let mut v: Vec<String> = vec![repo.display().to_string()];
-    v.extend(ad::git::worktrees(repo));
+    v.extend(meta.worktrees().iter().cloned());
     if let Some(l) = lib {
         v.extend(l.paths(project).unwrap_or_default().into_iter().map(|(p, _)| p));
     }
@@ -167,10 +193,10 @@ fn scan_all(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut ad::Stat
 }
 
 /// 把这次见到的路径登记进作品库：以后这些目录删了、日志里还留着它们，也能认出是本项目
-fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Path>) {
+fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Path>, meta: &RepoMeta<'_>) {
     let _ = lib.add_path(project, &repo.display().to_string(), "main");
-    for w in ad::git::worktrees(repo) {
-        let _ = lib.add_path(project, &w, "worktree");
+    for w in meta.worktrees() {
+        let _ = lib.add_path(project, w, "worktree");
     }
     if let Some(p) = invoked {
         if p != repo {
@@ -181,12 +207,13 @@ fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Pa
 
 /// collect：只采集证据进证据库
 pub fn collect(repo: &Path, lib: &mut Library, config: Option<&Path>) -> Result<(usize, Vec<String>, String), String> {
-    let cfg = load_config(repo, config);
-    let proj = project_of(repo, &cfg, Some(lib));
+    let meta = RepoMeta::new(repo);
+    let cfg = load_config(repo, config, &meta);
+    let proj = project_of(repo, &cfg, Some(lib), &meta);
     let head = analysis_head(repo, &cfg.branch)?;
     lib.upsert_project(&proj)?;
-    register_paths(lib, &proj.id, repo, None);
-    let roots = known_roots(repo, &cfg, Some(lib), &proj.id);
+    register_paths(lib, &proj.id, repo, None, &meta);
+    let roots = known_roots(repo, &cfg, Some(lib), &proj.id, &meta);
     let pm = path_map(repo, &head, &cfg, &roots, None);
     let cache = cache_dir(&proj.id);
     let mut store: Store = load_json(&cache.join("store.json"));
@@ -214,9 +241,9 @@ fn tabnine_owners(store: &Store) -> HashSet<String> {
 }
 
 /// 证据：日志（增量扫描）+ 证据库（日志被清理后仍在）
-fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &str, history: Option<HashSet<String>>) -> Result<(Store, ad::Stats), String> {
+fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &str, history: Option<HashSet<String>>, meta: &RepoMeta<'_>) -> Result<(Store, ad::Stats), String> {
     let cache = cache_dir(project);
-    let roots = known_roots(repo, cfg, Some(lib), project);
+    let roots = known_roots(repo, cfg, Some(lib), project, meta);
     let pm = path_map(repo, head, cfg, &roots, history);
     let mut store: Store = load_json(&cache.join("store.json"));
     if store.version != STORE_VERSION {
@@ -275,9 +302,10 @@ fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &
 
 /// 暂存区里各工具写了几行（提交盖章 hook 用）：返回 (贡献者 id, 行数) 和暂存区新增的总行数
 pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
-    let cfg = load_config(repo, None);
+    let meta = RepoMeta::new(repo);
+    let cfg = load_config(repo, None, &meta);
     let mut lib = Library::open()?;
-    let proj = project_of(repo, &cfg, Some(&lib));
+    let proj = project_of(repo, &cfg, Some(&lib), &meta);
     lib.upsert_project(&proj)?;
     let head = ad::git::git(repo, &["rev-parse", "HEAD"]).trim().to_string();
     // 这次提交的作者和时间：和 git 自己用的一样（认 GIT_AUTHOR_DATE、--date）
@@ -292,7 +320,7 @@ pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
     if total == 0 {
         return Ok((vec![], 0));
     }
-    let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &head, None)?;
+    let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &head, None, &meta)?;
     let idx = Index::build(&store);
     let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
     let mut eng = Engine::new(&cfg, &idx, &sessions, &[], HashMap::new());
@@ -325,14 +353,15 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             last = now;
         }
     };
-    let mut cfg = load_config(repo, opts.config.as_deref());
+    let meta = RepoMeta::new(repo);
+    let mut cfg = load_config(repo, opts.config.as_deref(), &meta);
     if let Some(lv) = &opts.level {
         cfg.level = lv.clone();
     }
     let mut lib = Library::open()?;
-    let proj = project_of(repo, &cfg, Some(&lib));
+    let proj = project_of(repo, &cfg, Some(&lib), &meta);
     lib.upsert_project(&proj)?;
-    register_paths(&lib, &proj.id, repo, opts.invoked.as_deref());
+    register_paths(&lib, &proj.id, repo, opts.invoked.as_deref(), &meta);
     let cache = cache_dir(&proj.id);
     if opts.fresh {
         let _ = std::fs::remove_dir_all(&cache);
@@ -433,7 +462,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("graph");
 
     // ---- 证据：日志（增量）+ 证据库（日志被清理后仍在）
-    let (store, mut st) = evidence(repo, &cfg, &mut lib, &proj.id, &head, cc.paths.take())?;
+    let (store, mut st) = evidence(repo, &cfg, &mut lib, &proj.id, &head, cc.paths.take(), &meta)?;
     warnings.extend(st.warnings.clone());
     if !recovered.declarations.is_empty() {
         let pulls = recovered.declarations.len();
