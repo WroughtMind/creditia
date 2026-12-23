@@ -5,7 +5,7 @@
 //! existing project/config/library formats and machine-readable errors stay intact.
 use creditia_store::Library;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod analysis;
@@ -56,42 +56,41 @@ impl From<String> for Fail {
 pub type Res<T> = Result<T, Fail>;
 
 pub fn project(lib: &Library, project_id: &str) -> Res<creditia_store::Project> {
-    lib.projects()?
-        .into_iter()
-        .find(|p| p.id == project_id)
-        .ok_or(Fail::new("not_in_library"))
+    lib.project(project_id)?.ok_or(Fail::new("not_in_library"))
 }
 
 fn path_kinds(
-    lib: &Library,
-    p: &creditia_store::Project,
+    stored_paths: Vec<(String, String)>,
+    repo: &Path,
 ) -> std::collections::BTreeMap<String, String> {
-    let mut kinds: std::collections::BTreeMap<String, String> =
-        lib.paths(&p.id).unwrap_or_default().into_iter().collect();
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(&p.path).args([
-        "-c",
-        "core.quotepath=false",
-        "worktree",
-        "list",
-        "--porcelain",
-    ]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    if let Ok(out) = cmd.output() {
-        if out.status.success() {
-            for path in String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter_map(|l| l.strip_prefix("worktree "))
-            {
-                kinds.insert(path.to_string(), "worktree".into());
+    let mut kinds: std::collections::BTreeMap<String, String> = stored_paths.into_iter().collect();
+    let has_worktrees = repo.join(".git/worktrees").is_dir() || repo.join(".git").is_file();
+    if has_worktrees {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(repo).args([
+            "-c",
+            "core.quotepath=false",
+            "worktree",
+            "list",
+            "--porcelain",
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        if let Ok(out) = cmd.output() {
+            if out.status.success() {
+                for path in String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("worktree "))
+                {
+                    kinds.insert(path.to_string(), "worktree".into());
+                }
             }
         }
     }
-    let cfg: Value = std::fs::read_to_string(PathBuf::from(&p.path).join(".creditia/config.json"))
+    let cfg: Value = std::fs::read_to_string(repo.join(".creditia/config.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
@@ -108,19 +107,24 @@ fn path_kinds(
 
 pub fn projects() -> Res<Value> {
     let lib = Library::open()?;
-    let list: Vec<Value> = lib
-        .projects()?
+    let projects = lib.projects()?;
+    let mut all_paths = lib.all_paths()?;
+    let evidence_counts = lib.evidence_counts()?;
+    let list: Vec<Value> = projects
         .into_iter()
         .map(|p| {
-            let credits = PathBuf::from(&p.path).join(".creditia/credits.json");
-            let path_kinds = path_kinds(&lib, &p);
+            let repo = PathBuf::from(&p.path);
+            let credits = repo.join(".creditia/credits.json");
+            let stored_paths = all_paths.remove(&p.id).unwrap_or_default();
+            let path_kinds = path_kinds(stored_paths, &repo);
             let paths: Vec<&String> = path_kinds.keys().collect();
+            let evidence = evidence_counts.get(&p.id).copied().unwrap_or(0);
             json!({
                 "id": p.id, "name": p.name, "path": p.path, "remotes": p.remotes, "paths": paths, "pathKinds": path_kinds,
                 "lastHead": p.last_head,
                 "lastAnalyzed": p.last_analyzed,
-                "evidence": lib.evidence_count(&p.id),
-                "exists": PathBuf::from(&p.path).is_dir(),
+                "evidence": evidence,
+                "exists": repo.is_dir(),
                 "hasCredits": credits.exists(),
             })
         })
@@ -128,23 +132,53 @@ pub fn projects() -> Res<Value> {
     Ok(json!(list))
 }
 
+pub(crate) fn live_credits(repo: &Path) -> Option<Value> {
+    let live = repo.join(".creditia/credits.json");
+    std::fs::read_to_string(&live)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+}
+
+pub(crate) fn credits_for_project(
+    p: &creditia_store::Project,
+    fallback_snapshot: Option<&str>,
+) -> Res<Value> {
+    if let Some(v) = live_credits(Path::new(&p.path)) {
+        return Ok(v);
+    }
+    if let Some(t) = fallback_snapshot {
+        if let Ok(v) = serde_json::from_str::<Value>(t) {
+            return Ok(v);
+        }
+    }
+    Err(Fail::new("no_credits"))
+}
+
 /// 优先读仓库里的档案（最新），没有就用作品库快照
 pub fn credits(project_id: String) -> Res<Value> {
     let lib = Library::open()?;
     if let Ok(p) = project(&lib, &project_id) {
-        let live = PathBuf::from(&p.path).join(".creditia/credits.json");
-        if let Ok(t) = std::fs::read_to_string(&live) {
-            if let Ok(v) = serde_json::from_str::<Value>(&t) {
-                return Ok(v);
-            }
+        if let Some(v) = live_credits(Path::new(&p.path)) {
+            return Ok(v);
         }
-        if let Some(t) = lib.snapshot_json(&project_id)? {
-            if let Ok(v) = serde_json::from_str::<Value>(&t) {
-                return Ok(v);
-            }
-        }
+        let snapshot = lib.snapshot_json(&project_id)?;
+        return credits_for_project(&p, snapshot.as_deref());
     }
     Err(Fail::new("no_credits"))
+}
+
+pub(crate) fn credits_modified_millis(repo: &Path) -> u128 {
+    std::fs::metadata(repo.join(".creditia/credits.json"))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+pub(crate) fn project_stamp(p: &creditia_store::Project) -> String {
+    let modified = credits_modified_millis(Path::new(&p.path));
+    format!("{modified}:{}", p.last_analyzed.unwrap_or(0))
 }
 
 /// 档案的「版本」：仓库里 credits.json 的修改时间 + 作品库里最近一次分析的时间。
@@ -152,20 +186,24 @@ pub fn credits(project_id: String) -> Res<Value> {
 pub fn stamp(project_id: String) -> Res<String> {
     let lib = Library::open()?;
     let p = project(&lib, &project_id)?;
-    let live = PathBuf::from(&p.path).join(".creditia/credits.json");
-    let modified = std::fs::metadata(live)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    Ok(format!("{modified}:{}", p.last_analyzed.unwrap_or(0)))
+    Ok(project_stamp(&p))
 }
 
-/// 仓库现在的提交（档案里记的 head 和它不一样，说明有了新提交）。分析的分支在 .creditia/config.json 的 branch 里，没写就是 HEAD
-pub fn head(project_id: String) -> Res<String> {
+/// 批量获取所有项目的档案「版本」，单次打开作品库且不调用 git
+pub fn project_stamps() -> Res<Vec<(String, String)>> {
     let lib = Library::open()?;
-    let p = project(&lib, &project_id)?;
+    let stamps = lib
+        .projects()?
+        .into_iter()
+        .map(|p| {
+            let stamp = project_stamp(&p);
+            (p.id, stamp)
+        })
+        .collect();
+    Ok(stamps)
+}
+
+pub(crate) fn head_for_project(p: &creditia_store::Project) -> String {
     let cfg: Value = std::fs::read_to_string(PathBuf::from(&p.path).join(".creditia/config.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -186,17 +224,23 @@ pub fn head(project_id: String) -> Res<String> {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default()
     };
-    let h = cfg["branch"]
+    cfg["branch"]
         .as_str()
         .map(rev)
         .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| rev("HEAD"));
-    Ok(h)
+        .unwrap_or_else(|| rev("HEAD"))
+}
+
+/// 仓库现在的提交（档案里记的 head 和它不一样，说明有了新提交）。分析的分支在 .creditia/config.json 的 branch 里，没写就是 HEAD
+pub fn head(project_id: String) -> Res<String> {
+    let lib = Library::open()?;
+    let p = project(&lib, &project_id)?;
+    Ok(head_for_project(&p))
 }
 
 pub fn config_of(project_id: String) -> Res<Value> {
     let lib = Library::open()?;
-    let Some(p) = lib.projects()?.into_iter().find(|p| p.id == project_id) else {
+    let Some(p) = lib.project(&project_id)? else {
         return Ok(json!({}));
     };
     let path = PathBuf::from(&p.path).join(".creditia/config.json");
