@@ -2543,3 +2543,67 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[test]
+fn unified_ci_subcommands_and_forge_detection() {
+    let env = setup();
+    let repo = env.repo.display().to_string();
+    fs::write(env.repo.join("base.txt"), "base\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-10-01T10:00:00Z");
+
+    git(&env.repo, &["remote", "add", "origin", "https://gitlab.com/team/project.git"]);
+    git(&env.repo, &["remote", "add", "mirror", "git@github.com:team/project.git"]);
+
+    let (ok, v) = run(&env, &["integrations", "--repo", &repo]);
+    assert!(ok, "{v}");
+    assert_eq!(v["release"]["github"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["release"]["gitlab"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["gitlab"]["gitlab"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["forges"], serde_json::json!(["github", "gitlab"]), "{v}");
+
+    // ci github install writes both main workflow and fork-safe workflow_run workflow
+    let (ok, v) = run(&env, &["ci", "github", "install", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    assert_eq!(v["installed"].as_bool(), Some(true), "{v}");
+    let gh_wf = fs::read_to_string(env.repo.join(".github/workflows/creditia.yml")).unwrap();
+    let fork_wf = fs::read_to_string(env.repo.join(".github/workflows/creditia-pr-comment.yml")).unwrap();
+    assert!(gh_wf.contains("types: [opened, synchronize, reopened, closed]"), "{gh_wf}");
+    assert!(fork_wf.contains("workflow_run:") && !fork_wf.contains("actions/checkout"), "{fork_wf}");
+
+    // ci gitlab install writes .gitlab-ci.yml
+    let (ok, v) = run(&env, &["ci", "gitlab", "install", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    assert_eq!(v["installed"].as_bool(), Some(true), "{v}");
+    let gl_wf = fs::read_to_string(env.repo.join(".gitlab-ci.yml")).unwrap();
+    assert!(gl_wf.contains("# creditia-gitlab") && gl_wf.contains("creditia ci gitlab run"), "{gl_wf}");
+
+    let (ok, v) = run(&env, &["integrations", "--repo", &repo]);
+    assert!(ok, "{v}");
+    assert_eq!(v["release"]["installed"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["release"]["forkSafe"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["gitlab"]["installed"].as_bool(), Some(true), "{v}");
+
+    // ci local previews stamped commits offline
+    let (ok, _) = run(&env, &["ci", "github", "uninstall", "--repo", &repo]);
+    assert!(ok);
+    assert!(!env.repo.join(".github/workflows/creditia.yml").exists());
+    assert!(!env.repo.join(".github/workflows/creditia-pr-comment.yml").exists());
+
+    let (ok, _) = run(&env, &["ci", "gitlab", "uninstall", "--repo", &repo]);
+    assert!(ok);
+    assert!(!env.repo.join(".gitlab-ci.yml").exists());
+
+    git(&env.repo, &["checkout", "-q", "-b", "feat/ci"]);
+    fs::write(env.repo.join("app.rs"), "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    commit(&env.repo, "feat: add app\n\nCreditia-Lines: claude-code/claude-opus-5-5 3 / 4", "me@example.com", "2026-10-02T10:00:00Z");
+    let (ok, v) = run(&env, &["ci", "local", "--base", "main", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    let md = v["markdown"].as_str().unwrap_or("");
+    assert!(md.starts_with("**creditia** · "), "{md}");
+    assert!(md.contains("Commit breakdown (1 commit)"), "{md}");
+    assert!(md.contains("File breakdown ("), "{md}");
+    assert!(md.contains("`app.rs`"), "{md}");
+
+    let _ = fs::remove_dir_all(&env.root);
+}
+

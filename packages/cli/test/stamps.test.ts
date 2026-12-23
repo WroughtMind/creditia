@@ -5,7 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { stampedShares, stampedComment } from '../../render/src/text.ts';
+import { stampedShares, stampedComment, commitsComment } from '../../render/src/text.ts';
+import { buildModel } from '../../render/src/data.ts';
+import { stampedOf } from '../src/stamps.ts';
 
 test('盖章汇总：Creditia-Lines 按行数记，只有 Harness 的整个提交算那个工具，没盖章的只计入总数', () => {
   const cs = [
@@ -71,4 +73,84 @@ test('动态徽章：shields endpoint 的格式，没有档案时汇总全部提
     assert.match(v.color, /^[0-9A-Fa-f]{6}$/);
     assert.equal(v.namedLogo, 'claude');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stampedOf 保留提交 SHA、主题和每个文件的新增行数（多提交、多文件、无印记）', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-stampedof-'));
+  try {
+    git(dir, 'init', '-q', '-b', 'main');
+    writeFileSync(path.join(dir, 'base.txt'), 'init\n');
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'init');
+    const base = git(dir, 'rev-parse', 'HEAD');
+
+    writeFileSync(path.join(dir, 'alpha.ts'), 'a1\na2\na3\na4\n');
+    writeFileSync(path.join(dir, 'beta.ts'), 'b1\nb2\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'feat: add alpha | beta\n\nCreditia-Lines: claude-code/claude-opus-5-5 4, codex/gpt-5.6-sol 2 / 6');
+    const c1 = git(dir, 'rev-parse', 'HEAD');
+
+    writeFileSync(path.join(dir, 'beta.ts'), 'b1\nb2\nb3\nb4\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'chore: manual edit without stamp');
+    const c2 = git(dir, 'rev-parse', 'HEAD');
+
+    const cs = stampedOf(dir, [`${base}..${c2}`], true);
+    assert.equal(cs.length, 2);
+    const first = cs.find((c) => c.sha === c1)!;
+    const second = cs.find((c) => c.sha === c2)!;
+    assert.equal(first.subject, 'feat: add alpha | beta');
+    assert.equal(first.added, 6);
+    assert.deepEqual(first.files?.map((f) => [f.path, f.added]), [['alpha.ts', 4], ['beta.ts', 2]]);
+    assert.equal(second.subject, 'chore: manual edit without stamp');
+    assert.equal(second.lines, undefined);
+    assert.equal(second.added, 2);
+    assert.deepEqual(second.files?.map((f) => [f.path, f.added]), [['beta.ts', 2]]);
+
+    // 中英双语 + --group tool|model
+    const zhModel = stampedComment(cs, 'zh', 'model');
+    assert.ok(zhModel.includes('Claude Code (Claude Opus 5.5) 50%'), zhModel);
+    assert.ok(zhModel.includes('<summary>提交明细（2 个提交）</summary>'), zhModel);
+    assert.ok(zhModel.includes('<summary>文件明细（2 个文件）</summary>'), zhModel);
+    assert.ok(zhModel.includes('feat: add alpha \\| beta'), 'pipes in subject are escaped');
+
+    const enTool = stampedComment(cs, 'en', 'tool');
+    assert.ok(enTool.startsWith('**creditia** · Claude Code 50% · Codex 25% · Unattributed 25%'), enTool);
+    assert.ok(enTool.includes('<summary>Commit breakdown (2 commits)</summary>'), enTool);
+    assert.ok(enTool.includes('<summary>File breakdown (2 files)</summary>'), enTool);
+    assert.ok(!/[\u3000-\u9fff]/.test(enTool), enTool);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stampedComment 限制表格行数并显示溢出计数，且对不受信任内容净化', () => {
+  const manyFiles = Array.from({ length: 25 }, (_, i) => ({ path: `src/file-${String(i).padStart(2, '0')}.ts`, added: 25 - i }));
+  const cs = [
+    {
+      sha: 'abcdef1234567890',
+      subject: 'fix: <script>alert(1)</script> sanitize | cell',
+      lines: 'claude-code/claude-opus-5-5 200, claude-code/claude-sonnet-4 100 / 325',
+      added: 325,
+      files: manyFiles,
+    },
+  ];
+  const en = stampedComment(cs, 'en', 'tool');
+  assert.ok(en.startsWith('**creditia** · Claude Code 92% · Unattributed 8%'), en);
+  assert.ok(en.includes('_and 5 more files_'), en);
+  assert.ok(!en.includes('<script>'), 'script tags must be stripped');
+
+  const zh = stampedComment(cs, 'zh', 'model');
+  assert.ok(zh.includes('Claude Code (Claude Opus 5.5) 62%'), zh);
+  assert.ok(zh.includes('_另有 5 个文件未展开_'), zh);
+
+  // commitsComment with details also renders collapsible tables
+  const model = buildModel({
+    project: { name: 'demo', range: { from: '2026-01-01', to: '2026-01-02' } },
+    totals: { commits: 1, units: 1, linesAdded: 325 },
+    breakdown: [{ contributor: 'a:claude-code/claude-opus-5-5', linesAdded: 325, linesSurviving: 325, byVersion: {}, byEvidence: {} }],
+    contributors: [{ id: 'a:claude-code/claude-opus-5-5', kind: 'agent', harness: 'claude-code', model: 'claude-opus-5-5', roles: ['author'] }],
+    units: [{ id: 'pr:1', title: 'test', date: '2026-01-02', commits: ['abcdef1234567890'], lines: 325, shares: [{ contributor: 'a:claude-code/claude-opus-5-5', share: 1 }] }],
+  }, { lang: 'en', group: 'tool', named: true, sign: '' });
+  const rich = commitsComment(model, ['abcdef1234567890'], { commits: cs, group: 'tool' });
+  assert.ok(rich.startsWith('**creditia** · Claude Code 100%'), rich);
+  assert.ok(rich.includes('<summary>Commit breakdown (1 commit)</summary>'), rich);
+  assert.ok(rich.includes('<summary>File breakdown (25 files)</summary>'), rich);
 });
