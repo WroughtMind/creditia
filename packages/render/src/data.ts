@@ -231,12 +231,8 @@ const n = (x: unknown) => (typeof x === 'number' && isFinite(x) && x > 0 ? x : 0
 export const tzOf = (c: any) => (typeof c?.tzOffset === 'number' ? c.tzOffset : 8 * 3600);
 const dayAt = (ts: number, off: number) => new Date((ts + off) * 1000).toISOString().slice(0, 10);
 
-export function buildModel(c: any, opt: Partial<Options> = {}): Model {
-  const o = { ...DEFAULTS, ...opt };
+function buildRanking(c: any, byId: Map<string, any>, o: Options, group: Group, includeTimeline = true) {
   const lang = o.lang;
-  const contribs: any[] = c.contributors ?? [];
-  const byId = new Map(contribs.map((x) => [x.id, x]));
-  const group = resolveGroup(c, o.group);
   const mg = group === 'model' ? modelGroups(c, lang) : null;
   const toolOfKey = (k: string) => k.split('/')[0];
   /** 贡献者 id → 展示分组 key */
@@ -288,12 +284,15 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const pctOf = (x: number) => (total ? (x / total) * 100 : 0);
 
   // 会话：次数、token、首末日期
-  const timeline = (c.sessions ?? []).map((s: any) => ({ key: groupOf(s.contributor).key, start: n(s.start), end: n(s.end), tokens: n(s.tokens), review: !!s.review, prompts: n(s.prompts) }));
-  for (const s of timeline) {
-    const a = agentsBy.get(s.key);
-    if (!a || s.review) continue;
-    a.sessions++; a.tokens += s.tokens;
-    const d0 = dayAt(s.start, tzOf(c)), d1 = dayAt(s.end, tzOf(c));
+  const tz = tzOf(c);
+  const timeline: Model['timeline'] = [];
+  for (const s of c.sessions ?? []) {
+    const entry = { key: groupOf(s.contributor).key, start: n(s.start), end: n(s.end), tokens: n(s.tokens), review: !!s.review, prompts: n(s.prompts) };
+    if (includeTimeline) timeline.push(entry);
+    const a = agentsBy.get(entry.key);
+    if (!a || entry.review) continue;
+    a.sessions++; a.tokens += entry.tokens;
+    const d0 = dayAt(entry.start, tz), d1 = dayAt(entry.end, tz);
     if (!a.first || d0 < a.first) a.first = d0;
     if (!a.last || d1 > a.last) a.last = d1;
   }
@@ -336,6 +335,16 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   if (restA.length) rows.push(fold('other', restA));
   if (restP.length) rows.push(fold('people', restP));
   if (unknown && unknown.lines) rows.push(unknown);
+  return { groupOf, agentsBy, verifiedAll, total, pctOf, timeline, unknown, agents, people, all, rows };
+}
+
+export function buildModel(c: any, opt: Partial<Options> = {}): Model {
+  const o = { ...DEFAULTS, ...opt };
+  const lang = o.lang;
+  const contribs: any[] = c.contributors ?? [];
+  const byId = new Map(contribs.map((x) => [x.id, x]));
+  const group = resolveGroup(c, o.group);
+  const { groupOf, agentsBy, verifiedAll, total, pctOf, timeline, unknown, agents, people, all, rows } = buildRanking(c, byId, o, group, true);
   // 分组 key → 排名里那一行的 key：折叠掉的工具、贡献者在图表里也算进折叠行
   const rowKey = new Map<string, string>();
   for (const r of rows) for (const x of r.members ?? [r]) rowKey.set(x.key, r.key);
@@ -404,7 +413,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     .map((x) => ({ key: x.harness, name: nameOf(x.harness, lang), model: x.model ?? '', reviews: n(x.reviews) }));
   // 旧档案里的 directors 只用来认出「本机用户」是人；不再生成「主导」字样
   const sign = o.sign || '';
-  const tools = group === 'model' ? buildModel(c, { ...o, group: 'tool' }).rows : rows;
+  const tools = group === 'model' ? buildRanking(c, byId, o, 'tool', false).rows : rows;
   return {
     project: c.project?.name ?? '', lang, group, groupAuto: (o.group ?? 'auto') === 'auto', tools, keyOf,
     range: { from: range.from ?? '', to: range.to ?? '' }, spanDays: span, activeDays: n(t.days),
