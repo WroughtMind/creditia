@@ -48,16 +48,26 @@ pub fn tick(stage: &'static str, done: usize, total: usize) {
     {
         let mut last = LAST.lock().unwrap();
         let fresh_stage = last.map(|(_, s)| s != stage).unwrap_or(true);
-        if !fresh_stage && done != total && last.is_some_and(|(t, _)| t.elapsed().as_millis() < 200) {
+        if !fresh_stage && done != total && last.is_some_and(|(t, _)| t.elapsed().as_millis() < 200)
+        {
             return;
         }
         *last = Some((Instant::now(), stage));
     }
     let mut e = std::io::stderr().lock();
     if mode == 1 {
-        let _ = writeln!(e, "@progress {{\"stage\":\"{stage}\",\"done\":{done},\"total\":{total}}}");
+        let _ = writeln!(
+            e,
+            "@progress {{\"stage\":\"{stage}\",\"done\":{done},\"total\":{total}}}"
+        );
     } else {
-        let n = if total > 0 { format!(" {done}/{total}") } else if done > 0 { format!(" {done}") } else { String::new() };
+        let n = if total > 0 {
+            format!(" {done}/{total}")
+        } else if done > 0 {
+            format!(" {done}")
+        } else {
+            String::new()
+        };
         let _ = write!(e, "\r\x1b[2K{}{n}…", label(stage));
         DIRTY.store(true, Ordering::Relaxed);
     }

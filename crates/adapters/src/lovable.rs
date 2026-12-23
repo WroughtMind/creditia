@@ -128,7 +128,10 @@ fn captures(rows: &[Value]) -> Capture {
                     };
                     for event in events {
                         if let Some(key) = id(&event["id"]) {
-                            c.observed_owners.entry(key.into()).or_default().insert((*project).into());
+                            c.observed_owners
+                                .entry(key.into())
+                                .or_default()
+                                .insert((*project).into());
                             observe(&mut c.owners, key.into(), Some((*project).into()));
                         }
                     }
@@ -139,7 +142,10 @@ fn captures(rows: &[Value]) -> Capture {
                 {
                     let repo = remote(&body);
                     if let Some(repo) = &repo {
-                        c.observed_repos.entry((*project).into()).or_default().insert(repo.clone());
+                        c.observed_repos
+                            .entry((*project).into())
+                            .or_default()
+                            .insert(repo.clone());
                     }
                     observe(&mut c.repos, (*project).into(), repo);
                 }
@@ -224,7 +230,10 @@ fn observed_edit_sessions(g: &BTreeMap<&str, Vec<&Value>>, start: &str) -> HashS
                     sessions.insert(iteration.to_owned());
                 }
             }
-            if let Some(thread) = e["payload"]["threadStart"]["threadId"].as_str().filter(|s| !s.is_empty()) {
+            if let Some(thread) = e["payload"]["threadStart"]["threadId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+            {
                 sessions.insert(thread.to_owned());
             }
             if let Some(parent) = id(&e["parent"]) {
@@ -417,27 +426,45 @@ fn parse(rows: &[Value], pm: &PathMap, group: &mut FileGroup) {
     for e in observations.iter().filter(|e| event(e)) {
         identities.entry(id(&e["id"]).unwrap()).or_default().push(e);
     }
-    let mut rebuilt: Vec<_> = observations.iter().filter_map(|e| {
-        let key = id(&e["id"])?;
-        let call = &e["payload"]["agentOutputToolCall"];
-        let tool = call["toolId"].as_str().or_else(|| call["toolName"].as_str())?;
-        let params: Value = serde_json::from_str(call["params"].as_str()?).ok()?;
-        let scoped = write_paths(tool, &params).iter().any(|path| {
-            if Path::new(path).is_absolute() || path.as_bytes().get(1) == Some(&b':') {
-                pm.to_rel(path).is_some()
-            } else {
-                safe_rel(path) && pm.known.contains(path)
-                    && capture.observed_owners.get(key).into_iter().flatten()
-                        .filter_map(|project| capture.observed_repos.get(project)).flatten()
-                        .any(|remote| pm.in_project(remote)
-                            && pm.to_rel(&format!("{remote}/{path}")).as_deref() == Some(path))
+    let mut rebuilt: Vec<_> = observations
+        .iter()
+        .filter_map(|e| {
+            let key = id(&e["id"])?;
+            let call = &e["payload"]["agentOutputToolCall"];
+            let tool = call["toolId"]
+                .as_str()
+                .or_else(|| call["toolName"].as_str())?;
+            let params: Value = serde_json::from_str(call["params"].as_str()?).ok()?;
+            let scoped = write_paths(tool, &params).iter().any(|path| {
+                if Path::new(path).is_absolute() || path.as_bytes().get(1) == Some(&b':') {
+                    pm.to_rel(path).is_some()
+                } else {
+                    safe_rel(path)
+                        && pm.known.contains(path)
+                        && capture
+                            .observed_owners
+                            .get(key)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|project| capture.observed_repos.get(project))
+                            .flatten()
+                            .any(|remote| {
+                                pm.in_project(remote)
+                                    && pm.to_rel(&format!("{remote}/{path}")).as_deref()
+                                        == Some(path)
+                            })
+                }
+            });
+            if !scoped {
+                return None;
             }
-        });
-        if !scoped {
-            return None;
-        }
-        Some(observed_edit_sessions(&identities, key))
-    }).flatten().map(|session| (Src::Lovable, session)).collect::<HashSet<_>>().into_iter().collect();
+            Some(observed_edit_sessions(&identities, key))
+        })
+        .flatten()
+        .map(|session| (Src::Lovable, session))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
     rebuilt.sort_by(|a, b| a.1.cmp(&b.1));
     group.reconciled_sessions = rebuilt;
     bad.extend(
@@ -727,14 +754,21 @@ mod tests {
             let mut rows = trace();
             let mut conflict = rows[if kind == "parent" { 1 } else { 2 }].clone();
             match kind {
-                "path" => conflict["payload"]["agentOutputToolCall"]["params"] = json!("{\"file_path\":\"/unrelated/a.rs\"}"),
+                "path" => {
+                    conflict["payload"]["agentOutputToolCall"]["params"] =
+                        json!("{\"file_path\":\"/unrelated/a.rs\"}")
+                }
                 "tool" => conflict["payload"]["agentOutputToolCall"]["toolId"] = json!("read"),
                 _ => conflict["parent"] = json!({"value":"different-missing-root"}),
             }
             rows.push(conflict);
             let g = parsed(rows);
             assert!(g.evs.is_empty(), "conflicting {kind} cannot certify edits");
-            assert!(g.reconciled_sessions.contains(&(Src::Lovable, "iteration".into())), "original {kind} observation must revoke stored evidence");
+            assert!(
+                g.reconciled_sessions
+                    .contains(&(Src::Lovable, "iteration".into())),
+                "original {kind} observation must revoke stored evidence"
+            );
         }
     }
     #[test]
@@ -987,10 +1021,22 @@ mod tests {
         h["log"]["entries"][0]["response"]["content"]["encoding"] = json!("base64");
         h["log"]["entries"][0]["response"]["content"]["text"] = json!(STANDARD.encode(s));
         assert_eq!(parsed(vec![h]).evs.len(), 1);
-        let h=relative_har();let entries=h["log"]["entries"].as_array().unwrap();
-        assert_eq!(parsed(vec![json!({"log":{"entries":[entries[1]]}}),json!({"log":{"entries":[entries[0]]}})]).evs.len(),1);
-        let mut excluded=pm();excluded.excludes.push("/a.rs/".into());
-        let mut g=FileGroup::default();parse(&[relative_har()],&excluded,&mut g);assert!(g.evs.is_empty());
+        let h = relative_har();
+        let entries = h["log"]["entries"].as_array().unwrap();
+        assert_eq!(
+            parsed(vec![
+                json!({"log":{"entries":[entries[1]]}}),
+                json!({"log":{"entries":[entries[0]]}})
+            ])
+            .evs
+            .len(),
+            1
+        );
+        let mut excluded = pm();
+        excluded.excludes.push("/a.rs/".into());
+        let mut g = FileGroup::default();
+        parse(&[relative_har()], &excluded, &mut g);
+        assert!(g.evs.is_empty());
     }
     #[test]
     fn conflicting_har_bindings_still_reconcile_the_observed_project() {
@@ -1004,16 +1050,32 @@ mod tests {
                     entry
                 }
                 "unsynced" => har_entry("workspaces/w/projects/p/gitsync", json!({"synced":false})),
-                _ => har_entry("workspaces/w/projects/p/gitsync", json!({"synced":true,"config":{"repo_url":"https://github.com/acme/other"}})),
+                _ => har_entry(
+                    "workspaces/w/projects/p/gitsync",
+                    json!({"synced":true,"config":{"repo_url":"https://github.com/acme/other"}}),
+                ),
             };
             entries.push(conflict);
             let g = parsed(vec![h]);
-            assert!(g.evs.is_empty(), "conflicting {kind} is not positive evidence");
-            assert!(g.reconciled_sessions.contains(&(Src::Lovable, "iteration".into())), "the observed project must still retract its old evidence after {kind} conflicts");
+            assert!(
+                g.evs.is_empty(),
+                "conflicting {kind} is not positive evidence"
+            );
+            assert!(
+                g.reconciled_sessions
+                    .contains(&(Src::Lovable, "iteration".into())),
+                "the observed project must still retract its old evidence after {kind} conflicts"
+            );
         }
         let mut foreign = relative_har();
-        foreign["log"]["entries"][1] = har_entry("workspaces/w/projects/p/gitsync", json!({"synced":true,"config":{"repo_url":"https://github.com/acme/other"}}));
-        assert!(parsed(vec![foreign]).reconciled_sessions.is_empty(), "an unrelated repository cannot retract this project's evidence");
+        foreign["log"]["entries"][1] = har_entry(
+            "workspaces/w/projects/p/gitsync",
+            json!({"synced":true,"config":{"repo_url":"https://github.com/acme/other"}}),
+        );
+        assert!(
+            parsed(vec![foreign]).reconciled_sessions.is_empty(),
+            "an unrelated repository cannot retract this project's evidence"
+        );
     }
     #[test]
     fn relative_paths_require_exact_original_project_remote_and_view_context() {
@@ -1053,11 +1115,20 @@ mod tests {
     }
     #[test]
     fn original_har_extension_is_scanned_as_a_real_import_file() {
-        let root=std::env::temp_dir().join(format!("creditia-lovable-har-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!(
+            "creditia-lovable-har-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(&root).unwrap();
-        let path=root.join("network.har");std::fs::write(&path,serde_json::to_vec(&relative_har()).unwrap()).unwrap();
-        let mut store=Store::default();scan_root(&root,&mut store,&pm());
-        assert_eq!(store.groups.values().map(|g|g.evs.len()).sum::<usize>(),1);
+        let path = root.join("network.har");
+        std::fs::write(&path, serde_json::to_vec(&relative_har()).unwrap()).unwrap();
+        let mut store = Store::default();
+        scan_root(&root, &mut store, &pm());
+        assert_eq!(store.groups.values().map(|g| g.evs.len()).sum::<usize>(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

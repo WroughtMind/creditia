@@ -19,7 +19,9 @@ struct Sess {
 fn sessions() -> Vec<Sess> {
     let base = source_dir(Src::Grok).join("sessions");
     let mut out = vec![];
-    let Ok(dirs) = std::fs::read_dir(&base) else { return out };
+    let Ok(dirs) = std::fs::read_dir(&base) else {
+        return out;
+    };
     for d in dirs.flatten() {
         let cwd_dir = d.path();
         if !cwd_dir.is_dir() {
@@ -32,13 +34,29 @@ fn sessions() -> Vec<Sess> {
             if !summary.exists() {
                 continue;
             }
-            let v: Value = std::fs::read_to_string(&summary).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let cwd = v["info"]["cwd"].as_str().or(v["cwd"].as_str()).map(String::from).unwrap_or_else(|| decoded.clone());
+            let v: Value = std::fs::read_to_string(&summary)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
+            let cwd = v["info"]["cwd"]
+                .as_str()
+                .or(v["cwd"].as_str())
+                .map(String::from)
+                .unwrap_or_else(|| decoded.clone());
             let model = v["current_model_id"].as_str().unwrap_or("").to_string();
             let start = any_ts(&v["created_at"]).unwrap_or(0);
-            let end = any_ts(&v["updated_at"]).or(any_ts(&v["last_active_at"])).unwrap_or(start);
+            let end = any_ts(&v["updated_at"])
+                .or(any_ts(&v["last_active_at"]))
+                .unwrap_or(start);
             let branch = v["head_branch"].as_str().map(String::from);
-            out.push(Sess { dir, cwd, model, start, end, branch });
+            out.push(Sess {
+                dir,
+                cwd,
+                model,
+                start,
+                end,
+                branch,
+            });
         }
     }
     out
@@ -79,13 +97,22 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         if store.groups.get(&gk).map(|g| g.fp == fp).unwrap_or(false) {
             continue;
         }
-        let mut g = FileGroup { fp, ..Default::default() };
-        let id = s.dir.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+        let mut g = FileGroup {
+            fp,
+            ..Default::default()
+        };
+        let id = s
+            .dir
+            .file_name()
+            .map(|x| x.to_string_lossy().to_string())
+            .unwrap_or_default();
         let mut prompts = 0;
         let mut model = s.model.clone();
         let text = std::fs::read_to_string(&hist).unwrap_or_default();
         for line in text.lines() {
-            let Ok(o) = serde_json::from_str::<Value>(line) else { continue };
+            let Ok(o) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
             let role = o["role"].as_str().unwrap_or("");
             if role == "user" {
                 prompts += 1;
@@ -96,9 +123,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             if let Some(m) = o["model_id"].as_str() {
                 model = m.to_string();
             }
-            let ts = any_ts(&o["ts"]).or(any_ts(&o["timestamp"])).or(any_ts(&o["created_at"])).unwrap_or(s.end);
+            let ts = any_ts(&o["ts"])
+                .or(any_ts(&o["timestamp"]))
+                .or(any_ts(&o["created_at"]))
+                .unwrap_or(s.end);
             for tc in o["tool_calls"].as_array().into_iter().flatten() {
-                let name = tc["name"].as_str().or(tc["function"]["name"].as_str()).unwrap_or("");
+                let name = tc["name"]
+                    .as_str()
+                    .or(tc["function"]["name"].as_str())
+                    .unwrap_or("");
                 let a = args_of(tc);
                 let path = a["file_path"].as_str().or(a["path"].as_str()).unwrap_or("");
                 let content = match name {
@@ -111,18 +144,39 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 }
             }
         }
-        g.sessions.push(Session { src: Src::Grok, id, model, start: s.start, end: s.end, tokens: 0, branch: s.branch, prompts, reviewer: false, has_content: hist.exists(), provider: None });
+        g.sessions.push(Session {
+            src: Src::Grok,
+            id,
+            model,
+            start: s.start,
+            end: s.end,
+            tokens: 0,
+            branch: s.branch,
+            prompts,
+            reviewer: false,
+            has_content: hist.exists(),
+            provider: None,
+        });
         store.groups.insert(gk, g);
     }
     if n > 0 {
-        st.notes.push(creditia_core::tr!("grok: 项目相关会话 {n} 个", "grok: {n} sessions for this project"));
+        st.notes.push(creditia_core::tr!(
+            "grok: 项目相关会话 {n} 个",
+            "grok: {n} sessions for this project"
+        ));
     }
 }
 
 pub fn discover() -> Vec<Activity> {
     let mut m: HashMap<String, Activity> = HashMap::new();
     for s in sessions() {
-        let e = m.entry(s.cwd.clone()).or_insert(Activity { src: Src::Grok, cwd: s.cwd, remote: None, sessions: 0, last: 0 });
+        let e = m.entry(s.cwd.clone()).or_insert(Activity {
+            src: Src::Grok,
+            cwd: s.cwd,
+            remote: None,
+            sessions: 0,
+            last: 0,
+        });
         e.sessions += 1;
         e.last = e.last.max(s.end);
     }
@@ -138,8 +192,18 @@ pub fn doctor() -> Health {
         readable: base.is_dir(),
         format: "sessions/<cwd>/<uuid>/summary.json + chat_history.jsonl".into(),
         records: ss.len() as u64,
-        earliest: ss.iter().map(|s| s.start).filter(|&t| t > 0).min().map(date_local),
-        latest: ss.iter().map(|s| s.end).max().filter(|&t| t > 0).map(date_local),
+        earliest: ss
+            .iter()
+            .map(|s| s.start)
+            .filter(|&t| t > 0)
+            .min()
+            .map(date_local),
+        latest: ss
+            .iter()
+            .map(|s| s.end)
+            .max()
+            .filter(|&t| t > 0)
+            .map(date_local),
         note: creditia_core::tr!("无逐请求 token", "no per-request tokens"),
         ..Default::default()
     }

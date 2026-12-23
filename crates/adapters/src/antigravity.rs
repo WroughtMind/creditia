@@ -24,19 +24,32 @@ fn workspaces(root: &Path) -> HashMap<String, String> {
     let mut m: HashMap<String, String> = HashMap::new();
     let mut put = |id: &str, uri: &str| {
         if !id.is_empty() && !uri.is_empty() {
-            m.entry(id.to_string()).or_insert_with(|| file_uri_path(uri));
+            m.entry(id.to_string())
+                .or_insert_with(|| file_uri_path(uri));
         }
     };
     if let Ok(c) = open_ro(&root.join("conversation_summaries.db")) {
-        if let Ok(mut q) = c.prepare("SELECT conversation_id, workspace_uris FROM conversation_summaries") {
-            let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())));
+        if let Ok(mut q) =
+            c.prepare("SELECT conversation_id, workspace_uris FROM conversation_summaries")
+        {
+            let rows = q.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
+            });
             for (id, ws) in rows.into_iter().flatten().flatten() {
                 let ws: Value = serde_json::from_str(&ws).unwrap_or_default();
                 put(&id, ws[0].as_str().unwrap_or(""));
             }
         }
     }
-    let read = |p: PathBuf| -> Value { std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() };
+    let read = |p: PathBuf| -> Value {
+        std::fs::read_to_string(p)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    };
     let meta = read(root.join("cache/conversation_metadata.json"));
     let mut internal = vec![];
     for (id, e) in meta["conversations"].as_object().into_iter().flatten() {
@@ -46,12 +59,22 @@ fn workspaces(root: &Path) -> HashMap<String, String> {
         }
         put(id, e["summary"]["WorkspaceURIs"][0].as_str().unwrap_or(""));
     }
-    for (ws, id) in read(root.join("cache/last_conversations.json")).as_object().into_iter().flatten() {
+    for (ws, id) in read(root.join("cache/last_conversations.json"))
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
         put(id.as_str().unwrap_or(""), ws);
     }
-    for l in std::fs::read_to_string(root.join("history.jsonl")).unwrap_or_default().lines() {
+    for l in std::fs::read_to_string(root.join("history.jsonl"))
+        .unwrap_or_default()
+        .lines()
+    {
         let v: Value = serde_json::from_str(l).unwrap_or_default();
-        put(v["conversationId"].as_str().unwrap_or(""), v["workspace"].as_str().unwrap_or(""));
+        put(
+            v["conversationId"].as_str().unwrap_or(""),
+            v["workspace"].as_str().unwrap_or(""),
+        );
     }
     for id in internal {
         m.insert(id, String::new());
@@ -62,9 +85,17 @@ fn workspaces(root: &Path) -> HashMap<String, String> {
 /// (对话 id, 记录文件)
 fn transcripts(root: &Path) -> Vec<(String, PathBuf)> {
     let mut out = vec![];
-    for e in std::fs::read_dir(root.join("brain")).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(root.join("brain"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let logs = e.path().join(".system_generated/logs");
-        if let Some(f) = ["transcript_full.jsonl", "transcript.jsonl"].iter().map(|n| logs.join(n)).find(|p| p.is_file()) {
+        if let Some(f) = ["transcript_full.jsonl", "transcript.jsonl"]
+            .iter()
+            .map(|n| logs.join(n))
+            .find(|p| p.is_file())
+        {
             out.push((e.file_name().to_string_lossy().to_string(), f));
         }
     }
@@ -75,15 +106,23 @@ fn transcripts(root: &Path) -> Vec<(String, PathBuf)> {
 /// 界面上的模型名 → 模型 id：`Gemini 3.1 Pro (Low)` → `gemini-3.1-pro`
 fn model_id(display: &str) -> String {
     let base = display.split('(').next().unwrap_or("").trim();
-    base.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase()
+    base.split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_lowercase()
 }
 
 /// USER_INPUT 里最后一次「Model Selection」改成了什么
 fn model_change(content: &str) -> Option<String> {
     use std::sync::OnceLock;
     static RE: OnceLock<regex::Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| regex::Regex::new(r"`Model Selection` from (?:.+?) to (.+?)\.(?:\s|$)").unwrap());
-    re.captures_iter(content).last().map(|c| model_id(&c[1])).filter(|m| !m.is_empty() && m != "none")
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"`Model Selection` from (?:.+?) to (.+?)\.(?:\s|$)").unwrap()
+    });
+    re.captures_iter(content)
+        .last()
+        .map(|c| model_id(&c[1]))
+        .filter(|m| !m.is_empty() && m != "none")
 }
 
 /// 一次工具调用写下的（路径, 新增的行）；命令的路径为空、第三项是命令的工作目录
@@ -91,21 +130,34 @@ fn edits(name: &str, a: &Value) -> Vec<(String, String, String)> {
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
     let path = file_uri_path(&s(a, "TargetFile"));
     let out = match name {
-        "write_to_file" if a["EmptyFile"] != true => vec![(path, s(a, "CodeContent"), String::new())],
-        "replace_file_content" => vec![(path, added_lines(&s(a, "TargetContent"), &s(a, "ReplacementContent")), String::new())],
+        "write_to_file" if a["EmptyFile"] != true => {
+            vec![(path, s(a, "CodeContent"), String::new())]
+        }
+        "replace_file_content" => vec![(
+            path,
+            added_lines(&s(a, "TargetContent"), &s(a, "ReplacementContent")),
+            String::new(),
+        )],
         "multi_replace_file_content" => {
             // 参数里的数组有时是 JSON 字符串
             let chunks = match &a["ReplacementChunks"] {
                 Value::String(t) => serde_json::from_str(t).unwrap_or_default(),
                 v => v.clone(),
             };
-            let text: String = chunks.as_array().into_iter().flatten().map(|c| added_lines(&s(c, "TargetContent"), &s(c, "ReplacementContent"))).collect();
+            let text: String = chunks
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| added_lines(&s(c, "TargetContent"), &s(c, "ReplacementContent")))
+                .collect();
             vec![(path, text, String::new())]
         }
         "run_command" => vec![(String::new(), s(a, "CommandLine"), s(a, "Cwd"))],
         _ => vec![],
     };
-    out.into_iter().filter(|(_, t, _)| !t.trim().is_empty()).collect()
+    out.into_iter()
+        .filter(|(_, t, _)| !t.trim().is_empty())
+        .collect()
 }
 
 #[derive(Default)]
@@ -122,8 +174,11 @@ fn parse(text: &str) -> Parsed {
     let mut p = Parsed::default();
     let mut model = String::new();
     // 还在等结果的调用（先进先出），结果出来才知道成没成
-    let mut open: std::collections::VecDeque<(String, Value, String, i64, bool)> = Default::default();
-    let done = |p: &mut Parsed, (name, args, model, ts, cut): (String, Value, String, i64, bool), ok: bool| {
+    let mut open: std::collections::VecDeque<(String, Value, String, i64, bool)> =
+        Default::default();
+    let done = |p: &mut Parsed,
+                (name, args, model, ts, cut): (String, Value, String, i64, bool),
+                ok: bool| {
         // 截短过的参数不当证据
         if ok && !cut {
             for (path, t, cwd) in edits(&name, &args) {
@@ -132,7 +187,10 @@ fn parse(text: &str) -> Parsed {
         }
     };
     for l in text.lines() {
-        let v: Value = match serde_json::from_str(l) { Ok(v) => v, Err(_) => continue };
+        let v: Value = match serde_json::from_str(l) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
         let ts = any_ts(&v["created_at"]).unwrap_or(0);
         if ts > 0 {
             p.start = if p.start == 0 { ts } else { p.start.min(ts) };
@@ -157,9 +215,19 @@ fn parse(text: &str) -> Parsed {
             if !model.is_empty() {
                 *p.models.entry(model.clone()).or_default() += 1;
             }
-            let cut = v["truncated_fields"].as_array().into_iter().flatten().any(|f| f.as_str().unwrap_or("").starts_with("tool_calls"));
+            let cut = v["truncated_fields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|f| f.as_str().unwrap_or("").starts_with("tool_calls"));
             for c in v["tool_calls"].as_array().into_iter().flatten() {
-                open.push_back((c["name"].as_str().unwrap_or("").to_string(), c["args"].clone(), model.clone(), ts, cut));
+                open.push_back((
+                    c["name"].as_str().unwrap_or("").to_string(),
+                    c["args"].clone(),
+                    model.clone(),
+                    ts,
+                    cut,
+                ));
             }
             continue;
         }
@@ -194,7 +262,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         }
         let p = parse(&std::fs::read_to_string(&f).unwrap_or_default());
         let base = cwd.clone().unwrap_or_default();
-        let mut g = FileGroup { fp, ..Default::default() };
+        let mut g = FileGroup {
+            fp,
+            ..Default::default()
+        };
         let mut hit = cwd.as_deref().is_some_and(|c| pm.in_project(c));
         for (path, text, ccwd, model, ts) in &p.edits {
             if path.is_empty() {
@@ -208,19 +279,52 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 }
                 continue;
             }
-            let abs = if Path::new(path).is_absolute() || base.is_empty() { path.clone() } else { format!("{}/{path}", base.trim_end_matches('/')) };
-            hit |= crate::push_text(&mut g.evs, pm, &abs, text, Src::Antigravity, model, &id, *ts);
+            let abs = if Path::new(path).is_absolute() || base.is_empty() {
+                path.clone()
+            } else {
+                format!("{}/{path}", base.trim_end_matches('/'))
+            };
+            hit |= crate::push_text(
+                &mut g.evs,
+                pm,
+                &abs,
+                text,
+                Src::Antigravity,
+                model,
+                &id,
+                *ts,
+            );
         }
         if !hit {
             continue;
         }
-        let model = p.models.iter().max_by_key(|(k, n)| (**n, std::cmp::Reverse((*k).clone()))).map(|(k, _)| k.clone()).unwrap_or_default();
-        g.sessions.push(Session { src: Src::Antigravity, id: id.clone(), model, start: p.start, end: p.end, tokens: 0, branch: None, prompts: p.prompts, reviewer: false, has_content: true, provider: None });
+        let model = p
+            .models
+            .iter()
+            .max_by_key(|(k, n)| (**n, std::cmp::Reverse((*k).clone())))
+            .map(|(k, _)| k.clone())
+            .unwrap_or_default();
+        g.sessions.push(Session {
+            src: Src::Antigravity,
+            id: id.clone(),
+            model,
+            start: p.start,
+            end: p.end,
+            tokens: 0,
+            branch: None,
+            prompts: p.prompts,
+            reviewer: false,
+            has_content: true,
+            provider: None,
+        });
         n += 1;
         store.groups.insert(gk, g);
     }
     if n > 0 {
-        st.notes.push(creditia_core::tr!("antigravity: 项目相关对话 {n} 个", "antigravity: {n} conversations for this project"));
+        st.notes.push(creditia_core::tr!(
+            "antigravity: 项目相关对话 {n} 个",
+            "antigravity: {n} conversations for this project"
+        ));
     }
 }
 
@@ -229,8 +333,16 @@ pub fn discover() -> Vec<Activity> {
     let ws = workspaces(&root);
     let mut m: HashMap<String, Activity> = HashMap::new();
     for (id, f) in transcripts(&root) {
-        let Some(cwd) = ws.get(&id).filter(|c| !c.is_empty()) else { continue };
-        let e = m.entry(cwd.clone()).or_insert(Activity { src: Src::Antigravity, cwd: cwd.clone(), remote: None, sessions: 0, last: 0 });
+        let Some(cwd) = ws.get(&id).filter(|c| !c.is_empty()) else {
+            continue;
+        };
+        let e = m.entry(cwd.clone()).or_insert(Activity {
+            src: Src::Antigravity,
+            cwd: cwd.clone(),
+            remote: None,
+            sessions: 0,
+            last: 0,
+        });
         e.sessions += 1;
         e.last = e.last.max(fingerprint(&f).0 as i64);
     }
@@ -239,7 +351,11 @@ pub fn discover() -> Vec<Activity> {
 
 pub fn doctor() -> Health {
     let root = root();
-    let ts: Vec<i64> = transcripts(&root).iter().map(|(_, f)| fingerprint(f).0 as i64).filter(|&t| t > 0).collect();
+    let ts: Vec<i64> = transcripts(&root)
+        .iter()
+        .map(|(_, f)| fingerprint(f).0 as i64)
+        .filter(|&t| t > 0)
+        .collect();
     Health {
         source: "antigravity".into(),
         path: root.display().to_string(),
@@ -277,14 +393,41 @@ mod tests {
                 { "name": "run_command", "args": { "CommandLine": "go test ./...", "Cwd": "/p" } } ] }),
             json!({ "step_index": 6, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-09-30T10:00:21Z", "content": "ok" }),
         ];
-        let text = lines.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+        let text = lines
+            .iter()
+            .map(|v| v.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
         let p = parse(&text);
         assert_eq!(p.prompts, 1);
-        let got: Vec<(&str, &str, &str, &str)> = p.edits.iter().map(|(a, b, c, d, _)| (a.as_str(), b.as_str(), c.as_str(), d.as_str())).collect();
+        let got: Vec<(&str, &str, &str, &str)> = p
+            .edits
+            .iter()
+            .map(|(a, b, c, d, _)| (a.as_str(), b.as_str(), c.as_str(), d.as_str()))
+            .collect();
         // 报错的 replace 不算；最后没等到结果的命令照常记
-        assert_eq!(got, vec![("/p/x.py", "x = 1", "", "gemini-3.1-pro"), ("src/y.py", "b\n", "", "gemini-3.1-pro"), ("", "go test ./...", "/p", "gemini-3.1-pro")]);
-        assert_eq!((p.start, p.end), (creditia_core::util::parse_iso("2026-09-30T02:00:20Z").unwrap(), creditia_core::util::parse_iso("2026-09-30T10:00:21Z").unwrap()));
-        assert_eq!(model_id("Claude Sonnet 4.6 (Thinking)"), "claude-sonnet-4.6");
-        assert_eq!(model_change("`Model Selection` from Gemini 3.1 Pro (High) to GPT-OSS 120B (Medium)."), Some("gpt-oss-120b".into()));
+        assert_eq!(
+            got,
+            vec![
+                ("/p/x.py", "x = 1", "", "gemini-3.1-pro"),
+                ("src/y.py", "b\n", "", "gemini-3.1-pro"),
+                ("", "go test ./...", "/p", "gemini-3.1-pro")
+            ]
+        );
+        assert_eq!(
+            (p.start, p.end),
+            (
+                creditia_core::util::parse_iso("2026-09-30T02:00:20Z").unwrap(),
+                creditia_core::util::parse_iso("2026-09-30T10:00:21Z").unwrap()
+            )
+        );
+        assert_eq!(
+            model_id("Claude Sonnet 4.6 (Thinking)"),
+            "claude-sonnet-4.6"
+        );
+        assert_eq!(
+            model_change("`Model Selection` from Gemini 3.1 Pro (High) to GPT-OSS 120B (Medium)."),
+            Some("gpt-oss-120b".into())
+        );
     }
 }

@@ -30,7 +30,11 @@ fn identity(path: &Path) -> Option<String> {
         } else {
             "main"
         };
-        let session = if agent == "main" { id.to_string() } else { format!("{id}:{agent}") };
+        let session = if agent == "main" {
+            id.to_string()
+        } else {
+            format!("{id}:{agent}")
+        };
         return Some(format!("claude:native-v3:{session}"));
     }
     None

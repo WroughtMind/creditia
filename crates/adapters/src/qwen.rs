@@ -19,11 +19,28 @@ fn projects_dir() -> PathBuf {
 /// 全部会话文件：chats/ 下的 .jsonl，以及下一层子目录里的
 fn chat_files() -> Vec<PathBuf> {
     let mut out = vec![];
-    let jsonl = |d: &Path| -> Vec<PathBuf> { std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect() };
-    for p in std::fs::read_dir(projects_dir()).into_iter().flatten().flatten() {
+    let jsonl = |d: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .collect()
+    };
+    for p in std::fs::read_dir(projects_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let chats = p.path().join("chats");
         out.extend(jsonl(&chats));
-        for sub in std::fs::read_dir(&chats).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
+        for sub in std::fs::read_dir(&chats)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+        {
             out.extend(jsonl(&sub.path()));
         }
     }
@@ -47,18 +64,29 @@ struct Parsed {
 
 fn parse(text: &str) -> Parsed {
     let mut p = Parsed::default();
-    let recs: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let recs: Vec<Value> = text
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
     // 成功的调用 id：toolCallResult.status 为 success；没有 toolCallResult 的看回复里有没有 error
     let mut ok: HashSet<String> = HashSet::new();
     for r in recs.iter().filter(|r| r["type"] == "tool_result") {
-        let parts = r["message"]["parts"].as_array().cloned().unwrap_or_default();
+        let parts = r["message"]["parts"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         match r["toolCallResult"]["status"].as_str() {
             Some(s) => {
                 if s == "success" {
                     ok.extend(r["toolCallResult"]["callId"].as_str().map(String::from));
                 }
             }
-            None => ok.extend(parts.iter().filter(|x| x["functionResponse"]["response"].get("error").is_none()).filter_map(|x| x["functionResponse"]["id"].as_str().map(String::from))),
+            None => ok.extend(
+                parts
+                    .iter()
+                    .filter(|x| x["functionResponse"]["response"].get("error").is_none())
+                    .filter_map(|x| x["functionResponse"]["id"].as_str().map(String::from)),
+            ),
         }
     }
     for r in &recs {
@@ -78,27 +106,53 @@ fn parse(text: &str) -> Parsed {
             p.branch = Some(b.to_string());
         }
         match r["type"].as_str() {
-            Some("user") if r["subtype"].is_null() && matches!(r["provenance"].as_str(), None | Some("real_user")) => p.prompts += 1,
+            Some("user")
+                if r["subtype"].is_null()
+                    && matches!(r["provenance"].as_str(), None | Some("real_user")) =>
+            {
+                p.prompts += 1
+            }
             Some("assistant") => {
                 let model = r["model"].as_str().unwrap_or("").to_string();
                 if !model.is_empty() {
                     *p.models.entry(model.clone()).or_default() += 1;
                 }
                 p.tokens += r["usageMetadata"]["totalTokenCount"].as_i64().unwrap_or(0);
-                for c in r["message"]["parts"].as_array().into_iter().flatten().map(|x| &x["functionCall"]).filter(|c| c.is_object()) {
+                for c in r["message"]["parts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|x| &x["functionCall"])
+                    .filter(|c| c.is_object())
+                {
                     if !ok.contains(c["id"].as_str().unwrap_or("")) {
                         continue;
                     }
                     let (name, args) = (c["name"].as_str().unwrap_or(""), &c["args"]);
                     if name == "run_shell_command" {
-                        let dir = args["directory"].as_str().map(|d| if Path::new(d).is_absolute() { d.to_string() } else { format!("{}/{d}", cwd.trim_end_matches('/')) }).unwrap_or_else(|| cwd.to_string());
-                        if let Some(cmd) = args["command"].as_str().filter(|s| !s.trim().is_empty()) {
-                            p.edits.push((String::new(), cmd.to_string(), dir, model.clone(), ts));
+                        let dir = args["directory"]
+                            .as_str()
+                            .map(|d| {
+                                if Path::new(d).is_absolute() {
+                                    d.to_string()
+                                } else {
+                                    format!("{}/{d}", cwd.trim_end_matches('/'))
+                                }
+                            })
+                            .unwrap_or_else(|| cwd.to_string());
+                        if let Some(cmd) = args["command"].as_str().filter(|s| !s.trim().is_empty())
+                        {
+                            p.edits
+                                .push((String::new(), cmd.to_string(), dir, model.clone(), ts));
                         }
                         continue;
                     }
                     if let (Some(path), Some(t)) = (path_arg(args), new_text(name, args)) {
-                        let abs = if Path::new(&path).is_absolute() { path } else { format!("{}/{path}", cwd.trim_end_matches('/')) };
+                        let abs = if Path::new(&path).is_absolute() {
+                            path
+                        } else {
+                            format!("{}/{path}", cwd.trim_end_matches('/'))
+                        };
                         p.edits.push((abs, t, String::new(), model.clone(), ts));
                     }
                 }
@@ -122,7 +176,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         if p.id.is_empty() || !pm.in_project(&p.cwd) {
             continue;
         }
-        let mut g = FileGroup { fp, ..Default::default() };
+        let mut g = FileGroup {
+            fp,
+            ..Default::default()
+        };
         for (path, text, dir, model, ts) in &p.edits {
             if path.is_empty() {
                 for rel in crate::shell_targets(text, dir, pm) {
@@ -132,13 +189,33 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 crate::push_text(&mut g.evs, pm, path, text, Src::Qwen, model, &p.id, *ts);
             }
         }
-        let model = p.models.iter().max_by_key(|(k, n)| (**n, std::cmp::Reverse((*k).clone()))).map(|(k, _)| k.clone()).unwrap_or_default();
-        g.sessions.push(Session { src: Src::Qwen, id: p.id.clone(), model, start: p.start, end: p.end, tokens: p.tokens, branch: p.branch.clone(), prompts: p.prompts, reviewer: false, has_content: true, provider: None });
+        let model = p
+            .models
+            .iter()
+            .max_by_key(|(k, n)| (**n, std::cmp::Reverse((*k).clone())))
+            .map(|(k, _)| k.clone())
+            .unwrap_or_default();
+        g.sessions.push(Session {
+            src: Src::Qwen,
+            id: p.id.clone(),
+            model,
+            start: p.start,
+            end: p.end,
+            tokens: p.tokens,
+            branch: p.branch.clone(),
+            prompts: p.prompts,
+            reviewer: false,
+            has_content: true,
+            provider: None,
+        });
         n += 1;
         store.groups.insert(gk, g);
     }
     if n > 0 {
-        st.notes.push(creditia_core::tr!("qwen: 项目相关会话 {n} 个（新版 projects/ 目录）", "qwen: {n} sessions for this project (newer projects/ folder)"));
+        st.notes.push(creditia_core::tr!(
+            "qwen: 项目相关会话 {n} 个（新版 projects/ 目录）",
+            "qwen: {n} sessions for this project (newer projects/ folder)"
+        ));
     }
 }
 
@@ -149,7 +226,13 @@ pub fn discover() -> Vec<Activity> {
         if p.cwd.is_empty() {
             continue;
         }
-        let e = m.entry(p.cwd.clone()).or_insert(Activity { src: Src::Qwen, cwd: p.cwd.clone(), remote: None, sessions: 0, last: 0 });
+        let e = m.entry(p.cwd.clone()).or_insert(Activity {
+            src: Src::Qwen,
+            cwd: p.cwd.clone(),
+            remote: None,
+            sessions: 0,
+            last: 0,
+        });
         e.sessions += 1;
         e.last = e.last.max(p.end);
     }
@@ -163,13 +246,31 @@ pub fn doctor() -> Health {
     if files.is_empty() {
         return h;
     }
-    let mt: Vec<i64> = files.iter().map(|f| fingerprint(f).0 as i64).filter(|&t| t > 0).collect();
+    let mt: Vec<i64> = files
+        .iter()
+        .map(|f| fingerprint(f).0 as i64)
+        .filter(|&t| t > 0)
+        .collect();
     h.path = projects_dir().display().to_string();
     h.readable = true;
     h.format = format!("projects/<dir>/chats/*.jsonl + {}", h.format);
     h.records += files.len() as u64;
-    h.earliest = mt.iter().min().copied().map(date_local).into_iter().chain(h.earliest.take()).min();
-    h.latest = mt.iter().max().copied().map(date_local).into_iter().chain(h.latest.take()).max();
+    h.earliest = mt
+        .iter()
+        .min()
+        .copied()
+        .map(date_local)
+        .into_iter()
+        .chain(h.earliest.take())
+        .min();
+    h.latest = mt
+        .iter()
+        .max()
+        .copied()
+        .map(date_local)
+        .into_iter()
+        .chain(h.latest.take())
+        .max();
     h
 }
 
@@ -199,12 +300,38 @@ mod tests {
         };
         let mut sys = base("system", "2026-10-01T10:00:07Z");
         sys["subtype"] = json!("ui_telemetry");
-        let text = [user, asst, res("a", "success"), res("b", "success"), res("c", "error"), res("d", "success"), sys].iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+        let text = [
+            user,
+            asst,
+            res("a", "success"),
+            res("b", "success"),
+            res("c", "error"),
+            res("d", "success"),
+            sys,
+        ]
+        .iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
         let p = parse(&text);
-        assert_eq!((p.id.as_str(), p.cwd.as_str(), p.prompts, p.tokens), ("s1", "/p", 1, 120));
+        assert_eq!(
+            (p.id.as_str(), p.cwd.as_str(), p.prompts, p.tokens),
+            ("s1", "/p", 1, 120)
+        );
         assert_eq!(p.branch.as_deref(), Some("main"));
-        let got: Vec<(&str, &str, &str)> = p.edits.iter().map(|(a, b, c, _, _)| (a.as_str(), b.as_str(), c.as_str())).collect();
+        let got: Vec<(&str, &str, &str)> = p
+            .edits
+            .iter()
+            .map(|(a, b, c, _, _)| (a.as_str(), b.as_str(), c.as_str()))
+            .collect();
         // 报错的 c 不算
-        assert_eq!(got, vec![("/p/x.py", "x = 1", ""), ("/p/x.py", "y = 2\n", ""), ("", "ls", "/p/src")]);
+        assert_eq!(
+            got,
+            vec![
+                ("/p/x.py", "x = 1", ""),
+                ("/p/x.py", "y = 2\n", ""),
+                ("", "ls", "/p/src")
+            ]
+        );
     }
 }

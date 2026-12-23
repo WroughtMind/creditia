@@ -222,11 +222,111 @@ impl Src {
         }
     }
     pub fn all() -> &'static [Src] {
-        &[Src::Codex, Src::Claude, Src::Cursor, Src::Grok, Src::Kimi, Src::Gemini, Src::Qwen, Src::OpenCode, Src::Cline, Src::Roo, Src::Kilo, Src::Aider, Src::Copilot, Src::Amp, Src::Trae, Src::Crush, Src::Goose, Src::Continue, Src::Zed, Src::AmazonQ, Src::Antigravity,
-          Src::Zcode, Src::Pi, Src::Omp, Src::CommandCode, Src::Muse, Src::T3, Src::Vibe, Src::MiniMax,
-          Src::Droid, Src::Auggie, Src::Qoder, Src::CodeBuddy, Src::Junie, Src::Kiro, Src::Iflow, Src::Neovate, Src::Costrict, Src::CodeFlicker, Src::Tabnine, Src::Comate,
-          Src::Devin, Src::Jules, Src::OpenHands, Src::SweAgent, Src::MiniSweAgent, Src::Replit, Src::Bolt, Src::Lovable, Src::V0, Src::Warp, Src::Windsurf, Src::TraeIde, Src::AntigravityIde,
-          Src::Dsh, Src::Cortex, Src::Bob, Src::Poolside, Src::Autohand, Src::VtCode, Src::Kimchi, Src::Nova, Src::GlmAgent, Src::Dirac, Src::Corust, Src::Crow, Src::DimCode, Src::MinionCode, Src::SiGit, Src::Stakpak, Src::AiderDesk, Src::Astrbot, Src::Openclaw, Src::CodeartsAgent, Src::Codemaker, Src::Codestudio, Src::Deepagents, Src::Dexto, Src::Eve, Src::Firebender, Src::Forgecode, Src::Fx, Src::HermesAgent, Src::InferenceSh, Src::Jazz, Src::Kode, Src::Lingma, Src::Loaf, Src::Mcpjam, Src::Moxby, Src::Mux, Src::Ona, Src::PositAssistant, Src::Reasonix, Src::Rovodev, Src::SarvamCode, Src::Terramind, Src::Tinycloud, Src::Zencoder, Src::Zenflow, Src::Pochi, Src::Promptscript, Src::Adal]
+        &[
+            Src::Codex,
+            Src::Claude,
+            Src::Cursor,
+            Src::Grok,
+            Src::Kimi,
+            Src::Gemini,
+            Src::Qwen,
+            Src::OpenCode,
+            Src::Cline,
+            Src::Roo,
+            Src::Kilo,
+            Src::Aider,
+            Src::Copilot,
+            Src::Amp,
+            Src::Trae,
+            Src::Crush,
+            Src::Goose,
+            Src::Continue,
+            Src::Zed,
+            Src::AmazonQ,
+            Src::Antigravity,
+            Src::Zcode,
+            Src::Pi,
+            Src::Omp,
+            Src::CommandCode,
+            Src::Muse,
+            Src::T3,
+            Src::Vibe,
+            Src::MiniMax,
+            Src::Droid,
+            Src::Auggie,
+            Src::Qoder,
+            Src::CodeBuddy,
+            Src::Junie,
+            Src::Kiro,
+            Src::Iflow,
+            Src::Neovate,
+            Src::Costrict,
+            Src::CodeFlicker,
+            Src::Tabnine,
+            Src::Comate,
+            Src::Devin,
+            Src::Jules,
+            Src::OpenHands,
+            Src::SweAgent,
+            Src::MiniSweAgent,
+            Src::Replit,
+            Src::Bolt,
+            Src::Lovable,
+            Src::V0,
+            Src::Warp,
+            Src::Windsurf,
+            Src::TraeIde,
+            Src::AntigravityIde,
+            Src::Dsh,
+            Src::Cortex,
+            Src::Bob,
+            Src::Poolside,
+            Src::Autohand,
+            Src::VtCode,
+            Src::Kimchi,
+            Src::Nova,
+            Src::GlmAgent,
+            Src::Dirac,
+            Src::Corust,
+            Src::Crow,
+            Src::DimCode,
+            Src::MinionCode,
+            Src::SiGit,
+            Src::Stakpak,
+            Src::AiderDesk,
+            Src::Astrbot,
+            Src::Openclaw,
+            Src::CodeartsAgent,
+            Src::Codemaker,
+            Src::Codestudio,
+            Src::Deepagents,
+            Src::Dexto,
+            Src::Eve,
+            Src::Firebender,
+            Src::Forgecode,
+            Src::Fx,
+            Src::HermesAgent,
+            Src::InferenceSh,
+            Src::Jazz,
+            Src::Kode,
+            Src::Lingma,
+            Src::Loaf,
+            Src::Mcpjam,
+            Src::Moxby,
+            Src::Mux,
+            Src::Ona,
+            Src::PositAssistant,
+            Src::Reasonix,
+            Src::Rovodev,
+            Src::SarvamCode,
+            Src::Terramind,
+            Src::Tinycloud,
+            Src::Zencoder,
+            Src::Zenflow,
+            Src::Pochi,
+            Src::Promptscript,
+            Src::Adal,
+        ]
     }
     pub fn from_harness(h: &str) -> Option<Src> {
         Src::all().iter().copied().find(|s| s.harness() == h)
@@ -336,7 +436,12 @@ pub const STORE_VERSION: u32 = 6;
 pub fn fingerprint(path: &std::path::Path) -> (u64, u64) {
     match std::fs::metadata(path) {
         Ok(m) => {
-            let mt = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            let mt = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
             (mt, m.len())
         }
         Err(_) => (0, 0),
@@ -375,7 +480,11 @@ impl Index {
             group.offset = event_count;
             event_count += group.events.len();
         }
-        Index { paths, map, event_count }
+        Index {
+            paths,
+            map,
+            event_count,
+        }
     }
 
     pub(crate) fn file_id(&self, rel: &str) -> Option<u32> {
@@ -494,7 +603,12 @@ impl BlameFile {
     }
     pub fn get(&self, i: usize) -> Option<BlameLine<'_>> {
         let l = self.lines.get(i)?;
-        Some(BlameLine { commit: &self.commits[l[0] as usize], rel: &self.rels[l[1] as usize], key: l[2], orig: l[3] })
+        Some(BlameLine {
+            commit: &self.commits[l[0] as usize],
+            rel: &self.rels[l[1] as usize],
+            key: l[2],
+            orig: l[3],
+        })
     }
     pub fn iter(&self) -> impl Iterator<Item = BlameLine<'_>> {
         (0..self.lines.len()).filter_map(|i| self.get(i))
@@ -567,7 +681,15 @@ pub struct Registry {
 pub fn normalize_model(m: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
-    struct Re { tags: Regex, sep: Regex, size: Regex, dated: Regex, effort: Regex, gpt_join: Regex, gpt_dash: Regex }
+    struct Re {
+        tags: Regex,
+        sep: Regex,
+        size: Regex,
+        dated: Regex,
+        effort: Regex,
+        gpt_join: Regex,
+        gpt_dash: Regex,
+    }
     static RE: OnceLock<Re> = OnceLock::new();
     let re = RE.get_or_init(|| Re {
         // 中转站、界面的括号标签：`[逆向]`、`【官方】`、`[1m]`、`(High)`、`(1M context)`
@@ -590,7 +712,19 @@ pub fn normalize_model(m: &str) -> String {
     }
     // Bedrock 的 `厂商.模型-版本:修订`（`anthropic.claude-…-v1:0`、`openai.gpt-oss-120b-1:0`）
     let mut bedrock = false;
-    for p in ["anthropic.", "openai.", "google.", "xai.", "moonshotai.", "moonshot.", "deepseek.", "meta.", "mistral.", "qwen.", "amazon."] {
+    for p in [
+        "anthropic.",
+        "openai.",
+        "google.",
+        "xai.",
+        "moonshotai.",
+        "moonshot.",
+        "deepseek.",
+        "meta.",
+        "mistral.",
+        "qwen.",
+        "amazon.",
+    ] {
         if let Some(x) = m.strip_prefix(p) {
             m = x.to_string();
             bedrock = true;
@@ -601,7 +735,11 @@ pub fn normalize_model(m: &str) -> String {
     }
     // `:20b` 这类尺寸是不同的模型，接回名字里；其余（`:free`、`:latest`、Bedrock 的 `:0`）是渠道标签
     if let Some((a, tag)) = m.clone().split_once(':') {
-        m = if re.size.is_match(tag.trim()) && !a.ends_with(tag.trim()) { format!("{}-{}", a.trim(), tag.trim()) } else { a.trim().to_string() };
+        m = if re.size.is_match(tag.trim()) && !a.ends_with(tag.trim()) {
+            format!("{}-{}", a.trim(), tag.trim())
+        } else {
+            a.trim().to_string()
+        };
         if bedrock && tag.chars().all(|c| c.is_ascii_digit()) {
             if let Some((b, v)) = m.rsplit_once('-') {
                 let n = v.trim_start_matches('v');
@@ -621,12 +759,28 @@ pub fn normalize_model(m: &str) -> String {
     if m.starts_with("gemini-exp-") {
         return m;
     }
-    let openai = |m: &str| m.starts_with("gpt") || m.starts_with("chatgpt") || (m.starts_with('o') && m[1..].starts_with(|c: char| c.is_ascii_digit())) || m.starts_with("codex-");
+    let openai = |m: &str| {
+        m.starts_with("gpt")
+            || m.starts_with("chatgpt")
+            || (m.starts_with('o') && m[1..].starts_with(|c: char| c.is_ascii_digit()))
+            || m.starts_with("codex-")
+    };
     let claude = |m: &str| m.starts_with("claude");
     // 后缀反复剥，直到不再变化：`claude-sonnet-4-5-20250929-v1-0`、`gemini-2.5-pro-preview-05-06`
     loop {
         let before = m.clone();
-        for suf in ["-v1-0", "-v2-0", "-v1", "-v2", "-latest", "-preview", "-exp", "-experimental", "-instruct", "-free"] {
+        for suf in [
+            "-v1-0",
+            "-v2-0",
+            "-v1",
+            "-v2",
+            "-latest",
+            "-preview",
+            "-exp",
+            "-experimental",
+            "-instruct",
+            "-free",
+        ] {
             if let Some(x) = m.strip_suffix(suf).filter(|x| !x.is_empty()) {
                 m = x.to_string();
             }
@@ -634,7 +788,28 @@ pub fn normalize_model(m: &str) -> String {
         if let Some(c) = re.dated.captures(&m) {
             // 只剥像日期的四位数：月份 01-12 开头的 MMDD，或 23-29 开头的 YYMM；`-1106` 这类老快照也算
             let d = &c[1];
-            let looks_dated = d.len() != 4 || matches!(&d[..2], "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12" | "23" | "24" | "25" | "26" | "27" | "28" | "29");
+            let looks_dated = d.len() != 4
+                || matches!(
+                    &d[..2],
+                    "01" | "02"
+                        | "03"
+                        | "04"
+                        | "05"
+                        | "06"
+                        | "07"
+                        | "08"
+                        | "09"
+                        | "10"
+                        | "11"
+                        | "12"
+                        | "23"
+                        | "24"
+                        | "25"
+                        | "26"
+                        | "27"
+                        | "28"
+                        | "29"
+                );
             if looks_dated && c.get(0).unwrap().start() > 0 {
                 m.truncate(c.get(0).unwrap().start());
             }
@@ -674,7 +849,10 @@ pub fn normalize_model(m: &str) -> String {
 
 /// Claude 的官方词序：4 代起 `claude-<系列>-<版本>`，3 代及以前 `claude-<版本>-<系列>`；版本号一律横线
 fn claude_id(m: &str) -> String {
-    let rest = m.strip_prefix("claude").unwrap_or(m).trim_start_matches('-');
+    let rest = m
+        .strip_prefix("claude")
+        .unwrap_or(m)
+        .trim_start_matches('-');
     let mut ver: Vec<String> = vec![];
     let mut words: Vec<String> = vec![];
     for t in rest.split(['-', '.']).filter(|t| !t.is_empty()) {
@@ -687,7 +865,11 @@ fn claude_id(m: &str) -> String {
     let major: u32 = ver.first().and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut out = vec!["claude".to_string()];
     // 第一个词是系列（opus、sonnet、haiku、fable……），其余的词跟在版本后面
-    let (family, extra) = if words.is_empty() { (vec![], vec![]) } else { (words[..1].to_vec(), words[1..].to_vec()) };
+    let (family, extra) = if words.is_empty() {
+        (vec![], vec![])
+    } else {
+        (words[..1].to_vec(), words[1..].to_vec())
+    };
     if major == 3 {
         out.extend(ver);
         out.extend(family);
@@ -701,16 +883,33 @@ fn claude_id(m: &str) -> String {
 
 /// 工具名的别名：盖章、`Assisted-by`、命令行参数里写法五花八门，统一成 creditia 的工具 id
 pub fn canonical_harness(h: &str) -> String {
-    let k = h.trim().to_lowercase().split(|c: char| c.is_whitespace() || c == '_').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+    let k = h
+        .trim()
+        .to_lowercase()
+        .split(|c: char| c.is_whitespace() || c == '_')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
     if let Some(harness) = crate::agents::canonical_harness(&k) {
         return harness.to_string();
     }
     let k = k.as_str();
     match k {
-        "claude" | "claude-code" | "claudecode" | "anthropic-claude" | "anthropic-claude-code" | "claude-code-cli" => "claude-code",
+        "claude"
+        | "claude-code"
+        | "claudecode"
+        | "anthropic-claude"
+        | "anthropic-claude-code"
+        | "claude-code-cli" => "claude-code",
         "codex" | "openai-codex" | "codex-cli" | "chatgpt-codex" => "codex",
         "cursor" | "cursor-agent" | "cursoragent" | "cursor-composer" | "composer" => "cursor",
-        "copilot" | "copilot-cli" | "github-copilot" | "gh-copilot" | "copilot-chat" | "github-copilot-chat" | "copilot-coding" => "copilot",
+        "copilot"
+        | "copilot-cli"
+        | "github-copilot"
+        | "gh-copilot"
+        | "copilot-chat"
+        | "github-copilot-chat"
+        | "copilot-coding" => "copilot",
         "gemini" | "gemini-cli" | "google-gemini" | "google-gemini-cli" => "gemini",
         "qwen" | "qwen-code" | "qwencode" => "qwen",
         "roo" | "roo-code" | "roocode" | "roo-cline" => "roo",
@@ -737,10 +936,28 @@ pub fn canonical_harness(h: &str) -> String {
 /// 从模型串本身能看出的渠道（看不出就 None，不猜）
 pub fn provider_hint(raw: &str) -> Option<String> {
     let l = raw.trim().to_lowercase();
-    if l.starts_with("openrouter/") || l.contains(":free") { return Some("openrouter".into()); }
-    if l.starts_with("bedrock/") || l.starts_with("us.anthropic.") || l.starts_with("eu.anthropic.") || l.starts_with("apac.anthropic.") || l.starts_with("global.anthropic.") || l.starts_with("anthropic.") || l.ends_with("-v1:0") { return Some("aws-bedrock".into()); }
-    if l.starts_with("vertex_ai/") || l.starts_with("vertex/") || (l.starts_with("claude") && l.contains('@')) { return Some("google-vertex".into()); }
-    if l.starts_with("azure/") { return Some("azure".into()); }
+    if l.starts_with("openrouter/") || l.contains(":free") {
+        return Some("openrouter".into());
+    }
+    if l.starts_with("bedrock/")
+        || l.starts_with("us.anthropic.")
+        || l.starts_with("eu.anthropic.")
+        || l.starts_with("apac.anthropic.")
+        || l.starts_with("global.anthropic.")
+        || l.starts_with("anthropic.")
+        || l.ends_with("-v1:0")
+    {
+        return Some("aws-bedrock".into());
+    }
+    if l.starts_with("vertex_ai/")
+        || l.starts_with("vertex/")
+        || (l.starts_with("claude") && l.contains('@'))
+    {
+        return Some("google-vertex".into());
+    }
+    if l.starts_with("azure/") {
+        return Some("azure".into());
+    }
     None
 }
 
@@ -748,20 +965,41 @@ pub fn provider_hint(raw: &str) -> Option<String> {
 pub fn vendor(model: &str) -> &'static str {
     let m = normalize_model(model);
     let has = |s: &str| m.contains(s);
-    if m.starts_with("gpt") || has("codex") || m.starts_with("o1") || m.starts_with("o3") || m.starts_with("o4") || has("chatgpt") { "openai" }
-    else if has("claude") || has("opus") || has("sonnet") || has("fable") || has("haiku") { "anthropic" }
-    else if has("gemini") || has("gemma") { "google" }
-    else if has("grok") { "xai" }
-    else if has("kimi") || m.starts_with("k2") || m.starts_with("k3") || has("moonshot") { "moonshot" }
-    else if has("deepseek") { "deepseek" }
-    else if has("qwen") || has("qwq") { "alibaba" }
-    else if has("glm") || has("zhipu") { "zhipu" }
-    else if has("minimax") || m.starts_with("abab") { "minimax" }
-    else if has("doubao") || m.starts_with("seed-") { "bytedance" }
-    else if has("mistral") || has("codestral") || has("devstral") { "mistral" }
-    else if has("llama") { "meta" }
-    else if has("composer") || m == "auto" || m == "default" { "cursor" }
-    else { "unknown" }
+    if m.starts_with("gpt")
+        || has("codex")
+        || m.starts_with("o1")
+        || m.starts_with("o3")
+        || m.starts_with("o4")
+        || has("chatgpt")
+    {
+        "openai"
+    } else if has("claude") || has("opus") || has("sonnet") || has("fable") || has("haiku") {
+        "anthropic"
+    } else if has("gemini") || has("gemma") {
+        "google"
+    } else if has("grok") {
+        "xai"
+    } else if has("kimi") || m.starts_with("k2") || m.starts_with("k3") || has("moonshot") {
+        "moonshot"
+    } else if has("deepseek") {
+        "deepseek"
+    } else if has("qwen") || has("qwq") {
+        "alibaba"
+    } else if has("glm") || has("zhipu") {
+        "zhipu"
+    } else if has("minimax") || m.starts_with("abab") {
+        "minimax"
+    } else if has("doubao") || m.starts_with("seed-") {
+        "bytedance"
+    } else if has("mistral") || has("codestral") || has("devstral") {
+        "mistral"
+    } else if has("llama") {
+        "meta"
+    } else if has("composer") || m == "auto" || m == "default" {
+        "cursor"
+    } else {
+        "unknown"
+    }
 }
 
 impl Registry {
@@ -773,13 +1011,31 @@ impl Registry {
             Some(m) => format!("a:{harness}/{m}"),
             None => format!("a:{harness}"),
         };
-        self.get(id, |id| Who { id, kind: "agent", harness: Some(harness.into()), model: model.clone(), name: None })
+        self.get(id, |id| Who {
+            id,
+            kind: "agent",
+            harness: Some(harness.into()),
+            model: model.clone(),
+            name: None,
+        })
     }
     pub fn human(&mut self, id: &str, name: &str) -> usize {
-        self.get(id.into(), |id| Who { id, kind: "human", harness: None, model: None, name: Some(name.into()) })
+        self.get(id.into(), |id| Who {
+            id,
+            kind: "human",
+            harness: None,
+            model: None,
+            name: Some(name.into()),
+        })
     }
     pub fn unattributed(&mut self) -> usize {
-        self.get(UNATTR.into(), |id| Who { id, kind: "unattributed", harness: None, model: None, name: None })
+        self.get(UNATTR.into(), |id| Who {
+            id,
+            kind: "unattributed",
+            harness: None,
+            model: None,
+            name: None,
+        })
     }
     pub fn find(&self, id: &str) -> Option<usize> {
         self.by_id.get(id).copied()
@@ -823,8 +1079,16 @@ pub struct LineDeclaration {
 /// PR number in GitHub's usual squash subject. This is only a lookup hint;
 /// the adapter must verify the merged PR's exact merge and head commits.
 pub fn squash_number(c: &Commit) -> Option<u64> {
-    if !c.web { return None; }
-    c.subject.rsplit_once(" (#")?.1.strip_suffix(')')?.parse().ok().filter(|n| *n > 0)
+    if !c.web {
+        return None;
+    }
+    c.subject
+        .rsplit_once(" (#")?
+        .1
+        .strip_suffix(')')?
+        .parse()
+        .ok()
+        .filter(|n| *n > 0)
 }
 
 /// 单个提交的归因结果
@@ -846,12 +1110,45 @@ pub fn area(rel: &str, binary: bool) -> &'static str {
     let dirs = &segs[..segs.len().saturating_sub(1)];
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     let in_dir = |names: &[&str]| dirs.iter().any(|d| names.contains(d));
-    if binary || matches!(ext, "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "icns" | "svg" | "ttf" | "otf" | "woff" | "woff2" | "mp3" | "mp4" | "wav") {
+    if binary
+        || matches!(
+            ext,
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+                | "ico"
+                | "icns"
+                | "svg"
+                | "ttf"
+                | "otf"
+                | "woff"
+                | "woff2"
+                | "mp3"
+                | "mp4"
+                | "wav"
+        )
+    {
         return "assets";
     }
     // 测试：测试目录，或者各语言约定的测试文件名
-    if in_dir(&["test", "tests", "__tests__", "spec", "specs", "e2e", "testdata", "fixtures"])
-        || file.contains(".test.") || file.contains(".spec.") || file.contains("_test.") || file.starts_with("test_") || file.ends_with("tests.swift") || file.ends_with("test.java") || file.ends_with("test.kt")
+    if in_dir(&[
+        "test",
+        "tests",
+        "__tests__",
+        "spec",
+        "specs",
+        "e2e",
+        "testdata",
+        "fixtures",
+    ]) || file.contains(".test.")
+        || file.contains(".spec.")
+        || file.contains("_test.")
+        || file.starts_with("test_")
+        || file.ends_with("tests.swift")
+        || file.ends_with("test.java")
+        || file.ends_with("test.kt")
     {
         return "tests";
     }
@@ -859,15 +1156,56 @@ pub fn area(rel: &str, binary: bool) -> &'static str {
         return "docs";
     }
     // 构建与发布：CI、容器、脚本、包管理清单
-    if segs.first() == Some(&".github") || in_dir(&["scripts", ".circleci", "ci"]) || matches!(ext, "yml" | "yaml" | "toml" | "sh" | "ps1" | "nix" | "gradle" | "cmake" | "mk")
-        || matches!(file, "dockerfile" | "makefile" | "justfile" | "package.json" | "cargo.toml" | "pyproject.toml" | "go.mod" | "package.swift" | "podfile" | "gemfile" | "build.rs" | "vite.config.ts" | "tsconfig.json")
+    if segs.first() == Some(&".github")
+        || in_dir(&["scripts", ".circleci", "ci"])
+        || matches!(
+            ext,
+            "yml" | "yaml" | "toml" | "sh" | "ps1" | "nix" | "gradle" | "cmake" | "mk"
+        )
+        || matches!(
+            file,
+            "dockerfile"
+                | "makefile"
+                | "justfile"
+                | "package.json"
+                | "cargo.toml"
+                | "pyproject.toml"
+                | "go.mod"
+                | "package.swift"
+                | "podfile"
+                | "gemfile"
+                | "build.rs"
+                | "vite.config.ts"
+                | "tsconfig.json"
+        )
     {
         return "build";
     }
     // 界面：前端文件类型，或者常见的界面目录
-    if matches!(ext, "css" | "scss" | "sass" | "less" | "html" | "vue" | "svelte" | "astro" | "tsx" | "jsx" | "xib" | "storyboard")
-        || in_dir(&["components", "views", "pages", "ui", "styles", "layouts", "screens", "widgets"])
-    {
+    if matches!(
+        ext,
+        "css"
+            | "scss"
+            | "sass"
+            | "less"
+            | "html"
+            | "vue"
+            | "svelte"
+            | "astro"
+            | "tsx"
+            | "jsx"
+            | "xib"
+            | "storyboard"
+    ) || in_dir(&[
+        "components",
+        "views",
+        "pages",
+        "ui",
+        "styles",
+        "layouts",
+        "screens",
+        "widgets",
+    ]) {
         return "frontend";
     }
     "core"
@@ -876,8 +1214,24 @@ pub fn area(rel: &str, binary: bool) -> &'static str {
 /// 默认排除：lockfile、构建产物、压缩产物
 pub fn excluded(rel: &str) -> bool {
     let f = rel.rsplit('/').next().unwrap_or(rel);
-    matches!(f, "package-lock.json" | "yarn.lock" | "pnpm-lock.yaml" | "Package.resolved" | "Cargo.lock" | "bun.lockb" | "bun.lock" | "go.sum" | "poetry.lock" | "uv.lock" | "Gemfile.lock" | "composer.lock" | "Podfile.lock" | "pubspec.lock" | "flake.lock")
-        || f.ends_with(".pb.go")
+    matches!(
+        f,
+        "package-lock.json"
+            | "yarn.lock"
+            | "pnpm-lock.yaml"
+            | "Package.resolved"
+            | "Cargo.lock"
+            | "bun.lockb"
+            | "bun.lock"
+            | "go.sum"
+            | "poetry.lock"
+            | "uv.lock"
+            | "Gemfile.lock"
+            | "composer.lock"
+            | "Podfile.lock"
+            | "pubspec.lock"
+            | "flake.lock"
+    ) || f.ends_with(".pb.go")
         || f.ends_with("_pb2.py")
         || rel.starts_with("vendor/")
         || rel.contains("/vendor/")
@@ -904,7 +1258,8 @@ impl PathMap {
         let s = s.replace('\\', "/");
         let s = s.trim_end_matches('/').trim_end_matches(".git");
         let lower = format!("{}/", s.to_lowercase());
-        self.markers.iter().any(|m| lower.contains(m.as_str())) && !self.excludes.iter().any(|m| lower.contains(m.as_str()))
+        self.markers.iter().any(|m| lower.contains(m.as_str()))
+            && !self.excludes.iter().any(|m| lower.contains(m.as_str()))
     }
     /// 取能在仓库路径集合里找到的最长后缀；找不到时，路径在某个已知根目录（主仓库、worktree、登记过的克隆）下面，
     /// 就按根目录切出相对路径：agent 新建、还没提交的文件也认得出，提交以后才不会丢
@@ -921,9 +1276,17 @@ impl PathMap {
             }
         }
         let lower = abs.to_lowercase();
-        let root = self.markers.iter().filter(|m| m.len() > 4 && lower.starts_with(m.as_str())).max_by_key(|m| m.len())?;
+        let root = self
+            .markers
+            .iter()
+            .filter(|m| m.len() > 4 && lower.starts_with(m.as_str()))
+            .max_by_key(|m| m.len())?;
         // 小写不改变 ASCII 的字节长度；含非 ASCII 大小写变化时长度可能不同，退回按字符数切
-        let rest = if lower.len() == abs.len() { abs.get(root.len()..)? } else { &abs[abs.char_indices().nth(root.chars().count())?.0..] };
+        let rest = if lower.len() == abs.len() {
+            abs.get(root.len()..)?
+        } else {
+            &abs[abs.char_indices().nth(root.chars().count())?.0..]
+        };
         let rel = rest.trim_matches('/');
         (!rel.is_empty() && !rel.split('/').any(|s| s == "..")).then(|| rel.to_string())
     }
@@ -935,17 +1298,38 @@ mod tests {
 
     #[test]
     fn model_names_unify() {
-        assert_eq!(normalize_model("anthropic/claude-fable-5.1"), "claude-fable-5-1");
+        assert_eq!(
+            normalize_model("anthropic/claude-fable-5.1"),
+            "claude-fable-5-1"
+        );
         assert_eq!(normalize_model("claude-fable-5-1"), "claude-fable-5-1");
         assert_eq!(normalize_model("gpt-5.6-sol"), "gpt-5.6-sol");
         assert_eq!(normalize_model("GPT-6"), "gpt-6");
-        assert_eq!(normalize_model("us.anthropic.claude-sonnet-4-5-20250929-v1:0"), "claude-sonnet-4-5");
-        assert_eq!(normalize_model("openrouter/anthropic/claude-opus-5.5"), "claude-opus-5-5");
+        assert_eq!(
+            normalize_model("us.anthropic.claude-sonnet-4-5-20250929-v1:0"),
+            "claude-sonnet-4-5"
+        );
+        assert_eq!(
+            normalize_model("openrouter/anthropic/claude-opus-5.5"),
+            "claude-opus-5-5"
+        );
         assert_eq!(normalize_model("claude-opus-4@20250514"), "claude-opus-4");
-        assert_eq!(normalize_model("[逆向]claude-fable-5-1-thinking"), "claude-fable-5-1");
-        assert_eq!(normalize_model("deepseek/deepseek-chat:free"), "deepseek-chat");
-        assert_eq!(provider_hint("us.anthropic.claude-sonnet-4-5-20250929-v1:0").as_deref(), Some("aws-bedrock"));
-        assert_eq!(provider_hint("openrouter/x/y").as_deref(), Some("openrouter"));
+        assert_eq!(
+            normalize_model("[逆向]claude-fable-5-1-thinking"),
+            "claude-fable-5-1"
+        );
+        assert_eq!(
+            normalize_model("deepseek/deepseek-chat:free"),
+            "deepseek-chat"
+        );
+        assert_eq!(
+            provider_hint("us.anthropic.claude-sonnet-4-5-20250929-v1:0").as_deref(),
+            Some("aws-bedrock")
+        );
+        assert_eq!(
+            provider_hint("openrouter/x/y").as_deref(),
+            Some("openrouter")
+        );
         assert_eq!(provider_hint("claude-opus-5-5"), None);
         assert_eq!(vendor("kimi-k3"), "moonshot");
         assert_eq!(vendor("qwen3-coder-plus"), "alibaba");
@@ -964,40 +1348,210 @@ mod tests {
     #[test]
     fn same_model_everywhere() {
         let groups: &[(&str, &[&str])] = &[
-            ("claude-sonnet-4-5", &[
-                "claude-sonnet-4-5", "claude-sonnet-4-5-20250929", "claude-sonnet-4.5", "copilot/claude-sonnet-4.5",
-                "anthropic/claude-sonnet-4.5", "openrouter/anthropic/claude-sonnet-4.5", "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
-                "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4-5@20250929", "vertex_ai/claude-sonnet-4-5@20250929",
-                "claude-4.5-sonnet", "claude-4.5-sonnet-thinking", "Claude Sonnet 4.5", "Claude Sonnet 4.5 (Thinking)",
-                "claude-sonnet-4-5-thinking", "[逆向]claude-sonnet-4-5-thinking", "【官方】claude-sonnet-4.5", "claude-sonnet-4.5:thinking",
-                "CLAUDE_SONNET_4_5_20250929_V1_0", "claude-sonnet-4-5-latest",
-            ]),
-            ("claude-opus-4-6", &["claude-opus-4-6", "claude-opus-4-6[1m]", "Claude Opus 4.6 (1M context)", "claude-4.6-opus-max", "claude-opus-4-6-1m"]),
-            ("claude-sonnet-4", &["claude-sonnet-4", "claude-4-sonnet", "claude-sonnet-4-20250514", "CLAUDE_SONNET_4_20250514_V1_0", "claude-4-sonnet-thinking"]),
-            ("claude-3-7-sonnet", &["claude-3-7-sonnet", "claude-3.7-sonnet", "claude-3-7-sonnet-20250219", "claude-3.7-sonnet-max", "claude-sonnet-3.7", "anthropic.claude-3-7-sonnet-20250219-v1:0"]),
-            ("claude-3-5-sonnet", &["claude-3-5-sonnet-20241022", "claude-3.5-sonnet", "anthropic.claude-3-5-sonnet-20241022-v2:0", "claude-3-5-sonnet-latest"]),
+            (
+                "claude-sonnet-4-5",
+                &[
+                    "claude-sonnet-4-5",
+                    "claude-sonnet-4-5-20250929",
+                    "claude-sonnet-4.5",
+                    "copilot/claude-sonnet-4.5",
+                    "anthropic/claude-sonnet-4.5",
+                    "openrouter/anthropic/claude-sonnet-4.5",
+                    "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+                    "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+                    "claude-sonnet-4-5@20250929",
+                    "vertex_ai/claude-sonnet-4-5@20250929",
+                    "claude-4.5-sonnet",
+                    "claude-4.5-sonnet-thinking",
+                    "Claude Sonnet 4.5",
+                    "Claude Sonnet 4.5 (Thinking)",
+                    "claude-sonnet-4-5-thinking",
+                    "[逆向]claude-sonnet-4-5-thinking",
+                    "【官方】claude-sonnet-4.5",
+                    "claude-sonnet-4.5:thinking",
+                    "CLAUDE_SONNET_4_5_20250929_V1_0",
+                    "claude-sonnet-4-5-latest",
+                ],
+            ),
+            (
+                "claude-opus-4-6",
+                &[
+                    "claude-opus-4-6",
+                    "claude-opus-4-6[1m]",
+                    "Claude Opus 4.6 (1M context)",
+                    "claude-4.6-opus-max",
+                    "claude-opus-4-6-1m",
+                ],
+            ),
+            (
+                "claude-sonnet-4",
+                &[
+                    "claude-sonnet-4",
+                    "claude-4-sonnet",
+                    "claude-sonnet-4-20250514",
+                    "CLAUDE_SONNET_4_20250514_V1_0",
+                    "claude-4-sonnet-thinking",
+                ],
+            ),
+            (
+                "claude-3-7-sonnet",
+                &[
+                    "claude-3-7-sonnet",
+                    "claude-3.7-sonnet",
+                    "claude-3-7-sonnet-20250219",
+                    "claude-3.7-sonnet-max",
+                    "claude-sonnet-3.7",
+                    "anthropic.claude-3-7-sonnet-20250219-v1:0",
+                ],
+            ),
+            (
+                "claude-3-5-sonnet",
+                &[
+                    "claude-3-5-sonnet-20241022",
+                    "claude-3.5-sonnet",
+                    "anthropic.claude-3-5-sonnet-20241022-v2:0",
+                    "claude-3-5-sonnet-latest",
+                ],
+            ),
             // Copilot session-state: microsoft/vscode#338949, comment 6099460320.
-            ("claude-haiku-4-5", &["claude-haiku-4-5", "claude-haiku-4.5", "claude-haiku-4-5-20251001", "claude-4.5-haiku", "Claude Haiku 4.5"]),
+            (
+                "claude-haiku-4-5",
+                &[
+                    "claude-haiku-4-5",
+                    "claude-haiku-4.5",
+                    "claude-haiku-4-5-20251001",
+                    "claude-4.5-haiku",
+                    "Claude Haiku 4.5",
+                ],
+            ),
             ("gpt-6-luna", &["gpt-6-luna"]),
             // Kimi's real startup log: MoonshotAI/kimi-cli#290 uses openai/gpt-5.1-codex.
-            ("gpt-5.1-codex", &["gpt-5.1-codex", "openai/gpt-5.1-codex", "gpt-5.1-codex-high", "gpt-5.1-codex-medium", "GPT-5.1 Codex", "gpt-5-1-codex", "gpt5.1-codex"]),
-            ("gpt-5.1-codex-max", &["gpt-5.1-codex-max", "gpt-5.1-codex-max-xhigh", "GPT-5.1-Codex-Max"]),
-            ("gpt-5", &["gpt-5", "gpt-5-high", "gpt-5-high-fast", "gpt-5-2025-08-07", "openai/gpt-5", "azure/gpt-5", "gpt-5-thinking", "GPT-5"]),
+            (
+                "gpt-5.1-codex",
+                &[
+                    "gpt-5.1-codex",
+                    "openai/gpt-5.1-codex",
+                    "gpt-5.1-codex-high",
+                    "gpt-5.1-codex-medium",
+                    "GPT-5.1 Codex",
+                    "gpt-5-1-codex",
+                    "gpt5.1-codex",
+                ],
+            ),
+            (
+                "gpt-5.1-codex-max",
+                &[
+                    "gpt-5.1-codex-max",
+                    "gpt-5.1-codex-max-xhigh",
+                    "GPT-5.1-Codex-Max",
+                ],
+            ),
+            (
+                "gpt-5",
+                &[
+                    "gpt-5",
+                    "gpt-5-high",
+                    "gpt-5-high-fast",
+                    "gpt-5-2025-08-07",
+                    "openai/gpt-5",
+                    "azure/gpt-5",
+                    "gpt-5-thinking",
+                    "GPT-5",
+                ],
+            ),
             ("gpt-4.1", &["gpt-4.1", "gpt-4-1", "gpt-4.1-2025-04-14"]),
-            ("o4-mini", &["o4-mini", "o4-mini-high", "o4-mini-2025-04-16"]),
-            ("gemini-2.5-pro", &["gemini-2.5-pro", "models/gemini-2.5-pro", "google/gemini-2.5-pro", "gemini-2.5-pro-preview-05-06", "gemini-2.5-pro-exp-03-25", "vertex_ai/gemini-2.5-pro", "Gemini 2.5 Pro"]),
-            ("gemini-3-pro", &["gemini-3-pro", "gemini-3-pro-preview", "Gemini 3 Pro (High)", "Gemini 3 Pro (Low)"]),
+            (
+                "o4-mini",
+                &["o4-mini", "o4-mini-high", "o4-mini-2025-04-16"],
+            ),
+            (
+                "gemini-2.5-pro",
+                &[
+                    "gemini-2.5-pro",
+                    "models/gemini-2.5-pro",
+                    "google/gemini-2.5-pro",
+                    "gemini-2.5-pro-preview-05-06",
+                    "gemini-2.5-pro-exp-03-25",
+                    "vertex_ai/gemini-2.5-pro",
+                    "Gemini 2.5 Pro",
+                ],
+            ),
+            (
+                "gemini-3-pro",
+                &[
+                    "gemini-3-pro",
+                    "gemini-3-pro-preview",
+                    "Gemini 3 Pro (High)",
+                    "Gemini 3 Pro (Low)",
+                ],
+            ),
             // Real Continue promptLogs: continuedev/continue#2085, comment 2687146546.
-            ("gemini-exp-1206", &["gemini-exp-1206", "Gemini Exp 1206", "models/gemini-exp-1206"]),
-            ("grok-4", &["grok-4", "grok-4-0709", "x-ai/grok-4", "xai/grok-4"]),
-            ("grok-code-fast-1", &["grok-code-fast-1", "x-ai/grok-code-fast-1"]),
-            ("kimi-k2", &["kimi-k2", "kimi-k2-0905", "kimi-k2-0905-preview", "moonshotai/kimi-k2", "moonshotai/kimi-k2-instruct", "kimi-k2-instruct-0905"]),
-            ("kimi-k2-thinking", &["kimi-k2-thinking", "moonshotai/kimi-k2-thinking"]),
-            ("deepseek-v3", &["deepseek-v3", "deepseek-v3-0324", "deepseek/deepseek-v3", "deepseek-ai/deepseek-v3"]),
-            ("qwen3-coder-plus", &["qwen3-coder-plus", "qwen/qwen3-coder-plus", "qwen3-coder-plus-2025-07-22"]),
+            (
+                "gemini-exp-1206",
+                &[
+                    "gemini-exp-1206",
+                    "Gemini Exp 1206",
+                    "models/gemini-exp-1206",
+                ],
+            ),
+            (
+                "grok-4",
+                &["grok-4", "grok-4-0709", "x-ai/grok-4", "xai/grok-4"],
+            ),
+            (
+                "grok-code-fast-1",
+                &["grok-code-fast-1", "x-ai/grok-code-fast-1"],
+            ),
+            (
+                "kimi-k2",
+                &[
+                    "kimi-k2",
+                    "kimi-k2-0905",
+                    "kimi-k2-0905-preview",
+                    "moonshotai/kimi-k2",
+                    "moonshotai/kimi-k2-instruct",
+                    "kimi-k2-instruct-0905",
+                ],
+            ),
+            (
+                "kimi-k2-thinking",
+                &["kimi-k2-thinking", "moonshotai/kimi-k2-thinking"],
+            ),
+            (
+                "deepseek-v3",
+                &[
+                    "deepseek-v3",
+                    "deepseek-v3-0324",
+                    "deepseek/deepseek-v3",
+                    "deepseek-ai/deepseek-v3",
+                ],
+            ),
+            (
+                "qwen3-coder-plus",
+                &[
+                    "qwen3-coder-plus",
+                    "qwen/qwen3-coder-plus",
+                    "qwen3-coder-plus-2025-07-22",
+                ],
+            ),
             ("glm-4.6", &["glm-4.6", "z-ai/glm-4.6", "zhipuai/glm-4.6"]),
-            ("gpt-oss-120b", &["gpt-oss-120b", "gpt-oss:120b", "openai/gpt-oss-120b", "openai.gpt-oss-120b-1:0"]),
-            ("mistral-large", &["mistral-large-2411", "mistral-large-latest", "mistral/mistral-large-latest"]),
+            (
+                "gpt-oss-120b",
+                &[
+                    "gpt-oss-120b",
+                    "gpt-oss:120b",
+                    "openai/gpt-oss-120b",
+                    "openai.gpt-oss-120b-1:0",
+                ],
+            ),
+            (
+                "mistral-large",
+                &[
+                    "mistral-large-2411",
+                    "mistral-large-latest",
+                    "mistral/mistral-large-latest",
+                ],
+            ),
         ];
         for (want, names) in groups {
             for n in *names {
@@ -1006,10 +1560,19 @@ mod tests {
         }
         // 真不同的模型：不能并在一起
         let distinct = [
-            ("kimi-k2-thinking", "kimi-k2"), ("gpt-oss:20b", "gpt-oss:120b"), ("qwen3-coder:30b", "qwen3-coder:480b"),
-            ("gpt-5.1-codex-max", "gpt-5.1-codex"), ("gpt-5-mini", "gpt-5"), ("o3-mini", "o3"), ("claude-opus-4-1", "claude-opus-4"),
-            ("claude-sonnet-4-5", "claude-sonnet-4"), ("gemini-2.5-flash", "gemini-2.5-pro"), ("gemini-2.0-flash-thinking-exp", "gemini-2.0-flash"),
-            ("grok-4-fast", "grok-4"), ("deepseek-reasoner", "deepseek-chat"), ("composer-1", "composer-2"),
+            ("kimi-k2-thinking", "kimi-k2"),
+            ("gpt-oss:20b", "gpt-oss:120b"),
+            ("qwen3-coder:30b", "qwen3-coder:480b"),
+            ("gpt-5.1-codex-max", "gpt-5.1-codex"),
+            ("gpt-5-mini", "gpt-5"),
+            ("o3-mini", "o3"),
+            ("claude-opus-4-1", "claude-opus-4"),
+            ("claude-sonnet-4-5", "claude-sonnet-4"),
+            ("gemini-2.5-flash", "gemini-2.5-pro"),
+            ("gemini-2.0-flash-thinking-exp", "gemini-2.0-flash"),
+            ("grok-4-fast", "grok-4"),
+            ("deepseek-reasoner", "deepseek-chat"),
+            ("composer-1", "composer-2"),
             ("gemini-exp-1206", "gemini-exp-1121"),
         ];
         for (a, b) in distinct {
@@ -1039,10 +1602,24 @@ mod tests {
     #[test]
     fn harness_aliases() {
         for (raw, want) in [
-            ("Claude Code", "claude-code"), ("claude", "claude-code"), ("claude_code", "claude-code"), ("openai-codex", "codex"),
-            ("Codex CLI", "codex"), ("cursor-agent", "cursor"), ("GitHub Copilot", "copilot"), ("copilot-cli", "copilot"),
-            ("Gemini CLI", "gemini"), ("Qwen Code", "qwen"), ("Roo Code", "roo"), ("Kilo Code", "kilo"), ("Amazon Q", "amazon-q"),
-            ("q", "amazon-q"), ("agy", "antigravity"), ("Antigravity CLI", "antigravity"), ("cascade", "windsurf"), ("my-own-bot", "my-own-bot"),
+            ("Claude Code", "claude-code"),
+            ("claude", "claude-code"),
+            ("claude_code", "claude-code"),
+            ("openai-codex", "codex"),
+            ("Codex CLI", "codex"),
+            ("cursor-agent", "cursor"),
+            ("GitHub Copilot", "copilot"),
+            ("copilot-cli", "copilot"),
+            ("Gemini CLI", "gemini"),
+            ("Qwen Code", "qwen"),
+            ("Roo Code", "roo"),
+            ("Kilo Code", "kilo"),
+            ("Amazon Q", "amazon-q"),
+            ("q", "amazon-q"),
+            ("agy", "antigravity"),
+            ("Antigravity CLI", "antigravity"),
+            ("cascade", "windsurf"),
+            ("my-own-bot", "my-own-bot"),
         ] {
             assert_eq!(canonical_harness(raw), want, "{raw}");
         }
@@ -1050,16 +1627,37 @@ mod tests {
 
     #[test]
     fn path_map_boundaries() {
-        let pm = PathMap { known: ["src/a.rs".to_string()].into_iter().collect(), markers: vec!["/demo/".into(), "/demo-".into()], excludes: vec!["/demo-film/".into()] };
+        let pm = PathMap {
+            known: ["src/a.rs".to_string()].into_iter().collect(),
+            markers: vec!["/demo/".into(), "/demo-".into()],
+            excludes: vec!["/demo-film/".into()],
+        };
         assert!(pm.in_project("/Users/x/projects/demo"));
         assert!(pm.in_project("/private/tmp/demo-task1/src/a.rs"));
         assert!(pm.in_project("github.com/org/demo.git"));
         assert!(!pm.in_project("/Users/x/projects/demo-film/src/a.rs"));
-        assert_eq!(pm.to_rel("C:\\Users\\x\\demo\\src\\a.rs").as_deref(), Some("src/a.rs"));
+        assert_eq!(
+            pm.to_rel("C:\\Users\\x\\demo\\src\\a.rs").as_deref(),
+            Some("src/a.rs")
+        );
         // 还没进历史的新文件：按已知根目录切；worktree 在主仓库里面时取最长的根
-        let pm = PathMap { known: HashSet::new(), markers: vec!["/home/me/demo/".into(), "/home/me/demo/.claude/worktrees/x/".into()], excludes: vec![] };
-        assert_eq!(pm.to_rel("/home/me/demo/src/New.rs").as_deref(), Some("src/New.rs"));
-        assert_eq!(pm.to_rel("/home/me/demo/.claude/worktrees/x/src/b.rs").as_deref(), Some("src/b.rs"));
+        let pm = PathMap {
+            known: HashSet::new(),
+            markers: vec![
+                "/home/me/demo/".into(),
+                "/home/me/demo/.claude/worktrees/x/".into(),
+            ],
+            excludes: vec![],
+        };
+        assert_eq!(
+            pm.to_rel("/home/me/demo/src/New.rs").as_deref(),
+            Some("src/New.rs")
+        );
+        assert_eq!(
+            pm.to_rel("/home/me/demo/.claude/worktrees/x/src/b.rs")
+                .as_deref(),
+            Some("src/b.rs")
+        );
         assert_eq!(pm.to_rel("/home/me/demo"), None);
         assert_eq!(pm.to_rel("/home/me/demo/../etc/passwd"), None);
     }

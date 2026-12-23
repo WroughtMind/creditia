@@ -12,14 +12,27 @@ pub fn data_dir() -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    let home = PathBuf::from(std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default());
+    let home = PathBuf::from(
+        std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default(),
+    );
     #[cfg(target_os = "macos")]
-    { home.join("Library/Application Support/creditia") }
+    {
+        home.join("Library/Application Support/creditia")
+    }
     #[cfg(target_os = "windows")]
-    { PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("creditia") }
+    {
+        PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("creditia")
+    }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        std::env::var("XDG_DATA_HOME").ok().filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("creditia")
+        std::env::var("XDG_DATA_HOME")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("creditia")
     }
 }
 
@@ -55,10 +68,17 @@ impl Library {
         Self::open_in(data_dir())
     }
     fn open_in(dir: PathBuf) -> Result<Library, String> {
-        std::fs::create_dir_all(&dir).map_err(|e| creditia_core::tr!("创建项目库目录失败 {}: {e}", "couldn't create the library folder {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            creditia_core::tr!(
+                "创建项目库目录失败 {}: {e}",
+                "couldn't create the library folder {}: {e}",
+                dir.display()
+            )
+        })?;
         let mut conn = Connection::open(dir.join("library.sqlite")).map_err(|e| e.to_string())?;
         // App 和命令行可能同时打开作品库：被锁住时等一会儿，而不是直接报 database is locked
-        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
         // 切到 WAL 要独占整个库，busy_timeout 管不到这一步：两个进程（或并行的测试）同时第一次打开新库，
         // 其中一个会直接报 database is locked。被锁就稍等重试；已经是 WAL 的库这一步不需要锁
         let mut tries = 0;
@@ -99,12 +119,23 @@ impl Library {
         // 旧库补列：会话的渠道
         let _ = conn.execute("alter table sessions add column provider text", []);
         // 证据的下一行
-        let _ = conn.execute("alter table evidence add column next integer not null default 0", []);
+        let _ = conn.execute(
+            "alter table evidence add column next integer not null default 0",
+            [],
+        );
         // The old key collapsed different model responses and repeated writes
         // in one session. Migrate atomically while preserving existing hashes.
-        let has_occurrence = |db: &Connection| db.query_row("select count(*) from pragma_table_info('evidence') where name='occurrence'", [], |r| r.get::<_, i64>(0));
+        let has_occurrence = |db: &Connection| {
+            db.query_row(
+                "select count(*) from pragma_table_info('evidence') where name='occurrence'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        };
         if has_occurrence(&conn).map_err(|e| e.to_string())? == 0 {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|e| e.to_string())?;
             // Another App/CLI process may have migrated while this one waited.
             if has_occurrence(&tx).map_err(|e| e.to_string())? == 0 {
                 tx.execute_batch(
@@ -125,20 +156,43 @@ impl Library {
         }
         // Old Claude rows combined a parent and all of its subagents. Preserve
         // unclaimed rows until an available transcript identifies their owner.
-        let has_claude_legacy = |db: &Connection| db.query_row("select count(*) from pragma_table_info('evidence') where name='claude_legacy'", [], |r| r.get::<_, i64>(0));
+        let has_claude_legacy = |db: &Connection| {
+            db.query_row(
+                "select count(*) from pragma_table_info('evidence') where name='claude_legacy'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        };
         if has_claude_legacy(&conn).map_err(|e| e.to_string())? == 0 {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|e| e.to_string())?;
             if has_claude_legacy(&tx).map_err(|e| e.to_string())? == 0 {
-                tx.execute_batch("alter table evidence add column claude_legacy integer not null default 0;
-                    update evidence set claude_legacy=1 where src='claude-code';").map_err(|e| e.to_string())?;
+                tx.execute_batch(
+                    "alter table evidence add column claude_legacy integer not null default 0;
+                    update evidence set claude_legacy=1 where src='claude-code';",
+                )
+                .map_err(|e| e.to_string())?;
             }
             tx.commit().map_err(|e| e.to_string())?;
         }
-        let has_hidden = |db: &Connection| db.query_row("select count(*) from pragma_table_info('projects') where name='hidden'", [], |r| r.get::<_, i64>(0));
+        let has_hidden = |db: &Connection| {
+            db.query_row(
+                "select count(*) from pragma_table_info('projects') where name='hidden'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        };
         if has_hidden(&conn).map_err(|e| e.to_string())? == 0 {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|e| e.to_string())?;
             if has_hidden(&tx).map_err(|e| e.to_string())? == 0 {
-                tx.execute("alter table projects add column hidden integer not null default 0", []).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "alter table projects add column hidden integer not null default 0",
+                    [],
+                )
+                .map_err(|e| e.to_string())?;
             }
             tx.commit().map_err(|e| e.to_string())?;
         }
@@ -188,23 +242,52 @@ impl Library {
 
     /// A host may identify an engine session after it was first collected.
     /// Move its existing hashes and metadata atomically, without a second author.
-    pub fn reassign_sessions(&mut self, project: &str, from: Src, to: Src, ids: &HashSet<String>) -> Result<(), String> {
-        if ids.is_empty() || from == to { return Ok(()); }
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    pub fn reassign_sessions(
+        &mut self,
+        project: &str,
+        from: Src,
+        to: Src,
+        ids: &HashSet<String>,
+    ) -> Result<(), String> {
+        if ids.is_empty() || from == to {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
         for id in ids {
-            tx.execute("update or ignore evidence set src=?3 where project=?1 and src=?2 and session=?4", params![project, from.harness(), to.harness(), id]).map_err(|e| e.to_string())?;
+            tx.execute(
+                "update or ignore evidence set src=?3 where project=?1 and src=?2 and session=?4",
+                params![project, from.harness(), to.harness(), id],
+            )
+            .map_err(|e| e.to_string())?;
             // Conflicting rows already exist with exactly the same full event key.
-            tx.execute("delete from evidence where project=?1 and src=?2 and session=?3", params![project, from.harness(), id]).map_err(|e| e.to_string())?;
+            tx.execute(
+                "delete from evidence where project=?1 and src=?2 and session=?3",
+                params![project, from.harness(), id],
+            )
+            .map_err(|e| e.to_string())?;
             tx.execute("insert or replace into sessions(project,src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider) select project,?3,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1 and src=?2 and id=?4", params![project, from.harness(), to.harness(), id]).map_err(|e| e.to_string())?;
-            tx.execute("delete from sessions where project=?1 and src=?2 and id=?3", params![project, from.harness(), id]).map_err(|e| e.to_string())?;
+            tx.execute(
+                "delete from sessions where project=?1 and src=?2 and id=?3",
+                params![project, from.harness(), id],
+            )
+            .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn session_ids(&self, project: &str, src: Src) -> Result<HashSet<String>, String> {
-        let mut q = self.conn.prepare("select id from sessions where project=?1 and src=?2").map_err(|e| e.to_string())?;
-        let ids = q.query_map(params![project, src.harness()], |r| r.get(0)).map_err(|e| e.to_string())?;
-        ids.collect::<Result<HashSet<String>, _>>().map_err(|e| e.to_string())
+        let mut q = self
+            .conn
+            .prepare("select id from sessions where project=?1 and src=?2")
+            .map_err(|e| e.to_string())?;
+        let ids = q
+            .query_map(params![project, src.harness()], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        ids.collect::<Result<HashSet<String>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     /// 把内存证据写进证据库（幂等）
@@ -215,12 +298,27 @@ impl Library {
     /// A complete Claude transcript can identify exact rows from the old shared
     /// parent namespace. Claim only its observed occurrences, in the same
     /// transaction as saving the replacement; unknown old rows remain durable.
-    pub fn save_evidence_with_claude_sessions(&mut self, project: &str, store: &Store, aliases: &[(String, String)]) -> Result<usize, String> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    pub fn save_evidence_with_claude_sessions(
+        &mut self,
+        project: &str,
+        store: &Store,
+        aliases: &[(String, String)],
+    ) -> Result<usize, String> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
         for (old, current) in aliases {
             let mut counts = HashMap::new();
-            for e in store.groups.values().flat_map(|g| &g.evs).filter(|e| e.src == Src::Claude && e.session == *current) {
-                *counts.entry((&e.rel, e.key, &e.model, e.ts, e.tab, e.next, e.single_use)).or_insert(0_i64) += 1;
+            for e in store
+                .groups
+                .values()
+                .flat_map(|g| &g.evs)
+                .filter(|e| e.src == Src::Claude && e.session == *current)
+            {
+                *counts
+                    .entry((&e.rel, e.key, &e.model, e.ts, e.tab, e.next, e.single_use))
+                    .or_insert(0_i64) += 1;
             }
             for ((rel, key, model, ts, tab, next, single_use), count) in counts {
                 let already: i64 = tx.query_row("select count(*) from evidence where project=?1 and src='claude-code' and session=?2 and rel=?3 and key=?4 and model=?5 and ts=?6 and tab=?7 and next=?8 and single_use=?9 and claude_legacy=0",
@@ -236,8 +334,21 @@ impl Library {
         let mut occurrences = HashMap::new();
         // Rolling native stores may retain only part of a session. Reconcile
         // observed identities without discarding rows no longer available.
-        let identity = |e: &Ev| (e.src, e.session.clone(), e.rel.clone(), e.key, e.ts, e.tab, e.next, e.single_use);
-        let mut observed: HashMap<_, HashMap<String, i64>> = store.groups.values()
+        let identity = |e: &Ev| {
+            (
+                e.src,
+                e.session.clone(),
+                e.rel.clone(),
+                e.key,
+                e.ts,
+                e.tab,
+                e.next,
+                e.single_use,
+            )
+        };
+        let mut observed: HashMap<_, HashMap<String, i64>> = store
+            .groups
+            .values()
             .flat_map(|g| &g.reconciled_events)
             .map(|e| (identity(e), HashMap::new()))
             .collect();
@@ -250,12 +361,16 @@ impl Library {
         // Keep the exact current event keys so failed/conflicting observations
         // retract only that session, without erasing genuinely missing history.
         type EventKey = (String, i64, String, i64, i64, i64, i64, i64);
-        let mut rebuilt: HashMap<(&str, &str), HashSet<EventKey>> = store.groups.values()
+        let mut rebuilt: HashMap<(&str, &str), HashSet<EventKey>> = store
+            .groups
+            .values()
             .flat_map(|g| &g.reconciled_sessions)
             .filter(|(_, id)| !id.is_empty())
             .map(|(src, id)| ((src.harness(), id.as_str()), HashSet::new()))
             .collect();
-        let present_sessions: HashSet<(&str, &str)> = store.groups.values()
+        let present_sessions: HashSet<(&str, &str)> = store
+            .groups
+            .values()
             .flat_map(|g| &g.sessions)
             .map(|s| (s.src.harness(), s.id.as_str()))
             .collect();
@@ -268,45 +383,139 @@ impl Library {
                 .map_err(|e| e.to_string())?;
             for g in store.groups.values() {
                 for e in &g.evs {
-                    let ordinal = occurrences.entry((&e.rel, e.key, e.src, &e.model, &e.session, e.ts, e.tab, e.next, e.single_use)).or_insert(0_i64);
-                    n += ins.execute(params![project, e.rel, e.key as i64, e.src.harness(), e.model, e.session, e.ts, e.tab as i64, e.next as i64, e.single_use as i64, *ordinal]).map_err(|x| x.to_string())?;
+                    let ordinal = occurrences
+                        .entry((
+                            &e.rel,
+                            e.key,
+                            e.src,
+                            &e.model,
+                            &e.session,
+                            e.ts,
+                            e.tab,
+                            e.next,
+                            e.single_use,
+                        ))
+                        .or_insert(0_i64);
+                    n += ins
+                        .execute(params![
+                            project,
+                            e.rel,
+                            e.key as i64,
+                            e.src.harness(),
+                            e.model,
+                            e.session,
+                            e.ts,
+                            e.tab as i64,
+                            e.next as i64,
+                            e.single_use as i64,
+                            *ordinal
+                        ])
+                        .map_err(|x| x.to_string())?;
                     if let Some(current) = rebuilt.get_mut(&(e.src.harness(), e.session.as_str())) {
-                        current.insert((e.rel.clone(), e.key as i64, e.model.clone(), e.ts, e.tab as i64, e.next as i64, e.single_use as i64, *ordinal));
+                        current.insert((
+                            e.rel.clone(),
+                            e.key as i64,
+                            e.model.clone(),
+                            e.ts,
+                            e.tab as i64,
+                            e.next as i64,
+                            e.single_use as i64,
+                            *ordinal,
+                        ));
                     }
                     *ordinal += 1;
                 }
                 for s in &g.sessions {
-                    ses.execute(params![project, s.src.harness(), s.id, s.model, s.start, s.end, s.tokens, s.branch, s.prompts, s.reviewer as i64, s.has_content as i64, s.provider]).map_err(|x| x.to_string())?;
+                    ses.execute(params![
+                        project,
+                        s.src.harness(),
+                        s.id,
+                        s.model,
+                        s.start,
+                        s.end,
+                        s.tokens,
+                        s.branch,
+                        s.prompts,
+                        s.reviewer as i64,
+                        s.has_content as i64,
+                        s.provider
+                    ])
+                    .map_err(|x| x.to_string())?;
                 }
             }
         }
         {
             let mut existing = tx.prepare("select rowid,rel,key,model,ts,tab,next,single_use,occurrence from evidence where project=?1 and src=?2 and session=?3 and claude_legacy=0").map_err(|e| e.to_string())?;
-            let mut remove = tx.prepare("delete from evidence where rowid=?1").map_err(|e| e.to_string())?;
-            let mut remove_session = tx.prepare("delete from sessions where project=?1 and src=?2 and id=?3").map_err(|e| e.to_string())?;
+            let mut remove = tx
+                .prepare("delete from evidence where rowid=?1")
+                .map_err(|e| e.to_string())?;
+            let mut remove_session = tx
+                .prepare("delete from sessions where project=?1 and src=?2 and id=?3")
+                .map_err(|e| e.to_string())?;
             for ((src, id), current) in &rebuilt {
-                let rows = existing.query_map(params![project, src, id], |r| {
-                    Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)))
-                }).map_err(|e| e.to_string())?.collect::<Result<Vec<(i64, EventKey)>, _>>().map_err(|e| e.to_string())?;
+                let rows = existing
+                    .query_map(params![project, src, id], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            (
+                                r.get(1)?,
+                                r.get(2)?,
+                                r.get(3)?,
+                                r.get(4)?,
+                                r.get(5)?,
+                                r.get(6)?,
+                                r.get(7)?,
+                                r.get(8)?,
+                            ),
+                        ))
+                    })
+                    .map_err(|e| e.to_string())?
+                    .collect::<Result<Vec<(i64, EventKey)>, _>>()
+                    .map_err(|e| e.to_string())?;
                 for (rowid, key) in rows {
                     if !current.contains(&key) {
                         remove.execute([rowid]).map_err(|e| e.to_string())?;
                     }
                 }
                 if !present_sessions.contains(&(*src, *id)) {
-                    remove_session.execute(params![project, src, id]).map_err(|e| e.to_string())?;
+                    remove_session
+                        .execute(params![project, src, id])
+                        .map_err(|e| e.to_string())?;
                 }
             }
         }
         {
             let mut existing = tx.prepare("select rowid,model,occurrence from evidence where project=?1 and src=?2 and session=?3 and rel=?4 and key=?5 and ts=?6 and tab=?7 and next=?8 and single_use=?9 and claude_legacy=0").map_err(|e| e.to_string())?;
-            let mut remove = tx.prepare("delete from evidence where rowid=?1").map_err(|e| e.to_string())?;
+            let mut remove = tx
+                .prepare("delete from evidence where rowid=?1")
+                .map_err(|e| e.to_string())?;
             let mut touched = HashSet::new();
             for ((src, session, rel, key, ts, tab, next, single_use), models) in observed {
                 touched.insert((src, session.clone()));
-                let rows = existing.query_map(params![project, src.harness(), session, rel, key as i64, ts, tab as i64, next as i64, single_use as i64], |r| {
-                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
-                }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+                let rows = existing
+                    .query_map(
+                        params![
+                            project,
+                            src.harness(),
+                            session,
+                            rel,
+                            key as i64,
+                            ts,
+                            tab as i64,
+                            next as i64,
+                            single_use as i64
+                        ],
+                        |r| {
+                            Ok((
+                                r.get::<_, i64>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, i64>(2)?,
+                            ))
+                        },
+                    )
+                    .map_err(|e| e.to_string())?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| e.to_string())?;
                 for (rowid, model, occurrence) in rows {
                     if occurrence >= models.get(&model).copied().unwrap_or(0) {
                         remove.execute([rowid]).map_err(|e| e.to_string())?;
@@ -318,7 +527,9 @@ impl Library {
             let mut remove_empty = tx.prepare("delete from sessions where project=?1 and src=?2 and id=?3 and not exists (select 1 from evidence where project=?1 and src=?2 and session=?3)").map_err(|e| e.to_string())?;
             for (src, id) in touched {
                 if !present_sessions.contains(&(src.harness(), id.as_str())) {
-                    remove_empty.execute(params![project, src.harness(), id]).map_err(|e| e.to_string())?;
+                    remove_empty
+                        .execute(params![project, src.harness(), id])
+                        .map_err(|e| e.to_string())?;
                 }
             }
         }
@@ -340,67 +551,183 @@ impl Library {
         let mut st = self.conn.prepare("select rel,key,src,model,session,ts,tab,next,single_use,claude_legacy from evidence where project=?1").map_err(|e| e.to_string())?;
         let rows = st
             .query_map([project], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?, (r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?, r.get::<_, i64>(9)?)))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)?,
+                    (
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, i64>(7)?,
+                        r.get::<_, i64>(8)?,
+                        r.get::<_, i64>(9)?,
+                    ),
+                ))
             })
             .map_err(|e| e.to_string())?
             .flatten()
-            .filter_map(|(rel, key, src, model, session, ts, (tab, next, single_use, legacy))| src_of(&src).map(|src| (Ev { rel, key: key as u32, src, model, session, ts, tab: tab != 0, next: next as u32, single_use: single_use != 0 }, legacy != 0)))
+            .filter_map(
+                |(rel, key, src, model, session, ts, (tab, next, single_use, legacy))| {
+                    src_of(&src).map(|src| {
+                        (
+                            Ev {
+                                rel,
+                                key: key as u32,
+                                src,
+                                model,
+                                session,
+                                ts,
+                                tab: tab != 0,
+                                next: next as u32,
+                                single_use: single_use != 0,
+                            },
+                            legacy != 0,
+                        )
+                    })
+                },
+            )
             .collect::<Vec<_>>();
         let (mut evs, mut legacy) = (vec![], vec![]);
-        for (e, old) in rows { if old { legacy.push(e); } else { evs.push(e); } }
+        for (e, old) in rows {
+            if old {
+                legacy.push(e);
+            } else {
+                evs.push(e);
+            }
+        }
         let mut st2 = self.conn.prepare("select src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1").map_err(|e| e.to_string())?;
         let sessions = st2
             .query_map([project], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, i64>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?, (r.get::<_, i64>(9)?, r.get::<_, Option<String>>(10)?)))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, i64>(8)?,
+                    (r.get::<_, i64>(9)?, r.get::<_, Option<String>>(10)?),
+                ))
             })
             .map_err(|e| e.to_string())?
             .flatten()
-            .filter_map(|(src, id, model, start, end, tokens, branch, prompts, reviewer, (has_content, provider))| {
-                src_of(&src).map(|src| Session { src, id, model, start, end, tokens, branch, prompts, reviewer: reviewer != 0, has_content: has_content != 0, provider })
-            })
+            .filter_map(
+                |(
+                    src,
+                    id,
+                    model,
+                    start,
+                    end,
+                    tokens,
+                    branch,
+                    prompts,
+                    reviewer,
+                    (has_content, provider),
+                )| {
+                    src_of(&src).map(|src| Session {
+                        src,
+                        id,
+                        model,
+                        start,
+                        end,
+                        tokens,
+                        branch,
+                        prompts,
+                        reviewer: reviewer != 0,
+                        has_content: has_content != 0,
+                        provider,
+                    })
+                },
+            )
             .collect();
-        Ok(LoadedEvidence { events: evs, sessions, legacy_claude: legacy })
+        Ok(LoadedEvidence {
+            events: evs,
+            sessions,
+            legacy_claude: legacy,
+        })
     }
 
-    pub fn save_snapshot(&self, project: &str, head: &str, generated_at: &str, json: &str) -> Result<(), String> {
+    pub fn save_snapshot(
+        &self,
+        project: &str,
+        head: &str,
+        generated_at: &str,
+        json: &str,
+    ) -> Result<(), String> {
         self.conn
             .execute("insert or replace into snapshots(project,head,generated_at,json) values(?1,?2,?3,?4)", params![project, head, generated_at, json])
             .map_err(|e| e.to_string())?;
         self.conn
-            .execute("update projects set last_head=?2, last_analyzed=strftime('%s','now') where id=?1", params![project, head])
+            .execute(
+                "update projects set last_head=?2, last_analyzed=strftime('%s','now') where id=?1",
+                params![project, head],
+            )
             .map_err(|e| e.to_string())?;
         Ok(())
     }
 
     pub fn snapshots(&self, project: &str) -> Result<Vec<(String, String)>, String> {
-        let mut st = self.conn.prepare("select head, generated_at from snapshots where project=?1 order by generated_at").map_err(|e| e.to_string())?;
-        let v = st.query_map([project], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?.flatten().collect();
+        let mut st = self
+            .conn
+            .prepare(
+                "select head, generated_at from snapshots where project=?1 order by generated_at",
+            )
+            .map_err(|e| e.to_string())?;
+        let v = st
+            .query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .collect();
         Ok(v)
     }
 
     /// 最新一份快照的 JSON（App 浏览档案用）
     pub fn snapshot_json(&self, project: &str) -> Result<Option<String>, String> {
         self.conn
-            .query_row("select json from snapshots where project=?1 order by generated_at desc limit 1", [project], |r| r.get::<_, String>(0))
+            .query_row(
+                "select json from snapshots where project=?1 order by generated_at desc limit 1",
+                [project],
+                |r| r.get::<_, String>(0),
+            )
             .map(Some)
-            .or_else(|e| if matches!(e, rusqlite::Error::QueryReturnedNoRows) { Ok(None) } else { Err(e.to_string()) })
+            .or_else(|e| {
+                if matches!(e, rusqlite::Error::QueryReturnedNoRows) {
+                    Ok(None)
+                } else {
+                    Err(e.to_string())
+                }
+            })
     }
 
     /// 改仓库配置里的展示选项（App 设置页用）：写不写贡献者的名字、落款。只动 display 段，其他原样保留。
     pub fn set_display(repo: &Path, hide_names: bool, sign: &str) -> Result<(), String> {
         let p = repo.join(".creditia/config.json");
-        let mut v: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+        let mut v: serde_json::Value = std::fs::read_to_string(&p)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
         v["display"] = serde_json::json!({ "hideNames": hide_names, "sign": sign });
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&p, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n").map_err(|e| e.to_string())
+        std::fs::write(
+            &p,
+            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n",
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// 登记项目出现过的路径：主仓库、worktree、临时克隆、搬过家的旧路径、手动关联的路径。
     /// 日志里的路径靠这份清单认出属于哪个项目（目录不在了也能认）
     pub fn add_path(&self, project: &str, path: &str, kind: &str) -> Result<(), String> {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         self.conn
             .execute("insert into paths(project,path,kind,last_seen) values(?1,?2,?3,?4) on conflict(project,path) do update set last_seen=excluded.last_seen, kind=case when paths.kind='manual' then 'manual' else excluded.kind end", params![project, path, kind, now])
             .map_err(|e| e.to_string())?;
@@ -408,20 +735,43 @@ impl Library {
     }
     /// 从作品库隐藏项目，保留身份、证据和缓存；重新添加时复用原身份。
     pub fn remove_project(&self, project: &str) -> Result<usize, String> {
-        self.conn.execute("update projects set hidden=1 where id=?1 and hidden=0", [project]).map_err(|e| e.to_string())
+        self.conn
+            .execute(
+                "update projects set hidden=1 where id=?1 and hidden=0",
+                [project],
+            )
+            .map_err(|e| e.to_string())
     }
     pub fn remove_path(&self, project: &str, path: &str) -> Result<usize, String> {
-        self.conn.execute("delete from paths where project=?1 and path=?2", params![project, path]).map_err(|e| e.to_string())
+        self.conn
+            .execute(
+                "delete from paths where project=?1 and path=?2",
+                params![project, path],
+            )
+            .map_err(|e| e.to_string())
     }
     /// (路径, 类型)
     pub fn paths(&self, project: &str) -> Result<Vec<(String, String)>, String> {
-        let mut st = self.conn.prepare("select path, kind from paths where project=?1 order by last_seen desc").map_err(|e| e.to_string())?;
-        let v = st.query_map([project], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?.flatten().collect();
+        let mut st = self
+            .conn
+            .prepare("select path, kind from paths where project=?1 order by last_seen desc")
+            .map_err(|e| e.to_string())?;
+        let v = st
+            .query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .collect();
         Ok(v)
     }
 
     pub fn evidence_count(&self, project: &str) -> u64 {
-        self.conn.query_row("select count(*) from evidence where project=?1", [project], |r| r.get::<_, i64>(0)).unwrap_or(0) as u64
+        self.conn
+            .query_row(
+                "select count(*) from evidence where project=?1",
+                [project],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0) as u64
     }
 
     pub fn path(&self) -> PathBuf {
@@ -431,7 +781,10 @@ impl Library {
 
 /// JSON 缓存读写（提交、分组、blame），放在 cache_dir 下
 pub fn load_json<T: serde::de::DeserializeOwned + Default>(p: &Path) -> T {
-    std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(p)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 pub fn save_json<T: serde::Serialize>(p: &Path, v: &T) -> Result<(), String> {
     if let Some(d) = p.parent() {
@@ -457,7 +810,8 @@ mod tests {
     fn lib() -> Library {
         static HOME: OnceLock<PathBuf> = OnceLock::new();
         HOME.get_or_init(|| {
-            let p = std::env::temp_dir().join(format!("creditia-store-test-{}", std::process::id()));
+            let p =
+                std::env::temp_dir().join(format!("creditia-store-test-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&p);
             std::env::set_var("CREDITIA_HOME", &p);
             p
@@ -466,11 +820,33 @@ mod tests {
     }
 
     fn ev(rel: &str, key: u32, session: &str) -> Ev {
-        Ev { rel: rel.into(), key, src: Src::Codex, model: "gpt-test".into(), session: session.into(), ts: 100, tab: false, next: 0, single_use: true }
+        Ev {
+            rel: rel.into(),
+            key,
+            src: Src::Codex,
+            model: "gpt-test".into(),
+            session: session.into(),
+            ts: 100,
+            tab: false,
+            next: 0,
+            single_use: true,
+        }
     }
 
     fn session(id: &str, provider: Option<&str>) -> Session {
-        Session { src: Src::Claude, id: id.into(), model: "claude-test".into(), start: 10, end: 20, tokens: 30, branch: Some("main".into()), prompts: 2, reviewer: false, has_content: true, provider: provider.map(String::from) }
+        Session {
+            src: Src::Claude,
+            id: id.into(),
+            model: "claude-test".into(),
+            start: 10,
+            end: 20,
+            tokens: 30,
+            branch: Some("main".into()),
+            prompts: 2,
+            reviewer: false,
+            has_content: true,
+            provider: provider.map(String::from),
+        }
     }
 
     #[test]
@@ -485,11 +861,20 @@ mod tests {
         let mut unrelated = old.clone();
         unrelated.session = "other-session".into();
         let mut st = Store::default();
-        st.groups.insert("before".into(), FileGroup { evs: vec![old.clone(), old, mapped, unrelated], sessions: vec![s], ..Default::default() });
+        st.groups.insert(
+            "before".into(),
+            FileGroup {
+                evs: vec![old.clone(), old, mapped, unrelated],
+                sessions: vec![s],
+                ..Default::default()
+            },
+        );
         l.save_evidence("p-host-mapping", &st).unwrap();
         let ids = ["ses-engine".to_string()].into_iter().collect();
-        l.reassign_sessions("p-host-mapping", Src::OpenCode, Src::Tabnine, &ids).unwrap();
-        l.reassign_sessions("p-host-mapping", Src::OpenCode, Src::Tabnine, &ids).unwrap();
+        l.reassign_sessions("p-host-mapping", Src::OpenCode, Src::Tabnine, &ids)
+            .unwrap();
+        l.reassign_sessions("p-host-mapping", Src::OpenCode, Src::Tabnine, &ids)
+            .unwrap();
         let (evs, sessions) = l.load_evidence("p-host-mapping").unwrap();
         assert_eq!(evs.iter().filter(|e| e.src == Src::Tabnine).count(), 2);
         assert_eq!(evs.iter().filter(|e| e.src == Src::OpenCode).count(), 1);
@@ -504,14 +889,24 @@ mod tests {
     fn evidence_round_trip_is_idempotent() {
         let mut l = lib();
         let mut store = Store::default();
-        store.groups.insert("g1".into(), FileGroup { fp: (1, 1), evs: vec![ev("src/a.rs", 1, "s1"), ev("src/a.rs", 2, "s1")], sessions: vec![session("c1", Some("bedrock"))], ..Default::default() });
+        store.groups.insert(
+            "g1".into(),
+            FileGroup {
+                fp: (1, 1),
+                evs: vec![ev("src/a.rs", 1, "s1"), ev("src/a.rs", 2, "s1")],
+                sessions: vec![session("c1", Some("bedrock"))],
+                ..Default::default()
+            },
+        );
         assert_eq!(l.save_evidence("p-ev", &store).unwrap(), 2);
         // 同样的证据再存一次不重复
         assert_eq!(l.save_evidence("p-ev", &store).unwrap(), 0);
         assert_eq!(l.evidence_count("p-ev"), 2);
         let (evs, ses) = l.load_evidence("p-ev").unwrap();
         assert_eq!(evs.len(), 2);
-        assert!(evs.iter().all(|e| e.src == Src::Codex && e.model == "gpt-test" && e.rel == "src/a.rs"));
+        assert!(evs
+            .iter()
+            .all(|e| e.src == Src::Codex && e.model == "gpt-test" && e.rel == "src/a.rs"));
         assert_eq!(ses.len(), 1);
         assert_eq!(ses[0].provider.as_deref(), Some("bedrock"));
         assert_eq!(ses[0].branch.as_deref(), Some("main"));
@@ -522,8 +917,14 @@ mod tests {
     #[test]
     fn evidence_preserves_repeated_writes_models_and_consumption() {
         let mut l = lib();
-        let first = Ev { src: Src::Cursor, ..ev("a.rs", 7, "multi") };
-        let second = Ev { model: "another-model".into(), ..first.clone() };
+        let first = Ev {
+            src: Src::Cursor,
+            ..ev("a.rs", 7, "multi")
+        };
+        let second = Ev {
+            model: "another-model".into(),
+            ..first.clone()
+        };
         let mut store = Store::default();
         store.groups.entry("writes".into()).or_default().evs = vec![first.clone(), first, second];
         assert_eq!(l.save_evidence("p-events", &store).unwrap(), 3);
@@ -537,71 +938,187 @@ mod tests {
     #[test]
     fn reconciled_sessions_replace_rejected_evidence_without_erasing_missing_history() {
         let mut l = lib();
-        let old = Ev { src: Src::Devin, ..ev("a.rs", 7, "updated") };
-        let revoked = Ev { session: "revoked".into(), ..old.clone() };
-        let missing = Ev { session: "missing".into(), ..old.clone() };
-        let other_source = Ev { src: Src::Codex, ..revoked.clone() };
-        let ses = |id: &str| Session { src: Src::Devin, ..session(id, None) };
+        let old = Ev {
+            src: Src::Devin,
+            ..ev("a.rs", 7, "updated")
+        };
+        let revoked = Ev {
+            session: "revoked".into(),
+            ..old.clone()
+        };
+        let missing = Ev {
+            session: "missing".into(),
+            ..old.clone()
+        };
+        let other_source = Ev {
+            src: Src::Codex,
+            ..revoked.clone()
+        };
+        let ses = |id: &str| Session {
+            src: Src::Devin,
+            ..session(id, None)
+        };
         let mut before = Store::default();
-        before.groups.insert("native".into(), FileGroup {
-            evs: vec![old.clone(), old.clone(), revoked, missing.clone(), other_source],
-            sessions: vec![ses("updated"), ses("revoked"), ses("missing")],
-            ..Default::default()
-        });
+        before.groups.insert(
+            "native".into(),
+            FileGroup {
+                evs: vec![
+                    old.clone(),
+                    old.clone(),
+                    revoked,
+                    missing.clone(),
+                    other_source,
+                ],
+                sessions: vec![ses("updated"), ses("revoked"), ses("missing")],
+                ..Default::default()
+            },
+        );
         assert_eq!(l.save_evidence("p-reconcile", &before).unwrap(), 5);
         assert_eq!(l.save_evidence("p-reconcile-other", &before).unwrap(), 5);
 
-        let corrected = Ev { model: String::new(), ..old };
+        let corrected = Ev {
+            model: String::new(),
+            ..old
+        };
         let mut now = Store::default();
-        now.groups.insert("native".into(), FileGroup {
-            evs: vec![corrected],
-            sessions: vec![ses("updated")],
-            reconciled_sessions: vec![(Src::Devin, "updated".into()), (Src::Devin, "revoked".into())],
-            ..Default::default()
-        });
+        now.groups.insert(
+            "native".into(),
+            FileGroup {
+                evs: vec![corrected],
+                sessions: vec![ses("updated")],
+                reconciled_sessions: vec![
+                    (Src::Devin, "updated".into()),
+                    (Src::Devin, "revoked".into()),
+                ],
+                ..Default::default()
+            },
+        );
         assert_eq!(l.save_evidence("p-reconcile", &now).unwrap(), 1);
         let (evs, sessions) = l.load_evidence("p-reconcile").unwrap();
         assert_eq!(evs.len(), 3, "replace old models/occurrences, revoke failed sessions, preserve missing history and other sources");
-        assert_eq!(evs.iter().filter(|e| e.src == Src::Devin && e.session == "updated").count(), 1);
-        assert!(evs.iter().find(|e| e.session == "updated").unwrap().model.is_empty());
-        assert!(!evs.iter().any(|e| e.src == Src::Devin && e.session == "revoked"));
+        assert_eq!(
+            evs.iter()
+                .filter(|e| e.src == Src::Devin && e.session == "updated")
+                .count(),
+            1
+        );
+        assert!(evs
+            .iter()
+            .find(|e| e.session == "updated")
+            .unwrap()
+            .model
+            .is_empty());
+        assert!(!evs
+            .iter()
+            .any(|e| e.src == Src::Devin && e.session == "revoked"));
         assert!(evs.iter().any(|e| e.session == missing.session));
-        assert!(evs.iter().any(|e| e.src == Src::Codex && e.session == "revoked"));
+        assert!(evs
+            .iter()
+            .any(|e| e.src == Src::Codex && e.session == "revoked"));
         assert_eq!(sessions.len(), 2);
         assert!(!sessions.iter().any(|s| s.id == "revoked"));
-        assert_eq!(l.evidence_count("p-reconcile-other"), 5, "other projects stay intact");
-        assert_eq!(l.save_evidence("p-reconcile", &now).unwrap(), 0, "synchronization is idempotent");
+        assert_eq!(
+            l.evidence_count("p-reconcile-other"),
+            5,
+            "other projects stay intact"
+        );
+        assert_eq!(
+            l.save_evidence("p-reconcile", &now).unwrap(),
+            0,
+            "synchronization is idempotent"
+        );
         l.save_evidence("p-reconcile", &Store::default()).unwrap();
-        assert_eq!(l.evidence_count("p-reconcile"), 3, "absent logs do not revoke prior evidence");
+        assert_eq!(
+            l.evidence_count("p-reconcile"),
+            3,
+            "absent logs do not revoke prior evidence"
+        );
     }
 
     #[test]
     fn observed_events_correct_models_without_erasing_trimmed_history() {
         let mut l = lib();
-        let old = Ev { src: Src::Cursor, single_use: false, ..ev("a.rs", 7, "s") };
-        let human = Ev { key: 8, ..old.clone() };
-        let trimmed = Ev { key: 9, ..old.clone() };
-        let cli = Ev { single_use: true, ..human.clone() };
-        let other_source = Ev { src: Src::Codex, ..human.clone() };
-        let human_only = Ev { session: "human-only".into(), ..human.clone() };
+        let old = Ev {
+            src: Src::Cursor,
+            single_use: false,
+            ..ev("a.rs", 7, "s")
+        };
+        let human = Ev {
+            key: 8,
+            ..old.clone()
+        };
+        let trimmed = Ev {
+            key: 9,
+            ..old.clone()
+        };
+        let cli = Ev {
+            single_use: true,
+            ..human.clone()
+        };
+        let other_source = Ev {
+            src: Src::Codex,
+            ..human.clone()
+        };
+        let human_only = Ev {
+            session: "human-only".into(),
+            ..human.clone()
+        };
         let mut before = Store::default();
-        before.groups.insert("native".into(), FileGroup {
-            evs: vec![old.clone(), human.clone(), trimmed, cli, other_source, human_only.clone()],
-            sessions: vec![Session { src: Src::Cursor, ..session("s", None) }, Session { src: Src::Cursor, ..session("human-only", None) }],
-            ..Default::default()
-        });
+        before.groups.insert(
+            "native".into(),
+            FileGroup {
+                evs: vec![
+                    old.clone(),
+                    human.clone(),
+                    trimmed,
+                    cli,
+                    other_source,
+                    human_only.clone(),
+                ],
+                sessions: vec![
+                    Session {
+                        src: Src::Cursor,
+                        ..session("s", None)
+                    },
+                    Session {
+                        src: Src::Cursor,
+                        ..session("human-only", None)
+                    },
+                ],
+                ..Default::default()
+            },
+        );
         l.save_evidence("p-observed", &before).unwrap();
         l.save_evidence("p-observed-other", &before).unwrap();
-        let corrected = Ev { model: "auto".into(), ..old.clone() };
+        let corrected = Ev {
+            model: "auto".into(),
+            ..old.clone()
+        };
         let mut now = Store::default();
-        now.groups.insert("native".into(), FileGroup { evs: vec![corrected], reconciled_events: vec![old, human, human_only], ..Default::default() });
+        now.groups.insert(
+            "native".into(),
+            FileGroup {
+                evs: vec![corrected],
+                reconciled_events: vec![old, human, human_only],
+                ..Default::default()
+            },
+        );
         l.save_evidence("p-observed", &now).unwrap();
         let (events, sessions) = l.load_evidence("p-observed").unwrap();
         assert_eq!(events.len(), 4, "replace old model and retract human row; preserve trimmed rows and other sources/receipt types");
         assert_eq!(events.iter().find(|e| e.key == 7).unwrap().model, "auto");
-        assert!(!events.iter().any(|e| e.src == Src::Cursor && e.key == 8 && !e.single_use));
-        assert_eq!(sessions.len(), 1, "withdraw a derived session when its last false row is retracted");
-        assert_eq!(sessions[0].id, "s", "trimmed native rows still support their session");
+        assert!(!events
+            .iter()
+            .any(|e| e.src == Src::Cursor && e.key == 8 && !e.single_use));
+        assert_eq!(
+            sessions.len(),
+            1,
+            "withdraw a derived session when its last false row is retracted"
+        );
+        assert_eq!(
+            sessions[0].id, "s",
+            "trimmed native rows still support their session"
+        );
         assert_eq!(l.evidence_count("p-observed-other"), 6);
         assert_eq!(l.save_evidence("p-observed", &now).unwrap(), 0);
         l.save_evidence("p-observed", &Store::default()).unwrap();
@@ -610,7 +1127,8 @@ mod tests {
 
     #[test]
     fn legacy_evidence_migrates_without_losing_hashes() {
-        let dir = std::env::temp_dir().join(format!("creditia-legacy-evidence-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("creditia-legacy-evidence-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         {
@@ -622,10 +1140,20 @@ mod tests {
         let mut l = Library::open_in(dir.clone()).unwrap();
         let (evs, _) = l.load_evidence("old").unwrap();
         assert_eq!(evs.len(), 2);
-        assert!(!evs.iter().find(|e| e.src == Src::Cursor).unwrap().single_use);
+        assert!(
+            !evs.iter()
+                .find(|e| e.src == Src::Cursor)
+                .unwrap()
+                .single_use
+        );
         assert!(evs.iter().find(|e| e.src == Src::Codex).unwrap().single_use);
         let mut store = Store::default();
-        store.groups.entry("new".into()).or_default().evs.push(ev("b.rs", 8, "s"));
+        store
+            .groups
+            .entry("new".into())
+            .or_default()
+            .evs
+            .push(ev("b.rs", 8, "s"));
         assert_eq!(l.save_evidence("old", &store).unwrap(), 1);
         drop(l);
         std::fs::remove_dir_all(dir).unwrap();
@@ -636,8 +1164,18 @@ mod tests {
     fn repeated_lines_in_one_write_are_kept() {
         let mut l = lib();
         let mut store = Store::default();
-        let evs: Vec<Ev> = (0..3).map(|_| ev("tests/t.rs", 9, "s1")).chain([ev("tests/t.rs", 10, "s1")]).collect();
-        store.groups.insert("g".into(), FileGroup { fp: (1, 1), evs, ..Default::default() });
+        let evs: Vec<Ev> = (0..3)
+            .map(|_| ev("tests/t.rs", 9, "s1"))
+            .chain([ev("tests/t.rs", 10, "s1")])
+            .collect();
+        store.groups.insert(
+            "g".into(),
+            FileGroup {
+                fp: (1, 1),
+                evs,
+                ..Default::default()
+            },
+        );
         assert_eq!(l.save_evidence("p-dup", &store).unwrap(), 4);
         assert_eq!(l.save_evidence("p-dup", &store).unwrap(), 0);
         let (evs, _) = l.load_evidence("p-dup").unwrap();
@@ -648,7 +1186,10 @@ mod tests {
     #[test]
     fn concurrent_first_opens_succeed() {
         for round in 0..40 {
-            let dir = std::env::temp_dir().join(format!("creditia-store-race-{}-{round}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!(
+                "creditia-store-race-{}-{round}",
+                std::process::id()
+            ));
             let _ = std::fs::remove_dir_all(&dir);
             let bar = std::sync::Arc::new(std::sync::Barrier::new(8));
             let hs: Vec<_> = (0..8)
@@ -670,11 +1211,30 @@ mod tests {
     #[test]
     fn projects_upsert_keeps_last_head() {
         let l = lib();
-        let p = Project { id: "p-up".into(), name: "demo".into(), path: "/tmp/demo".into(), root_commit: "abc".into(), remotes: vec!["git@x:demo.git".into()], last_head: Some("h1".into()), last_analyzed: Some(5) };
+        let p = Project {
+            id: "p-up".into(),
+            name: "demo".into(),
+            path: "/tmp/demo".into(),
+            root_commit: "abc".into(),
+            remotes: vec!["git@x:demo.git".into()],
+            last_head: Some("h1".into()),
+            last_analyzed: Some(5),
+        };
         l.upsert_project(&p).unwrap();
         // 再登记一次但不带 head：保留原来的
-        l.upsert_project(&Project { name: "demo2".into(), last_head: None, last_analyzed: None, ..p.clone() }).unwrap();
-        let got = l.projects().unwrap().into_iter().find(|x| x.id == "p-up").unwrap();
+        l.upsert_project(&Project {
+            name: "demo2".into(),
+            last_head: None,
+            last_analyzed: None,
+            ..p.clone()
+        })
+        .unwrap();
+        let got = l
+            .projects()
+            .unwrap()
+            .into_iter()
+            .find(|x| x.id == "p-up")
+            .unwrap();
         assert_eq!(got.name, "demo2");
         assert_eq!(got.last_head.as_deref(), Some("h1"));
         assert_eq!(got.remotes, vec!["git@x:demo.git".to_string()]);
@@ -684,10 +1244,22 @@ mod tests {
     fn snapshots_latest_wins() {
         let l = lib();
         assert_eq!(l.snapshot_json("p-snap").unwrap(), None);
-        l.save_snapshot("p-snap", "h1", "2026-01-01T00:00:00Z", r#"{"n":1}"#).unwrap();
-        l.save_snapshot("p-snap", "h2", "2026-02-01T00:00:00Z", r#"{"n":2}"#).unwrap();
-        assert_eq!(l.snapshot_json("p-snap").unwrap().as_deref(), Some(r#"{"n":2}"#));
-        assert_eq!(l.snapshots("p-snap").unwrap().iter().map(|(h, _)| h.as_str()).collect::<Vec<_>>(), ["h1", "h2"]);
+        l.save_snapshot("p-snap", "h1", "2026-01-01T00:00:00Z", r#"{"n":1}"#)
+            .unwrap();
+        l.save_snapshot("p-snap", "h2", "2026-02-01T00:00:00Z", r#"{"n":2}"#)
+            .unwrap();
+        assert_eq!(
+            l.snapshot_json("p-snap").unwrap().as_deref(),
+            Some(r#"{"n":2}"#)
+        );
+        assert_eq!(
+            l.snapshots("p-snap")
+                .unwrap()
+                .iter()
+                .map(|(h, _)| h.as_str())
+                .collect::<Vec<_>>(),
+            ["h1", "h2"]
+        );
     }
 
     #[test]
@@ -698,7 +1270,10 @@ mod tests {
         l.add_path("p-path", "/old/demo", "worktree").unwrap();
         l.add_path("p-path", "/tmp/clone", "clone").unwrap();
         let ps = l.paths("p-path").unwrap();
-        assert!(ps.contains(&("/old/demo".to_string(), "manual".to_string())), "{ps:?}");
+        assert!(
+            ps.contains(&("/old/demo".to_string(), "manual".to_string())),
+            "{ps:?}"
+        );
         assert_eq!(ps.len(), 2);
         assert_eq!(l.remove_path("p-path", "/tmp/clone").unwrap(), 1);
         assert_eq!(l.remove_path("p-path", "/tmp/clone").unwrap(), 0);
@@ -708,16 +1283,36 @@ mod tests {
     #[test]
     fn removing_a_project_keeps_its_evidence() {
         let mut l = lib();
-        let p = Project { id: "p-rm".into(), name: "gone".into(), path: "/tmp/gone".into(), root_commit: "r".into(), remotes: vec![], last_head: Some("h".into()), last_analyzed: Some(1) };
+        let p = Project {
+            id: "p-rm".into(),
+            name: "gone".into(),
+            path: "/tmp/gone".into(),
+            root_commit: "r".into(),
+            remotes: vec![],
+            last_head: Some("h".into()),
+            last_analyzed: Some(1),
+        };
         l.upsert_project(&p).unwrap();
         let mut store = Store::default();
-        store.groups.insert("g".into(), FileGroup { fp: (1, 1), evs: vec![ev("a.rs", 1, "s")], ..Default::default() });
+        store.groups.insert(
+            "g".into(),
+            FileGroup {
+                fp: (1, 1),
+                evs: vec![ev("a.rs", 1, "s")],
+                ..Default::default()
+            },
+        );
         l.save_evidence("p-rm", &store).unwrap();
         l.add_path("p-rm", "/tmp/gone-wt", "worktree").unwrap();
-        l.save_snapshot("p-rm", "h", "2026-01-01T00:00:00Z", "{}").unwrap();
+        l.save_snapshot("p-rm", "h", "2026-01-01T00:00:00Z", "{}")
+            .unwrap();
         assert_eq!(l.remove_project("p-rm").unwrap(), 1);
         assert!(!l.projects().unwrap().iter().any(|x| x.id == "p-rm"));
-        assert!(l.project_identities().unwrap().iter().any(|x| x.id == "p-rm"));
+        assert!(l
+            .project_identities()
+            .unwrap()
+            .iter()
+            .any(|x| x.id == "p-rm"));
         assert_eq!(l.remove_project("p-rm").unwrap(), 0);
         // 证据、路径、快照都还在；加回来之后照旧
         assert_eq!(l.evidence_count("p-rm"), 1);
@@ -730,11 +1325,19 @@ mod tests {
 
     #[test]
     fn set_display_keeps_other_fields() {
-        let repo = std::env::temp_dir().join(format!("creditia-store-display-{}", std::process::id()));
+        let repo =
+            std::env::temp_dir().join(format!("creditia-store-display-{}", std::process::id()));
         std::fs::create_dir_all(repo.join(".creditia")).unwrap();
-        std::fs::write(repo.join(".creditia/config.json"), r#"{"name":"demo","level":"strict"}"#).unwrap();
+        std::fs::write(
+            repo.join(".creditia/config.json"),
+            r#"{"name":"demo","level":"strict"}"#,
+        )
+        .unwrap();
         Library::set_display(&repo, true, "— demo").unwrap();
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".creditia/config.json")).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(repo.join(".creditia/config.json")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(v["name"], "demo");
         assert_eq!(v["level"], "strict");
         assert_eq!(v["display"]["hideNames"], true);
@@ -748,7 +1351,10 @@ mod tests {
 
     #[test]
     fn json_cache_round_trip() {
-        let p = std::env::temp_dir().join(format!("creditia-store-json-{}/a/b.json", std::process::id()));
+        let p = std::env::temp_dir().join(format!(
+            "creditia-store-json-{}/a/b.json",
+            std::process::id()
+        ));
         save_json(&p, &vec![1, 2, 3]).unwrap();
         let v: Vec<i32> = load_json(&p);
         assert_eq!(v, [1, 2, 3]);

@@ -10,13 +10,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 
-const SOURCES: [Src; 5] = [
-    Src::Devin,
-    Src::Jules,
-    Src::Replit,
-    Src::V0,
-    Src::Warp,
-];
+const SOURCES: [Src; 5] = [Src::Devin, Src::Jules, Src::Replit, Src::V0, Src::Warp];
 fn items<'a>(v: &'a Value, key: &str) -> Vec<&'a Value> {
     v[key]
         .as_array()
@@ -164,7 +158,9 @@ fn parse_devin_hooks(rows: &[Value], pm: &PathMap, g: &mut FileGroup) {
 fn dedup_devin_hooks(group: &mut FileGroup, native: &FileGroup) {
     let mut covered = HashMap::new();
     for ev in &native.evs {
-        *covered.entry((ev.session.clone(), ev.rel.clone(), ev.key)).or_insert(0usize) += 1;
+        *covered
+            .entry((ev.session.clone(), ev.rel.clone(), ev.key))
+            .or_insert(0usize) += 1;
     }
     group.evs.retain(|ev| {
         if let Some(count) = covered.get_mut(&(ev.session.clone(), ev.rel.clone(), ev.key)) {
@@ -337,7 +333,9 @@ pub fn discover() -> Vec<Activity> {
                 for v in imp::read(&p) {
                     for r in items(&v, if src == Src::Devin { "items" } else { "runs" }) {
                         if src == Src::Warp
-                            && r["run_id"].as_str().is_some_and(|id| native_warp.contains(id))
+                            && r["run_id"]
+                                .as_str()
+                                .is_some_and(|id| native_warp.contains(id))
                         {
                             continue;
                         }
@@ -461,7 +459,9 @@ mod tests {
         assert_eq!(cli.evs.len(), 2);
         let mut native = FileGroup::default();
         native.evs.push(cli.evs[0].clone());
-        native.sessions.push(imp::session(Src::Devin, "s", "", 0, 0, 0, true));
+        native
+            .sessions
+            .push(imp::session(Src::Devin, "s", "", 0, 0, 0, true));
         let remaining_key = cli.evs[1].key;
         dedup_devin_hooks(&mut cli, &native);
         assert_eq!(cli.evs.len(), 1);
@@ -481,7 +481,9 @@ mod tests {
     }
     #[test]
     fn partial_devin_native_body_owns_metadata_without_discarding_cli_only_lines() {
-        let lines = (0..8).map(|n| format!("+line_number_{n}\n")).collect::<String>();
+        let lines = (0..8)
+            .map(|n| format!("+line_number_{n}\n"))
+            .collect::<String>();
         let hook = json!({"hook_event_name":"PostToolUse","tool_name":"exec","session_id":"s","tool_input":{"command":format!("apply_patch <<'PATCH'\n*** Begin Patch\n*** Add File: /demo/a.py\n{lines}*** End Patch\nPATCH")},"tool_response":{"success":true}});
         let mut cli = FileGroup::default();
         parse_devin_hooks(&[hook], &pm(), &mut cli);
@@ -491,14 +493,19 @@ mod tests {
         assert_eq!(cli.sessions.len(), 1);
         // Native metadata without mapped line evidence cannot take ownership.
         let mut native = FileGroup::default();
-        native.sessions.push(imp::session(Src::Devin, "s", "", 123, 456, 2, true));
+        native
+            .sessions
+            .push(imp::session(Src::Devin, "s", "", 123, 456, 2, true));
         dedup_devin_hooks(&mut cli, &native);
         assert_eq!(cli.evs.len(), 8);
         assert_eq!(cli.sessions.len(), 1);
         native.evs = cli.evs[..4].to_vec();
         dedup_devin_hooks(&mut cli, &native);
         assert_eq!(cli.evs.len(), 4);
-        assert!(cli.sessions.is_empty(), "one native session owns metadata even when CLI supplements four lines");
+        assert!(
+            cli.sessions.is_empty(),
+            "one native session owns metadata even when CLI supplements four lines"
+        );
     }
     #[test]
     fn v0_paths_are_metadata_without_text() {

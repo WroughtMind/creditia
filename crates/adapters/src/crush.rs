@@ -15,7 +15,12 @@ use std::path::{Path, PathBuf};
 
 /// 全局数据目录（projects.json 所在处）
 pub fn global_dir() -> PathBuf {
-    let env = |k: &str| std::env::var(k).ok().filter(|s| !s.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var(k)
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    };
     if let Some(p) = env("CREDITIA_CRUSH_DIR").or_else(|| env("CRUSH_GLOBAL_DATA")) {
         return p;
     }
@@ -28,17 +33,24 @@ pub fn global_dir() -> PathBuf {
 
 /// （项目目录, 库文件）：登记过的项目，加上当前仓库根目录下的 .crush
 fn dbs(roots: &[String]) -> Vec<(String, PathBuf)> {
-    let reg: Value = std::fs::read_to_string(global_dir().join("projects.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let reg: Value = std::fs::read_to_string(global_dir().join("projects.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
     let mut out: Vec<(String, PathBuf)> = vec![];
     for p in reg["projects"].as_array().into_iter().flatten() {
-        let (Some(path), Some(data)) = (p["path"].as_str(), p["data_dir"].as_str()) else { continue };
+        let (Some(path), Some(data)) = (p["path"].as_str(), p["data_dir"].as_str()) else {
+            continue;
+        };
         out.push((path.to_string(), PathBuf::from(data).join("crush.db")));
     }
     for r in roots {
         out.push((r.clone(), Path::new(r).join(".crush/crush.db")));
     }
     let mut seen = std::collections::HashSet::new();
-    out.retain(|(_, db)| db.is_file() && seen.insert(std::fs::canonicalize(db).unwrap_or_else(|_| db.clone())));
+    out.retain(|(_, db)| {
+        db.is_file() && seen.insert(std::fs::canonicalize(db).unwrap_or_else(|_| db.clone()))
+    });
     out
 }
 
@@ -82,14 +94,27 @@ fn sessions(c: &rusqlite::Connection) -> Vec<Sess> {
     };
     if let Ok(mut q) = c.prepare(sql) {
         let rows = q.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default(), r.get::<_, Option<String>>(3)?.unwrap_or_default(), r.get::<_, Option<String>>(4)?.unwrap_or_default(), r.get::<_, Option<i64>>(5)?.unwrap_or(0)))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                r.get::<_, Option<i64>>(5)?.unwrap_or(0),
+            ))
         });
         for (sid, role, parts, model, provider, ts) in rows.into_iter().flatten().flatten() {
             let Some(s) = by.get_mut(&sid) else { continue };
             if role == "user" {
                 // 自动补的续写（hidden）不算用户提的
                 let parts: Value = serde_json::from_str(&parts).unwrap_or_default();
-                let typed = parts.as_array().into_iter().flatten().any(|p| p["type"] == "text" && p["data"]["hidden"] != true && p["data"]["text"].as_str().is_some_and(|t| !t.trim().is_empty()));
+                let typed = parts.as_array().into_iter().flatten().any(|p| {
+                    p["type"] == "text"
+                        && p["data"]["hidden"] != true
+                        && p["data"]["text"]
+                            .as_str()
+                            .is_some_and(|t| !t.trim().is_empty())
+                });
                 if typed {
                     s.prompts += 1;
                 }
@@ -103,17 +128,33 @@ fn sessions(c: &rusqlite::Connection) -> Vec<Sess> {
 
 fn versions(c: &rusqlite::Connection) -> Vec<Version> {
     let Ok(mut q) = c.prepare("SELECT session_id, path, version, content, created_at FROM files ORDER BY session_id, path, version") else { return vec![] };
-    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, Option<String>>(3)?.unwrap_or_default(), secs(r.get::<_, Option<i64>>(4)?.unwrap_or(0)))));
+    let rows = q.query_map([], |r| {
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+            secs(r.get::<_, Option<i64>>(4)?.unwrap_or(0)),
+        ))
+    });
     rows.into_iter().flatten().flatten().collect()
 }
 
 fn has_column(c: &rusqlite::Connection, table: &str, col: &str) -> bool {
-    c.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1")).and_then(|mut q| q.exists([col])).unwrap_or(false)
+    c.prepare(&format!(
+        "SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"
+    ))
+    .and_then(|mut q| q.exists([col]))
+    .unwrap_or(false)
 }
 
 /// 库里存的是 unix 秒；万一是毫秒也认
 fn secs(t: i64) -> i64 {
-    if t > 10_000_000_000 { t / 1000 } else { t }
+    if t > 10_000_000_000 {
+        t / 1000
+    } else {
+        t
+    }
 }
 
 /// 一个文件在一个会话里的各版之间 AI 写下的行：[(新增的行, 时间)]。紧跟着下一版（一秒内）的是用户手改后存的中间版本，它和上一版的差别不算
@@ -137,7 +178,10 @@ fn top<'a>(it: impl Iterator<Item = &'a str>) -> String {
     for s in it.filter(|s| !s.is_empty()) {
         *m.entry(s).or_default() += 1;
     }
-    m.into_iter().max_by_key(|(s, n)| (*n, std::cmp::Reverse(*s))).map(|(s, _)| s.to_string()).unwrap_or_default()
+    m.into_iter()
+        .max_by_key(|(s, n)| (*n, std::cmp::Reverse(*s)))
+        .map(|(s, _)| s.to_string())
+        .unwrap_or_default()
 }
 
 pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
@@ -160,16 +204,26 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
         let c = match open_ro(&db) {
             Ok(c) => c,
             Err(e) => {
-                st.warnings.push(creditia_core::tr!("crush: 打不开 {}：{e}", "crush: couldn't open {}: {e}", db.display()));
+                st.warnings.push(creditia_core::tr!(
+                    "crush: 打不开 {}：{e}",
+                    "crush: couldn't open {}: {e}",
+                    db.display()
+                ));
                 continue;
             }
         };
-        let mut g = FileGroup { fp, ..Default::default() };
+        let mut g = FileGroup {
+            fp,
+            ..Default::default()
+        };
         let ss = sessions(&c);
         let vs = versions(&c);
         let mut by_file: HashMap<(&str, &str), Vec<&Version>> = HashMap::new();
         for v in &vs {
-            by_file.entry((v.0.as_str(), v.1.as_str())).or_default().push(v);
+            by_file
+                .entry((v.0.as_str(), v.1.as_str()))
+                .or_default()
+                .push(v);
         }
         let mut with_ev: std::collections::HashSet<String> = std::collections::HashSet::new();
         let idx: HashMap<&str, &Sess> = ss.iter().map(|s| (s.id.as_str(), s)).collect();
@@ -178,7 +232,13 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
             let fallback = top(s.turns.iter().map(|t| t.1.as_str()));
             for (text, ts) in written(list) {
                 // 写入之前最近的一条 assistant 消息用的模型
-                let model = s.turns.iter().rev().find(|t| t.0 <= ts && !t.1.is_empty()).map(|t| t.1.clone()).unwrap_or_else(|| fallback.clone());
+                let model = s
+                    .turns
+                    .iter()
+                    .rev()
+                    .find(|t| t.0 <= ts && !t.1.is_empty())
+                    .map(|t| t.1.clone())
+                    .unwrap_or_else(|| fallback.clone());
                 if crate::push_text(&mut g.evs, pm, path, &text, Src::Crush, &model, sid, ts) {
                     with_ev.insert(sid.to_string());
                 }
@@ -194,20 +254,42 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
             }
         }
         for s in &ss {
-            if s.turns.is_empty() || (s.parent.as_ref().is_some_and(|p| idx.contains_key(p.as_str())) && !with_ev.contains(&s.id)) {
+            if s.turns.is_empty()
+                || (s
+                    .parent
+                    .as_ref()
+                    .is_some_and(|p| idx.contains_key(p.as_str()))
+                    && !with_ev.contains(&s.id))
+            {
                 continue;
             }
             let model = top(s.turns.iter().map(|t| t.1.as_str()));
-            let provider = Some(top(s.turns.iter().map(|t| t.2.as_str()))).filter(|p| !p.is_empty());
+            let provider =
+                Some(top(s.turns.iter().map(|t| t.2.as_str()))).filter(|p| !p.is_empty());
             let end = s.updated.max(s.turns.last().map(|t| t.0).unwrap_or(0));
             let tokens = s.tokens + extra.get(&s.id).copied().unwrap_or(0);
-            g.sessions.push(Session { src: Src::Crush, id: s.id.clone(), model, start: s.created, end, tokens, branch: None, prompts: s.prompts, reviewer: false, has_content: true, provider });
+            g.sessions.push(Session {
+                src: Src::Crush,
+                id: s.id.clone(),
+                model,
+                start: s.created,
+                end,
+                tokens,
+                branch: None,
+                prompts: s.prompts,
+                reviewer: false,
+                has_content: true,
+                provider,
+            });
         }
         n += g.sessions.len();
         store.groups.insert(gk, g);
     }
     if n > 0 {
-        st.notes.push(creditia_core::tr!("crush: 项目相关会话 {n} 个", "crush: {n} sessions for this project"));
+        st.notes.push(creditia_core::tr!(
+            "crush: 项目相关会话 {n} 个",
+            "crush: {n} sessions for this project"
+        ));
     }
 }
 
@@ -220,7 +302,17 @@ fn summary(db: &Path) -> Option<(u64, i64, i64)> {
 pub fn discover() -> Vec<Activity> {
     dbs(&[])
         .into_iter()
-        .filter_map(|(path, db)| summary(&db).filter(|s| s.0 > 0).map(|(n, _, last)| Activity { src: Src::Crush, cwd: path, remote: None, sessions: n, last }))
+        .filter_map(|(path, db)| {
+            summary(&db)
+                .filter(|s| s.0 > 0)
+                .map(|(n, _, last)| Activity {
+                    src: Src::Crush,
+                    cwd: path,
+                    remote: None,
+                    sessions: n,
+                    last,
+                })
+        })
         .collect()
 }
 
@@ -254,9 +346,17 @@ mod tests {
     #[test]
     fn versions_to_written_lines() {
         // v0 改之前；v1 AI 写；用户手改（v2 是手改后的样子，紧跟着 v3 是 AI 的新版本）
-        let vs = [v(0, "a\n", 100), v(1, "a\nai one\n", 110), v(2, "a\nai one\nhuman\n", 200), v(3, "a\nai one\nhuman\nai two\n", 200)];
+        let vs = [
+            v(0, "a\n", 100),
+            v(1, "a\nai one\n", 110),
+            v(2, "a\nai one\nhuman\n", 200),
+            v(3, "a\nai one\nhuman\nai two\n", 200),
+        ];
         let refs: Vec<&Version> = vs.iter().collect();
-        assert_eq!(written(&refs), vec![("ai one\n".to_string(), 110), ("ai two\n".to_string(), 200)]);
+        assert_eq!(
+            written(&refs),
+            vec![("ai one\n".to_string(), 110), ("ai two\n".to_string(), 200)]
+        );
         // 只有初版：没写过
         assert!(written(&refs[..1]).is_empty());
     }
@@ -295,7 +395,13 @@ mod tests {
         let vs = versions(&c);
         let refs: Vec<&Version> = vs.iter().collect();
         let w = written(&refs);
-        assert_eq!(w, vec![("fn first_written() {}\n".to_string(), 110), ("fn later_written() {}\n".to_string(), 150)]);
+        assert_eq!(
+            w,
+            vec![
+                ("fn first_written() {}\n".to_string(), 110),
+                ("fn later_written() {}\n".to_string(), 150)
+            ]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

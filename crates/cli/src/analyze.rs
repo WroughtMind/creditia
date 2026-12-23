@@ -4,7 +4,10 @@ use crate::detect_config;
 use creditia_adapters as ad;
 use creditia_core::config::Config;
 use creditia_core::engine::{self, Engine};
-use creditia_core::model::{area, vendor, BlameFile, Commit, CommitAttr, FileGroup, Index, Level, PathMap, PrMeta, Session, Src, Store, STORE_VERSION, UNATTR};
+use creditia_core::model::{
+    area, vendor, BlameFile, Commit, CommitAttr, FileGroup, Index, Level, PathMap, PrMeta, Session,
+    Src, Store, STORE_VERSION, UNATTR,
+};
 use creditia_core::util::{date_at, date_local, now_iso, week_at};
 use creditia_store::{cache_dir, load_json, save_json, Library, Project};
 use serde_json::{json, Value};
@@ -59,7 +62,8 @@ struct CommitCache {
 const COMMIT_CACHE_VERSION: u32 = 7;
 
 fn load_cache<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, bool) {
-    let packed = File::open(path).ok()
+    let packed = File::open(path)
+        .ok()
         .and_then(|f| zstd::stream::decode_all(f).ok())
         .and_then(|buf| serde_json::from_slice(&buf).ok());
     match packed {
@@ -76,7 +80,11 @@ fn save_cache(path: &Path, value: &impl serde::Serialize) -> Result<(), String> 
         let encoder = zstd::stream::write::Encoder::new(file, 1).map_err(|e| e.to_string())?;
         let mut writer = BufWriter::with_capacity(64 * 1024, encoder);
         serde_json::to_writer(&mut writer, value).map_err(|e| e.to_string())?;
-        writer.into_inner().map_err(|e| e.to_string())?.finish().map_err(|e| e.to_string())?;
+        writer
+            .into_inner()
+            .map_err(|e| e.to_string())?
+            .finish()
+            .map_err(|e| e.to_string())?;
         std::fs::rename(&temp, path).map_err(|e| e.to_string())
     };
     let result = write();
@@ -90,7 +98,9 @@ fn save_cache(path: &Path, value: &impl serde::Serialize) -> Result<(), String> 
 
 /// 读配置：指定了就用指定的；仓库里有就用仓库的；都没有就现场探测（不落盘）。空着的字段自动补
 pub fn load_config(repo: &Path, override_path: Option<&Path>) -> Config {
-    let p = override_path.map(|x| x.to_path_buf()).unwrap_or(repo.join(".creditia/config.json"));
+    let p = override_path
+        .map(|x| x.to_path_buf())
+        .unwrap_or(repo.join(".creditia/config.json"));
     let mut c = Config::load(&p).unwrap_or_else(|_| detect_config(repo));
     c.repo = repo.display().to_string();
     if c.name.is_empty() {
@@ -113,7 +123,10 @@ fn analysis_head(repo: &Path, revision: &str) -> Result<String, String> {
         if ad::git::resolve_commit(repo, "HEAD").is_none() {
             creditia_core::tr!("仓库没有提交", "the repository has no commits")
         } else {
-            creditia_core::tr!("无法解析分析版本：{revision}；请检查 branch 配置", "cannot resolve analysis revision: {revision}; check the branch configuration")
+            creditia_core::tr!(
+                "无法解析分析版本：{revision}；请检查 branch 配置",
+                "cannot resolve analysis revision: {revision}; check the branch configuration"
+            )
         }
     })
 }
@@ -122,20 +135,47 @@ fn analysis_head(repo: &Path, revision: &str) -> Result<String, String> {
 /// 根提交相同但远程地址完全不同的（fork）分开记
 pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>) -> Project {
     let (root, remotes) = ad::git::identity(repo);
-    let base = if root.is_empty() { cfg.name.clone() } else { root[..12.min(root.len())].to_string() };
+    let base = if root.is_empty() {
+        cfg.name.clone()
+    } else {
+        root[..12.min(root.len())].to_string()
+    };
     let mut id = base.clone();
     if !root.is_empty() {
-        let same: Vec<Project> = lib.and_then(|l| l.project_identities().ok()).unwrap_or_default().into_iter().filter(|p| p.root_commit == root).collect();
-        let fits = |p: &Project| p.remotes.is_empty() || remotes.is_empty() || p.remotes.iter().any(|r| remotes.contains(r));
+        let same: Vec<Project> = lib
+            .and_then(|l| l.project_identities().ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.root_commit == root)
+            .collect();
+        let fits = |p: &Project| {
+            p.remotes.is_empty()
+                || remotes.is_empty()
+                || p.remotes.iter().any(|r| remotes.contains(r))
+        };
         if let Some(p) = same.iter().find(|p| fits(p)) {
             id = p.id.clone();
         } else if !same.is_empty() {
             // fork：根提交一样，远程不一样
-            let h = remotes.first().map(|r| r.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619))).unwrap_or(0);
+            let h = remotes
+                .first()
+                .map(|r| {
+                    r.bytes()
+                        .fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619))
+                })
+                .unwrap_or(0);
             id = format!("{base}-{:06x}", h & 0xffffff);
         }
     }
-    Project { id, name: cfg.name.clone(), path: repo.display().to_string(), root_commit: root, remotes, last_head: None, last_analyzed: None }
+    Project {
+        id,
+        name: cfg.name.clone(),
+        path: repo.display().to_string(),
+        root_commit: root,
+        remotes,
+        last_head: None,
+        last_analyzed: None,
+    }
 }
 
 /// 本项目所有已知的根路径：当前目录、各 worktree、作品库登记过的路径、配置里手写的路径
@@ -143,7 +183,12 @@ pub fn known_roots(repo: &Path, cfg: &Config, lib: Option<&Library>, project: &s
     let mut v: Vec<String> = vec![repo.display().to_string()];
     v.extend(ad::git::worktrees(repo));
     if let Some(l) = lib {
-        v.extend(l.paths(project).unwrap_or_default().into_iter().map(|(p, _)| p));
+        v.extend(
+            l.paths(project)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(p, _)| p),
+        );
     }
     v.extend(cfg.paths.iter().cloned());
     let mut seen = HashSet::new();
@@ -151,15 +196,32 @@ pub fn known_roots(repo: &Path, cfg: &Config, lib: Option<&Library>, project: &s
     v
 }
 
-fn path_map(repo: &Path, head: &str, cfg: &Config, roots: &[String], history: Option<HashSet<String>>) -> PathMap {
+fn path_map(
+    repo: &Path,
+    head: &str,
+    cfg: &Config,
+    roots: &[String],
+    history: Option<HashSet<String>>,
+) -> PathMap {
     let mut markers: Vec<String> = cfg.markers.iter().map(|m| m.to_lowercase()).collect();
     for r in roots {
-        let m = format!("{}/", r.replace('\\', "/").trim_end_matches('/').to_lowercase());
+        let m = format!(
+            "{}/",
+            r.replace('\\', "/").trim_end_matches('/').to_lowercase()
+        );
         if m.len() > 4 && !markers.contains(&m) {
             markers.push(m);
         }
     }
-    PathMap { known: ad::git::known_paths(repo, head, history), markers, excludes: cfg.exclude_markers.iter().map(|m| m.to_lowercase()).collect() }
+    PathMap {
+        known: ad::git::known_paths(repo, head, history),
+        markers,
+        excludes: cfg
+            .exclude_markers
+            .iter()
+            .map(|m| m.to_lowercase())
+            .collect(),
+    }
 }
 
 fn scan_all(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut ad::Stats) {
@@ -180,7 +242,11 @@ fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Pa
 }
 
 /// collect：只采集证据进证据库
-pub fn collect(repo: &Path, lib: &mut Library, config: Option<&Path>) -> Result<(usize, Vec<String>, String), String> {
+pub fn collect(
+    repo: &Path,
+    lib: &mut Library,
+    config: Option<&Path>,
+) -> Result<(usize, Vec<String>, String), String> {
     let cfg = load_config(repo, config);
     let proj = project_of(repo, &cfg, Some(lib));
     let head = analysis_head(repo, &cfg.branch)?;
@@ -191,36 +257,65 @@ pub fn collect(repo: &Path, lib: &mut Library, config: Option<&Path>) -> Result<
     let cache = cache_dir(&proj.id);
     let mut store: Store = load_json(&cache.join("store.json"));
     if store.version != STORE_VERSION {
-        store = Store { version: STORE_VERSION, ..Default::default() };
+        store = Store {
+            version: STORE_VERSION,
+            ..Default::default()
+        };
     }
     store.rescan_if_markers_changed(&pm.markers);
     let mut st = ad::Stats::default();
     remember_session_owners(&mut store, lib, &proj.id)?;
     scan_all(&mut store, &pm, &roots, &mut st);
     save_json(&cache.join("store.json"), &store)?;
-    lib.reassign_sessions(&proj.id, Src::OpenCode, Src::Tabnine, &tabnine_owners(&store))?;
-    let n = lib.save_evidence_with_claude_sessions(&proj.id, &store, &ad::claude::legacy_sessions(&store))?;
+    lib.reassign_sessions(
+        &proj.id,
+        Src::OpenCode,
+        Src::Tabnine,
+        &tabnine_owners(&store),
+    )?;
+    let n = lib.save_evidence_with_claude_sessions(
+        &proj.id,
+        &store,
+        &ad::claude::legacy_sessions(&store),
+    )?;
     Ok((n, st.warnings, proj.id))
 }
 
 fn remember_session_owners(store: &mut Store, lib: &Library, project: &str) -> Result<(), String> {
     for id in lib.session_ids(project, Src::Tabnine)? {
-        store.session_owners.insert(format!("opencode:{id}"), Src::Tabnine);
+        store
+            .session_owners
+            .insert(format!("opencode:{id}"), Src::Tabnine);
     }
     Ok(())
 }
 fn tabnine_owners(store: &Store) -> HashSet<String> {
-    store.session_owners.iter().filter(|(_, owner)| **owner == Src::Tabnine).filter_map(|(key, _)| key.strip_prefix("opencode:").map(String::from)).collect()
+    store
+        .session_owners
+        .iter()
+        .filter(|(_, owner)| **owner == Src::Tabnine)
+        .filter_map(|(key, _)| key.strip_prefix("opencode:").map(String::from))
+        .collect()
 }
 
 /// 证据：日志（增量扫描）+ 证据库（日志被清理后仍在）
-fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &str, history: Option<HashSet<String>>) -> Result<(Store, ad::Stats), String> {
+fn evidence(
+    repo: &Path,
+    cfg: &Config,
+    lib: &mut Library,
+    project: &str,
+    head: &str,
+    history: Option<HashSet<String>>,
+) -> Result<(Store, ad::Stats), String> {
     let cache = cache_dir(project);
     let roots = known_roots(repo, cfg, Some(lib), project);
     let pm = path_map(repo, head, cfg, &roots, history);
     let mut store: Store = load_json(&cache.join("store.json"));
     if store.version != STORE_VERSION {
-        store = Store { version: STORE_VERSION, ..Default::default() };
+        store = Store {
+            version: STORE_VERSION,
+            ..Default::default()
+        };
     }
     store.rescan_if_markers_changed(&pm.markers);
     let mut st = ad::Stats::default();
@@ -228,9 +323,18 @@ fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &
     creditia_core::progress::tick("logs", 0, 0);
     scan_all(&mut store, &pm, &roots, &mut st);
     save_json(&cache.join("store.json"), &store)?;
-    lib.reassign_sessions(project, Src::OpenCode, Src::Tabnine, &tabnine_owners(&store))?;
+    lib.reassign_sessions(
+        project,
+        Src::OpenCode,
+        Src::Tabnine,
+        &tabnine_owners(&store),
+    )?;
     lib.save_evidence_with_claude_sessions(project, &store, &ad::claude::legacy_sessions(&store))?;
-    let creditia_store::LoadedEvidence { events: db_evs, sessions: db_sessions, legacy_claude } = lib.load_evidence_for_analysis(project)?;
+    let creditia_store::LoadedEvidence {
+        events: db_evs,
+        sessions: db_sessions,
+        legacy_claude,
+    } = lib.load_evidence_for_analysis(project)?;
     // 合并：证据库里有、当前日志里没有的（已清理）补进来
     // 日志还在的会话以这次解析为准（读法可能改进过，比如不再把编辑的上下文行记成证据），只补日志已经没了的会话；
     // Cursor 的行哈希表会单行清理，仍按行补
@@ -238,7 +342,12 @@ fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &
     let mut live: HashSet<(String, String)> = HashSet::new();
     for g in store.groups.values() {
         for e in &g.evs {
-            have.insert((e.rel.clone(), e.key, e.src.harness().into(), e.session.clone()));
+            have.insert((
+                e.rel.clone(),
+                e.key,
+                e.src.harness().into(),
+                e.session.clone(),
+            ));
         }
         for s in &g.sessions {
             if s.has_content {
@@ -248,17 +357,32 @@ fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &
     }
     let mut extra = FileGroup::default();
     for e in db_evs {
-        if live.contains(&(e.src.harness().to_string(), e.session.clone())) && (e.src != Src::Cursor || e.single_use) {
+        if live.contains(&(e.src.harness().to_string(), e.session.clone()))
+            && (e.src != Src::Cursor || e.single_use)
+        {
             continue;
         }
-        if !have.contains(&(e.rel.clone(), e.key, e.src.harness().into(), e.session.clone())) {
+        if !have.contains(&(
+            e.rel.clone(),
+            e.key,
+            e.src.harness().into(),
+            e.session.clone(),
+        )) {
             extra.evs.push(e);
         }
     }
     // These old parent-ID rows have no readable transcript owner yet. A live
     // main transcript cannot establish that a missing child's edit was revoked.
     extra.evs.extend(legacy_claude);
-    let have_s: HashSet<(String, String)> = store.groups.values().flat_map(|g| g.sessions.iter().map(|s| (s.src.harness().to_string(), s.id.clone()))).collect();
+    let have_s: HashSet<(String, String)> = store
+        .groups
+        .values()
+        .flat_map(|g| {
+            g.sessions
+                .iter()
+                .map(|s| (s.src.harness().to_string(), s.id.clone()))
+        })
+        .collect();
     for s in db_sessions {
         if !have_s.contains(&(s.src.harness().to_string(), s.id.clone())) {
             extra.sessions.push(s);
@@ -279,22 +403,57 @@ pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
     let mut lib = Library::open()?;
     let proj = project_of(repo, &cfg, Some(&lib));
     lib.upsert_project(&proj)?;
-    let head = ad::git::git(repo, &["rev-parse", "HEAD"]).trim().to_string();
+    let head = ad::git::git(repo, &["rev-parse", "HEAD"])
+        .trim()
+        .to_string();
     // 这次提交的作者和时间：和 git 自己用的一样（认 GIT_AUTHOR_DATE、--date）
     let ident = ad::git::git(repo, &["var", "GIT_AUTHOR_IDENT"]);
-    let email = ident.split_once('<').and_then(|(_, r)| r.split_once('>')).map(|(e, _)| e.trim().to_lowercase()).unwrap_or_default();
+    let email = ident
+        .split_once('<')
+        .and_then(|(_, r)| r.split_once('>'))
+        .map(|(e, _)| e.trim().to_lowercase())
+        .unwrap_or_default();
     // 没配身份时 git var 会报错：只为拿时间再问一次
-    let ident = if ident.trim().is_empty() { ad::git::git(repo, &["-c", "user.name=-", "-c", "user.email=-", "var", "GIT_AUTHOR_IDENT"]) } else { ident };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let ts = ident.rsplit_once('>').and_then(|(_, r)| r.split_whitespace().next()?.parse().ok()).unwrap_or(now);
+    let ident = if ident.trim().is_empty() {
+        ad::git::git(
+            repo,
+            &[
+                "-c",
+                "user.name=-",
+                "-c",
+                "user.email=-",
+                "var",
+                "GIT_AUTHOR_IDENT",
+            ],
+        )
+    } else {
+        ident
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let ts = ident
+        .rsplit_once('>')
+        .and_then(|(_, r)| r.split_whitespace().next()?.parse().ok())
+        .unwrap_or(now);
     let c = ad::git::staged_commit(repo, &email, ts);
-    let total: usize = c.files.iter().filter(|f| !f.binary).map(|f| f.keys.len()).sum();
+    let total: usize = c
+        .files
+        .iter()
+        .filter(|f| !f.binary)
+        .map(|f| f.keys.len())
+        .sum();
     if total == 0 {
         return Ok((vec![], 0));
     }
     let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &head, None)?;
     let idx = Index::build(&store);
-    let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
+    let sessions: Vec<Session> = store
+        .groups
+        .values()
+        .flat_map(|g| g.sessions.clone())
+        .collect();
     let mut eng = Engine::new(&cfg, &idx, &sessions, &[], HashMap::new());
     let a = eng.attribute(&c);
     let mut by: BTreeMap<String, usize> = BTreeMap::new();
@@ -305,7 +464,8 @@ pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
         for x in lines {
             let w = &eng.reg.list[x.who];
             if w.kind == "agent" {
-                *by.entry(w.id.trim_start_matches("a:").to_string()).or_default() += 1;
+                *by.entry(w.id.trim_start_matches("a:").to_string())
+                    .or_default() += 1;
             }
         }
     }
@@ -321,7 +481,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let mut phase = |name| {
         if timing {
             let now = Instant::now();
-            eprintln!("@timing phase={name} seconds={:.6}", (now - last).as_secs_f64());
+            eprintln!(
+                "@timing phase={name} seconds={:.6}",
+                (now - last).as_secs_f64()
+            );
             last = now;
         }
     };
@@ -346,13 +509,26 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let commits_path = cache.join("commits.json.zst");
     let (mut cc, packed): (CommitCache, _) = load_cache(&commits_path);
     if cc.version != COMMIT_CACHE_VERSION {
-        cc = CommitCache { version: COMMIT_CACHE_VERSION, ..Default::default() };
+        cc = CommitCache {
+            version: COMMIT_CACHE_VERSION,
+            ..Default::default()
+        };
     }
     let complete = ad::git::git(repo, &["rev-parse", "--is-shallow-repository"]).trim() == "false";
-    let standard_paths = complete && ad::git::git(repo, &[
-        "config", "--name-only", "--get-regexp", r"^diff\.(renames|renamelimit)$|^log\.(diffmerges|showroot)$",
-    ]).is_empty();
-    let base = cc.head.as_deref().filter(|h| *h == head || ad::git::git_ok(repo, &["merge-base", "--is-ancestor", h, &head]));
+    let standard_paths = complete
+        && ad::git::git(
+            repo,
+            &[
+                "config",
+                "--name-only",
+                "--get-regexp",
+                r"^diff\.(renames|renamelimit)$|^log\.(diffmerges|showroot)$",
+            ],
+        )
+        .is_empty();
+    let base = cc.head.as_deref().filter(|h| {
+        *h == head || ad::git::git_ok(repo, &["merge-base", "--is-ancestor", h, &head])
+    });
     let mut paths_changed = false;
     if base.is_none() {
         cc.commits.clear();
@@ -402,7 +578,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
                 *n.entry(c.tz).or_default() += 1;
             }
         }
-        if let Some((tz, _)) = n.into_iter().max_by_key(|&(tz, k)| (k, std::cmp::Reverse(tz))) {
+        if let Some((tz, _)) = n
+            .into_iter()
+            .max_by_key(|&(tz, k)| (k, std::cmp::Reverse(tz)))
+        {
             creditia_core::util::set_offset(tz);
         }
     }
@@ -416,7 +595,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     // ---- PR 元数据（gh 只读；缓存）
     let prs_path = cache.join("prs.json");
-    let mut prs: Vec<PrMeta> = load_json::<Vec<Value>>(&prs_path).into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
+    let mut prs: Vec<PrMeta> = load_json::<Vec<Value>>(&prs_path)
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect();
     if opts.github && ad::squash::github_repository(repo).is_some() {
         let fresh = ad::git::github_prs(repo);
         if fresh.is_empty() {
@@ -445,7 +627,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         st.notes.push(creditia_core::tr!("{n} 个压缩合并没有可用的原 PR 缓存；可在联网并登录 gh 后用 --github 补齐。现有本地证据照常使用", "Original PR history unavailable for {n} squash commits; use --github with gh signed in to cache it. Existing local evidence remains in use"));
     }
     let idx = Index::build(&store);
-    let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
+    let sessions: Vec<Session> = store
+        .groups
+        .values()
+        .flat_map(|g| g.sessions.clone())
+        .collect();
 
     phase("evidence");
 
@@ -469,7 +655,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         use creditia_core::engine::{WINDOW_AFTER, WINDOW_BEFORE};
         let mine = cfg.director_emails();
         // Sorted starts plus the latest end so far let each commit test overlap in O(log n).
-        let mut intervals: Vec<_> = sessions.iter().filter(|s| !s.reviewer).map(|s| (s.start, s.end)).collect();
+        let mut intervals: Vec<_> = sessions
+            .iter()
+            .filter(|s| !s.reviewer)
+            .map(|s| (s.start, s.end))
+            .collect();
         intervals.sort_unstable_by_key(|x| x.0);
         let mut latest = i64::MIN;
         for (_, end) in &mut intervals {
@@ -478,8 +668,16 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         }
         let (mut n, mut lines) = (0usize, 0usize);
         for c in cc.commits.iter().filter(|c| mine.contains(&c.email)) {
-            let un = attrs[&c.hash].lines.iter().flatten().filter(|a| a.level == Level::Unattributed).count();
-            let (lo, hi) = (c.author_ts.min(c.commit_ts) - WINDOW_BEFORE, c.commit_ts.max(c.author_ts) + WINDOW_AFTER);
+            let un = attrs[&c.hash]
+                .lines
+                .iter()
+                .flatten()
+                .filter(|a| a.level == Level::Unattributed)
+                .count();
+            let (lo, hi) = (
+                c.author_ts.min(c.commit_ts) - WINDOW_BEFORE,
+                c.commit_ts.max(c.author_ts) + WINDOW_AFTER,
+            );
             let starts_before = intervals.partition_point(|&(start, _)| start <= hi);
             if un > 0 && (starts_before == 0 || intervals[starts_before - 1].1 < lo) {
                 n += 1;
@@ -512,7 +710,8 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if skipped_generated > 0 {
         st.notes.push(creditia_core::tr!(".gitattributes 标为生成物、第三方的文件改动 {skipped_generated} 处不计入", "{skipped_generated} changes to files marked generated or vendored in .gitattributes are not counted"));
     }
-    let commit_by_hash: HashMap<&str, &Commit> = cc.commits.iter().map(|c| (c.hash.as_str(), c)).collect();
+    let commit_by_hash: HashMap<&str, &Commit> =
+        cc.commits.iter().map(|c| (c.hash.as_str(), c)).collect();
     let unattr = eng.reg.unattributed();
     let surv = engine::survival(&blame, &commit_by_hash, &attrs, unattr);
 
@@ -556,7 +755,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
                         let ts = c.map(|c| c.author_ts).unwrap_or(0);
                         v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
                     });
-                    let unit = units.iter().find(|u| u.commits.iter().any(|x| x == b.commit));
+                    let unit = units
+                        .iter()
+                        .find(|u| u.commits.iter().any(|x| x == b.commit));
                     blame_out = Some(json!({
                         "file": fpath, "line": ln, "contributor": w.id, "harness": w.harness, "model": w.model, "name": w.name,
                         "evidence": a.level, "commit": &b.commit[..10.min(b.commit.len())], "date": c.map(|c| date_local(c.author_ts)),
@@ -578,7 +779,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         if cfg.segments.is_empty() {
             return d[..7].to_string();
         }
-        cfg.segments.iter().find(|(_, a, b)| d >= *a && d <= *b).map(|s| s.0.clone()).unwrap_or("-".into())
+        cfg.segments
+            .iter()
+            .find(|(_, a, b)| d >= *a && d <= *b)
+            .map(|s| s.0.clone())
+            .unwrap_or("-".into())
     };
     #[derive(Default, Clone)]
     struct Agg {
@@ -604,7 +809,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     for c in &cc.commits {
         let a = &attrs[&c.hash];
         let (aid, aname, me) = eng.author_of(c);
-        let au = &mut authors.entry(aid).or_insert_with(|| (aname, me, BTreeMap::new())).2;
+        let au = &mut authors
+            .entry(aid)
+            .or_insert_with(|| (aname, me, BTreeMap::new()))
+            .2;
         // 按天、按周、作息：提交者当地的时间（`CREDITIA_TZ` 指定了就都按它）
         let off = forced_tz.unwrap_or(c.tz);
         let sg = seg_of(c.author_ts);
@@ -631,12 +839,28 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             }
             let ar = area(&f.rel, false);
             for (&k, at) in f.keys.iter().zip(fl) {
-                *by_who.entry(at.who).or_default().entry(at.level).or_default() += 1;
+                *by_who
+                    .entry(at.who)
+                    .or_default()
+                    .entry(at.level)
+                    .or_default() += 1;
                 *au.entry(reg.list[at.who].id.clone()).or_default() += 1;
                 *by_area.entry(at.who).or_default().entry(ar).or_default() += 1;
-                *by_ver.entry(at.who).or_default().entry(ver.clone()).or_default() += 1;
-                *by_week.entry(wk.clone()).or_default().entry(reg.list[at.who].id.clone()).or_default() += 1;
-                *by_day.entry(d.clone()).or_default().entry(reg.fine(at.who)).or_default() += 1;
+                *by_ver
+                    .entry(at.who)
+                    .or_default()
+                    .entry(ver.clone())
+                    .or_default() += 1;
+                *by_week
+                    .entry(wk.clone())
+                    .or_default()
+                    .entry(reg.list[at.who].id.clone())
+                    .or_default() += 1;
+                *by_day
+                    .entry(d.clone())
+                    .or_default()
+                    .entry(reg.fine(at.who))
+                    .or_default() += 1;
                 let e = seg.entry(sg.clone()).or_default();
                 if k != 0 {
                     e.long += 1;
@@ -691,7 +915,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         let mut areas: HashSet<&str> = HashSet::new();
         let mut total = 0usize;
         for h in &u.commits {
-            let (Some(c), Some(a)) = (commit_by_hash.get(h.as_str()), attrs.get(h)) else { continue };
+            let (Some(c), Some(a)) = (commit_by_hash.get(h.as_str()), attrs.get(h)) else {
+                continue;
+            };
             for (f, fl) in c.files.iter().zip(&a.lines) {
                 areas.insert(area(&f.rel, f.binary));
                 for at in fl {
@@ -709,11 +935,27 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             .iter()
             .map(|(w, (n, lv))| json!({ "contributor": reg.list[*w].id, "share": (*n as f64 / total as f64 * 1000.0).round() / 1000.0, "evidence": lv }))
             .collect();
-        shares.sort_by(|a, b| b["share"].as_f64().partial_cmp(&a["share"].as_f64()).unwrap());
+        shares.sort_by(|a, b| {
+            b["share"]
+                .as_f64()
+                .partial_cmp(&a["share"].as_f64())
+                .unwrap()
+        });
         let mut areas: Vec<&str> = areas.into_iter().collect();
         areas.sort();
         let ver = u.commits.iter().find_map(|h| ver_of.get(h)).cloned();
-        let title = if hide_t { if u.id.starts_with("pr:") { format!("PR #{}", &u.id[3..]) } else { u.commits.first().map(|h| h.chars().take(7).collect()).unwrap_or_default() } } else { u.title.clone() };
+        let title = if hide_t {
+            if u.id.starts_with("pr:") {
+                format!("PR #{}", &u.id[3..])
+            } else {
+                u.commits
+                    .first()
+                    .map(|h| h.chars().take(7).collect())
+                    .unwrap_or_default()
+            }
+        } else {
+            u.title.clone()
+        };
         unit_json.push(json!({ "id": u.id, "title": title, "date": date_local(u.ts), "version": ver, "commits": u.commits, "areas": areas, "shares": shares, "lines": total }));
     }
 
@@ -725,7 +967,14 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let mut prov: HashMap<(String, String), BTreeMap<String, usize>> = HashMap::new();
     for s2 in &sessions {
         if let Some(p) = &s2.provider {
-            *prov.entry((s2.src.harness().to_string(), creditia_core::model::normalize_model(&s2.model))).or_default().entry(p.clone()).or_default() += 1;
+            *prov
+                .entry((
+                    s2.src.harness().to_string(),
+                    creditia_core::model::normalize_model(&s2.model),
+                ))
+                .or_default()
+                .entry(p.clone())
+                .or_default() += 1;
         }
     }
     for (i, w) in reg.list.iter().enumerate() {
@@ -742,7 +991,13 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             c["model"] = json!(w.model);
             c["family"] = json!(w.model.as_deref().map(vendor));
             c["where"] = json!("local");
-            if let Some(p) = w.model.as_ref().and_then(|m| prov.get(&(h.clone(), m.clone()))).and_then(|m| m.iter().max_by_key(|(_, n)| **n)).map(|(p, _)| p.clone()) {
+            if let Some(p) = w
+                .model
+                .as_ref()
+                .and_then(|m| prov.get(&(h.clone(), m.clone())))
+                .and_then(|m| m.iter().max_by_key(|(_, n)| **n))
+                .map(|(p, _)| p.clone())
+            {
                 c["provider"] = json!(p);
             }
         }
@@ -753,10 +1008,19 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         contributors.push(c);
     }
     if reviews > 0 {
-        let by_model: BTreeMap<String, usize> = sessions.iter().filter(|s| s.reviewer).fold(BTreeMap::new(), |mut m, s| {
-            *m.entry(format!("{}/{}", s.src.harness(), creditia_core::model::normalize_model(&s.model))).or_default() += 1;
-            m
-        });
+        let by_model: BTreeMap<String, usize> =
+            sessions
+                .iter()
+                .filter(|s| s.reviewer)
+                .fold(BTreeMap::new(), |mut m, s| {
+                    *m.entry(format!(
+                        "{}/{}",
+                        s.src.harness(),
+                        creditia_core::model::normalize_model(&s.model)
+                    ))
+                    .or_default() += 1;
+                    m
+                });
         for (k, n) in by_model {
             let (h, m) = k.split_once('/').unwrap();
             contributors.push(json!({ "id": format!("a:{h}/{m}"), "kind": "agent", "harness": h, "model": m, "roles": ["reviewer"], "reviews": n }));
@@ -787,8 +1051,14 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         })
         .filter(|(n, _)| *n > 0)
         .collect();
-    authors_json.sort_by(|a, b| b.0.cmp(&a.0).then(a.1["id"].as_str().cmp(&b.1["id"].as_str())));
-    let timeline: Vec<Value> = by_week.iter().map(|(w, m)| json!({ "week": w, "byContributor": m })).collect();
+    authors_json.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(a.1["id"].as_str().cmp(&b.1["id"].as_str()))
+    });
+    let timeline: Vec<Value> = by_week
+        .iter()
+        .map(|(w, m)| json!({ "week": w, "byContributor": m }))
+        .collect();
     let sess_json: Vec<Value> = {
         let mut v: Vec<&Session> = sessions.iter().collect();
         v.sort_by_key(|s| s.start);
@@ -801,18 +1071,50 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     };
     let total_lines: usize = by_who.values().flat_map(|m| m.values()).sum();
     let tokens: i64 = sessions.iter().map(|s| s.tokens).sum();
-    let days: HashSet<String> = cc.commits.iter().map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz))).collect();
+    let days: HashSet<String> = cc
+        .commits
+        .iter()
+        .map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz)))
+        .collect();
     let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
     let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
-    let prompts: i64 = sessions.iter().filter(|s| !s.reviewer).map(|s| s.prompts).sum();
+    let prompts: i64 = sessions
+        .iter()
+        .filter(|s| !s.reviewer)
+        .map(|s| s.prompts)
+        .sum();
     // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和已知的 review 应用，其余都是人
-    const REVIEW_APPS: [&str; 7] = ["copilot-pull-request-reviewer", "chatgpt-codex-connector", "coderabbitai", "gemini-code-assist", "cursor", "sourcery-ai", "greptile-apps"];
-    let (human_reviews, bot_reviews) = prs.iter().flat_map(|p| p.reviews.iter()).fold((0usize, 0usize), |(h, b), r| {
-        let r = r.to_lowercase();
-        let is_bot = r.ends_with("[bot]") || REVIEW_APPS.contains(&r.as_str()) || r.starts_with("app/");
-        if is_bot { (h, b + 1) } else { (h + 1, b) }
-    });
-    let lines_written: usize = store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab).map(|e| (e.rel.as_str(), e.key, e.session.as_str())).collect::<HashSet<_>>().len();
+    const REVIEW_APPS: [&str; 7] = [
+        "copilot-pull-request-reviewer",
+        "chatgpt-codex-connector",
+        "coderabbitai",
+        "gemini-code-assist",
+        "cursor",
+        "sourcery-ai",
+        "greptile-apps",
+    ];
+    let (human_reviews, bot_reviews) =
+        prs.iter()
+            .flat_map(|p| p.reviews.iter())
+            .fold((0usize, 0usize), |(h, b), r| {
+                let r = r.to_lowercase();
+                let is_bot = r.ends_with("[bot]")
+                    || REVIEW_APPS.contains(&r.as_str())
+                    || r.starts_with("app/");
+                if is_bot {
+                    (h, b + 1)
+                } else {
+                    (h + 1, b)
+                }
+            });
+    let lines_written: usize = store
+        .groups
+        .values()
+        .flat_map(|g| g.evs.iter())
+        .filter(|e| !e.tab)
+        .map(|e| (e.rel.as_str(), e.key, e.session.as_str()))
+        .collect::<HashSet<_>>()
+        .len();
     let coverage: Vec<Value> = seg
         .iter()
         .map(|(n, s)| {
@@ -849,12 +1151,17 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("summary");
 
     // ---- 写出
-    let out = opts.out.clone().unwrap_or(repo.join(".creditia/credits.json"));
+    let out = opts
+        .out
+        .clone()
+        .unwrap_or(repo.join(".creditia/credits.json"));
     if opts.blame.is_none() {
         if let Some(d) = out.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display()))?;
+        std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| {
+            creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display())
+        })?;
         lib.save_snapshot(&proj.id, &head, &generated_at, &credits.to_string())?;
     }
     if head_blame.cache_changed || !packed {
@@ -879,10 +1186,27 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let mut gl: Vec<(String, usize)> = groups.into_iter().collect();
     gl.sort_by_key(|g| std::cmp::Reverse(g.1));
     let all: usize = gl.iter().map(|(_, n)| *n).sum();
-    let tier = gl.iter().map(|(k, n)| format!("{k} {:.1}%", *n as f64 / all.max(1) as f64 * 100.0)).collect::<Vec<_>>().join(" · ");
+    let tier = gl
+        .iter()
+        .map(|(k, n)| format!("{k} {:.1}%", *n as f64 / all.max(1) as f64 * 100.0))
+        .collect::<Vec<_>>()
+        .join(" · ");
     let secs = t0.elapsed().as_secs_f64();
     if timing {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
-    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: blame_out })
+    Ok(Report {
+        name: cfg.name.clone(),
+        head,
+        commits: cc.commits.len(),
+        new_commits: n_new,
+        units: unit_json.len(),
+        lines: total_lines,
+        secs,
+        out,
+        tier,
+        notes: st.notes,
+        warnings,
+        blame: blame_out,
+    })
 }

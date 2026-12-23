@@ -34,13 +34,18 @@ fn deterministic_scheduler(cx: &App) -> bool {
 /// Refresh on window activation as well as native notifications. No subprocess,
 /// timer, or polling loop is used. Linux receives readings from the portal task.
 pub fn refresh_system_motion(cx: &mut App) {
-    if deterministic_scheduler(cx) {
-        return;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        if deterministic_scheduler(cx) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        publish_system_motion(Some(macos::reduced_motion()), cx);
+        #[cfg(target_os = "windows")]
+        publish_system_motion(win32::reduced_motion(), cx);
     }
-    #[cfg(target_os = "macos")]
-    publish_system_motion(Some(macos::reduced_motion()), cx);
-    #[cfg(target_os = "windows")]
-    publish_system_motion(win32::reduced_motion(), cx);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = cx;
 }
 
 /// Retain this task in the view. Dropping it drops the native observer guard or

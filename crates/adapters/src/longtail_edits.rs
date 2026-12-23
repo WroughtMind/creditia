@@ -50,24 +50,33 @@ fn explicit_error(v: &Value) -> bool {
 // Minion's full text observations include an exact total and every numbered
 // line. Partial or output-truncated reads cannot establish a before snapshot.
 fn minion_before(r: &Record, args: &Value, receipt: &str) -> Option<String> {
-    if !args["offset"].is_null() || !args["limit"].is_null() { return None; }
+    if !args["offset"].is_null() || !args["limit"].is_null() {
+        return None;
+    }
     let path = crate::pi::abs(&r.cwd, args["file_path"].as_str()?);
     let prefix = format!("File: {path}\n");
     let rest = receipt.strip_prefix(&prefix)?;
-    if rest == "(empty file)" { return Some(String::new()); }
+    if rest == "(empty file)" {
+        return Some(String::new());
+    }
     let (total, body) = rest.strip_prefix("Total lines: ")?.split_once("\n\n")?;
     let total: usize = total.parse().ok()?;
-    let mut content = String::new(); let mut count = 0;
+    let mut content = String::new();
+    let mut count = 0;
     for line in body.split_inclusive('\n') {
         let (number, raw) = line.split_once('→')?;
         count += 1;
-        if number.trim().parse::<usize>().ok()? != count { return None; }
+        if number.trim().parse::<usize>().ok()? != count {
+            return None;
+        }
         content.push_str(raw);
     }
     (count == total).then_some(content)
 }
 fn dirac_hash(content: &str) -> String {
-    let value = content.encode_utf16().fold(2_166_136_261_u32, |h, c| (h ^ u32::from(c)).wrapping_mul(16_777_619));
+    let value = content.encode_utf16().fold(2_166_136_261_u32, |h, c| {
+        (h ^ u32::from(c)).wrapping_mul(16_777_619)
+    });
     format!("{value:08x}")
 }
 
@@ -116,7 +125,10 @@ pub(super) fn openai(r: &Record, pm: &PathMap, g: &mut FileGroup, seen: &mut Has
         else {
             continue;
         };
-        if m["is_error"] == true || m["isError"] == true { snapshots.clear(); continue; }
+        if m["is_error"] == true || m["isError"] == true {
+            snapshots.clear();
+            continue;
+        }
         if seen.contains(&identity) {
             continue;
         }
@@ -132,10 +144,14 @@ pub(super) fn openai(r: &Record, pm: &PathMap, g: &mut FileGroup, seen: &mut Has
                 let key = crate::pi::abs(&r.cwd, p);
                 if name == "file_read" {
                     snapshots.remove(&key);
-                    if let Some(content) = minion_before(r, &a, &receipt) { snapshots.insert(key, content); }
+                    if let Some(content) = minion_before(r, &a, &receipt) {
+                        snapshots.insert(key, content);
+                    }
                     continue;
                 }
-                if !matches!(name.as_str(), "file_write" | "file_edit" | "multi_edit") { snapshots.clear(); }
+                if !matches!(name.as_str(), "file_write" | "file_edit" | "multi_edit") {
+                    snapshots.clear();
+                }
                 // A failed write can still have truncated the file. Do not
                 // retain an earlier snapshot across an attempted mutation.
                 let old = snapshots.remove(&key);
@@ -157,9 +173,13 @@ pub(super) fn openai(r: &Record, pm: &PathMap, g: &mut FileGroup, seen: &mut Has
                     continue;
                 }
                 let added = if name == "file_write" {
-                    let Some(content) = a["content"].as_str() else { continue; };
+                    let Some(content) = a["content"].as_str() else {
+                        continue;
+                    };
                     snapshots.insert(key, content.into());
-                    let Some(old) = old else { continue; };
+                    let Some(old) = old else {
+                        continue;
+                    };
                     crate::added_lines(&old, content)
                 } else if name == "multi_edit" {
                     a["edits"]
@@ -231,8 +251,11 @@ pub(super) fn openai(r: &Record, pm: &PathMap, g: &mut FileGroup, seen: &mut Has
                     );
                     push(r, pm, g, p, &added, "", at);
                 } else if let Some(content) = a["content"].as_str() {
-                    if matches!(out["mode"].as_str(), Some("append" | "fail_if_exists" | "skip_if_exists"))
-                        && out["bytes_written"].as_u64() == Some(content.len() as u64) {
+                    if matches!(
+                        out["mode"].as_str(),
+                        Some("append" | "fail_if_exists" | "skip_if_exists")
+                    ) && out["bytes_written"].as_u64() == Some(content.len() as u64)
+                    {
                         push(r, pm, g, p, content, "", at)
                     }
                 }
@@ -462,18 +485,43 @@ pub(super) fn dirac(r: &Record, pm: &PathMap, g: &mut FileGroup) {
                 // The raw, unanchored single-file branch emits the complete
                 // source after this hash header. Rich/extracted files and
                 // ranges have different contracts and cannot be snapshots.
-                let Some(paths) = a["paths"].as_array().filter(|p| p.len() == 1) else { continue; };
-                let Some(path) = paths[0].as_str() else { continue; };
-                let key = crate::pi::abs(&r.cwd, path); snapshots.remove(&key);
-                let ext = Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-                if a["include_anchors"] == true || !a["start_line"].is_null() || !a["end_line"].is_null()
-                    || matches!(ext.as_str(), "pdf" | "docx" | "xlsx" | "png" | "jpg" | "jpeg" | "webp" | "ipynb") { continue; }
+                let Some(paths) = a["paths"].as_array().filter(|p| p.len() == 1) else {
+                    continue;
+                };
+                let Some(path) = paths[0].as_str() else {
+                    continue;
+                };
+                let key = crate::pi::abs(&r.cwd, path);
+                snapshots.remove(&key);
+                let ext = Path::new(path)
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if a["include_anchors"] == true
+                    || !a["start_line"].is_null()
+                    || !a["end_line"].is_null()
+                    || matches!(
+                        ext.as_str(),
+                        "pdf" | "docx" | "xlsx" | "png" | "jpg" | "jpeg" | "webp" | "ipynb"
+                    )
+                {
+                    continue;
+                }
                 if let Some((header, content)) = receipt.split_once('\n') {
-                    if header.strip_prefix("[File Hash: ").and_then(|h| h.strip_suffix(']')) == Some(dirac_hash(content).as_str()) { snapshots.insert(key, content.into()); }
+                    if header
+                        .strip_prefix("[File Hash: ")
+                        .and_then(|h| h.strip_suffix(']'))
+                        == Some(dirac_hash(content).as_str())
+                    {
+                        snapshots.insert(key, content.into());
+                    }
                 }
                 continue;
             }
-            if !matches!(name, "write_to_file" | "edit_file") { snapshots.clear(); }
+            if !matches!(name, "write_to_file" | "edit_file") {
+                snapshots.clear();
+            }
             if name == "write_to_file" {
                 let Some(p) = a["path"].as_str() else {
                     continue;
@@ -490,11 +538,20 @@ pub(super) fn dirac(r: &Record, pm: &PathMap, g: &mut FileGroup) {
                 }
                 if let Some(content) = a["content"].as_str() {
                     let after = dirac_write_content(content, model, p);
-                    if let Some(before) = before { push(r, pm, g, p, &crate::added_lines(&before, &after), model, at); }
+                    if let Some(before) = before {
+                        push(r, pm, g, p, &crate::added_lines(&before, &after), model, at);
+                    }
                     snapshots.insert(key, after);
                 }
             } else if name == "edit_file" {
-                for p in a["files"].as_array().into_iter().flatten().filter_map(|f| f["path"].as_str()) { snapshots.remove(&crate::pi::abs(&r.cwd, p)); }
+                for p in a["files"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f["path"].as_str())
+                {
+                    snapshots.remove(&crate::pi::abs(&r.cwd, p));
+                }
                 let Some(files) = a["files"].as_array().filter(|f| f.len() == 1) else {
                     continue;
                 };
@@ -662,13 +719,40 @@ mod tests {
     fn successful_overwrites_need_complete_before_and_never_claim_preserved_human_lines() {
         let after = "human_original_line\nmodel_new_line\n";
         for (read_args, read_result, want) in [
-            (json!({"file_path":"a.rs"}), "File: /repo/a.rs\nTotal lines: 1\n\n    1→human_original_line\n", 1),
-            (json!({"file_path":"a.rs","limit":1}), "File: /repo/a.rs\nTotal lines: 2\n\n    1→human_original_line\n", 0),
-            (json!({"file_path":"a.rs"}), "File: /repo/a.rs\nTotal lines: 2\n\n    1→human_original_line\n", 0),
+            (
+                json!({"file_path":"a.rs"}),
+                "File: /repo/a.rs\nTotal lines: 1\n\n    1→human_original_line\n",
+                1,
+            ),
+            (
+                json!({"file_path":"a.rs","limit":1}),
+                "File: /repo/a.rs\nTotal lines: 2\n\n    1→human_original_line\n",
+                0,
+            ),
+            (
+                json!({"file_path":"a.rs"}),
+                "File: /repo/a.rs\nTotal lines: 2\n\n    1→human_original_line\n",
+                0,
+            ),
         ] {
-            let r = record(Src::MinionCode, vec![json!({"role":"assistant","tool_calls":[call("read","file_read",read_args)]}), result("read",read_result),json!({"role":"assistant","tool_calls":[call("write","file_write",json!({"file_path":"a.rs","content":after}))]}), result("write","Successfully wrote to file: /repo/a.rs (35 characters)")]);
-            let g = run(&r); assert_eq!(g.evs.len(),want);
-            assert!(g.evs.iter().all(|e| e.key != creditia_core::hash::line_key("a.rs", "human_original_line")));
+            let r = record(
+                Src::MinionCode,
+                vec![
+                    json!({"role":"assistant","tool_calls":[call("read","file_read",read_args)]}),
+                    result("read", read_result),
+                    json!({"role":"assistant","tool_calls":[call("write","file_write",json!({"file_path":"a.rs","content":after}))]}),
+                    result(
+                        "write",
+                        "Successfully wrote to file: /repo/a.rs (35 characters)",
+                    ),
+                ],
+            );
+            let g = run(&r);
+            assert_eq!(g.evs.len(), want);
+            assert!(g
+                .evs
+                .iter()
+                .all(|e| e.key != creditia_core::hash::line_key("a.rs", "human_original_line")));
         }
         for before in [None, Some("human_original_line\n")] {
             let mut rows = vec![];
@@ -677,12 +761,29 @@ mod tests {
                 rows.push(json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"r","content":format!("[File Hash: {}]\n{before}",dirac_hash(before))}]}));
             }
             rows.extend([json!({"role":"assistant","content":[{"type":"tool_use","id":"w","name":"write_to_file","input":{"path":"a.rs","content":after}}]}), json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"w","content":"Saved a.rs."}]})]);
-            let mut g=FileGroup::default();dirac(&record(Src::Dirac,rows),&pm(),&mut g);
-            assert_eq!(g.evs.len(),usize::from(before.is_some()));
-            assert!(g.evs.iter().all(|e| e.key != creditia_core::hash::line_key("a.rs", "human_original_line")));
+            let mut g = FileGroup::default();
+            dirac(&record(Src::Dirac, rows), &pm(), &mut g);
+            assert_eq!(g.evs.len(), usize::from(before.is_some()));
+            assert!(g
+                .evs
+                .iter()
+                .all(|e| e.key != creditia_core::hash::line_key("a.rs", "human_original_line")));
         }
-        let r = record(Src::VtCode, vec![json!({"role":"Assistant","tool_calls":[call("w","write_file",json!({"path":"a.rs","content":after}))]}),result("w", json!({"path":"a.rs","mode":"overwrite","bytes_written":after.len()}).to_string())]);
-        assert!(run(&r).evs.is_empty(),"byte count alone cannot prove which overwritten lines were added");
+        let r = record(
+            Src::VtCode,
+            vec![
+                json!({"role":"Assistant","tool_calls":[call("w","write_file",json!({"path":"a.rs","content":after}))]}),
+                result(
+                    "w",
+                    json!({"path":"a.rs","mode":"overwrite","bytes_written":after.len()})
+                        .to_string(),
+                ),
+            ],
+        );
+        assert!(
+            run(&r).evs.is_empty(),
+            "byte count alone cannot prove which overwritten lines were added"
+        );
     }
     #[test]
     fn dirac_replays_baseline_and_newer_operations_without_partial_tail() {
