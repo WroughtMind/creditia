@@ -10,6 +10,7 @@ import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, 
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
+import { resolveLang } from './lang.ts';
 import type { Look } from './graphics.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -34,8 +35,8 @@ for (let i = 1; i < argv.length; i++) {
   } else pos.push(x);
 }
 const json = on.has('json');
-/** 文案语言：--lang，其次环境变量 CREDITIA_LANG，默认中文。也传给核心 */
-const LANG = (): 'zh' | 'en' => ((flags.lang ?? process.env.CREDITIA_LANG ?? 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh');
+/** 文案语言：--lang，其次 CREDITIA_LANG、LC_ALL、LC_MESSAGES、LANG，默认英文。也传给核心 */
+const LANG = (): 'zh' | 'en' => resolveLang(flags.lang, process.env);
 const L = (zh: string, en: string) => (LANG() === 'en' ? en : zh);
 /** 分组方式：--group tool|model，默认按工具（模型列在工具下面）；auto 和 tool 一样 */
 const GROUP = (): 'auto' | 'tool' | 'model' => { const g = (flags.group ?? 'auto').toLowerCase(); return g === 'tool' || g === 'model' ? g : 'auto'; };
