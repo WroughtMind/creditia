@@ -712,20 +712,6 @@ pub fn survival(blame: &[(String, BlameFile)], commits: &HashMap<&str, &Commit>,
     out
 }
 
-/// 从提交信息 trailer 里读盖章：`Creditia-Harness: codex`、`Creditia-Model: gpt-5.6-sol`
-pub fn parse_stamp(trailers: &str) -> Option<(String, Option<String>)> {
-    let mut h = None;
-    let mut m = None;
-    for l in trailers.lines() {
-        if let Some(v) = l.strip_prefix("Creditia-Harness:") {
-            h = Some(v.trim().to_lowercase());
-        } else if let Some(v) = l.strip_prefix("Creditia-Model:") {
-            m = Some(v.trim().to_string()).filter(|s| !s.is_empty());
-        }
-    }
-    h.map(|h| (h, m))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1193,11 +1179,5 @@ mod tests {
         let r = e.attribute(&commit("456+you@users.noreply.github.com", vec![1]));
         assert_eq!(e.reg.list[r.lines[0][0].who].kind, "human");
         assert_eq!(gh_login("me@x.com"), None);
-    }
-
-    #[test]
-    fn stamp_parse() {
-        assert_eq!(parse_stamp("Creditia-Harness: Codex\nCreditia-Model: gpt-6\n"), Some(("codex".into(), Some("gpt-6".into()))));
-        assert_eq!(parse_stamp("Signed-off-by: x"), None);
     }
 }

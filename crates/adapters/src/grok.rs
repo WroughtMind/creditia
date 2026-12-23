@@ -5,7 +5,7 @@ use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store}
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 struct Sess {
     dir: PathBuf,
@@ -144,6 +144,3 @@ pub fn doctor() -> Health {
         ..Default::default()
     }
 }
-
-#[allow(dead_code)]
-fn _p(_: &Path) {}
