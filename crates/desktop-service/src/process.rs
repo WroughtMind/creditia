@@ -1,13 +1,11 @@
 //! Ownership of a desktop worker survives both cancellation and desktop crashes.
 //! Unix workers inherit the locked lease; Windows jobs kill their full process
 //! tree when the desktop's final job handle closes, including abnormal exit.
+use creditia_core::process_group::ProcessGroupChild;
 use std::fs::File;
 use std::process::{Child, Command};
 
-#[cfg(windows)]
-pub(crate) type OwnedChild = command_group::GroupChild;
-#[cfg(not(windows))]
-pub(crate) type OwnedChild = Child;
+pub(crate) type OwnedChild = ProcessGroupChild;
 
 pub(crate) fn spawn(command: &mut Command, lease: &File) -> std::io::Result<OwnedChild> {
     #[cfg(unix)]
@@ -15,7 +13,6 @@ pub(crate) fn spawn(command: &mut Command, lease: &File) -> std::io::Result<Owne
         use std::os::fd::AsRawFd;
         use std::os::unix::process::CommandExt;
         let descriptor = lease.as_raw_fd();
-        command.process_group(0);
         // SAFETY: pre_exec runs in the child while its copied lease descriptor
         // is still valid. Only async-signal-safe fcntl calls are made; the
         // parent's CLOEXEC flag is unchanged, so unrelated children cannot
@@ -32,52 +29,17 @@ pub(crate) fn spawn(command: &mut Command, lease: &File) -> std::io::Result<Owne
             });
         }
     }
-    #[cfg(windows)]
-    {
-        use command_group::CommandGroup;
-        let _ = lease;
-        // The command-group implementation creates the worker suspended, adds
-        // it to the job, and resumes it; descendants cannot escape in between.
-        command
-            .group()
-            .kill_on_drop(true)
-            .creation_flags(0x0800_0000)
-            .spawn()
-    }
-    #[cfg(not(windows))]
-    {
-        #[cfg(not(unix))]
-        let _ = lease;
-        command.spawn()
-    }
+    #[cfg(not(unix))]
+    let _ = lease;
+    ProcessGroupChild::spawn(command)
 }
 
 pub(crate) fn inner(child: &mut OwnedChild) -> &mut Child {
-    #[cfg(windows)]
-    {
-        child.inner()
-    }
-    #[cfg(not(windows))]
-    {
-        child
-    }
+    child.inner()
 }
 
 pub(crate) fn stop(child: &mut OwnedChild) {
-    #[cfg(unix)]
-    if let Ok(pgid) = i32::try_from(child.id()) {
-        if pgid > 1 {
-            // SAFETY: spawn created a fresh process group with this child's id.
-            unsafe {
-                libc::kill(-pgid, libc::SIGKILL);
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        let _ = child.kill();
-    }
-    let _ = inner(child).kill();
+    let _ = child.kill();
 }
 
 #[cfg(test)]
