@@ -448,7 +448,12 @@ impl Creditia {
                             self.raw.is_none() || self.settings_id() != self.selected.as_ref(),
                         )
                         .on_click(cx.listener(|view, _, window, cx| {
-                            view.open_panel(Panel::Details, window, cx)
+                            view.open_details_inspector(
+                                crate::details_inspector::DetailsTab::Summary,
+                                None,
+                                window,
+                                cx,
+                            )
                         })),
                 ),
         );
@@ -615,13 +620,25 @@ impl Creditia {
                     "Enable commit integration to retain evidence for future releases",
                 )));
             }
-            body = body.child(div().text_size(px(12.)).text_color(muted).child(format!(
+            let sessions_summary = format!(
                 "{} {} · {} {}",
                 self.text("证据", "Evidence"),
                 details["evidence"],
                 self.text("会话", "Sessions"),
                 details["sessions"].as_array().map(Vec::len).unwrap_or(0)
-            )));
+            );
+            body = body.child(
+                row_button("project-sessions-summary", sessions_summary, "info")
+                    .disabled(self.raw.is_none() || self.settings_id() != self.selected.as_ref())
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.open_details_inspector(
+                            crate::details_inspector::DetailsTab::Sessions,
+                            None,
+                            window,
+                            cx,
+                        );
+                    })),
+            );
             for (index, path) in details["paths"]
                 .as_array()
                 .into_iter()
