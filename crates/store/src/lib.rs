@@ -6,6 +6,8 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+pub mod launchd;
+
 pub fn data_dir() -> PathBuf {
     if let Ok(p) = std::env::var("CREDITIA_HOME") {
         if !p.is_empty() {
