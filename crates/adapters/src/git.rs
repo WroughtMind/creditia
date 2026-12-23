@@ -48,9 +48,44 @@ pub fn identity(repo: &Path) -> (String, Vec<String>) {
 
 pub fn normalize_remote(url: &str) -> String {
     let u = url.trim().trim_end_matches('/').trim_end_matches(".git");
-    let u = u.strip_prefix("https://").or(u.strip_prefix("http://")).or(u.strip_prefix("ssh://")).unwrap_or(u);
-    let u = u.strip_prefix("git@").unwrap_or(u).replacen(':', "/", if u.starts_with("git@") || !u.contains("://") && u.contains(':') { 1 } else { 0 });
-    u.to_lowercase()
+    let (has_scheme, rest) = if let Some((scheme, rest)) = u.split_once("://") {
+        if matches!(scheme.to_ascii_lowercase().as_str(), "https" | "http" | "ssh") {
+            (true, rest)
+        } else {
+            (false, u)
+        }
+    } else {
+        (false, u)
+    };
+    let rest = strip_userinfo(rest, has_scheme);
+    let normalized = if !has_scheme && !rest.contains("://") {
+        let head = rest.split('/').next().unwrap_or(rest);
+        if head.contains(':') {
+            rest.replacen(':', "/", 1)
+        } else {
+            rest.to_string()
+        }
+    } else {
+        rest.to_string()
+    };
+    normalized.to_lowercase()
+}
+
+fn strip_userinfo(s: &str, has_scheme: bool) -> &str {
+    let authority_end = s.find('/').unwrap_or(s.len());
+    let head = &s[..authority_end];
+    let search = if !has_scheme {
+        match head.rfind(':') {
+            Some(colon) if head[..colon].contains('@') => &head[..colon],
+            _ => head,
+        }
+    } else {
+        head
+    };
+    match search.rfind('@') {
+        Some(at) => &s[at + 1..],
+        None => s,
+    }
 }
 
 /// 主 worktree 的 git 公共目录；worktree 内调用也能映射回主仓库
@@ -602,5 +637,20 @@ mod tests {
         assert!(!m("archive/**", "release/archive/x"));
         assert!(m("nightly-*", "nightly-2026-10-13"));
         assert!(!m("nightly-*", "v1-nightly-2"));
+    }
+    #[test]
+    fn normalize_remote_strips_credentials() {
+        assert_eq!(normalize_remote("https://github.com/Org/Repo.git"), "github.com/org/repo");
+        assert_eq!(normalize_remote("http://github.com/org/repo.git/"), "github.com/org/repo");
+        assert_eq!(normalize_remote("https://user:pass@host/org/repo.git"), "host/org/repo");
+        assert_eq!(normalize_remote("https://demo_user:demo_secret_marker!@example.com/org/repo.git"), "example.com/org/repo");
+        assert_eq!(normalize_remote("https://user:p@ss@host/org/repo.git"), "host/org/repo");
+        assert_eq!(normalize_remote("https://token@host/org/repo.git"), "host/org/repo");
+        assert_eq!(normalize_remote("ssh://user:pass@host:22/org/repo.git"), "host:22/org/repo");
+        assert_eq!(normalize_remote("ssh://git@github.com/org/repo.git"), "github.com/org/repo");
+        assert_eq!(normalize_remote("git@host:org/repo.git"), "host/org/repo");
+        assert_eq!(normalize_remote("user:pass@host:org/repo.git"), "host/org/repo");
+        assert_eq!(normalize_remote("https://github.com/org/@scope/repo.git"), "github.com/org/@scope/repo");
+        assert_eq!(normalize_remote("git@github.com:@scope/repo.git"), "github.com/@scope/repo");
     }
 }
