@@ -7,9 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const repo = path.resolve(import.meta.dirname, '../..');
 const icons = 'packaging/icons';
 const partialName = 'assetcatalog_generated_info.plist';
 const payload = ['Assets.car', partialName, 'Creditia.icns', 'assets-info.json'];

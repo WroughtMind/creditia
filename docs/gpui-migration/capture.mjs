@@ -2,10 +2,9 @@
 // Compare the current shared artwork catalog with the recorded acceptance scope.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const root = path.resolve(here, '../..');
 // Catalogs and JSON fixtures are source text: Git checkout line endings must
 // not alter semantic inventory or text fingerprints. Render evidence separately
