@@ -6,12 +6,10 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+creditia-core = { path = "../core" }
 creditia-store = { path = "../store" }
 serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(windows)'.dependencies]
-command-group = { version = "5.0.1", default-features = false }
