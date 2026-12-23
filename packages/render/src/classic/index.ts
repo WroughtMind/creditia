@@ -61,32 +61,9 @@ function fonts(theme: Theme, tree: Node) {
     .map(face => ({ name: face.family, weight: face.weight, data: fontData(face) }));
 }
 
-export { FORMS, GROUPS } from './registry.ts';
+export { FORMS } from './registry.ts';
 export type { Ctx } from './registry.ts';
-import { FORMS, type Ctx } from './registry.ts';
-
-export async function renderSvg(form: string, m: Model, theme: Theme, ctx: Ctx = { lang: 'zh' }, size?: { w: number; h: number }): Promise<string | null> {
-  const f = FORMS[form];
-  if (!f) throw new Error(`未知形式：${form}`);
-  const out = f.render(m, theme, ctx);
-  if (!out) return null;
-  return draw(out.tree, { width: out.w, height: out.h, fonts: fonts(theme, out.tree) });
-}
-
-export function svgToPng(svg: string, width?: number): Buffer {
-  return resvg(svg, width ? { fitTo: { mode: 'width', value: width } } : undefined).render().asPng();
-}
-
-/** 社交尺寸：把形式居中放进指定画布 */
-export async function renderSized(form: string, m: Model, theme: Theme, w: number, hh: number, ctx: Ctx = { lang: 'zh' }) {
-  const f = FORMS[form];
-  const out = f.render(m, theme, ctx);
-  if (!out) return null;
-  const scale = Math.min((w * 0.92) / out.w, (hh * 0.92) / out.h, 1.6);
-  const bg = theme.glow ? undefined : theme.bg;
-  const tree = { type: 'div', props: { style: { display: 'flex', width: w, height: hh, alignItems: 'center', justifyContent: 'center', backgroundColor: bg }, children: { type: 'div', props: { style: { display: 'flex', transform: `scale(${scale})` }, children: out.tree } } } };
-  return draw(tree, { width: w, height: hh, fonts: fonts(theme, tree) });
-}
+import type { Ctx } from './registry.ts';
 
 /** 栅格化：satori 出的 SVG 里文字已经是路径，resvg 不需要字体 */
 const ropts = (width?: number) => ({ font: { loadSystemFonts: false }, fitTo: width ? { mode: 'width' as const, value: Math.round(width) } : undefined });

@@ -30,11 +30,3 @@ export const FORMS: Record<string, { name: string; q: string; size: string; vari
   versions: { name: '版本柱状图', q: '各版本贡献', size: '1200×720', render: (m, t) => F.versions(m, t) },
   settle: { name: '沉淀', q: '新增与留存对比', size: '1200×560', render: (m, t) => F.settle(m, t) },
 };
-
-/** 清单分组，App 和样张页都按这个顺序 */
-export const GROUPS: [string, string[]][] = [
-  ['一眼看懂', ['tier', 'share', 'byline']],
-  ['分工与投入', ['roll', 'receipt', 'ribbon', 'mosaic', 'profile', 'fetch']],
-  ['工作流集成', ['blame', 'app']],
-  ['统计图', ['waffle', 'donut', 'area', 'lanes', 'clock', 'versions', 'settle']],
-];

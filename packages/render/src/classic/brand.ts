@@ -41,18 +41,15 @@ for (const agent of catalogue.agents) if (BRANDS[agent.harness]) BRANDS[agent.id
 /** 自动化机器人：不算 AI 作者，不进片尾字幕 */
 export const BOTS = new Set(['github-actions', 'dependabot', 'renovate']);
 
-/** logo 源。Node 端从磁盘读（index.ts 注册），App / 网页端从内存注册，forms 不碰文件系统。 */
-export interface LogoSource { svg(name: string): string | null }
-// 默认用内置的标志数据（由 assets/logos 生成），Node、浏览器、打包后的 CLI 都能用
-let source: LogoSource | null = { svg: (n) => (LOGOS[n] ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LOGOS[n].vb}"><path d="${LOGOS[n].d}"${LOGOS[n].rule ? ` fill-rule="${LOGOS[n].rule}"` : ''}/></svg>` : null) };
-export function useLogoSource(s: LogoSource) { source = s; }
-
 const svgCache = new Map<string, string | null>();
 export function logoSvg(key: string): string | null {
   // 按模型分组时 key 是「工具/模型」：用工具的标志
   const b = BRANDS[key.split('/')[0]];
   if (!b?.logo) return null;
-  if (!svgCache.has(b.logo)) svgCache.set(b.logo, source?.svg(b.logo) ?? null);
+  if (!svgCache.has(b.logo)) {
+    const entry = LOGOS[b.logo];
+    svgCache.set(b.logo, entry ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${entry.vb}"><path d="${entry.d}"${entry.rule ? ` fill-rule="${entry.rule}"` : ''}/></svg>` : null);
+  }
   return svgCache.get(b.logo)!;
 }
 const uriCache = new Map<string, string>();

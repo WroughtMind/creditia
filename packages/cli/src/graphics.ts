@@ -1,10 +1,9 @@
 import { deflateSync } from 'node:zlib';
-import { art, frames as classicFrames, buildModel, FORMS, themeById, raster, type Options, type Theme } from '../../render/src/classic/index.ts';
+import { art, buildModel, FORMS, themeById, raster, type Options, type Theme } from '../../render/src/classic/index.ts';
 import { ORDERED_THEMES } from '../../render/src/classic/catalog.ts';
 import { makeExporter, type Art } from '../../render/src/export.ts';
 import * as V2 from '../../render/src/index.ts';
 import { BRIDGED } from '../../render/src/classic/bridge.ts';
-import { animatedClassic } from '../../render/src/classic/art.ts';
 
 export { themeDot, themeName, themeNote, pieceName, pieceQ, variantName } from '../../render/src/classic/catalog.ts';
 export { animatedClassic, variantsOf } from '../../render/src/classic/art.ts';
@@ -42,11 +41,6 @@ type ArtOptions = Pick<Options, 'lang' | 'named' | 'group'> & { lang: 'zh' | 'en
 async function artOf(id: string, raw: any, l: Look, options: ArtOptions): Promise<Art | null> {
   if (l.kind === 'classic') return art(id, buildModel(raw, { director: false, ...options }), l.t, { lang: options.lang });
   return V2.art(id, V2.buildModel(raw, { sign: '', ...options }), l.s, {});
-}
-/** 动画帧；不会动的作品返回 null */
-async function framesOf(id: string, raw: any, l: Look, options: ArtOptions, variant: string | undefined, n: number): Promise<Art[] | null> {
-  if (l.kind === 'v2') return V2.PIECES[id]?.animated ? V2.frames(id, V2.buildModel(raw, { sign: '', ...options }), l.s, { variant }, n) : null;
-  return animatedClassic(id) ? classicFrames(id, buildModel(raw, { director: false, ...options }), l.t, { lang: options.lang, variant }, n) : null;
 }
 export async function artsOf(ids: string[], raw: any, l: Look, options: ArtOptions): Promise<Art[]> {
   const out: Art[] = [];

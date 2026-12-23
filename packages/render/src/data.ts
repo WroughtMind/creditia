@@ -471,8 +471,6 @@ export function hanzi(x: number): string {
   });
   return out;
 }
-/** 年份、编号这类逐字读的数字 */
-export const hanziDigits = (x: number | string) => String(x).split('').map((d) => '〇一二三四五六七八九'[+d] ?? d).join('');
 
 /** 悬停提示的内容：每个贡献方一份 */
 export function tipOf(m: Model, a: Agent): { k: string; t: string; d: string[]; summary: string } {
