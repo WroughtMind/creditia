@@ -5,6 +5,7 @@ body{margin:0}
 button,a{font:inherit;-webkit-tap-highlight-color:transparent}
 button{color:inherit;cursor:pointer;border:0;background:none;padding:0}
 button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+.scene[tabindex="-1"]:focus-visible{outline-offset:-4px}
 button:disabled{cursor:default;opacity:.35}
 [hidden]{display:none!important}
 #replay{height:100vh;height:100svh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;isolation:isolate;position:relative;overflow:hidden;background:white}

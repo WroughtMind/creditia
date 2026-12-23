@@ -22,7 +22,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   const aux = (s: string) => `<p class="note">${s}</p>`;
   const hint = (action: string, label: string) => `<button class="detail-link" data-act="${action}" aria-haspopup="dialog">${esc(label)} <span aria-hidden="true">↗</span></button>`;
   const name = r.name || t('未命名项目','Untitled project');
-  const stage = (html: string, cls = '') => `<section class="scene ${cls}" data-scene="${scene + 1}" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0,sequence-1)*105+930}ms">${html}</section>`;
+  const stage = (html: string, cls = '') => `<section class="scene ${cls}" data-scene="${scene + 1}" tabindex="-1" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0,sequence-1)*105+930}ms">${html}</section>`;
   if (scene === 0) {
     const meta = [r.commits !== null ? t(`${number(r.commits)} 次提交`,`${number(r.commits)} commits`) : '', r.activeDays !== null ? t(`${number(r.activeDays)} 天有提交`,`${number(r.activeDays)} active days`) : ''].filter(Boolean).join('  /  ');
     return stage(`<div class="cover-composition">${toy('pencils','satellite left')}${toy('laptop','satellite right')}`
@@ -39,7 +39,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
       const icon = e.model ? logoSvg(mat.logo) : toolLogo(e.tool);
       return `<div class="roll-row" style="--drift:${[-1.25,-.36,.55,1.13,.1][j%5]}em;--i:${Math.min(j,6)}"><button class="capsule" style="--hue:${mat.color};--shine:${mat.light};--shade:${mat.shade};--tilt:${[-2.5,-1.6,1.2,-2,1.7][j%5]}deg" data-act="model" data-p="${pi}" data-j="${j}" aria-haspopup="dialog">${icon}<span class="wordmark"><b>${esc(m.family)}</b>${m.series ? `<b>${esc(m.series)}</b>` : ''}</span>${m.variant ? `<small>${esc(m.variant)}</small>` : ''}</button></div>`;
     }).join('')}</div>`).join('');
-    return stage(`<h1 class="roll-heading">${t('按时间看，谁先后上过场','Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型','Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻','Scroll up')}">↑</button><span>${t('点名字看具体行数','Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻','Scroll down')}">↓</button></div>`, 'casting');
+    return stage(`<h1 class="roll-heading" tabindex="-1">${t('按时间看，谁先后上过场','Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型','Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻','Scroll up')}">↑</button><span>${t('点名字看具体行数','Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻','Scroll down')}">↓</button></div>`, 'casting');
   }
   if (scene === 2) {
     const lead = r.agents[0];
@@ -77,7 +77,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   if (scene === 6) {
     const traits = personas(r,lang), h = traits[v.trait] ?? headline(r,lang), year = r.from && r.from.slice(0,4)===r.to.slice(0,4) ? r.from.slice(0,4) : '';
     return stage(line(t('这个项目的 ','Your ')+(year ? candy(year,'pink','inline-stat') : '')+t(' 写法画像',' builder persona'),'persona-intro')
-      +`<h1 class="persona-name">${mark(h.title)}</h1>`+toy(h.toy,'persona-toy')+aux(esc(h.reason))
+      +`<h1 class="persona-name" tabindex="-1">${mark(h.title)}</h1>`+toy(h.toy,'persona-toy')+aux(esc(h.reason))
       +(traits.length>1?`<div class="traits" aria-label="${t('其他符合的特征','Other matching traits')}">${traits.map((a,i)=>`<button data-act="trait" data-i="${i}" aria-pressed="${v.trait===i}" class="${v.trait===i?'on':''}">${esc(a.short)}</button>`).join('')}</div>`:''),'persona');
   }
   if (!v.deck) return stage(line(t('关键数字','Key numbers,'))+line(mark(t('一页贴齐','on stickers')),'punch')
