@@ -56,8 +56,8 @@ export async function exportArtwork(a: Art, o: ExportOptions, raster: Raster, de
         const fontCss = new Set<string>();
         const svgs = frames.map(frame => ex.svg(frame, fontMode)).map(svg => fontMode === 'embed'
           ? svg.replace(/<style>(@font-face[\s\S]*?)<\/style>/g, (_, css: string) => { fontCss.add(css); return ''; }) : svg);
-        if (fontCss.size) html = html.replace('</head>', `<style>${[...fontCss].join('')}</style>\n</head>`);
-        html = html.replace('</body>', `<script>\n${htmlPlayer.toString()}\nhtmlPlayer(${scriptJson({ svgs, times: animation.times, timeline: animation.timeline, inline: fontMode === 'embed' })});\n</script>\n</body>`);
+        if (fontCss.size) html = html.replace('</head>', () => `<style>${[...fontCss].join('')}</style>\n</head>`);
+        html = html.replace('</body>', () => `<script>\n${htmlPlayer.toString()}\nhtmlPlayer(${scriptJson({ svgs, times: animation.times, timeline: animation.timeline, inline: fontMode === 'embed' })});\n</script>\n</body>`);
       }
       bytes = enc.encode(html); mime = 'text/html'; break;
     }
