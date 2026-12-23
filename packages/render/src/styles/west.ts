@@ -156,20 +156,6 @@ export const baroque: Style = defineStyle({
   on() { return VELVET; },
 });
 
-/** 月桂环：给第一名 */
-export function laurel(s: Scene, cx: number, cy: number, R: number, fill: string) {
-  const leaves: string[] = [];
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 9; i++) {
-      const a = Math.PI * (0.62 + i * 0.075);
-      const x = cx + side * Math.cos(a) * -R, y = cy + Math.sin(a) * R;
-      const rot = (side < 0 ? 180 - (a * 180) / Math.PI : (a * 180) / Math.PI) + side * 35;
-      leaves.push(el('ellipse', { cx: x, cy: y, rx: R * 0.16, ry: R * 0.065, transform: `rotate(${r(rot)} ${r(x)} ${r(y)})`, fill }));
-    }
-  }
-  s.add(g({}, ...leaves));
-}
-
 // ───────────────────────── 魔典（羊皮卷） ─────────────────────────
 
 const PARCH = '#D8C59C', BROWN = '#2E1F12', BLOOD = '#7A1418', SILVER = '#9EA3AA';
