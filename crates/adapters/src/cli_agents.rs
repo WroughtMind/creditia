@@ -185,9 +185,8 @@ impl Parsed {
                 Some("insert") => Some(string(args, &["new_str"])),
                 Some("str_replace") => {
                     let mut text = String::new();
-                    if let Some(new) = args["new_str"].as_str() {
-                        if let Some(old) = args["old_str"].as_str() { text.push_str(&added_lines(old, new)); }
-                    }
+                    if let Some(new) = args["new_str"].as_str()
+                        && let Some(old) = args["old_str"].as_str() { text.push_str(&added_lines(old, new)); }
                     let mut indices: Vec<_> = args
                         .as_object()
                         .into_iter()
@@ -292,11 +291,9 @@ fn parse_lines(text: &str, format: Format) -> Parsed {
             if !errored
                 && r["providerData"]["skipRun"] != true
                 && matches!(r["status"].as_str(), None | Some("completed"))
-            {
-                if let Some(id) = r["callId"].as_str().filter(|s| !s.is_empty()) {
+                && let Some(id) = r["callId"].as_str().filter(|s| !s.is_empty()) {
                     ok.insert(id.into());
                 }
-            }
         }
     }
     let mut current_model = String::new();
@@ -413,14 +410,13 @@ fn parse_auggie(v: &Value) -> Parsed {
             .flatten()
         {
             let result = &n["tool_result_node"];
-            if result["is_error"] == false {
-                if let Some(id) = result["tool_use_id"].as_str().filter(|s| !s.is_empty()) {
+            if result["is_error"] == false
+                && let Some(id) = result["tool_use_id"].as_str().filter(|s| !s.is_empty()) {
                     ok.insert(id.to_string());
                     // Official SaveFileTool rejects existing files, except an
                     // identical-content no-op success with a different receipt.
                     if result["content"].as_str().is_some_and(|s|s.starts_with("File saved.  Saved file {")) { created.insert(id.to_string()); }
                 }
-            }
             for folder in n["ide_state_node"]["workspace_folders"]
                 .as_array()
                 .into_iter()
@@ -447,11 +443,9 @@ fn parse_auggie(v: &Value) -> Parsed {
                 if call["tool_name"] == "save-file" {
                     let id=call["tool_use_id"].as_str().unwrap_or("");
                     let args=json_arg(&call["input_json"]);
-                    if created.contains(id) {
-                        if let (Some(path),Some(text))=(args["path"].as_str(),args["file_content"].as_str()) {
-                            if !text.is_empty(){p.edits.push((abs(&p.cwd,path),text.into(),model.into(),ts));}
-                        }
-                    }
+                    if created.contains(id)
+                        && let (Some(path),Some(text))=(args["path"].as_str(),args["file_content"].as_str())
+                            && !text.is_empty(){p.edits.push((abs(&p.cwd,path),text.into(),model.into(),ts));}
                     continue;
                 }
                 p.tool(
@@ -595,8 +589,8 @@ pub fn discover() -> Vec<Activity> {
     let mut out: HashMap<(Src, String), Activity> = HashMap::new();
     for s in sources() {
         for f in files(&s) {
-            if let Ok(p) = parse_file(&s, &f) {
-                if !p.cwd.is_empty() {
+            if let Ok(p) = parse_file(&s, &f)
+                && !p.cwd.is_empty() {
                     let e = out.entry((s.src, p.cwd.clone())).or_insert(Activity {
                         src: s.src,
                         cwd: p.cwd,
@@ -607,7 +601,6 @@ pub fn discover() -> Vec<Activity> {
                     e.sessions += 1;
                     e.last = e.last.max(p.end);
                 }
-            }
         }
     }
     for c in cline_sessions() {
@@ -674,15 +667,14 @@ fn cline_sessions() -> Vec<ClineSession> {
         .map(PathBuf::from)
         .unwrap_or_else(|| data.join("db"));
     let mut out = vec![];
-    if let Ok(c) = crate::open_ro(&dbdir.join("sessions.db")) {
-        if let Ok(mut q) = c.prepare("SELECT session_id, cwd, workspace_root, started_at, updated_at, messages_path FROM sessions") {
+    if let Ok(c) = crate::open_ro(&dbdir.join("sessions.db"))
+        && let Ok(mut q) = c.prepare("SELECT session_id, cwd, workspace_root, started_at, updated_at, messages_path FROM sessions") {
             let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?)));
             for (id, cwd, workspace, start, end, messages) in rows.into_iter().flatten().flatten() {
                 let file = messages.filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| data.join("sessions").join(&id).join(format!("{id}.messages.json")));
                 out.push(ClineSession { file, id, cwd: if cwd.is_empty() { workspace } else { cwd }, start: any_ts(&Value::String(start)).unwrap_or(0), end: any_ts(&Value::String(end)).unwrap_or(0) });
             }
         }
-    }
     out
 }
 fn scan_cline(store: &mut Store, pm: &PathMap, st: &mut Stats) {

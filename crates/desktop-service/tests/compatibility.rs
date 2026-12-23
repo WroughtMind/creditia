@@ -3,7 +3,7 @@ use creditia_desktop_service as service;
 use creditia_store::{Library, Project};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 static ENV: Mutex<()> = Mutex::new(());
 
@@ -11,21 +11,40 @@ struct Fixture {
     root: PathBuf,
     previous_home: Option<std::ffi::OsString>,
     previous_core: Option<std::ffi::OsString>,
+    _env: MutexGuard<'static, ()>,
 }
 impl Fixture {
     fn new(name: &str) -> Self {
+        let env = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let root =
             std::env::temp_dir().join(format!("creditia-service-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let previous_home = std::env::var_os("CREDITIA_HOME");
         let previous_core = std::env::var_os("CREDITIA_CORE");
-        std::env::set_var("CREDITIA_HOME", root.join("library"));
-        Self {
+        let fixture = Self {
             root,
             previous_home,
             previous_core,
-        }
+            _env: env,
+        };
+        fixture.set_env("CREDITIA_HOME", fixture.root.join("library"));
+        fixture
+    }
+    /// Sets a process environment variable while this fixture holds the static `ENV` mutex.
+    fn set_env(&self, key: &str, value: impl AsRef<std::ffi::OsStr>) {
+        // SAFETY: `self._env` holds the static `ENV` mutex for the entire lifetime of `Fixture`,
+        // serializing all environment mutations across compatibility tests.
+        unsafe { std::env::set_var(key, value) };
+    }
+    /// Removes a process environment variable while this fixture holds the static `ENV` mutex.
+    fn remove_env(&self, key: &str) {
+        // SAFETY: `self._env` holds the static `ENV` mutex for the entire lifetime of `Fixture`,
+        // serializing all environment mutations across compatibility tests.
+        unsafe { std::env::remove_var(key) };
+    }
+    fn set_core(&self, path: impl AsRef<std::ffi::OsStr>) {
+        self.set_env("CREDITIA_CORE", path);
     }
     fn project(&self) -> Project {
         let repo = self.root.join("project");
@@ -46,19 +65,19 @@ impl Fixture {
         let path = self.root.join("creditia-core");
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("CREDITIA_CORE", path);
+        self.set_core(path);
     }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
         service::cancel_analyze();
         for (key, previous) in [
-            ("CREDITIA_HOME", &self.previous_home),
-            ("CREDITIA_CORE", &self.previous_core),
+            ("CREDITIA_HOME", self.previous_home.as_deref()),
+            ("CREDITIA_CORE", self.previous_core.as_deref()),
         ] {
             match previous {
-                Some(value) => std::env::set_var(key, value),
-                None => std::env::remove_var(key),
+                Some(value) => self.set_env(key, value),
+                None => self.remove_env(key),
             }
         }
         let _ = std::fs::remove_dir_all(&self.root);
@@ -67,7 +86,6 @@ impl Drop for Fixture {
 
 #[test]
 fn existing_library_live_archive_and_snapshot_keep_their_contract() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("library");
     let project = fixture.project();
     let lib = Library::open().unwrap();
@@ -130,11 +148,10 @@ fn existing_library_live_archive_and_snapshot_keep_their_contract() {
 
 #[test]
 fn unavailable_integration_worker_is_distinct_from_disabled_integrations() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("integration-error");
     let project = fixture.project();
     Library::open().unwrap().upsert_project(&project).unwrap();
-    std::env::set_var("CREDITIA_CORE", fixture.root.join("missing-core"));
+    fixture.set_core(fixture.root.join("missing-core"));
 
     let details = service::project_details(project.id.clone()).unwrap();
     assert_eq!(details["project"]["id"], project.id);
@@ -146,7 +163,6 @@ fn unavailable_integration_worker_is_distinct_from_disabled_integrations() {
 
 #[test]
 fn settings_and_project_display_preserve_existing_fields() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("settings");
     let project = fixture.project();
     Library::open().unwrap().upsert_project(&project).unwrap();
@@ -192,7 +208,6 @@ fn settings_and_project_display_preserve_existing_fields() {
 #[test]
 fn analysis_progress_warnings_errors_and_restart_use_the_same_worker_protocol() {
     use std::sync::Arc;
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("worker");
     fixture.core(
         r#"
@@ -240,7 +255,7 @@ exit 2
     // even a missing worker or affect a different operation started afterwards.
     let cancelled_before_dispatch = service::AnalysisCancellation::default();
     cancelled_before_dispatch.cancel();
-    std::env::set_var("CREDITIA_CORE", fixture.root.join("missing"));
+    fixture.set_core(fixture.root.join("missing"));
     assert_eq!(
         service::run_analysis_with_cancel("/tmp", None, None, cancelled_before_dispatch.clone())
             .unwrap_err()
@@ -315,13 +330,12 @@ exit 2
         service::run_analysis("/tmp", None, None).unwrap()["restarted"],
         true
     );
-    std::env::set_var("CREDITIA_CORE", fixture.root.join("missing"));
+    fixture.set_core(fixture.root.join("missing"));
     assert_eq!(service::discover().unwrap_err().code, "core_missing");
 }
 
 #[test]
 fn app_json_preferences_preserve_existing_settings_and_unknown_fields() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _fixture = Fixture::new("app-preferences");
     let directory = creditia_store::data_dir();
     std::fs::create_dir_all(&directory).unwrap();
@@ -380,7 +394,6 @@ fn app_json_preferences_preserve_existing_settings_and_unknown_fields() {
 
 #[test]
 fn corrupted_settings_are_not_overwritten_and_future_versions_are_preserved() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _fixture = Fixture::new("settings-invalid");
     let directory = creditia_store::data_dir();
     std::fs::create_dir_all(&directory).unwrap();
@@ -440,7 +453,6 @@ fn settings_child_process_writer() {
 
 #[test]
 fn concurrent_desktop_processes_merge_settings_without_partial_json() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let _fixture = Fixture::new("settings-processes");
     service::edit_app_settings(|settings| {
         settings["counter"] = json!(0);
@@ -466,12 +478,11 @@ fn concurrent_desktop_processes_merge_settings_without_partial_json() {
             serde_json::from_slice(&bytes).expect("every reader sees a complete file");
         assert_eq!(value["unknown"]["keep"], true);
         for (child, done) in children.iter_mut().zip(&mut finished) {
-            if !*done {
-                if let Some(status) = child.try_wait().unwrap() {
+            if !*done
+                && let Some(status) = child.try_wait().unwrap() {
                     assert!(status.success());
                     *done = true;
                 }
-            }
         }
         assert!(started.elapsed() < std::time::Duration::from_secs(30));
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -482,7 +493,6 @@ fn concurrent_desktop_processes_merge_settings_without_partial_json() {
 #[cfg(unix)]
 #[test]
 fn durable_analysis_recovers_after_exit_and_retries_the_original_request() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("task-recovery");
     service::edit_app_settings(|settings| {
         settings["tasks"]["analysis"] =
@@ -529,7 +539,6 @@ fn durable_analysis_recovers_after_exit_and_retries_the_original_request() {
 #[cfg(unix)]
 #[test]
 fn closing_background_service_cancels_its_analysis_before_later_writes() {
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("background-cancel");
     let project = fixture.project();
     let repo = Path::new(&project.path);
@@ -593,7 +602,6 @@ fn closing_background_service_cancels_its_analysis_before_later_writes() {
 #[test]
 fn explicit_background_cancel_waits_for_a_new_head_despite_forced_refresh() {
     use std::time::{Duration, Instant};
-    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("background-user-cancel");
     let project = fixture.project();
     let repo = Path::new(&project.path);

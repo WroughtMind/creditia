@@ -58,11 +58,10 @@ fn parse(
         if row["type"] == "event_msg" && p["type"] == "task_started" {
             prompts += 1;
         }
-        if let Some((cid, event)) = terminal(row) {
-            if !cid.is_empty() {
+        if let Some((cid, event)) = terminal(row)
+            && !cid.is_empty() {
                 edits.insert(cid, (event, model.clone(), ts));
             }
-        }
     }
     for (cid, (event, model, ts)) in edits {
         if event["success"] != true || owned.is_some_and(|o| !o.contains(cid)) {
@@ -81,12 +80,11 @@ fn parse(
                     for line in n::text(&change["unified_diff"]).lines() {
                         if line.starts_with("@@ ") {
                             hunk = true;
-                        } else if hunk {
-                            if let Some(s) = line.strip_prefix('+') {
+                        } else if hunk
+                            && let Some(s) = line.strip_prefix('+') {
                                 out.push_str(s);
                                 out.push('\n');
                             }
-                        }
                     }
                     out
                 }
@@ -123,8 +121,8 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 p.clone(),
             );
             for row in rows {
-                if let Some((cid, _)) = terminal(row) {
-                    if !cid.is_empty() {
+                if let Some((cid, _)) = terminal(row)
+                    && !cid.is_empty() {
                         let owner = owners
                             .entry(cid.to_string())
                             .or_insert_with(|| rank.clone());
@@ -132,7 +130,6 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                             *owner = rank.clone();
                         }
                     }
-                }
             }
         }
         parsed.insert(p.clone(), result);

@@ -1,12 +1,13 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = ["crates/core", "crates/adapters", "crates/store", "crates/cli", "crates/desktop-service"]
 # GPUI 使用独立的工作区，核心可以单独编译。
 exclude = ["spike", "apps/gpui"]
 
 [workspace.package]
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
+rust-version = "1.92"
 license = "MIT"
 repository = "https://github.com/WroughtMind/creditia"
 

@@ -73,11 +73,10 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     for line in text.lines() {
         if line.trim().is_empty() { continue; }
         let Ok(o) = serde_json::from_str::<Value>(line) else { complete = false; continue };
-        if let Some(cwd) = o["cwd"].as_str() {
-            if pm.in_project(&crate::harness_paths::cwd(cwd)) {
+        if let Some(cwd) = o["cwd"].as_str()
+            && pm.in_project(&crate::harness_paths::cwd(cwd)) {
                 in_project = true;
             }
-        }
         let Some(ts) = o["timestamp"].as_str().and_then(parse_iso) else { continue };
         start = start.min(ts);
         end = end.max(ts);

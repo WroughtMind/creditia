@@ -176,13 +176,11 @@ fn parse_v2(c: &Connection, pm: &PathMap, native: &HashSet<(Src, String)>) -> Fi
             } else if item["type"] == "command_execution"
                 && item["exitCode"] == 0
                 && item["outputIndicatesFailure"] != true
-            {
-                if let Some(cmd) = item["input"].as_str() {
+                && let Some(cmd) = item["input"].as_str() {
                     for rel in crate::shell_targets(cmd, cwd, pm) {
                         crate::push_rel(&mut g.evs, &rel, cmd, executor, model, id, ts);
                     }
                 }
-            }
         }
         g.sessions.push(Session {
             src: executor,

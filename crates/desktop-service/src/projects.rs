@@ -74,50 +74,45 @@ pub fn set_project_config(project_id: String, patch: Value) -> Res<Value> {
             return Err(Fail::with("config_invalid", key));
         }
     }
-    if let Some(level) = object.get("level") {
-        if !level
+    if let Some(level) = object.get("level")
+        && !level
             .as_str()
             .is_some_and(|v| ["strict", "standard", "loose"].contains(&v))
         {
             return Err(Fail::with("config_invalid", "level"));
         }
-    }
     for key in ["name", "branch"] {
-        if let Some(value) = object.get(key) {
-            if !value
+        if let Some(value) = object.get(key)
+            && !value
                 .as_str()
                 .is_some_and(|v| !v.trim().is_empty() && v.len() <= 1024 && !v.contains('\0'))
             {
                 return Err(Fail::with("config_invalid", key));
             }
-        }
     }
     for key in ["markers", "excludeMarkers", "botEmails", "ignoreTags"] {
-        if let Some(value) = object.get(key) {
-            if !value
+        if let Some(value) = object.get(key)
+            && !value
                 .as_array()
                 .is_some_and(|values| values.iter().all(|v| v.is_string()))
             {
                 return Err(Fail::with("config_invalid", key));
             }
-        }
     }
     for key in ["privacy", "display", "agentEmails", "branchPrefixes"] {
-        if let Some(value) = object.get(key) {
-            if !value.is_object() {
+        if let Some(value) = object.get(key)
+            && !value.is_object() {
                 return Err(Fail::with("config_invalid", key));
             }
-        }
     }
     for key in ["agentEmails", "branchPrefixes"] {
-        if let Some(value) = object.get(key) {
-            if !value
+        if let Some(value) = object.get(key)
+            && !value
                 .as_object()
                 .is_some_and(|entries| entries.values().all(Value::is_string))
             {
                 return Err(Fail::with("config_invalid", key));
             }
-        }
     }
     if let Some(privacy) = object.get("privacy") {
         for key in ["hideTitles", "hidePaths"] {
@@ -125,14 +120,13 @@ pub fn set_project_config(project_id: String, patch: Value) -> Res<Value> {
                 return Err(Fail::with("config_invalid", key));
             }
         }
-        if let Some(aliases) = privacy.get("aliases") {
-            if !aliases
+        if let Some(aliases) = privacy.get("aliases")
+            && !aliases
                 .as_object()
                 .is_some_and(|entries| entries.values().all(Value::is_string))
             {
                 return Err(Fail::with("config_invalid", "aliases"));
             }
-        }
     }
     if let Some(display) = object.get("display") {
         if display
@@ -148,8 +142,8 @@ pub fn set_project_config(project_id: String, patch: Value) -> Res<Value> {
             return Err(Fail::with("config_invalid", "sign"));
         }
     }
-    if let Some(directors) = object.get("directors") {
-        if !directors.as_array().is_some_and(|items| {
+    if let Some(directors) = object.get("directors")
+        && !directors.as_array().is_some_and(|items| {
             items.iter().all(|person| {
                 person["id"].is_string()
                     && person["name"].is_string()
@@ -162,9 +156,8 @@ pub fn set_project_config(project_id: String, patch: Value) -> Res<Value> {
         }) {
             return Err(Fail::with("config_invalid", "directors"));
         }
-    }
-    if let Some(segments) = object.get("segments") {
-        if !segments.as_array().is_some_and(|items| {
+    if let Some(segments) = object.get("segments")
+        && !segments.as_array().is_some_and(|items| {
             items.iter().all(|segment| {
                 segment
                     .as_array()
@@ -173,7 +166,6 @@ pub fn set_project_config(project_id: String, patch: Value) -> Res<Value> {
         }) {
             return Err(Fail::with("config_invalid", "segments"));
         }
-    }
     if serde_json::to_vec(&patch)
         .map_err(|e| Fail::with("config_invalid", e))?
         .len()

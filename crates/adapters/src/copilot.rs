@@ -362,11 +362,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     let mut n = 0;
     for ws in workspaces() {
         // 打开的是别的项目：跳过（Copilot 的编辑路径是绝对路径，没有 workspace.json 时靠路径认）
-        if let Some(f) = &ws.folder {
-            if !pm.in_project(f) {
+        if let Some(f) = &ws.folder
+            && !pm.in_project(f) {
                 continue;
             }
-        }
         let in_proj = ws.folder.is_some();
         let cwd = ws.folder.clone().unwrap_or_default();
         let mut files: Vec<PathBuf> = ws.chats.iter().chain(ws.transcripts.iter()).cloned().collect();

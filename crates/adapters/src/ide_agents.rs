@@ -150,23 +150,19 @@ fn parse_costrict(v: &Value, id: &str) -> Parsed {
             // proposal/UI ask. Failed, denied, partial and missing results skip.
             if matches!(output["operation"].as_str(), Some("created" | "modified"))
                 && output["path"].is_string()
-            {
-                if let Some(id) = b["tool_use_id"].as_str().filter(|s| !s.is_empty()) {
+                && let Some(id) = b["tool_use_id"].as_str().filter(|s| !s.is_empty()) {
                     ok.insert(id.to_string());
                     if output["operation"] == "created" {
                         created.insert(id.to_string());
                     }
                 }
-            }
         }
         let text = result_text(&m["content"]);
-        if p.cwd.is_empty() {
-            if let Some(rest) = text.split("Current Working Directory (").nth(1) {
-                if let Some(cwd) = rest.split(')').next() {
+        if p.cwd.is_empty()
+            && let Some(rest) = text.split("Current Working Directory (").nth(1)
+                && let Some(cwd) = rest.split(')').next() {
                     p.cwd = cwd.replace('\\', "/");
                 }
-            }
-        }
     }
     for m in messages {
         let ts = any_ts(&m["ts"])

@@ -611,8 +611,8 @@ pub fn discover() -> Vec<Activity> {
     }
     for p in crate::pi::jsonl_files(&data_dir(Src::Kimchi)) {
         let rows = crate::pi::read_jsonl(&p);
-        if let Some(h) = rows.iter().find(|r| r["type"] == "session") {
-            if let Some(cwd) = h["cwd"].as_str() {
+        if let Some(h) = rows.iter().find(|r| r["type"] == "session")
+            && let Some(cwd) = h["cwd"].as_str() {
                 let last = rows
                     .iter()
                     .filter_map(|r| any_ts(&r["timestamp"]))
@@ -628,7 +628,6 @@ pub fn discover() -> Vec<Activity> {
                 e.sessions += 1;
                 e.last = e.last.max(last);
             }
-        }
     }
     for (src, sql) in [
         (
@@ -641,32 +640,32 @@ pub fn discover() -> Vec<Activity> {
         ),
         (Src::Bob,"SELECT project_id,COUNT(*),CAST(MAX(updated_at) AS TEXT) FROM tasks GROUP BY project_id"),
     ] {
-        if let Ok(c) = open_ro(&data_dir(src)) {
-            if let Ok(mut q) = c.prepare(sql) {
-                for (cwd, n, time) in q
-                    .query_map([], |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, u64>(1)?,
-                            r.get::<_, Option<String>>(2)?,
-                        ))
-                    })
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                {
-                    out.insert(
-                        (src, cwd.clone()),
-                        Activity {
-                            src,
-                            cwd,
-                            remote: None,
-                            sessions: n,
-                            last: time.and_then(|s| any_ts(&json!(s))).unwrap_or(0),
-                        },
-                    );
-                }
-            }
+        let Ok(c) = open_ro(&data_dir(src)) else {
+            continue;
+        };
+        let Ok(mut q) = c.prepare(sql) else {
+            continue;
+        };
+        let Ok(rows) = q.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, u64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        }) else {
+            continue;
+        };
+        for (cwd, n, time) in rows.flatten() {
+            out.insert(
+                (src, cwd.clone()),
+                Activity {
+                    src,
+                    cwd,
+                    remote: None,
+                    sessions: n,
+                    last: time.and_then(|s| any_ts(&json!(s))).unwrap_or(0),
+                },
+            );
         }
     }
     out.into_values().collect()

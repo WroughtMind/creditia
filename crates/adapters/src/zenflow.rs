@@ -106,12 +106,11 @@ fn added(change: &Value) -> String {
             for l in n::text(&change["unified_diff"]).lines() {
                 if l.starts_with("@@ ") {
                     hunk = true;
-                } else if hunk {
-                    if let Some(s) = l.strip_prefix('+') {
+                } else if hunk
+                    && let Some(s) = l.strip_prefix('+') {
                         out.push_str(s);
                         out.push('\n');
                     }
-                }
             }
             out
         }

@@ -249,8 +249,8 @@ pub(super) fn context_after(
         None => Ok(Some(base.clone())),
         Some("value") => output.get(&["stateDelta", "serializedContext", "value", key]),
         Some("object") => {
-            if let Some(keys) = output.get(&["stateDelta", "serializedContext", "keys"])? {
-                if !keys
+            if let Some(keys) = output.get(&["stateDelta", "serializedContext", "keys"])?
+                && !keys
                     .as_array()
                     .ok_or("invalid Eve context keys")?
                     .iter()
@@ -258,7 +258,6 @@ pub(super) fn context_after(
                 {
                     return Ok(None);
                 }
-            }
             if let Some(v) = output.get(&["stateDelta", "serializedContext", "set", key])? {
                 return Ok(Some(v));
             }

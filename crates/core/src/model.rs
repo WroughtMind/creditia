@@ -602,14 +602,13 @@ pub fn normalize_model(m: &str) -> String {
     // `:20b` 这类尺寸是不同的模型，接回名字里；其余（`:free`、`:latest`、Bedrock 的 `:0`）是渠道标签
     if let Some((a, tag)) = m.clone().split_once(':') {
         m = if re.size.is_match(tag.trim()) && !a.ends_with(tag.trim()) { format!("{}-{}", a.trim(), tag.trim()) } else { a.trim().to_string() };
-        if bedrock && tag.chars().all(|c| c.is_ascii_digit()) {
-            if let Some((b, v)) = m.rsplit_once('-') {
+        if bedrock && tag.chars().all(|c| c.is_ascii_digit())
+            && let Some((b, v)) = m.rsplit_once('-') {
                 let n = v.trim_start_matches('v');
                 if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) {
                     m = b.to_string();
                 }
             }
-        }
     }
     m = re.sep.replace_all(&m, "-").to_string();
     while m.contains("--") {
@@ -639,11 +638,10 @@ pub fn normalize_model(m: &str) -> String {
                 m.truncate(c.get(0).unwrap().start());
             }
         }
-        if openai(&m) {
-            if let Some(c) = re.effort.find(&m) {
+        if openai(&m)
+            && let Some(c) = re.effort.find(&m) {
                 m.truncate(c.start());
             }
-        }
         if openai(&m) || claude(&m) {
             for suf in ["-thinking", "-reasoning"] {
                 if let Some(x) = m.strip_suffix(suf) {

@@ -165,11 +165,10 @@ fn header(path: &Path, warnings: &mut Vec<String>) -> Option<Thread> {
                 .and_then(parse_iso)
                 .unwrap_or(start),
         );
-        if row["type"] == "turn_context" {
-            if let Some(model) = row["payload"]["model"].as_str() {
+        if row["type"] == "turn_context"
+            && let Some(model) = row["payload"]["model"].as_str() {
                 t.model = model.into();
             }
-        }
         if row["payload"]["type"] == "token_count" {
             t.tokens = row["payload"]["info"]["total_token_usage"]["total_tokens"]
                 .as_i64()

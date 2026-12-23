@@ -65,14 +65,13 @@ pub(crate) fn inner(child: &mut OwnedChild) -> &mut Child {
 
 pub(crate) fn stop(child: &mut OwnedChild) {
     #[cfg(unix)]
-    if let Ok(pgid) = i32::try_from(child.id()) {
-        if pgid > 1 {
+    if let Ok(pgid) = i32::try_from(child.id())
+        && pgid > 1 {
             // SAFETY: spawn created a fresh process group with this child's id.
             unsafe {
                 libc::kill(-pgid, libc::SIGKILL);
             }
         }
-    }
     #[cfg(windows)]
     {
         let _ = child.kill();

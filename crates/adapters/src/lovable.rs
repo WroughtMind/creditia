@@ -219,11 +219,10 @@ fn observed_edit_sessions(g: &BTreeMap<&str, Vec<&Value>>, start: &str) -> HashS
             continue;
         }
         for e in g.get(key).into_iter().flatten() {
-            if has(e, "iterationStart") {
-                if let Some(iteration) = id(&e["id"]) {
+            if has(e, "iterationStart")
+                && let Some(iteration) = id(&e["id"]) {
                     sessions.insert(iteration.to_owned());
                 }
-            }
             if let Some(thread) = e["payload"]["threadStart"]["threadId"].as_str().filter(|s| !s.is_empty()) {
                 sessions.insert(thread.to_owned());
             }
@@ -813,11 +812,10 @@ mod tests {
                     "/payload/toolExecutionStart/toolCall/value",
                     "/payload/toolParametersValidated/toolCall/value",
                 ] {
-                    if let Some(v) = e.pointer_mut(pointer) {
-                        if let Some(s) = v.as_str().filter(|s| !s.is_empty() && *s != "iteration") {
+                    if let Some(v) = e.pointer_mut(pointer)
+                        && let Some(s) = v.as_str().filter(|s| !s.is_empty() && *s != "iteration") {
                             *v = json!(format!("{s}2"));
                         }
-                    }
                 }
                 e
             })

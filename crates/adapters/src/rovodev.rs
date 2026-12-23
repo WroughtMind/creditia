@@ -114,9 +114,8 @@ fn receipts(v: &Value) -> HashMap<String, Receipt> {
                 results.remove(id);
             } else if row["kind"] == "request"
                 && matches!(n::text(&part["part_kind"]), "tool-return" | "retry-prompt")
-            {
-                if let Some((call, model)) = calls.get(id) {
-                    if matches!(
+                && let Some((call, model)) = calls.get(id)
+                    && matches!(
                         n::text(&call["tool_name"]),
                         "create_file" | "find_and_replace_code"
                     ) && part["tool_name"] == call["tool_name"]
@@ -131,8 +130,6 @@ fn receipts(v: &Value) -> HashMap<String, Receipt> {
                             },
                         );
                     }
-                }
-            }
         }
     }
     results

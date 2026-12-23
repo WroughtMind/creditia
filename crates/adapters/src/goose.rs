@@ -133,13 +133,12 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     let mut g = FileGroup { fp, ..Default::default() };
     // usage_ledger：每次调用的模型（后来加的表）
     let mut ledger: HashMap<String, Vec<(i64, String)>> = HashMap::new();
-    if has_table(&c, "usage_ledger") {
-        if let Ok(mut q) = c.prepare("SELECT session_id, created_timestamp, model FROM usage_ledger WHERE model IS NOT NULL AND model != '' ORDER BY created_timestamp, id") {
+    if has_table(&c, "usage_ledger")
+        && let Ok(mut q) = c.prepare("SELECT session_id, created_timestamp, model FROM usage_ledger WHERE model IS NOT NULL AND model != '' ORDER BY created_timestamp, id") {
             for (sid, ts, m) in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))).into_iter().flatten().flatten() {
                 ledger.entry(sid).or_default().push((ts, m));
             }
         }
-    }
     let mut msgs = c.prepare("SELECT role, content_json, created_timestamp FROM messages WHERE session_id = ?1 ORDER BY created_timestamp, id").ok();
     for s in sessions(&c).into_iter().filter(|s| pm.in_project(&s.dir)) {
         let rows: Vec<(String, String, i64)> = msgs

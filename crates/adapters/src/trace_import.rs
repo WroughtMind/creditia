@@ -171,12 +171,11 @@ pub(crate) fn diff_files(diff: &str) -> Vec<(String, String)> {
         } else if l.starts_with("@@ ") {
             hunk = true;
             if let Some(i) = current { out[i].1.push_str(l); out[i].1.push('\n'); }
-        } else if hunk {
-            if let Some(i) = current {
+        } else if hunk
+            && let Some(i) = current {
                 out[i].1.push_str(l);
                 out[i].1.push('\n');
             }
-        }
     }
     out.into_iter().filter_map(|(p, diff)| { let added = crate::added_from_diff(&diff); (!added.is_empty()).then_some((p, added)) }).collect()
 }

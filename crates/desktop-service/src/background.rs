@@ -118,11 +118,10 @@ fn finish(shared: &Shared, generation: u64) {
 }
 
 fn run(shared: Arc<Shared>, events: ProgressSink) {
-    if let Ok(task) = crate::recover_interrupted_analysis() {
-        if task["state"] == "interrupted" {
+    if let Ok(task) = crate::recover_interrupted_analysis()
+        && task["state"] == "interrupted" {
             events(json!({"kind":"analysis-interrupted","task":task}));
         }
-    }
     #[cfg(target_os = "macos")]
     crate::collection::agent_refresh();
     let started = Instant::now();
@@ -157,8 +156,8 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                             .as_bool()
                             .unwrap_or(true),
                     );
-                if auto && !crate::analysis_running() && current(&shared, generation) {
-                    if let (Ok(raw), Ok(head)) =
+                if auto && !crate::analysis_running() && current(&shared, generation)
+                    && let (Ok(raw), Ok(head)) =
                         (crate::credits(id.clone()), crate::head(id.clone()))
                     {
                         let archived = raw["head"].as_str().unwrap_or_default();
@@ -166,8 +165,7 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                             && !head.is_empty()
                             && head != archived
                             && tried.get(&id) != Some(&head)
-                        {
-                            if let Some(token) = begin(&shared, generation, TaskKind::Analysis) {
+                            && let Some(token) = begin(&shared, generation, TaskKind::Analysis) {
                                 let progress_id = id.clone();
                                 let emit = events.clone();
                                 let progress: ProgressSink = Arc::new(move |value| {
@@ -229,11 +227,9 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                                     }
                                 }
                             }
-                        }
                     }
-                }
-            } else if project.as_deref() == Some("__all__") {
-                if let Ok(projects) = crate::projects() {
+            } else if project.as_deref() == Some("__all__")
+                && let Ok(projects) = crate::projects() {
                     let ids = projects
                         .as_array()
                         .into_iter()
@@ -243,13 +239,12 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                     let mut changed = members.as_ref().is_some_and(|previous| previous != &ids);
                     members = Some(ids);
                     for project in projects.as_array().into_iter().flatten() {
-                        if let Some(id) = project["id"].as_str() {
-                            if let Ok(stamp) = crate::stamp(id.to_string()) {
+                        if let Some(id) = project["id"].as_str()
+                            && let Ok(stamp) = crate::stamp(id.to_string()) {
                                 changed |= stamps
                                     .insert(id.into(), stamp.clone())
                                     .is_some_and(|old| old != stamp);
                             }
-                        }
                     }
                     if changed && current(&shared, generation) {
                         events(
@@ -257,7 +252,6 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                         );
                     }
                 }
-            }
         }
         if shared.state.lock().unwrap_or_else(|e| e.into_inner()).stop {
             break;
@@ -269,8 +263,7 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
             && crate::collection::collect_on()
             && crate::collection::now() - last >= crate::collection::COLLECT_EVERY
             && current(&shared, generation)
-        {
-            if let Some(token) = begin(&shared, generation, TaskKind::Collection) {
+            && let Some(token) = begin(&shared, generation, TaskKind::Collection) {
                 events(json!({"kind":"collect-started"}));
                 let result = crate::collection::collect_round_with_cancel(true, token);
                 finish(&shared, generation);
@@ -285,7 +278,6 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                     Err(_) => {}
                 }
             }
-        }
         let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.stop {
             break;

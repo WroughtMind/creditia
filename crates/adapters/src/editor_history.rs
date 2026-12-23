@@ -121,11 +121,10 @@ pub fn doctor() -> Vec<Health> {
     let result = summaries(&db);
     let count = result.as_ref().map(Vec::len).unwrap_or(0);
     let mut note="Reads conversation_id, workspace_uris and last_modified_time from observed native summary database. Model, true start time, prompt count and successful file edit content are not in the confirmed summary columns. Native conversation protobuf and FTS text are not treated as write evidence.".to_string();
-    if db.exists() {
-        if let Err(e) = result {
+    if db.exists()
+        && let Err(e) = result {
             note.push_str(&format!(" Database read failed: {e}"));
         }
-    }
     let mut out = vec![imp::health(
         Src::AntigravityIde,
         &db,

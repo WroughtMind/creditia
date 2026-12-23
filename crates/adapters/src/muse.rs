@@ -140,8 +140,8 @@ fn parse(rows: &[Value], pm: &PathMap) -> FileGroup {
         }
         // Real official approval records carry verbatim raw_args. These are
         // proposals until the same task has a committed successful terminal.
-        if p["kind"] == "approval" && e["kind"] == "requested" {
-            if let (Some(call), Some(tool), Some(args)) = (
+        if p["kind"] == "approval" && e["kind"] == "requested"
+            && let (Some(call), Some(tool), Some(args)) = (
                 e["tool_call_id"].as_str(),
                 e["tool_name"].as_str(),
                 e["raw_args"]
@@ -157,29 +157,23 @@ fn parse(rows: &[Value], pm: &PathMap) -> FileGroup {
                     },
                 );
             }
-        }
-        if e["kind"] == "side_effect_intent" {
-            if let (Some(task), Some(key)) = (
+        if e["kind"] == "side_effect_intent"
+            && let (Some(task), Some(key)) = (
                 p["task_id"].as_str().or(e["task_id"].as_str()),
                 e["idempotency_key"].as_str(),
-            ) {
-                if e["operation"]
+            )
+                && e["operation"]
                     .as_str()
                     .is_some_and(|s| s.starts_with("tool:"))
                 {
                     tasks.insert(task.into(), key.strip_prefix("tool:").unwrap_or(key).into());
                 }
-            }
-        }
-        if p["kind"] == "task" && e["kind"] == "completed" {
-            if let Some(call) = tasks.get(p["task_id"].as_str().unwrap_or("")) {
-                if done.insert(call.clone()) {
-                    if let Some(c) = approvals.get(call) {
+        if p["kind"] == "task" && e["kind"] == "completed"
+            && let Some(call) = tasks.get(p["task_id"].as_str().unwrap_or(""))
+                && done.insert(call.clone())
+                    && let Some(c) = approvals.get(call) {
                         write(&mut g, pm, cwd, id, c);
                     }
-                }
-            }
-        }
         if p["kind"] == "tool_result" && p["correlation_facts"]["outcome"] == "success" {
             let call = p["call_id"].as_str().unwrap_or("");
             if !done.insert(call.to_string()) {
@@ -193,13 +187,12 @@ fn parse(rows: &[Value], pm: &PathMap) -> FileGroup {
                     .as_str()
                     .and_then(|s| serde_json::from_str(s).ok())
                     .unwrap_or_default();
-                if result["exit_code"] == 0 {
-                    if let Some(cmd) = result["command"].as_str() {
+                if result["exit_code"] == 0
+                    && let Some(cmd) = result["command"].as_str() {
                         for rel in crate::shell_targets(cmd, cwd, pm) {
                             crate::push_rel(&mut g.evs, &rel, cmd, Src::Muse, "", id, time);
                         }
                     }
-                }
             }
         }
     }

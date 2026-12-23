@@ -167,14 +167,13 @@ fn parse(rows: &[Value], version: u64, pm: &PathMap, g: &mut FileGroup) -> Resul
                         b["id"].as_str(),
                         b["name"].as_str(),
                         b["arguments"].as_str(),
-                    ) {
-                        if let Ok(a) = serde_json::from_str(args) {
+                    )
+                        && let Ok(a) = serde_json::from_str(args) {
                             pending.insert(
                                 call.into(),
                                 (name.into(), a, current.into(), vendor.into(), cwd.clone()),
                             );
                         }
-                    }
                 }
             }
             Some("tool/result") => {

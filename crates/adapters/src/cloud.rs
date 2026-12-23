@@ -167,12 +167,11 @@ fn dedup_devin_hooks(group: &mut FileGroup, native: &FileGroup) {
         *covered.entry((ev.session.clone(), ev.rel.clone(), ev.key)).or_insert(0usize) += 1;
     }
     group.evs.retain(|ev| {
-        if let Some(count) = covered.get_mut(&(ev.session.clone(), ev.rel.clone(), ev.key)) {
-            if *count > 0 {
+        if let Some(count) = covered.get_mut(&(ev.session.clone(), ev.rel.clone(), ev.key))
+            && *count > 0 {
                 *count -= 1;
                 return false;
             }
-        }
         true
     });
     // A native session with mapped evidence owns its metadata even when the
