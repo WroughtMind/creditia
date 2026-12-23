@@ -168,7 +168,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         let model = if models.is_empty() { fallback } else { top(models) };
         let provider = Some(top(providers)).filter(|p| !p.is_empty());
         // Session timestamps do not distinguish calls; keep ambiguous old evidence.
-        g.sessions.push(Session { src: Src::Continue, id, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: true, provider });
+        g.sessions.push(Session { src: Src::Continue, id, model, start, end, tokens, input_tokens: None, output_tokens: None, cache_read_tokens: None, cache_write_tokens: None, branch: None, prompts, reviewer: false, has_content: true, provider });
         n += 1;
         store.groups.insert(gk, g);
     }

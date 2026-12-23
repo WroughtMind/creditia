@@ -123,6 +123,11 @@ struct Parsed {
     end: i64,
     prompts: i64,
     tokens: i64,
+    input_tokens: i64,
+    output_tokens: i64,
+    cache_read_tokens: i64,
+    cache_write_tokens: i64,
+    has_split: bool,
     models: HashMap<String, usize>,
     edits: Vec<(String, String, String, i64)>,
 }
@@ -343,25 +348,35 @@ fn parse_lines(text: &str, format: Format) -> Parsed {
             p.model(model);
         }
         if role == "assistant" {
-            p.tokens += [
-                "input_tokens",
-                "output_tokens",
-                "cache_read_input_tokens",
-                "cache_creation_input_tokens",
-            ]
-            .iter()
-            .map(|k| msg["usage"][*k].as_i64().unwrap_or(0))
-            .sum::<i64>();
+            let u = &msg["usage"];
+            let inp = u["input_tokens"].as_i64();
+            let out = u["output_tokens"].as_i64();
+            let cr = u["cache_read_input_tokens"].as_i64();
+            let cw = u["cache_creation_input_tokens"].as_i64();
+            if inp.is_some() || out.is_some() || cr.is_some() || cw.is_some() {
+                p.has_split = true;
+            }
+            let (inp, out, cr, cw) = (inp.unwrap_or(0), out.unwrap_or(0), cr.unwrap_or(0), cw.unwrap_or(0));
+            p.input_tokens += inp;
+            p.output_tokens += out;
+            p.cache_read_tokens += cr;
+            p.cache_write_tokens += cw;
+            p.tokens += inp + out + cr + cw;
             if format == Format::Cline {
-                p.tokens += [
-                    "inputTokens",
-                    "outputTokens",
-                    "cacheReadTokens",
-                    "cacheWriteTokens",
-                ]
-                .iter()
-                .map(|k| r["metrics"][*k].as_i64().unwrap_or(0))
-                .sum::<i64>();
+                let m = &r["metrics"];
+                let inp = m["inputTokens"].as_i64();
+                let out = m["outputTokens"].as_i64();
+                let cr = m["cacheReadTokens"].as_i64();
+                let cw = m["cacheWriteTokens"].as_i64();
+                if inp.is_some() || out.is_some() || cr.is_some() || cw.is_some() {
+                    p.has_split = true;
+                }
+                let (inp, out, cr, cw) = (inp.unwrap_or(0), out.unwrap_or(0), cr.unwrap_or(0), cw.unwrap_or(0));
+                p.input_tokens += inp;
+                p.output_tokens += out;
+                p.cache_read_tokens += cr;
+                p.cache_write_tokens += cw;
+                p.tokens += inp + out + cr + cw;
             }
             for b in msg["content"]
                 .as_array()
@@ -573,6 +588,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 start: p.start,
                 end: p.end,
                 tokens: p.tokens,
+                input_tokens: p.has_split.then_some(p.input_tokens),
+                output_tokens: p.has_split.then_some(p.output_tokens),
+                cache_read_tokens: p.has_split.then_some(p.cache_read_tokens),
+                cache_write_tokens: p.has_split.then_some(p.cache_write_tokens),
                 branch: p.branch,
                 prompts: p.prompts,
                 reviewer: false,
@@ -737,6 +756,10 @@ fn scan_cline(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             start: if p.start > 0 { p.start } else { s.start },
             end: p.end.max(s.end),
             tokens: p.tokens,
+            input_tokens: p.has_split.then_some(p.input_tokens),
+            output_tokens: p.has_split.then_some(p.output_tokens),
+            cache_read_tokens: p.has_split.then_some(p.cache_read_tokens),
+            cache_write_tokens: p.has_split.then_some(p.cache_write_tokens),
             branch: None,
             prompts: p.prompts,
             reviewer: false,

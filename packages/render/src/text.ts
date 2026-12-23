@@ -1,6 +1,6 @@
 // 文本产物：CREDITS.md 区块、版本说明、PR 评论、终端名片、嵌入代码。都读同一个模型。
 import type { Model } from './data.ts';
-import { fmt, pct, pct0, compact, nameOf, modelName, handFacts } from './data.ts';
+import { fmt, pct, pct0, compact, usd, nameOf, modelName, handFacts } from './data.ts';
 import { BRAND } from './agent-brands.ts';
 
 export const MARK_START = '<!-- creditia:start -->';
@@ -220,6 +220,18 @@ export function fetchSegs(m: Model, view: View = 'tool'): Seg[][] {
   else for (const a of m.all) lines.push([...bar(a.name, a.pct, a.key), { text: a.models[0] ? `  ${a.models[0].name}` : '', dim: true }]);
   lines.push([]);
   lines.push([{ text: T(m, '提交 ', 'commits '), dim: true }, { text: fmt(m.commits) }, { text: T(m, '  行 ', '  lines '), dim: true }, { text: fmt(m.linesAdded) }, { text: m.tokens ? T(m, '  token ', '  tokens ') : '', dim: true }, { text: m.tokens ? compact(m.tokens) : '' }]);
+  const roi: Seg[] = [];
+  const pushRoi = (label: string, val: string) => {
+    if (roi.length) roi.push({ text: '  ' });
+    roi.push({ text: label, dim: true }, { text: val });
+  };
+  if (m.costUsd !== null) {
+    const prefix = m.costSource === 'blended' ? '~' : '';
+    pushRoi(T(m, '费用 ', 'cost '), `${prefix}${usd(m.costUsd)}`);
+  }
+  if (m.acceptanceRate !== null) pushRoi(T(m, '采纳 ', 'accepted '), pct(m.acceptanceRate * 100));
+  if (m.humanOverrides > 0) pushRoi(T(m, '覆盖 ', 'overrides '), fmt(m.humanOverrides));
+  if (roi.length) lines.push(roi);
   const hf = handFacts(m);
   if (hf.length) lines.push([{ text: T(m, '人  ', 'people  '), dim: true }, { text: hf.map((f) => f.text).join(' · ') }]);
   return lines;

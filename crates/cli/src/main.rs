@@ -496,14 +496,38 @@ fn cmd_init(a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── analyze / update ─────────────────────────
 
+fn format_usd(v: f64) -> String {
+    if v > 0.0 && v < 0.01 {
+        "<$0.01".to_string()
+    } else if v < 100.0 {
+        format!("${v:.2}")
+    } else {
+        format!("${v:.0}")
+    }
+}
+
 fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let invoked = a.flags.get("repo").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).and_then(|p| p.canonicalize().ok());
     let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), blame: None, config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked };
     let r = analyze::run(&repo, &opts)?;
+    let mut roi_parts = vec![];
+    if let Some(usd) = r.cost_usd {
+        let prefix = if r.cost_source == "blended" { "~" } else { "" };
+        let formatted = format!("{prefix}{}", format_usd(usd));
+        roi_parts.push(tr!("费用 {formatted}", "cost {formatted}"));
+    }
+    if let Some(rate) = r.acceptance_rate {
+        let pct = rate * 100.0;
+        roi_parts.push(tr!("AI 采纳率 {pct:.1}%", "AI acceptance {pct:.1}%"));
+    }
+    if r.human_overrides > 0 {
+        roi_parts.push(tr!("人工覆盖 {} 行", "human overrides {} lines", r.human_overrides));
+    }
+    let roi_line = if roi_parts.is_empty() { String::new() } else { format!("\n{}", roi_parts.join(" · ")) };
     let summary = tr!(
-        "{}：{} 个提交（新增 {}），{} 项，{} 行；{:.1}s\n{}\n写入 {}",
-        "{}: {} commits ({} new), {} items, {} lines; {:.1}s\n{}\nwrote {}",
+        "{}：{} 个提交（新增 {}），{} 项，{} 行；{:.1}s\n{}{}\n写入 {}",
+        "{}: {} commits ({} new), {} items, {} lines; {:.1}s\n{}{}\nwrote {}",
         r.name,
         r.commits,
         r.new_commits,
@@ -511,9 +535,26 @@ fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
         r.lines,
         r.secs,
         r.tier,
+        roi_line,
         r.out.display()
     );
-    let mut out = json!({ "project": r.name, "head": r.head, "commits": r.commits, "newCommits": r.new_commits, "units": r.units, "linesAdded": r.lines, "secs": r.secs, "out": r.out, "tier": r.tier, "notes": r.notes, "summary": summary });
+    let mut out = json!({
+        "project": r.name,
+        "head": r.head,
+        "commits": r.commits,
+        "newCommits": r.new_commits,
+        "units": r.units,
+        "linesAdded": r.lines,
+        "costUsd": r.cost_usd,
+        "costSource": r.cost_source,
+        "acceptanceRate": r.acceptance_rate,
+        "humanOverrides": r.human_overrides,
+        "secs": r.secs,
+        "out": r.out,
+        "tier": r.tier,
+        "notes": r.notes,
+        "summary": summary
+    });
     mark_ask(&repo, &mut out);
     Ok((out, r.warnings))
 }

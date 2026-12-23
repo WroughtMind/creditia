@@ -40,6 +40,11 @@ export interface Agent {
   providers: string[];
   sessions: number;
   tokens: number;
+  costUsd?: number | null;
+  costSource?: string;
+  linesWritten?: number;
+  acceptanceRate?: number | null;
+  humanOverrides?: number;
   first: string;
   last: string;
   rank: number;
@@ -68,6 +73,10 @@ export interface Hand {
   surviving: number;
   /** 开过的会话数 */
   sessions: number;
+  /** 人工覆盖的 AI 代码行（提交前修改/丢弃 + 后续提交覆盖） */
+  overrides: number;
+  /** AI 采纳率（0–1） */
+  acceptanceRate: number | null;
 }
 
 /** 分组方式：按工具，或按模型（同一工具的不同模型各成一行）；auto 按数据自动选 */
@@ -109,6 +118,10 @@ export interface Model {
   linesAdded: number;
   linesSurviving: number;
   tokens: number;
+  costUsd: number | null;
+  costSource: string | null;
+  acceptanceRate: number | null;
+  humanOverrides: number;
   sessions: number;
   verifiedShare: number;
   versions: { tag: string; date: string; by: Record<string, number>; total: number }[];
@@ -270,6 +283,12 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     const tool = toolOfKey(gr.key), isModel = gr.key.includes('/');
     const a = agentsBy.get(gr.key) ?? { key: gr.key, name: mg ? mg.name(gr.key) : nameOf(gr.key, lang), tool, toolName: nameOf(tool, lang), model: isModel ? gr.key.slice(tool.length + 1) : undefined, shade: mg ? mg.shade(gr.key) : 0, kind: gr.kind === 'unknown' ? 'unknown' : gr.kind, lines: 0, pct: 0, surviving: 0, survival: 0, verified: 0, models: [], providers: [], sessions: 0, tokens: 0, first: '', last: '', rank: 0 } as Agent;
     a.lines += lines; a.surviving += surv;
+    if (typeof b.linesWritten === 'number' && isFinite(b.linesWritten)) a.linesWritten = (a.linesWritten ?? 0) + b.linesWritten;
+    if (typeof b.humanOverrides === 'number' && isFinite(b.humanOverrides)) a.humanOverrides = (a.humanOverrides ?? 0) + b.humanOverrides;
+    if (typeof b.costUsd === 'number' && isFinite(b.costUsd)) a.costUsd = (a.costUsd ?? 0) + b.costUsd;
+    if (typeof b.costSource === 'string') {
+      a.costSource = !a.costSource || a.costSource === b.costSource ? b.costSource : 'mixed';
+    }
     verifiedBy.set(gr.key, (verifiedBy.get(gr.key) ?? 0) + ver);
     const pf = (a.proof ??= { verified: 0, declared: 0, inferred: 0 });
     pf.verified += ver; pf.declared += n(b.byEvidence?.declared?.linesAdded); pf.inferred += n(b.byEvidence?.inferred?.linesAdded);
@@ -301,6 +320,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     a.pct = pctOf(a.lines);
     a.survival = a.lines ? Math.min(1, a.surviving / a.lines) : 0;
     a.verified = a.lines ? Math.min(1, (verifiedBy.get(a.key) ?? 0) / a.lines) : 0;
+    if (a.linesWritten && a.linesWritten > 0) a.acceptanceRate = Math.round(Math.min(1, a.lines / a.linesWritten) * 1000) / 1000;
     const mm = [...(modelLines.get(a.key) ?? new Map()).entries()].sort((x, y) => y[1] - x[1]);
     const mt = mm.reduce((s, [, v]) => s + v, 0) || 1;
     // 按模型分组时一行就是一个模型，组内不再列模型
@@ -342,9 +362,14 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const keyOf = (id: string) => { const k = groupOf(id).key; return rowKey.get(k) ?? k; };
   const hu = c.human ?? {};
   const t = c.totals ?? {};
+  const costUsd = typeof t.costUsd === 'number' && isFinite(t.costUsd) ? t.costUsd : null;
+  const costSource = typeof t.costSource === 'string' ? t.costSource : null;
+  const acceptanceRate = typeof t.acceptanceRate === 'number' && isFinite(t.acceptanceRate) ? t.acceptanceRate : null;
+  const humanOverrides = n(t.humanOverrides ?? hu.overrides);
   const hand: Hand = {
     prompts: n(hu.prompts), reviews: n(hu.reviews), handLines: people.reduce((s, p) => s + p.lines, 0), tabLines: n(hu.tabAssistedLines), plans: n(hu.plans),
     written: n(t.linesWritten), committed: n(t.linesAdded), surviving: n(t.linesSurviving), sessions: n(t.sessions),
+    overrides: humanOverrides, acceptanceRate,
   };
 
   // 按贡献者看：只说是谁提交的。他本人那份是「没有 AI 记录」，不说是他手写的
@@ -409,7 +434,8 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     project: c.project?.name ?? '', lang, group, groupAuto: (o.group ?? 'auto') === 'auto', tools, keyOf,
     range: { from: range.from ?? '', to: range.to ?? '' }, spanDays: span, activeDays: n(t.days),
     agents, all: unknown?.lines ? [...all, unknown] : all, rows, unknown, people, authors, named: o.named, sign, hand, showHand: false,
-    commits: n(t.commits), linesAdded: n(t.linesAdded) || total, linesSurviving: n(t.linesSurviving), tokens: n(t.tokens), sessions: n(t.sessions),
+    commits: n(t.commits), linesAdded: n(t.linesAdded) || total, linesSurviving: n(t.linesSurviving), tokens: n(t.tokens),
+    costUsd, costSource, acceptanceRate, humanOverrides, sessions: n(t.sessions),
     verifiedShare: total ? verifiedAll / total : 0,
     versions, history, weeks, days, clock: Array.isArray(c.clock) ? c.clock : [], files, areas, timeline, units: c.units ?? [], reviewers, raw: c,
   };
@@ -433,6 +459,7 @@ export function separateAuthorShares(m: Model, toolRanking: boolean): Model {
 // ───────────────────────── 格式化 ─────────────────────────
 
 export const fmt = (x: number) => Math.round(x).toLocaleString('en-US');
+export const usd = (x: number) => (x > 0 && x < 0.01 ? '<$0.01' : '$' + x.toLocaleString('en-US', { minimumFractionDigits: x < 100 ? 2 : 0, maximumFractionDigits: x < 100 ? 2 : 0 }));
 
 /** 人做了什么：只写数字。v 是数字，k 是放在数字下面的短标签，text 是放进一句话里的说法 */
 export function handFacts(m: Model): { v: string; k: string; text: string }[] {

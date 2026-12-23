@@ -31,3 +31,39 @@ test('两个项目并成一份：行数相加、贡献方合并、文件和项�
     assert.ok(!x || !/NaN|undefined/.test(x.svg), `${id}/${v}`);
   }
 });
+
+test('mergeCredits aggregates costUsd, humanOverrides, and recomputes acceptanceRate across projects', () => {
+  const p1 = {
+    schemaVersion: 0,
+    project: { name: 'alpha', range: { from: '2026-05-01', to: '2026-05-10' } },
+    generatedAt: '2026-05-11T00:00:00Z',
+    contributors: [{ id: 'a:claude-code/claude-sonnet-4-5', kind: 'agent', harness: 'claude-code', model: 'claude-sonnet-4-5', roles: ['author'] }],
+    totals: { commits: 5, linesAdded: 80, linesSurviving: 70, linesWritten: 100, tokens: 100000, costUsd: 1.5, costSource: 'catalog', pricingVersion: '2026-12-01', acceptanceRate: 0.8, humanOverrides: 30 },
+    breakdown: [{ contributor: 'a:claude-code/claude-sonnet-4-5', linesAdded: 80, linesSurviving: 70, linesWritten: 100, costUsd: 1.5, costSource: 'catalog', acceptanceRate: 0.8, humanOverrides: 30 }],
+    human: { prompts: 4, overrides: 30 },
+    units: [],
+  };
+  const p2 = {
+    schemaVersion: 0,
+    project: { name: 'beta', range: { from: '2026-05-11', to: '2026-05-20' } },
+    generatedAt: '2026-05-21T00:00:00Z',
+    contributors: [{ id: 'a:claude-code/claude-sonnet-4-5', kind: 'agent', harness: 'claude-code', model: 'claude-sonnet-4-5', roles: ['author'] }],
+    totals: { commits: 3, linesAdded: 120, linesSurviving: 100, linesWritten: 300, tokens: 200000, costUsd: 2.25, costSource: 'blended', pricingVersion: '2026-12-01', acceptanceRate: 0.4, humanOverrides: 200 },
+    breakdown: [{ contributor: 'a:claude-code/claude-sonnet-4-5', linesAdded: 120, linesSurviving: 100, linesWritten: 300, costUsd: 2.25, costSource: 'blended', acceptanceRate: 0.4, humanOverrides: 200 }],
+    human: { prompts: 6, overrides: 200 },
+    units: [],
+  };
+  const merged = mergeCredits([{ name: 'alpha', raw: p1 }, { name: 'beta', raw: p2 }], 'en');
+  assert.equal(merged.totals.costUsd, 3.75);
+  assert.equal(merged.totals.costSource, 'mixed');
+  assert.equal(merged.totals.acceptanceRate, 0.5); // (80 + 120) / (100 + 300) = 0.5, NOT 0.8 + 0.4
+  assert.equal(merged.totals.humanOverrides, 230);
+  assert.equal(merged.human.overrides, 230);
+  assert.equal(merged.breakdown[0].costUsd, 3.75);
+  assert.equal(merged.breakdown[0].costSource, 'mixed');
+  assert.equal(merged.breakdown[0].acceptanceRate, 0.5);
+  assert.equal(merged.breakdown[0].humanOverrides, 230);
+  assert.equal(merged.projects[0].costUsd, 1.5);
+  assert.equal(merged.projects[1].costUsd, 2.25);
+});
+
