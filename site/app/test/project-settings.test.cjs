@@ -10,10 +10,15 @@ const source = main.slice(main.indexOf('function projectSettings('), main.indexO
 test('project settings keep an integration failure visible and allow retry; only manual paths can unlink', async () => {
   let failed = true, calls = 0, removed = false;
   const wait = { remove() { removed = true; } };
-  const sheet = { hidden: true, innerHTML: '', querySelector: () => wait };
+  const sheet = { open: false, hidden: true, innerHTML: '', querySelector: () => wait };
   const project = { id: 'p', name: 'Project', path: '/main', paths: ['/worktree', '/manual'], pathKinds: { '/worktree': 'worktree', '/manual': 'manual' } };
   const ctx = vm.createContext({
     $: () => sheet, closeMenu() {}, closeBtn: () => '', markEl: () => '', markOf: () => null,
+    captureSheetOpener: () => null, cleanupSheet() {}, closeSheet() {},
+    isDialogOpen: d => !!d?.open,
+    openModalDialog: d => { d.open = true; d.hidden = false; },
+    withPreservedFocus: (_c, fn) => fn(),
+    detachModalOverlays() {}, syncModalOverlays() {},
     UNREAD: [], autoOwn: () => null, autoDefault: () => true, canAnalyze: () => true,
     L: (_, en) => en, esc: String, short: String, icon: () => '', dayOf: String,
     sheetRedraw: null, plugProject: null, plugs: null,

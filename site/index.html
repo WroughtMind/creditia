@@ -177,7 +177,9 @@ html.zoom #looks { margin-top: -100vh; padding-top: 0; }
 .thead h2::before { content: ""; position: absolute; z-index: -1; inset: -70% -40% -80% -30%; background: radial-gradient(closest-side, var(--tbg, var(--bg)) 35%, transparent); }
 .thead p { margin: 12px 0 0; color: var(--soft); }
 /* 放大看 */
-#lb { position: fixed; inset: 0; z-index: 50; background: rgba(8,8,8,.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; grid-template-rows: 1fr auto; padding: 4vh 4vw 3vh; color: #EEE9DF; }
+#lb { position: fixed; inset: 0; z-index: 50; margin: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: rgba(8,8,8,.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; grid-template-rows: 1fr auto; padding: 4vh 4vw 3vh; color: #EEE9DF; }
+#lb:not([open]) { display: none; }
+#lb::backdrop { background: transparent; }
 #lb .big { display: grid; place-items: center; min-height: 0; }
 #lb.tall .big { overflow-y: auto; place-items: start center; overscroll-behavior: contain; }
 #lb.tall .big img { max-height: none; width: min(560px, 92vw); }
@@ -410,12 +412,13 @@ html.zoom #zcard { display: block; position: absolute; z-index: 5; left: 50%; to
 @keyframes bounce { 40% { transform: translateY(-16px); } }
 .ddock .ic .tip { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 6px; background: rgba(40,40,40,.85); color: #fff; font-size: 12px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s; }
 .ddock .ic:hover .tip { opacity: 1; }
-.ql { position: absolute; z-index: 45; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.18); }
-.ql[hidden] { display: none; }
-.ql .card { max-width: 820px; padding: 34px 12px 12px; border-radius: 14px; background: rgba(236,236,236,.88); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 30px 90px rgba(0,0,0,.5); position: relative; }
+.ql { position: fixed; inset: 0; z-index: 45; margin: 0; border: 0; padding: 24px; width: 100%; height: 100%; max-width: none; max-height: none; display: grid; place-items: center; background: transparent; color: inherit; }
+.ql:not([open]) { display: none; }
+.ql::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.ql .card { max-width: min(820px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 34px 12px 12px; border-radius: 14px; background: rgba(236,236,236,.92); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 30px 90px rgba(0,0,0,.5); position: relative; }
 .ql .card b { position: absolute; top: 9px; left: 0; right: 0; text-align: center; font-size: 12.5px; font-weight: 600; color: #333; }
 .ql .card .x { position: absolute; top: 8px; left: 12px; width: 13px; height: 13px; border-radius: 50%; background: #ff5f57; border: 0; cursor: pointer; }
-.ql .card img { display: block; max-width: 796px; max-height: 560px; }
+.ql .card img { display: block; max-width: min(796px, calc(100vw - 72px)); max-height: min(560px, calc(100vh - 104px)); object-fit: contain; }
 .dcur { position: absolute; z-index: 60; left: 0; top: 0; width: 22px; height: 22px; pointer-events: none; opacity: 0; transition: opacity .3s; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
 .dcur.on { opacity: 1; }
 .dstep { margin-left: auto; min-width: 0; font-size: 12.5px; font-weight: 400; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -693,11 +696,11 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
 
 <div id="toast"></div>
 <div id="peek" aria-hidden="true"></div>
-<div id="lb" hidden role="dialog" aria-modal="true">
-  <button class="x" aria-label="close">✕</button>
+<dialog id="lb" aria-labelledby="lbname">
+  <button class="x" type="button" aria-label="close">✕</button>
   <div class="big"><img id="lbimg" alt=""></div>
-  <div class="bar"><button data-d="-1" aria-label="previous">←</button><span class="n" id="lbn"></span><b id="lbname"></b><span id="lbnote"></span><button class="cp" id="lbcmd" aria-label="copy command"></button><button data-d="1" aria-label="next">→</button></div>
-</div>
+  <div class="bar"><button type="button" data-d="-1" aria-label="previous">←</button><span class="n" id="lbn"></span><b id="lbname"></b><span id="lbnote"></span><button type="button" class="cp" id="lbcmd" aria-label="copy command"></button><button type="button" data-d="1" aria-label="next">→</button></div>
+</dialog>
 
 <script>
 /*__DATA__*/
@@ -1446,10 +1449,18 @@ function show(x) {
   $('lbnote').textContent = lang() === 'en' ? st.noteEn || '' : st.note;
   lb.querySelector('.big').scrollTop = 0;
 }
+let lbClosing = false;
 function openLb(i, from) {
-  cur = (i + ALL.length) % ALL.length; src = opener = from || null;
+  cur = (i + ALL.length) % ALL.length;
+  src = from || null;
+  opener = from || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const en = lang() === 'en';
+  lb.querySelector('.x').setAttribute('aria-label', en ? 'Close' : '关闭');
+  lb.querySelector('[data-d="-1"]').setAttribute('aria-label', en ? 'Previous' : '上一张');
+  lb.querySelector('[data-d="1"]').setAttribute('aria-label', en ? 'Next' : '下一张');
+  $('lbcmd').setAttribute('aria-label', en ? 'Copy command' : '复制命令');
   show(ALL[cur]);
-  lb.hidden = false;
+  if (!lb.open) lb.showModal();
   document.documentElement.style.overflow = 'hidden';
   lb.querySelector('.x').focus({ preventScroll: true });
   if (RM) return;
@@ -1465,7 +1476,8 @@ function step(d) {
   if (!RM) lbimg.animate([{ opacity: 0, transform: `translateX(${d * 48}px)` }, { opacity: 1, transform: 'none' }], { duration: 450, easing: EASE });
 }
 async function closeLb() {
-  if (lb.hidden) return;
+  if (!lb.open || lbClosing) return;
+  lbClosing = true;
   if (!RM) {
     const a = src?.getBoundingClientRect(), b = lbimg.getBoundingClientRect();
     const onScreen = a && a.right > 0 && a.left < innerWidth && a.bottom > 0 && a.top < innerHeight && ALL[cur].kind !== 'live';
@@ -1476,10 +1488,17 @@ async function closeLb() {
     await Promise.race([Promise.all(anims.map((x) => x.finished)).catch(() => {}), sleep(520)]); // 主线程忙（大图在解码）时也别卡住
     anims.forEach((x) => x.cancel());
   }
-  lb.hidden = true;
-  document.documentElement.style.overflow = '';
-  opener?.focus({ preventScroll: true });
+  lbClosing = false;
+  if (lb.open) lb.close();
 }
+lb.addEventListener('cancel', (e) => { e.preventDefault(); closeLb(); });
+lb.addEventListener('close', () => {
+  lbClosing = false;
+  document.documentElement.style.overflow = '';
+  const target = opener;
+  opener = null;
+  if (target?.isConnected) target.focus({ preventScroll: true });
+});
 lb.onclick = (e) => { if (swiped) return; const b = e.target.closest('button'); if (b?.dataset.copy) return; if (b?.dataset.d) return step(+b.dataset.d); if (b || e.target === lb || e.target.classList.contains('big')) closeLb(); };
 // 手机上：左右滑翻页，往下拉关掉
 let sw = null, swiped = false;
@@ -1499,7 +1518,7 @@ lb.addEventListener('pointerup', (e) => {
   else if (dy > 90 && !lb.classList.contains('tall')) closeLb();
   setTimeout(() => (swiped = false), 0);
 });
-addEventListener('keydown', (e) => { if (lb.hidden) return; if (e.key === 'Tab') { const f = [...lb.querySelectorAll('button')]; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } } if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+addEventListener('keydown', (e) => { if (!lb.open) return; if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
 
 // ───────── 一行一行：进到视野里时像在逐行比对 ─────────
 const SRC = { verified: ['日志确认', 'Verified'], declared: ['提交声明', 'Declared'], inferred: ['改动推断', 'Inferred'], unknown: ['未确认', 'Unattributed'] };
@@ -1775,9 +1794,14 @@ function deskFrame() {
   <div class="win tw" id="tw"><div class="lights" data-win="tw"><i data-a="close"></i><i data-a="min"></i><i></i></div><div class="tb">${SP.name} — zsh</div><pre id="twp"><span class="p">~/code/${SP.name} ❯</span> <span class="c"></span></pre></div>
   <div class="win aw" id="aw" hidden><div class="lights" data-win="aw"><i data-a="close"></i><i data-a="min"></i><i></i></div><div class="boot" id="aboot"><img src="assets/app-icon.png" alt=""></div><iframe id="appf" title="creditia app"></iframe></div>
   <div class="ddock" id="ddock"><div class="ic" data-open="files">${FOLDER.replace('viewBox="0 0 64 56"', 'viewBox="0 -4 64 64"')}<span class="tip">${en ? 'Files' : '文件'}</span></div><div class="ic run" data-open="tw">${TERM_IC}<span class="tip">${en ? 'Terminal' : '终端'}</span></div><div class="ic" data-open="aw"><img src="assets/app-icon.png" alt=""><span class="tip">creditia</span></div><i class="sep"></i><div class="ic">${TRASH_IC}<span class="tip">${en ? 'Trash' : '废纸篓'}</span></div></div>
-  <div class="ql" id="ql" hidden><div class="card"><button class="x" aria-label="close"></button><b></b><img alt=""></div></div>
+  <dialog class="ql" id="ql" aria-labelledby="ql-title"><div class="card"><button class="x" type="button" aria-label="${en ? 'Close' : '关闭'}"></button><b id="ql-title"></b><img alt=""></div></dialog>
   <div class="dcur" id="dcur">${CURSOR}</div>`;
   $('desk').querySelector('.wp').style.backgroundImage = WP(dark);
+  $('ql').addEventListener('close', () => {
+    const target = qlOpener;
+    qlOpener = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+  });
   D.files = [];
   tickClock(); deskScale(); dsteps(-1);
 }
@@ -1811,15 +1835,22 @@ addEventListener('message', (e) => {
   const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], { type: mime || 'application/octet-stream' }));
   const ext = name.split('.').pop(), img = /^(png|svg|gif)$/.test(ext);
   const el = document.createElement('div');
-  el.className = 'dfile'; el.dataset.url = url; el.dataset.name = name; el.dataset.img = img ? '1' : '';
+  el.className = 'dfile'; el.tabIndex = 0; el.setAttribute('role', 'button'); el.dataset.url = url; el.dataset.name = name; el.dataset.img = img ? '1' : '';
   el.innerHTML = `<div class="th">${img ? `<img src="${url}" alt="">` : DOC_IC(ext)}</div><span>${esc(name)}</span>`;
   $('dfiles').append(el);
   if (!RM) el.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: SPRING });
   D.files.push(el);
 });
+let qlOpener = null;
 function quickLook(el) {
   if (!el.dataset.img) { const a = document.createElement('a'); a.href = el.dataset.url; a.download = el.dataset.name; a.click(); return; }
-  const q = $('ql'); q.querySelector('b').textContent = el.dataset.name; q.querySelector('img').src = el.dataset.url; q.querySelector('img').alt = el.dataset.name; q.hidden = false;
+  const q = $('ql');
+  qlOpener = el || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  q.querySelector('b').textContent = el.dataset.name;
+  q.querySelector('img').src = el.dataset.url;
+  q.querySelector('img').alt = el.dataset.name;
+  if (!q.open) q.showModal();
+  q.querySelector('.x').focus({ preventScroll: true });
   if (!RM) q.querySelector('.card').animate([{ transform: 'scale(.85)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: EASE });
 }
 // 自己动手：真实的点击会让演示停下
@@ -1829,9 +1860,14 @@ $('desk').addEventListener('click', (e) => {
   const ic = e.target.closest('.ddock .ic[data-open]'); if (ic && ic.dataset.open !== 'files') { if ($(ic.dataset.open).hidden) winOpen(ic.dataset.open); else front(ic.dataset.open); return; }
   const w = e.target.closest('.win'); if (w) front(w.id);
   const f = e.target.closest('.dfile'); $('desk').querySelectorAll('.dfile').forEach((x) => x.classList.toggle('sel', x === f));
-  if (e.target.closest('.ql .x') || e.target.id === 'ql') $('ql').hidden = true;
+  if (e.target.closest('.ql .x') || e.target.id === 'ql') { const q = $('ql'); if (q?.open) q.close(); }
 });
 $('desk').addEventListener('dblclick', (e) => { const f = e.target.closest('.dfile[data-url]'); if (f) quickLook(f); });
+$('desk').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const f = e.target.closest('.dfile[data-url]');
+  if (f) { e.preventDefault(); quickLook(f); }
+});
 function deskTake() {
   if (!D.touring) return;
   D.run++; D.touring = false; $('dcur').classList.remove('on'); dsteps(5); done('desk');
