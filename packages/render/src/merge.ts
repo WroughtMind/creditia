@@ -3,6 +3,11 @@
 // 文件路径、项（PR / 提交）前面加上项目名，免得不同项目的同名文件、同号 PR 混在一起。
 
 export interface Part { name: string; raw: any }
+export interface DateRangeFilter {
+  since?: string;
+  until?: string;
+  last?: string;
+}
 
 const num = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : 0);
 /** 两个只含数字（可以嵌套）的对象相加 */
@@ -14,8 +19,135 @@ function addInto(dst: any, src: any) {
   return dst;
 }
 
-export function mergeCredits(parts: Part[], lang: 'zh' | 'en' = 'zh'): any {
-  const ps = parts.filter((p) => p.raw && typeof p.raw === 'object');
+const dayAt = (ts: number, off: number) => new Date((ts + off) * 1000).toISOString().slice(0, 10);
+
+function isoWeek(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const wd = (dt.getUTCDay() + 6) % 7;
+  dt.setUTCDate(dt.getUTCDate() - wd + 3);
+  const weekYear = dt.getUTCFullYear();
+  const jan1 = Date.UTC(weekYear, 0, 1);
+  const week = Math.floor((dt.getTime() - jan1) / (7 * 86400000)) + 1;
+  return `${weekYear}-W${String(week).padStart(2, '0')}`;
+}
+
+/** 按日期窗口过滤单份项目档案（如果已由 Rust 核心按相同窗口精确投影，则原样保留） */
+export function filterCreditsByDateRange(raw: any, filter?: DateRangeFilter): any {
+  if (!raw || typeof raw !== 'object' || !filter || (!filter.since && !filter.until)) return raw;
+  const { since, until, last } = filter;
+  const existing = raw.project?.range;
+  if (
+    existing?.filtered === true
+    && !existing.rev
+    && (
+      (last && existing.last === last)
+      || ((existing.since ?? undefined) === since && (existing.until ?? undefined) === until)
+    )
+  ) {
+    if (last && existing.last !== last) {
+      return { ...raw, project: { ...raw.project, range: { ...existing, last } } };
+    }
+    return raw;
+  }
+
+  const inRange = (d: string) => (!since || d >= since) && (!until || d <= until);
+  const days = (raw.days ?? [])
+    .filter((d: any) => typeof d?.date === 'string' && inRange(d.date))
+    .sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)));
+  const units = (raw.units ?? []).filter((u: any) => typeof u?.date === 'string' && inRange(u.date));
+  const off = typeof raw.tzOffset === 'number' ? raw.tzOffset : 8 * 3600;
+  const sessions = (raw.sessions ?? []).filter((s: any) => {
+    const start = num(s?.start);
+    const end = num(s?.end);
+    const lo = dayAt(Math.min(start, end), off);
+    const hi = dayAt(Math.max(start, end), off);
+    return (!since || hi >= since) && (!until || lo <= until);
+  });
+
+  const weeks = new Map<string, { week: string; byContributor: Record<string, number> }>();
+  const byWho = new Map<string, number>();
+  let linesAdded = 0;
+  for (const d of days) {
+    const wk = isoWeek(d.date);
+    const wEntry = weeks.get(wk) ?? { week: wk, byContributor: {} };
+    weeks.set(wk, wEntry);
+    for (const [k, v] of Object.entries(d.by ?? {})) {
+      const n = num(v);
+      if (n <= 0) continue;
+      linesAdded += n;
+      byWho.set(k, (byWho.get(k) ?? 0) + n);
+      wEntry.byContributor[k] = (wEntry.byContributor[k] ?? 0) + n;
+    }
+  }
+
+  const breakdown = [...byWho.entries()]
+    .map(([contributor, lines]) => ({ contributor, linesAdded: lines }))
+    .sort((a, b) => b.linesAdded - a.linesAdded);
+  const activeIds = new Set(byWho.keys());
+  const reviewerIds = new Set(sessions.filter((s: any) => s?.review).map((s: any) => s.contributor));
+  const contributors = (raw.contributors ?? []).filter((c: any) => activeIds.has(c.id) || reviewerIds.has(c.id));
+
+  const coverage = (raw.coverage ?? [])
+    .filter((cv: any) => (!since || String(cv.to) >= since) && (!until || String(cv.from) <= until))
+    .map((cv: any) => ({
+      ...cv,
+      from: since && cv.from < since ? since : cv.from,
+      to: until && cv.to > until ? until : cv.to,
+    }));
+
+  const commitHashes = new Set<string>();
+  for (const u of units) for (const h of u.commits ?? []) commitHashes.add(String(h));
+  const nonReviewSessions = sessions.filter((s: any) => !s?.review);
+  const tokens = sessions.reduce((s: number, x: any) => s + num(x?.tokens), 0);
+  const prompts = nonReviewSessions.reduce((s: number, x: any) => s + num(x?.prompts), 0);
+  const agentReviews = sessions.length - nonReviewSessions.length;
+
+  const actualFrom = days[0]?.date ?? '';
+  const actualTo = days[days.length - 1]?.date ?? '';
+  const range: any = {
+    from: since ?? actualFrom,
+    to: until ?? actualTo,
+    filtered: true,
+    ...(since ? { since } : {}),
+    ...(until ? { until } : {}),
+    ...(last ? { last } : {}),
+  };
+
+  return {
+    ...raw,
+    project: { ...(raw.project ?? {}), range },
+    coverage,
+    contributors,
+    totals: {
+      commits: commitHashes.size,
+      units: units.length,
+      linesAdded,
+      linesSurviving: 0,
+      linesWritten: 0,
+      tokens,
+      sessions: nonReviewSessions.length,
+      days: days.length,
+      binaryFiles: 0,
+    },
+    breakdown,
+    authors: [],
+    human: { prompts, plans: 0, reviews: 0, tabAssistedLines: 0, agentReviews },
+    timeline: [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week, 'en', { numeric: true })),
+    days,
+    clock: Array.from({ length: 7 }, () => Array(24).fill(0)),
+    files: [],
+    sessions,
+    units,
+    conflictLines: 0,
+  };
+}
+
+export function mergeCredits(parts: Part[], lang: 'zh' | 'en' = 'zh', filter?: DateRangeFilter): any {
+  const hasFilter = !!(filter && (filter.since || filter.until));
+  const ps = parts
+    .filter((p) => p.raw && typeof p.raw === 'object')
+    .map((p) => (hasFilter ? { ...p, raw: filterCreditsByDateRange(p.raw, filter) } : p));
   const contributors = new Map<string, any>();
   const breakdown = new Map<string, any>();
   const authors = new Map<string, any>();
@@ -69,9 +201,19 @@ export function mergeCredits(parts: Part[], lang: 'zh' | 'en' = 'zh'): any {
   const dayList = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
   totals.days = dayList.length;
   totals.units = units.length;
+  const mergedRange: any = hasFilter
+    ? {
+        from: filter?.since ?? from,
+        to: filter?.until ?? to,
+        filtered: true,
+        ...(filter?.since ? { since: filter.since } : {}),
+        ...(filter?.until ? { until: filter.until } : {}),
+        ...(filter?.last ? { last: filter.last } : {}),
+      }
+    : { from, to };
   return {
     schemaVersion: 0,
-    project: { name: lang === 'zh' ? '全部项目' : 'All projects', repos: [], range: { from, to } },
+    project: { name: lang === 'zh' ? '全部项目' : 'All projects', repos: [], range: mergedRange },
     /** 汇总了哪些项目：各自的名字、时间、行数 */
     projects: ps.map(({ name, raw }) => ({ name, range: raw.project?.range ?? {}, linesAdded: num(raw.totals?.linesAdded), commits: num(raw.totals?.commits) })),
     generatedAt,

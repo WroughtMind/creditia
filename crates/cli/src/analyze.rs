@@ -5,7 +5,7 @@ use creditia_adapters as ad;
 use creditia_core::config::Config;
 use creditia_core::engine::{self, Engine};
 use creditia_core::model::{area, vendor, BlameFile, Commit, CommitAttr, FileGroup, Index, Level, PathMap, PrMeta, Session, Src, Store, STORE_VERSION, UNATTR};
-use creditia_core::util::{date_at, date_local, now_iso, week_at};
+use creditia_core::util::{civil_from_days, date_at, date_local, days_from_civil, now_iso, week_at};
 use creditia_store::{cache_dir, load_json, save_json, Library, Project};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -13,6 +13,133 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+#[derive(Clone, Debug, Default)]
+pub struct RangeOpts {
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub last: Option<String>,
+    pub rev_range: Option<String>,
+}
+
+impl RangeOpts {
+    pub fn is_active(&self) -> bool {
+        self.since.is_some() || self.until.is_some() || self.last.is_some() || self.rev_range.is_some()
+    }
+}
+
+#[derive(Clone, Debug)]
+enum ValidatedRange {
+    Date { since: Option<String>, until: Option<String> },
+    Last { raw: String, days: i64 },
+    Rev { spec: String },
+}
+
+#[derive(Clone, Debug)]
+enum ResolvedRange {
+    DateWindow { since: Option<String>, until: Option<String>, last: Option<String> },
+    CommitSet { spec: String, hashes: HashSet<String> },
+}
+
+pub fn parse_date_ymd(s: &str) -> Result<(i64, i64, i64), String> {
+    let b = s.as_bytes();
+    if b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b[0..4].iter().chain(&b[5..7]).chain(&b[8..10]).all(|c| c.is_ascii_digit()) {
+        let y: i64 = s[0..4].parse().map_err(|_| creditia_core::tr!("无效日期：{s}（需要 YYYY-MM-DD 格式）", "invalid date: {s} (expected YYYY-MM-DD)"))?;
+        let m: i64 = s[5..7].parse().map_err(|_| creditia_core::tr!("无效日期：{s}（需要 YYYY-MM-DD 格式）", "invalid date: {s} (expected YYYY-MM-DD)"))?;
+        let d: i64 = s[8..10].parse().map_err(|_| creditia_core::tr!("无效日期：{s}（需要 YYYY-MM-DD 格式）", "invalid date: {s} (expected YYYY-MM-DD)"))?;
+        if (1..=12).contains(&m) && (1..=31).contains(&d) && civil_from_days(days_from_civil(y, m, d)) == (y, m, d) {
+            return Ok((y, m, d));
+        }
+    }
+    Err(creditia_core::tr!("无效日期：{s}（需要 YYYY-MM-DD 格式）", "invalid date: {s} (expected YYYY-MM-DD)"))
+}
+
+pub fn parse_last_period(s: &str) -> Result<i64, String> {
+    let trimmed = s.trim();
+    if trimmed.len() >= 2 {
+        let (num_str, unit) = trimmed.split_at(trimmed.len() - 1);
+        if num_str.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(n) = num_str.parse::<i64>() {
+                if n >= 1 {
+                    let mult = match unit.to_ascii_lowercase().as_str() {
+                        "d" => Some(1i64),
+                        "w" => Some(7i64),
+                        "m" => Some(30i64),
+                        "y" => Some(365i64),
+                        _ => None,
+                    };
+                    if let Some(days) = mult.and_then(|k| n.checked_mul(k)) {
+                        return Ok(days);
+                    }
+                }
+            }
+        }
+    }
+    Err(creditia_core::tr!(
+        "无效时间跨度：{s}（例如 7d、14d、2w、1m）",
+        "invalid period: {s} (e.g. 7d, 14d, 2w, 1m)"
+    ))
+}
+
+pub fn resolve_last_window(period_days: i64, now_ts: i64, tz_offset: i64) -> (String, String) {
+    let today_days = (now_ts + tz_offset).div_euclid(86400);
+    let from_days = today_days - (period_days - 1);
+    let (fy, fm, fd) = civil_from_days(from_days);
+    let (ty, tm, td) = civil_from_days(today_days);
+    (format!("{fy:04}-{fm:02}-{fd:02}"), format!("{ty:04}-{tm:02}-{td:02}"))
+}
+
+fn validate_range_syntax(r: &RangeOpts) -> Result<Option<ValidatedRange>, String> {
+    let has_date = r.since.is_some() || r.until.is_some();
+    if r.rev_range.is_some() && (has_date || r.last.is_some()) {
+        return Err(creditia_core::tr!(
+            "提交范围与日期过滤参数（--since / --until / --last）不能同时使用",
+            "commit range cannot be combined with date filters (--since / --until / --last)"
+        ));
+    }
+    if r.last.is_some() && has_date {
+        return Err(creditia_core::tr!(
+            "--last 不能与 --since 或 --until 同时使用",
+            "--last cannot be combined with --since or --until"
+        ));
+    }
+    if let Some(spec) = &r.rev_range {
+        let spec = spec.trim();
+        if spec.is_empty() || spec.starts_with('-') || !spec.contains("..") {
+            return Err(creditia_core::tr!(
+                "无效提交范围：{spec}（需要 <rev1>..<rev2> 格式）",
+                "invalid commit range: {spec} (expected <rev1>..<rev2>)"
+            ));
+        }
+        return Ok(Some(ValidatedRange::Rev { spec: spec.to_string() }));
+    }
+    if let Some(raw) = &r.last {
+        let days = parse_last_period(raw)?;
+        return Ok(Some(ValidatedRange::Last { raw: raw.trim().to_string(), days }));
+    }
+    if has_date {
+        if let Some(s) = &r.since {
+            parse_date_ymd(s)?;
+        }
+        if let Some(u) = &r.until {
+            parse_date_ymd(u)?;
+        }
+        if let (Some(s), Some(u)) = (&r.since, &r.until) {
+            if s > u {
+                return Err(creditia_core::tr!(
+                    "起始日期（{s}）晚于结束日期（{u}）",
+                    "--since ({s}) is after --until ({u})"
+                ));
+            }
+        }
+        return Ok(Some(ValidatedRange::Date { since: r.since.clone(), until: r.until.clone() }));
+    }
+    Ok(None)
+}
+
+pub fn validate_range(r: &RangeOpts) -> Result<(), String> {
+    validate_range_syntax(r).map(|_| ())
+}
 
 pub struct Opts {
     pub fresh: bool,
@@ -25,6 +152,8 @@ pub struct Opts {
     pub level: Option<String>,
     /// 命令是在哪个目录里运行的（worktree、临时克隆），登记成本项目的路径
     pub invoked: Option<PathBuf>,
+    /// 缓存后范围投影参数（--since / --until / --last / <rev1>..<rev2>）
+    pub range: RangeOpts,
 }
 
 pub struct Report {
@@ -36,6 +165,9 @@ pub struct Report {
     pub lines: usize,
     pub secs: f64,
     pub out: PathBuf,
+    pub wrote: Option<PathBuf>,
+    pub range_label: Option<String>,
+    pub credits: Value,
     pub tier: String,
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
@@ -325,6 +457,19 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             last = now;
         }
     };
+    let validated_range = validate_range_syntax(&opts.range)?;
+    let pre_resolved_rev = match &validated_range {
+        Some(ValidatedRange::Rev { spec }) => {
+            let hashes = ad::git::rev_list_no_merges(repo, spec).map_err(|e| {
+                creditia_core::tr!(
+                    "无法解析提交范围：{spec}（{e}）",
+                    "cannot resolve commit range: {spec} ({e})"
+                )
+            })?;
+            Some((spec.clone(), hashes))
+        }
+        _ => None,
+    };
     let mut cfg = load_config(repo, opts.config.as_deref());
     if let Some(lv) = &opts.level {
         cfg.level = lv.clone();
@@ -571,6 +716,63 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         }
     }
 
+    // ---- 范围投影（在全分支缓存更新和按时间顺序归因之后执行）
+    let resolved_range: Option<ResolvedRange> = match (validated_range, pre_resolved_rev) {
+        (Some(ValidatedRange::Date { since, until }), _) => Some(ResolvedRange::DateWindow { since, until, last: None }),
+        (Some(ValidatedRange::Last { raw, days }), _) => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let (since, until) = resolve_last_window(days, now, creditia_core::util::offset());
+            Some(ResolvedRange::DateWindow { since: Some(since), until: Some(until), last: Some(raw) })
+        }
+        (Some(ValidatedRange::Rev { .. }), Some((spec, hashes))) => Some(ResolvedRange::CommitSet { spec, hashes }),
+        _ => None,
+    };
+    let is_scoped = resolved_range.is_some();
+    let scoped_commits: Vec<&Commit> = match &resolved_range {
+        None => cc.commits.iter().collect(),
+        Some(ResolvedRange::DateWindow { since, until, .. }) => cc
+            .commits
+            .iter()
+            .filter(|c| {
+                let d = date_at(c.author_ts, forced_tz.unwrap_or(c.tz));
+                since.as_deref().is_none_or(|s| d.as_str() >= s) && until.as_deref().is_none_or(|u| d.as_str() <= u)
+            })
+            .collect(),
+        Some(ResolvedRange::CommitSet { hashes, .. }) => cc.commits.iter().filter(|c| hashes.contains(&c.hash)).collect(),
+    };
+    let scoped_hashes: HashSet<&str> = scoped_commits.iter().map(|c| c.hash.as_str()).collect();
+    let scoped_first = scoped_commits.iter().map(|c| c.author_ts).min();
+    let scoped_last = scoped_commits.iter().map(|c| c.author_ts).max();
+    let scoped_sessions: Vec<&Session> = match &resolved_range {
+        None => sessions.iter().collect(),
+        Some(ResolvedRange::DateWindow { since, until, .. }) => sessions
+            .iter()
+            .filter(|s| {
+                let s_from = date_local(s.start.min(s.end));
+                let s_to = date_local(s.start.max(s.end));
+                since.as_deref().is_none_or(|a| s_to.as_str() >= a) && until.as_deref().is_none_or(|b| s_from.as_str() <= b)
+            })
+            .collect(),
+        Some(ResolvedRange::CommitSet { .. }) => match (scoped_first, scoped_last) {
+            (Some(lo), Some(hi)) => {
+                let r_from = date_local(lo);
+                let r_to = date_local(hi);
+                sessions
+                    .iter()
+                    .filter(|s| {
+                        let s_from = date_local(s.start.min(s.end));
+                        let s_to = date_local(s.start.max(s.end));
+                        s_to >= r_from && s_from <= r_to
+                    })
+                    .collect()
+            }
+            _ => vec![],
+        },
+    };
+
     // ---- 汇总
     let reg = &eng.reg;
     let seg_of = |ts: i64| -> String {
@@ -601,7 +803,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let mut clock = vec![vec![0usize; 24]; 7];
     // 按贡献者看：提交者 id → (git 作者名, 是不是你, 归因 id → 行数)
     let mut authors: BTreeMap<String, (String, bool, BTreeMap<String, usize>)> = BTreeMap::new();
-    for c in &cc.commits {
+    for c in &scoped_commits {
         let a = &attrs[&c.hash];
         let (aid, aname, me) = eng.author_of(c);
         let au = &mut authors.entry(aid).or_insert_with(|| (aname, me, BTreeMap::new())).2;
@@ -654,9 +856,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         }
     }
     let mut surv_by: BTreeMap<usize, usize> = BTreeMap::new();
-    for a in &surv {
-        *surv_by.entry(a.who).or_default() += 1;
-    }
+    let mut surv_total = 0usize;
     let mut files_surv: Vec<Value> = vec![];
     {
         let mut i = 0;
@@ -664,17 +864,25 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             let mut g: BTreeMap<String, usize> = BTreeMap::new();
             // 按行顺序的分段：[[贡献方 id, 连续行数], …]，代码地图用（只有归属，没有代码；id 带模型）
             let mut runs: Vec<(&str, usize)> = vec![];
-            for _ in lines.iter() {
-                *g.entry(reg.fine(surv[i].who)).or_default() += 1;
-                let id = reg.list[surv[i].who].id.as_str();
+            let mut file_lines = 0usize;
+            for b in lines.iter() {
+                let a = surv[i];
+                i += 1;
+                if is_scoped && !scoped_hashes.contains(b.commit) {
+                    continue;
+                }
+                *surv_by.entry(a.who).or_default() += 1;
+                surv_total += 1;
+                file_lines += 1;
+                *g.entry(reg.fine(a.who)).or_default() += 1;
+                let id = reg.list[a.who].id.as_str();
                 match runs.last_mut() {
                     Some((last, n)) if *last == id => *n += 1,
                     _ => runs.push((id, 1)),
                 }
-                i += 1;
             }
-            if !lines.is_empty() {
-                let mut v = json!({ "lines": lines.len(), "by": g, "runs": runs });
+            if file_lines > 0 {
+                let mut v = json!({ "lines": file_lines, "by": g, "runs": runs });
                 if !cfg.privacy.hide_paths {
                     v["path"] = json!(path);
                 }
@@ -690,8 +898,13 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         let mut cnt: BTreeMap<usize, (usize, Level)> = BTreeMap::new();
         let mut areas: HashSet<&str> = HashSet::new();
         let mut total = 0usize;
+        let mut u_commits: Vec<&String> = vec![];
         for h in &u.commits {
+            if is_scoped && !scoped_hashes.contains(h.as_str()) {
+                continue;
+            }
             let (Some(c), Some(a)) = (commit_by_hash.get(h.as_str()), attrs.get(h)) else { continue };
+            u_commits.push(h);
             for (f, fl) in c.files.iter().zip(&a.lines) {
                 areas.insert(area(&f.rel, f.binary));
                 for at in fl {
@@ -712,18 +925,18 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         shares.sort_by(|a, b| b["share"].as_f64().partial_cmp(&a["share"].as_f64()).unwrap());
         let mut areas: Vec<&str> = areas.into_iter().collect();
         areas.sort();
-        let ver = u.commits.iter().find_map(|h| ver_of.get(h)).cloned();
-        let title = if hide_t { if u.id.starts_with("pr:") { format!("PR #{}", &u.id[3..]) } else { u.commits.first().map(|h| h.chars().take(7).collect()).unwrap_or_default() } } else { u.title.clone() };
-        unit_json.push(json!({ "id": u.id, "title": title, "date": date_local(u.ts), "version": ver, "commits": u.commits, "areas": areas, "shares": shares, "lines": total }));
+        let ver = u_commits.iter().find_map(|h| ver_of.get(*h)).cloned();
+        let title = if hide_t { if u.id.starts_with("pr:") { format!("PR #{}", &u.id[3..]) } else { u_commits.first().map(|h| h.chars().take(7).collect()).unwrap_or_default() } } else { u.title.clone() };
+        unit_json.push(json!({ "id": u.id, "title": title, "date": date_local(u.ts), "version": ver, "commits": u_commits, "areas": areas, "shares": shares, "lines": total }));
     }
 
     // 贡献方
     let hide_names = cfg.display.hide_names;
-    let reviews = sessions.iter().filter(|s| s.reviewer).count();
+    let reviews = scoped_sessions.iter().filter(|s| s.reviewer).count();
     let mut contributors = vec![];
     // 每个 (工具, 模型) 最常见的渠道
     let mut prov: HashMap<(String, String), BTreeMap<String, usize>> = HashMap::new();
-    for s2 in &sessions {
+    for s2 in &scoped_sessions {
         if let Some(p) = &s2.provider {
             *prov.entry((s2.src.harness().to_string(), creditia_core::model::normalize_model(&s2.model))).or_default().entry(p.clone()).or_default() += 1;
         }
@@ -753,7 +966,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         contributors.push(c);
     }
     if reviews > 0 {
-        let by_model: BTreeMap<String, usize> = sessions.iter().filter(|s| s.reviewer).fold(BTreeMap::new(), |mut m, s| {
+        let by_model: BTreeMap<String, usize> = scoped_sessions.iter().filter(|s| s.reviewer).fold(BTreeMap::new(), |mut m, s| {
             *m.entry(format!("{}/{}", s.src.harness(), creditia_core::model::normalize_model(&s.model))).or_default() += 1;
             m
         });
@@ -790,7 +1003,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     authors_json.sort_by(|a, b| b.0.cmp(&a.0).then(a.1["id"].as_str().cmp(&b.1["id"].as_str())));
     let timeline: Vec<Value> = by_week.iter().map(|(w, m)| json!({ "week": w, "byContributor": m })).collect();
     let sess_json: Vec<Value> = {
-        let mut v: Vec<&Session> = sessions.iter().collect();
+        let mut v: Vec<&Session> = scoped_sessions.clone();
         v.sort_by_key(|s| s.start);
         v.iter()
             .map(|s| {
@@ -800,11 +1013,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             .collect()
     };
     let total_lines: usize = by_who.values().flat_map(|m| m.values()).sum();
-    let tokens: i64 = sessions.iter().map(|s| s.tokens).sum();
-    let days: HashSet<String> = cc.commits.iter().map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz))).collect();
-    let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
-    let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
-    let prompts: i64 = sessions.iter().filter(|s| !s.reviewer).map(|s| s.prompts).sum();
+    let tokens: i64 = scoped_sessions.iter().map(|s| s.tokens).sum();
+    let days: HashSet<String> = scoped_commits.iter().map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz))).collect();
+    let first = scoped_first.unwrap_or(0);
+    let last = scoped_last.unwrap_or(0);
+    let prompts: i64 = scoped_sessions.iter().filter(|s| !s.reviewer).map(|s| s.prompts).sum();
     // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和已知的 review 应用，其余都是人
     const REVIEW_APPS: [&str; 7] = ["copilot-pull-request-reviewer", "chatgpt-codex-connector", "coderabbitai", "gemini-code-assist", "cursor", "sourcery-ai", "greptile-apps"];
     let (human_reviews, bot_reviews) = prs.iter().flat_map(|p| p.reviews.iter()).fold((0usize, 0usize), |(h, b), r| {
@@ -812,7 +1025,44 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         let is_bot = r.ends_with("[bot]") || REVIEW_APPS.contains(&r.as_str()) || r.starts_with("app/");
         if is_bot { (h, b + 1) } else { (h + 1, b) }
     });
-    let lines_written: usize = store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab).map(|e| (e.rel.as_str(), e.key, e.session.as_str())).collect::<HashSet<_>>().len();
+    let lines_written: usize = match &resolved_range {
+        None => store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab).map(|e| (e.rel.as_str(), e.key, e.session.as_str())).collect::<HashSet<_>>().len(),
+        Some(ResolvedRange::DateWindow { since, until, .. }) => store
+            .groups
+            .values()
+            .flat_map(|g| g.evs.iter())
+            .filter(|e| {
+                if e.tab {
+                    return false;
+                }
+                let d = date_local(e.ts);
+                since.as_deref().is_none_or(|a| d.as_str() >= a) && until.as_deref().is_none_or(|b| d.as_str() <= b)
+            })
+            .map(|e| (e.rel.as_str(), e.key, e.session.as_str()))
+            .collect::<HashSet<_>>()
+            .len(),
+        Some(ResolvedRange::CommitSet { .. }) => match (scoped_first, scoped_last) {
+            (Some(lo), Some(hi)) => {
+                let r_from = date_local(lo);
+                let r_to = date_local(hi);
+                store
+                    .groups
+                    .values()
+                    .flat_map(|g| g.evs.iter())
+                    .filter(|e| {
+                        if e.tab {
+                            return false;
+                        }
+                        let d = date_local(e.ts);
+                        d >= r_from && d <= r_to
+                    })
+                    .map(|e| (e.rel.as_str(), e.key, e.session.as_str()))
+                    .collect::<HashSet<_>>()
+                    .len()
+            }
+            _ => 0,
+        },
+    };
     let coverage: Vec<Value> = seg
         .iter()
         .map(|(n, s)| {
@@ -820,11 +1070,54 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             json!({ "name": n, "from": s.from, "to": s.to, "best": best, "verifiedShare": if s.long == 0 { 0.0 } else { (s.verified as f64 / s.long as f64 * 1000.0).round() / 1000.0 } })
         })
         .collect();
+    let (range_json, range_label) = match &resolved_range {
+        None => (json!({ "from": date_local(first), "to": date_local(last) }), None),
+        Some(ResolvedRange::DateWindow { since, until, last: last_raw }) => {
+            let actual_from = scoped_first.map(date_local).unwrap_or_default();
+            let actual_to = scoped_last.map(date_local).unwrap_or_default();
+            let from = since.clone().unwrap_or(actual_from);
+            let to = until.clone().unwrap_or(actual_to);
+            let mut obj = serde_json::Map::new();
+            obj.insert("from".into(), json!(from));
+            obj.insert("to".into(), json!(to));
+            obj.insert("filtered".into(), json!(true));
+            if let Some(s) = since {
+                obj.insert("since".into(), json!(s));
+            }
+            if let Some(u) = until {
+                obj.insert("until".into(), json!(u));
+            }
+            if let Some(l) = last_raw {
+                obj.insert("last".into(), json!(l));
+            }
+            let label = match last_raw {
+                Some(l) => format!("{from} → {to} ({})", creditia_core::tr!("最近 {l}", "last {l}")),
+                None => format!("{} → {}", if from.is_empty() { "…" } else { &from }, if to.is_empty() { "…" } else { &to }),
+            };
+            (Value::Object(obj), Some(label))
+        }
+        Some(ResolvedRange::CommitSet { spec, .. }) => {
+            let actual_from = scoped_first.map(date_local).unwrap_or_default();
+            let actual_to = scoped_last.map(date_local).unwrap_or_default();
+            let obj = json!({
+                "from": actual_from,
+                "to": actual_to,
+                "rev": spec,
+                "filtered": true,
+            });
+            let label = if actual_from.is_empty() && actual_to.is_empty() {
+                spec.clone()
+            } else {
+                format!("{spec} ({actual_from} → {actual_to})")
+            };
+            (obj, Some(label))
+        }
+    };
     let generated_at = now_iso();
     let credits = json!({
         "$schema": "https://creditia.dev/schema/v0.json",
         "schemaVersion": 0,
-        "project": { "name": cfg.name, "repos": cfg.remotes, "range": { "from": date_local(first), "to": date_local(last) } },
+        "project": { "name": cfg.name, "repos": cfg.remotes, "range": range_json },
         "generatedAt": generated_at,
         // 按天、会话时间用的时区（秒）；按天、按周、作息里提交按提交者当地时间
         "tzOffset": creditia_core::util::offset(),
@@ -833,7 +1126,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         "versions": tags.iter().map(|(t, ts)| json!({ "tag": t, "date": date_local(*ts) })).collect::<Vec<_>>(),
         "coverage": coverage,
         "contributors": contributors,
-        "totals": { "commits": cc.commits.len(), "units": unit_json.len(), "linesAdded": total_lines, "linesSurviving": surv.len(), "linesWritten": lines_written, "tokens": tokens, "sessions": sessions.iter().filter(|s| !s.reviewer).count(), "days": days.len(), "binaryFiles": binary_files.values().sum::<usize>() },
+        "totals": { "commits": scoped_commits.len(), "units": unit_json.len(), "linesAdded": total_lines, "linesSurviving": surv_total, "linesWritten": lines_written, "tokens": tokens, "sessions": scoped_sessions.iter().filter(|s| !s.reviewer).count(), "days": days.len(), "binaryFiles": binary_files.values().sum::<usize>() },
         "breakdown": breakdown,
         "authors": authors_json.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
         "human": { "prompts": prompts, "plans": doc_lines_director, "reviews": human_reviews, "tabAssistedLines": tab_total, "agentReviews": reviews + bot_reviews },
@@ -848,14 +1141,26 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     phase("summary");
 
-    // ---- 写出
+    // ---- 写出（限定范围时不覆盖 .creditia/credits.json，也不保存局部快照）
     let out = opts.out.clone().unwrap_or(repo.join(".creditia/credits.json"));
+    let mut wrote = None;
     if opts.blame.is_none() {
-        if let Some(d) = out.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        if is_scoped {
+            if let Some(target) = &opts.out {
+                if let Some(d) = target.parent() {
+                    std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(target, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", target.display()))?;
+                wrote = Some(target.clone());
+            }
+        } else {
+            if let Some(d) = out.parent() {
+                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display()))?;
+            lib.save_snapshot(&proj.id, &head, &generated_at, &credits.to_string())?;
+            wrote = Some(out.clone());
         }
-        std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display()))?;
-        lib.save_snapshot(&proj.id, &head, &generated_at, &credits.to_string())?;
     }
     if head_blame.cache_changed || !packed {
         save_cache(&blame_path, &bc)?;
@@ -884,5 +1189,52 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if timing {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
-    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: blame_out })
+    Ok(Report { name: cfg.name.clone(), head, commits: scoped_commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, wrote, range_label, credits, tier, notes: st.notes, warnings, blame: blame_out })
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn parses_valid_and_invalid_dates() {
+        assert_eq!(parse_date_ymd("2026-03-01").unwrap(), (2026, 3, 1));
+        assert_eq!(parse_date_ymd("2024-02-29").unwrap(), (2024, 2, 29));
+        assert!(parse_date_ymd("2026-02-29").is_err());
+        assert!(parse_date_ymd("2026-13-01").is_err());
+        assert!(parse_date_ymd("2026-3-1").is_err());
+        assert!(parse_date_ymd("not-a-date").is_err());
+    }
+
+    #[test]
+    fn parses_last_periods() {
+        assert_eq!(parse_last_period("1d").unwrap(), 1);
+        assert_eq!(parse_last_period("7d").unwrap(), 7);
+        assert_eq!(parse_last_period("14D").unwrap(), 14);
+        assert_eq!(parse_last_period("2w").unwrap(), 14);
+        assert_eq!(parse_last_period("1m").unwrap(), 30);
+        assert_eq!(parse_last_period("1y").unwrap(), 365);
+        assert!(parse_last_period("0d").is_err());
+        assert!(parse_last_period("-7d").is_err());
+        assert!(parse_last_period("7x").is_err());
+        assert!(parse_last_period("abc").is_err());
+    }
+
+    #[test]
+    fn resolves_last_window_with_repo_timezone() {
+        // 2026-03-14T22:00:00Z -> 2026-03-15 in +08:00, 2026-03-14 in -05:00
+        let ts = creditia_core::util::parse_iso("2026-03-14T22:00:00Z").unwrap();
+        assert_eq!(resolve_last_window(7, ts, 8 * 3600), ("2026-03-09".into(), "2026-03-15".into()));
+        assert_eq!(resolve_last_window(7, ts, -5 * 3600), ("2026-03-08".into(), "2026-03-14".into()));
+        assert_eq!(resolve_last_window(1, ts, 8 * 3600), ("2026-03-15".into(), "2026-03-15".into()));
+    }
+
+    #[test]
+    fn rejects_conflicting_and_inverted_ranges() {
+        assert!(validate_range(&RangeOpts { since: Some("2026-03-15".into()), until: Some("2026-03-01".into()), ..Default::default() }).is_err());
+        assert!(validate_range(&RangeOpts { since: Some("2026-03-01".into()), last: Some("7d".into()), ..Default::default() }).is_err());
+        assert!(validate_range(&RangeOpts { rev_range: Some("v1..HEAD".into()), since: Some("2026-03-01".into()), ..Default::default() }).is_err());
+        assert!(validate_range(&RangeOpts { rev_range: Some("HEAD".into()), ..Default::default() }).is_err());
+        assert!(validate_range(&RangeOpts { rev_range: Some("v1..HEAD".into()), ..Default::default() }).is_ok());
+    }
 }

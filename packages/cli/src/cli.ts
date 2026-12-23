@@ -9,7 +9,7 @@ import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
-import { mergeCredits } from '../../render/src/merge.ts';
+import { mergeCredits, filterCreditsByDateRange, type DateRangeFilter } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +52,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   discover                          列出本机有 agent 活动的项目
   init      [--repo P]              在仓库写 .creditia/config.json
   analyze   [--repo P] [--github] [--level strict|standard|loose]
+            [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d] [<rev1>..<rev2>]
   update    [--repo P]              增量更新
   collect   [--repo P | --all]      只采集证据
   agents    [--agent ID] [--tier tier1|tier2]  agent 的入口与支持范围
@@ -73,7 +74,8 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   release-notes  <tag|unreleased> [--into 说明.md]      该版本的 credits 段落；--into 时放进已有说明，输出整篇
   pr-comment     <N> | --commits a,b,c                  该 PR（或这几个提交）的一句话归因
   badge-json     [--out badge.json]                     shields.io 动态徽章的数据（没有档案时读提交盖章）
-  summary        [--out all.json]                       跨项目汇总：本地已记录的全部项目并成一份；其他命令加 --all-projects 也一样
+  summary        [--out all.json] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d]
+                                                        跨项目汇总：本地已记录的全部项目并成一份；其他命令加 --all-projects 也一样
   export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
@@ -81,7 +83,8 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
   pack           --credits FILE --out 目录或卡包.html   四张纪念卡与七枚透明贴纸，或离线拆包页面
   board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
-  fetch                                                 终端名片
+  fetch          [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d] [<rev1>..<rev2>]
+                                                        终端名片
   site           [--out 目录] [--style S]               一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
   publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
                  把档案放到仓库根目录，准备公开。先做隐私检查：列出将公开的内容，在终端里逐类问；
@@ -100,6 +103,7 @@ Analysis (Rust core, all local, never calls a model)
   discover                          list projects on this machine with agent activity
   init      [--repo P]              write .creditia/config.json in the repository
   analyze   [--repo P] [--github] [--level strict|standard|loose]
+            [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d] [<rev1>..<rev2>]
   update    [--repo P]              incremental update
   collect   [--repo P | --all]      only collect evidence
   agents    [--agent ID] [--tier tier1|tier2]  agent entry points and support scope
@@ -121,7 +125,8 @@ Credits and pieces
   release-notes  <tag|unreleased> [--into notes.md]     the credits paragraph for a version; with --into, merged into existing notes
   pr-comment     <N> | --commits a,b,c                  a one-line attribution for a PR (or for these commits)
   badge-json     [--out badge.json]                     data for a shields.io dynamic badge (reads commit stamps when there are no credits)
-  summary        [--out all.json]                       cross-project summary: every project in the library in one; other commands take --all-projects too
+  summary        [--out all.json] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d]
+                                                        cross-project summary: every project in the library in one; other commands take --all-projects too
   export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
@@ -129,7 +134,8 @@ Credits and pieces
   vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
   pack           --credits FILE --out DIR|pack.html     four collectible cards and seven stickers, or an offline pack page
   board          [--style S] [--out credits.html]       every piece on one interactive HTML page
-  fetch                                                 terminal card
+  fetch          [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d] [<rev1>..<rev2>]
+                                                        terminal card
   site           [--out DIR] [--style S]                a small site: all pieces on the home page, one page per style (for GitHub Pages)
   publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
                  put the credits file at the repository root for publishing. Runs a privacy check first: lists what
@@ -223,14 +229,122 @@ function loadCredits(repo: string, refresh = false): any {
   if (!existsSync(p)) die(L(`没有 ${p}；先运行 creditia analyze`, `no ${p}; run creditia analyze first`));
   return JSON.parse(readFileSync(p, 'utf8'));
 }
+// ───────────────────────── 范围过滤参数 ─────────────────────────
+interface ParsedRange {
+  active: boolean;
+  since?: string;
+  until?: string;
+  last?: string;
+  rev?: string;
+  coreArgs: string[];
+  dateFilter?: DateRangeFilter;
+}
+
+function isValidYmd(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === mo && dt.getUTCDate() === d;
+}
+
+function parseLastDays(s: string): number | null {
+  const m = /^(\d+)([dwmy])$/i.exec(s.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isSafeInteger(n) || n < 1) return null;
+  const mult: Record<string, number> = { d: 1, w: 7, m: 30, y: 365 };
+  return n * mult[m[2].toLowerCase()];
+}
+
+function parseTzOffset(s?: string): number {
+  if (s) {
+    const t = s.trim();
+    if (/^(z|utc)$/i.test(t)) return 0;
+    const m = /^([+-])(\d{2}):?(\d{2})?$/.exec(t);
+    if (m) {
+      const sign = m[1] === '-' ? -1 : 1;
+      const h = Number(m[2]), mi = Number(m[3] ?? '0');
+      if (h <= 14 && mi < 60) return sign * (h * 3600 + mi * 60);
+    }
+  }
+  return -new Date().getTimezoneOffset() * 60;
+}
+
+function resolveLastDates(days: number): { since: string; until: string } {
+  const off = parseTzOffset(process.env.CREDITIA_TZ);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const todayDays = Math.floor((nowSec + off) / 86400);
+  const fromDays = todayDays - (days - 1);
+  const fmtDay = (d: number) => new Date(d * 86400 * 1000).toISOString().slice(0, 10);
+  return { since: fmtDay(fromDays), until: fmtDay(todayDays) };
+}
+
+function parseRangeArgs(allowRev: boolean): ParsedRange {
+  for (const k of ['since', 'until', 'last'] as const) {
+    if (on.has(k)) die(L(`--${k} 缺少参数值`, `--${k} requires a value`));
+  }
+  if (!allowRev && pos.length > 0) {
+    die(L(
+      `该命令不支持提交范围参数（${pos[0]}）；请改用 --since / --until / --last`,
+      `commit range (${pos[0]}) is not supported for this command; use --since / --until / --last instead`,
+    ));
+  }
+  if (pos.length > 1) {
+    die(L('参数过多：最多接受一个提交范围 <rev1>..<rev2>', 'too many positional arguments: expected at most one commit range <rev1>..<rev2>'));
+  }
+  const since = flags.since;
+  const until = flags.until;
+  const last = flags.last;
+  const rev = pos[0];
+  const hasDate = since !== undefined || until !== undefined;
+  if (rev !== undefined && (hasDate || last !== undefined)) {
+    die(L(
+      '提交范围与日期过滤参数（--since / --until / --last）不能同时使用',
+      'commit range cannot be combined with date filters (--since / --until / --last)',
+    ));
+  }
+  if (last !== undefined && hasDate) {
+    die(L('--last 不能与 --since 或 --until 同时使用', '--last cannot be combined with --since or --until'));
+  }
+  if (rev !== undefined) {
+    const spec = rev.trim();
+    if (!spec || spec.startsWith('-') || !spec.includes('..')) {
+      die(L(`无效提交范围：${rev}（需要 <rev1>..<rev2> 格式）`, `invalid commit range: ${rev} (expected <rev1>..<rev2>)`));
+    }
+    return { active: true, rev: spec, coreArgs: [spec] };
+  }
+  if (last !== undefined) {
+    const days = parseLastDays(last);
+    if (days === null) die(L(`无效时间跨度：${last}（例如 7d、14d、2w、1m）`, `invalid period: ${last} (e.g. 7d, 14d, 2w, 1m)`));
+    const win = resolveLastDates(days);
+    return { active: true, last: last.trim(), coreArgs: ['--last', last.trim()], dateFilter: { since: win.since, until: win.until, last: last.trim() } };
+  }
+  if (hasDate) {
+    if (since !== undefined && !isValidYmd(since)) die(L(`无效日期：${since}（需要 YYYY-MM-DD 格式）`, `invalid date: ${since} (expected YYYY-MM-DD)`));
+    if (until !== undefined && !isValidYmd(until)) die(L(`无效日期：${until}（需要 YYYY-MM-DD 格式）`, `invalid date: ${until} (expected YYYY-MM-DD)`));
+    if (since !== undefined && until !== undefined && since > until) {
+      die(L(`起始日期（${since}）晚于结束日期（${until}）`, `--since (${since}) is after --until (${until})`));
+    }
+    const coreArgs: string[] = [];
+    if (since !== undefined) coreArgs.push('--since', since);
+    if (until !== undefined) coreArgs.push('--until', until);
+    return { active: true, since, until, coreArgs, dateFilter: { since, until } };
+  }
+  return { active: false, coreArgs: [] };
+}
+
 /** 作品库里全部项目并成一份档案（跨项目汇总）。格式和单个项目一样，每种作品都能画 */
-function allProjects(): any {
-  const r = core(['all-credits', '--json'], false);
+function allProjects(range?: ParsedRange): any {
+  const args = ['all-credits', '--json', ...(range?.active ? range.coreArgs : [])];
+  const r = core(args, false);
   let v: any = null;
   try { v = JSON.parse(r.out); } catch { /* 下面报错 */ }
+  if (r.code === 1) die(v?.error ?? L('汇总失败', 'summary failed'));
   const parts = (v?.projects ?? []).map((p: any) => ({ name: p.name, raw: p.credits }));
   if (!parts.length) die(L('本地项目库中暂无已分析的项目；请先在项目目录运行 creditia analyze', 'no analyzed projects in the library yet; run creditia analyze in a project first'));
-  return mergeCredits(parts, LANG());
+  return mergeCredits(parts, LANG(), range?.active ? range.dateFilter : undefined);
 }
 /** 现成的档案，没有就是 null（不现场分析）：CI 里写 PR 评论、Release 说明用，没有档案时改读提交盖章 */
 function existingCredits(repo: string): any | null {
@@ -293,12 +407,14 @@ async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
   if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
   if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
+  const range = cmd === 'fetch' ? parseRangeArgs(true) : cmd === 'summary' ? parseRangeArgs(false) : { active: false, coreArgs: [] };
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
   const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
   // CI 里写 PR 评论、Release 说明：没有档案时读提交盖章，不用核心
   const stampsOnly = (cmd === 'pr-comment' && flags.commits !== undefined) || (cmd === 'release-notes' && flags.into !== undefined) || cmd === 'badge-json';
-  if (PASS.has(cmd) || on.has('refresh') || on.has('all-projects') || cmd === 'summary' || (!hasCredits && !on.has('list') && !stampsOnly)) coreBin = await ensureCore();
+  const scopedFetch = cmd === 'fetch' && range.active && !flags.credits;
+  if (PASS.has(cmd) || on.has('refresh') || on.has('all-projects') || cmd === 'summary' || scopedFetch || (!hasCredits && !on.has('list') && !stampsOnly)) coreBin = await ensureCore();
   if (PASS.has(cmd)) process.exit(core(argv).code);
   switch (cmd) {
     case 'vibe': {
@@ -348,9 +464,9 @@ async function main() {
     }
     case 'summary': {
       // 跨项目汇总：作品库里全部项目。--out 写成一份档案（再用 --credits 出任何作品），否则在终端里印一张名片
-      const raw = allProjects();
+      const raw = allProjects(range);
       if (flags.out) return write(flags.out, JSON.stringify(raw, null, 1) + '\n');
-      if (json) return console.log(JSON.stringify({ projects: raw.projects, totals: raw.totals, contributors: raw.breakdown.map((b: any) => ({ id: b.contributor, linesAdded: b.linesAdded })) }));
+      if (json) return console.log(JSON.stringify({ project: raw.project, projects: raw.projects, totals: raw.totals, contributors: raw.breakdown.map((b: any) => ({ id: b.contributor, linesAdded: b.linesAdded })) }));
       const tm = textModel(raw);
       console.log(ansi(fetchSegs(tm, VIEW(tm))));
       console.log('\n' + raw.projects.map((p: any) => `  ${p.name}  ${p.range?.from ?? ''} → ${p.range?.to ?? ''}  ${p.linesAdded} ${L('行', 'lines')}`).join('\n'));
@@ -374,7 +490,29 @@ async function main() {
     case 'board': return boardCmd();
     case 'site': return siteCmd();
     case 'publish': return await publishCmd();
-    case 'fetch': { const { raw } = modelOf(repoOf()); const tm = textModel(raw); console.log(ansi(fetchSegs(tm, VIEW(tm)))); return; }
+    case 'fetch': {
+      let raw: any;
+      if (!range.active) {
+        raw = loadCredits(repoOf(), on.has('refresh'));
+      } else if (on.has('all-projects')) {
+        if (range.rev) die(L('--all-projects 不支持提交范围 <rev1>..<rev2>；请使用 --since / --until / --last', 'commit range <rev1>..<rev2> is not supported with --all-projects; use --since / --until / --last'));
+        raw = allProjects(range);
+      } else if (flags.credits) {
+        if (range.rev) die(L('--credits 文件不支持提交范围 <rev1>..<rev2>；请使用 --since / --until / --last', 'commit range <rev1>..<rev2> is not supported with --credits; use --since / --until / --last'));
+        raw = filterCreditsByDateRange(loadCredits(process.cwd(), false), range.dateFilter);
+      } else {
+        const repo = repoOf();
+        const args = ['analyze', '--repo', repo, ...(on.has('fresh') ? ['--fresh'] : []), ...(flags.level ? ['--level', flags.level] : []), ...(flags.config ? ['--config', flags.config] : []), ...range.coreArgs, '--json'];
+        const r = core(args, false);
+        let parsed: any = null;
+        try { parsed = JSON.parse(r.out); } catch { /* 下面报错 */ }
+        if (r.code === 1 || !parsed) die(parsed?.error ?? L('分析失败', 'analysis failed'));
+        raw = parsed;
+      }
+      const tm = textModel(raw);
+      console.log(ansi(fetchSegs(tm, VIEW(tm))));
+      return;
+    }
     default: die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
   }
 }
