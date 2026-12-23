@@ -784,17 +784,25 @@ impl Creditia {
     }
 
     fn export_request_format(&self, format: &str) -> Result<Value, String> {
-        let raw = self.raw.as_ref().ok_or("No archive")?;
-        let catalog = self.catalog.as_ref().ok_or("No artwork catalog")?;
-        let tile = self.current_tile().ok_or("No artwork selected")?;
+        let raw = self
+            .raw
+            .as_ref()
+            .ok_or_else(|| self.text("暂无可导出的项目档案", "No archive"))?;
+        let catalog = self
+            .catalog
+            .as_ref()
+            .ok_or_else(|| self.text("暂无可用的作品目录", "No artwork catalog"))?;
+        let tile = self
+            .current_tile()
+            .ok_or_else(|| self.text("尚未选择要导出的作品", "No artwork selected"))?;
         let pieces = self
             .style()
             .and_then(|s| s["pieces"].as_array())
-            .ok_or("No pieces")?;
+            .ok_or_else(|| self.text("当前样式下没有可用作品", "No pieces"))?;
         let piece_index = pieces
             .iter()
             .position(|p| p["id"] == tile.spec.piece)
-            .ok_or("No piece")?;
+            .ok_or_else(|| self.text("所选作品不可用", "No piece"))?;
         let variant_index = pieces[piece_index]["variants"]
             .as_array()
             .and_then(|vs| {
@@ -845,8 +853,9 @@ impl Creditia {
         let snapshot = match result {
             Ok(value) => value,
             Err(error) => {
-                self.export_history_error = Some(error.to_string());
-                self.error = Some(error.to_string());
+                let message = crate::ui_reports::failure(&error, &self.preferences.language);
+                self.export_history_error = Some(message.clone());
+                self.error = Some(message);
                 return;
             }
         };
@@ -875,8 +884,9 @@ impl Creditia {
                             .as_ref()
                             .and_then(|journal| journal.take_error())
                         {
-                            view.export_history_error = Some(error.clone());
-                            view.error = Some(error);
+                            let message = error.localized(&view.preferences.language);
+                            view.export_history_error = Some(message.clone());
+                            view.error = Some(message);
                             cx.notify();
                         }
                     })
@@ -948,7 +958,10 @@ impl Creditia {
         let directory = match service::default_export_dir() {
             Ok(directory) => directory,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.error = Some(crate::ui_reports::failure(
+                    &error,
+                    &self.preferences.language,
+                ));
                 cx.notify();
                 return;
             }
@@ -975,8 +988,22 @@ impl Creditia {
                         Err(error) => view.error = Some(error),
                     },
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => view.error = Some(error.to_string()),
-                    Err(error) => view.error = Some(error.to_string()),
+                    Ok(Err(error)) => {
+                        view.error = Some(crate::ui_reports::wrap_error(
+                            "无法打开保存对话框",
+                            "Could not open save dialog",
+                            error,
+                            &view.preferences.language,
+                        ))
+                    }
+                    Err(error) => {
+                        view.error = Some(crate::ui_reports::wrap_error(
+                            "无法打开保存对话框",
+                            "Could not open save dialog",
+                            error,
+                            &view.preferences.language,
+                        ))
+                    }
                 }
                 cx.notify();
             });

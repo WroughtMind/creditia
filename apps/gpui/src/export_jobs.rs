@@ -560,15 +560,45 @@ impl Queue {
     }
 }
 
-type Save = Arc<dyn Fn(u64, &Value) -> Result<u64, String> + Send + Sync>;
+#[derive(Debug)]
+pub enum JournalError {
+    Service(creditia_desktop_service::Fail),
+    Spawn(String),
+}
+impl Clone for JournalError {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Service(error) => Self::Service(creditia_desktop_service::Fail {
+                code: error.code,
+                detail: error.detail.clone(),
+            }),
+            Self::Spawn(detail) => Self::Spawn(detail.clone()),
+        }
+    }
+}
+impl JournalError {
+    pub fn localized(&self, language: &crate::Language) -> String {
+        match self {
+            Self::Service(error) => crate::ui_reports::failure(error, language),
+            Self::Spawn(detail) => crate::ui_reports::wrap_error(
+                "无法启动导出记录写入线程",
+                "Cannot start export recovery writer",
+                detail,
+                language,
+            ),
+        }
+    }
+}
+
+type Save = Arc<dyn Fn(u64, &Value) -> Result<u64, JournalError> + Send + Sync>;
 #[derive(Default)]
 struct JournalState {
     pending: Option<Queue>,
     writing: bool,
     stopping: bool,
     alive: bool,
-    error: Option<String>,
-    unread_error: Option<String>,
+    error: Option<JournalError>,
+    unread_error: Option<JournalError>,
 }
 struct JournalShared {
     state: std::sync::Mutex<JournalState>,
@@ -584,7 +614,7 @@ impl Journal {
             initial_revision,
             Arc::new(|revision, value| {
                 creditia_desktop_service::save_export_jobs(revision, value)
-                    .map_err(|error| error.to_string())
+                    .map_err(JournalError::Service)
             }),
             notify,
         )
@@ -655,7 +685,7 @@ impl Journal {
                 worker: Some(worker),
             },
             Err(error) => {
-                let message = format!("Cannot start export recovery writer: {error}");
+                let message = JournalError::Spawn(error.to_string());
                 let mut state = shared
                     .state
                     .lock()
@@ -685,7 +715,7 @@ impl Journal {
         self.shared.changed.notify_one();
         true
     }
-    pub fn take_error(&self) -> Option<String> {
+    pub fn take_error(&self) -> Option<JournalError> {
         self.shared
             .state
             .lock()
@@ -702,7 +732,7 @@ impl Journal {
             .is_some()
     }
     /// For shutdown/tests, never a button handler.
-    pub fn flush(&self) -> Result<(), String> {
+    pub fn flush(&self) -> Result<(), JournalError> {
         let mut state = self
             .shared
             .state
@@ -910,7 +940,9 @@ mod tests {
                 if revision == 7 {
                     Ok(8)
                 } else {
-                    Err("another window changed history".into())
+                    Err(JournalError::Service(creditia_desktop_service::Fail::new(
+                        "export_history_conflict",
+                    )))
                 }
             }),
             Arc::new(|| {}),
@@ -920,7 +952,15 @@ mod tests {
         assert!(journal.submit(Queue::default()));
         assert!(journal.flush().is_err());
         assert!(journal.blocked());
-        assert!(journal.take_error().is_some());
+        let error = journal.take_error().expect("journal conflict error");
+        assert_eq!(
+            error.localized(&crate::Language::Zh),
+            "其他窗口更新了导出历史，请重新读取"
+        );
+        assert_eq!(
+            error.localized(&crate::Language::En),
+            "Another window updated export history; reload it before saving"
+        );
         assert!(journal.take_error().is_none());
         assert!(!journal.submit(Queue::default()));
         assert_eq!(*revisions.lock().unwrap(), vec![7, 8]);
