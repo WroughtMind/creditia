@@ -558,12 +558,35 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
   .term .mdl { display: none; }
   .ubar .dstep, .ubar .again[data-again="desk"] { display: none; }
   .deskbox { display: none; }
-  .deskshot { display: block; }
-  .deskshot img { width: 100%; height: auto; display: block; border-radius: 10px; border: 1px solid var(--line); }
-  .deskshot .dk { display: none; }
-  :root[data-theme="dark"] .deskshot .dk { display: block; } :root[data-theme="dark"] .deskshot .lt { display: none; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .deskshot .dk { display: block; } :root:not([data-theme="light"]) .deskshot .lt { display: none; } }
-  .deskshot p { margin: 12px 0 0; font-size: 13px; color: var(--soft); }
+  .deskshot { display: flex; flex-direction: column; height: 100%; padding: 14px; gap: 10px; color: var(--ink); }
+  .mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; }
+  .mtabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--line2); border: 1px solid var(--line); }
+  .mtabs button { border: 0; background: transparent; color: var(--soft); font: 500 12px/1 Inter, sans-serif; padding: 6px 12px; border-radius: 99px; cursor: pointer; transition: background-color .18s, color .18s; }
+  .mtabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+  .mproj { font: 11px "JetBrains Mono", monospace; color: var(--faint); white-space: nowrap; }
+  .mbody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .mvibe { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+  .mvtop h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .mvtop p { margin: 3px 0 0; font-size: 12px; color: var(--soft); line-height: 1.45; }
+  .mstats { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mstats span { font: 11px "JetBrains Mono", monospace; padding: 3px 8px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); color: var(--soft); }
+  .mvbar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; background: var(--line2); }
+  .mvbar i { display: block; height: 100%; border-radius: 2px; }
+  .mleg { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11.5px; color: var(--soft); }
+  .mleg span { display: inline-flex; align-items: center; gap: 5px; }
+  .mleg i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .macts { display: flex; gap: 5px; flex-wrap: wrap; }
+  .macts button { border: 1px solid var(--line); background: var(--card); color: var(--soft); font-size: 11.5px; padding: 4px 10px; border-radius: 99px; cursor: pointer; }
+  .macts button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .mnote { margin: 0; font-size: 12px; line-height: 1.5; color: var(--soft); min-height: 36px; }
+  .mpack { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .mpills { display: flex; gap: 5px; flex-wrap: wrap; flex: none; }
+  .mpills button { border: 1px solid var(--line); background: var(--bg); color: var(--soft); font-size: 11.5px; padding: 5px 10px; border-radius: 99px; cursor: pointer; }
+  .mpills button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .mpstage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+  .mpstage img { max-height: 100%; max-width: 100%; height: 100%; width: auto; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 24px -10px rgba(0,0,0,.35); }
+  .mcta { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 10px; background: var(--ink); color: var(--bg); font: 500 13px/1 Inter, sans-serif; text-decoration: none; }
+  .mcta:active { opacity: .85; }
   .print .cap { font-size: 24px; }
   /* 用法：四种排成一行药丸，下面是演示和安装 */
   .uses { margin-top: 32px; grid-template-columns: 1fr; gap: 14px; }
@@ -577,7 +600,7 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
   .ubar small { white-space: normal; font-family: Inter, sans-serif; font-size: 13px; line-height: 1.5; color: var(--soft); }
   .ustage { height: 430px; }
   .upane { border-radius: 14px; }
-  .upane[data-w="app"] { background: none; }
+  .upane[data-w="app"] { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
   .upane[data-w="ci"] { padding: 14px; }
   .ufield { min-height: 56px; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 14px; }
   .ufield .ut { font-size: 12.5px; }
@@ -672,7 +695,7 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
             <div class="upane on" data-w="cli"><div class="term mono" id="term"></div></div>
             <div class="upane" data-w="agent"><div class="agent" id="chat"></div></div>
             <div class="upane" data-w="ci"><div class="flow2" id="flow"></div></div>
-            <div class="upane" data-w="app" id="deskcard"><div class="deskbox" id="deskbox"><div class="desk" id="desk"></div></div><div class="deskshot"><img class="dk" src="assets/app-dark.webp" alt="creditia App" loading="lazy" width="1200" height="750"><img class="lt" src="assets/app-light.webp" alt="creditia App" loading="lazy" width="1200" height="750"><p data-i="desk.pc">在电脑上打开这一页，可以直接上手试。</p></div></div>
+            <div class="upane" data-w="app" id="deskcard"><div class="deskbox" id="deskbox"><div class="desk" id="desk"></div></div><div class="deskshot" id="mprev"></div></div>
           </div>
           <div class="uget" id="uget"></div>
         </div>
@@ -710,7 +733,6 @@ const EN = {
   'w.ci': 'GitHub Action',
   'w.app': 'Desktop App',
   'foot.rules': 'Attribution rules',
-  'desk.pc': 'Open this page on a computer to try the app right here.',
   'nav.looks': 'Looks', 'nav.lines': 'Sources', 'nav.use': 'Usage', 'nav.get': 'Install', 'ins.t': 'Install',
 };
 const ZH = {};
@@ -2206,6 +2228,70 @@ const io = new IntersectionObserver((es) => {
   });
 }, { rootMargin: '0px 0px -10% 0px' });
 
+// 移动端文化产物预览（< 900px）：不加载完整桌面模拟器，改为触控友好的 Vibe 回放与纪念卡包预览
+const MPREV = { tab: 'vibe', act: 0, piece: 'tcg' };
+const MP_PIECES = [
+  { id: 'tcg', zh: '集换卡', en: 'TCG' },
+  { id: 'persona', zh: '人物卡', en: 'Persona' },
+  { id: 'stickers', zh: '贴纸张', en: 'Stickers' },
+  { id: 'vinyl', zh: '黑胶封套', en: 'Vinyl' },
+];
+function mobilePreview() {
+  const el = $('mprev'); if (!el) return;
+  const l = lang(), en = l === 'en', s = DATA.sample, rows = (DATA.share[l] || []).slice(0, 4);
+  const top = rows[0], second = rows[1], fmt = (n) => n.toLocaleString('en-US');
+  const acts = en ? [
+    { k: 'Lead tool', tx: top ? `${top.name} wrote ${top.pct}% of ${s.name}${top.model ? ` with ${top.model}` : ''}.` : `${s.tools} AI tools collaborated across ${s.commits} commits.` },
+    { k: 'Co-author', tx: second ? `${second.name} added ${second.pct}%${second.model ? ` (${second.model})` : ''} across ${s.days} days.` : `${fmt(s.lines)} lines attributed line-by-line.` },
+    { k: 'Posters', tx: 'Flip through 8 interactive scenes and export persona, highlights, and quote posters.' },
+  ] : [
+    { k: '主力工具', tx: top ? `${top.name} 贡献了 ${top.pct}% 的代码${top.model ? `（主力模型 ${top.model}）` : ''}。` : `${s.tools} 个 AI 工具协作完成了 ${s.commits} 次提交。` },
+    { k: '协作者', tx: second ? `${second.name} 占 ${second.pct}%${second.model ? `（${second.model}）` : ''}，历时 ${s.days} 天。` : `共 ${fmt(s.lines)} 行代码逐行核实出处。` },
+    { k: '分享海报', tx: '滑完 8 幕交互回顾，可一键导出人物、亮点与金句海报或离线 HTML。' },
+  ];
+  const col = (k) => AGC[k] || 'var(--faint)';
+  const bar = rows.map((r) => `<i style="flex:${Math.max(r.pct, 4)};background:${col(r.key)}"></i>`).join('');
+  const leg = rows.slice(0, 3).map((r) => `<span><i style="background:${col(r.key)}"></i>${esc(r.name)} ${r.pct}%</span>`).join('');
+  const vibeHref = `app/vibe.html?sample=catnap&lang=${l}`;
+  const packHref = `app/pack.html?project=catnap&style=manga&lang=${l}`;
+  const body = MPREV.tab === 'vibe'
+    ? `<div class="mvibe">
+        <div class="mvtop">
+          <h3>${en ? `${esc(s.name)} · Interactive Replay` : `${esc(s.name)} · 交互式项目回顾`}</h3>
+          <p>${en ? 'Tap a chapter or launch the full 8-scene sample replay right on your phone.' : '点选章节速览，或直接在手机上启动完整的 8 幕示例回放。'}</p>
+        </div>
+        <div class="mstats">
+          <span>${fmt(s.commits)} ${en ? 'commits' : '提交'}</span>
+          <span>${fmt(s.lines)} ${en ? 'lines' : '行'}</span>
+          <span>${s.tools} ${en ? 'AI tools' : '个 AI 工具'}</span>
+        </div>
+        <div><div class="mvbar">${bar}</div><div class="mleg" style="margin-top:6px">${leg}</div></div>
+        <div>
+          <div class="macts">${acts.map((a, i) => `<button type="button" data-mact="${i}" aria-pressed="${MPREV.act === i}">${esc(a.k)}</button>`).join('')}</div>
+          <p class="mnote" style="margin-top:6px">${esc(acts[MPREV.act]?.tx ?? '')}</p>
+        </div>
+      </div>${DATA.hasApp ? `<a class="mcta" href="${vibeHref}">${en ? 'Launch catnap replay →' : '启动 catnap 示例回放 →'}</a>` : ''}`
+    : `<div class="mpack">
+        <div class="mpills">${MP_PIECES.map((p) => `<button type="button" data-mpiece="${p.id}" aria-pressed="${MPREV.piece === p.id}">${en ? p.en : p.zh}</button>`).join('')}</div>
+        <div class="mpstage"><img src="assets/mobile/${l}-${MPREV.piece}.png" alt="${esc(s.name)} ${MPREV.piece}" loading="lazy"></div>
+      </div>${DATA.hasApp ? `<a class="mcta" href="${packHref}">${en ? 'Open interactive card pack →' : '打开交互纪念卡包 →'}</a>` : ''}`;
+  el.innerHTML = `<div class="mhead">
+    <div class="mtabs" role="tablist">
+      <button type="button" role="tab" data-mtab="vibe" aria-selected="${MPREV.tab === 'vibe'}">${en ? 'Vibe Replay' : 'Vibe 回放'}</button>
+      <button type="button" role="tab" data-mtab="pack" aria-selected="${MPREV.tab === 'pack'}">${en ? 'Card Pack' : '纪念卡包'}</button>
+    </div>
+    <span class="mproj">${esc(s.name)}</span>
+  </div><div class="mbody">${body}</div>`;
+}
+$('mprev')?.addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-mtab]');
+  if (tab) { MPREV.tab = tab.dataset.mtab; mobilePreview(); return; }
+  const act = e.target.closest('[data-mact]');
+  if (act) { MPREV.act = Number(act.dataset.mact); mobilePreview(); return; }
+  const piece = e.target.closest('[data-mpiece]');
+  if (piece) { MPREV.piece = piece.dataset.mpiece; mobilePreview(); }
+});
+
 // ───────── 语言、主题、复制 ─────────
 function applyLang() {
   document.querySelectorAll('[data-i]').forEach((el) => (el.innerHTML = t(el.dataset.i)));
@@ -2216,8 +2302,7 @@ function applyLang() {
   if (heroMark) heroMark = liveMark(ast.querySelector('svg'), { delay: 250, breathe: true });
   renderHero(heroIdx, false); heroFit();
   // 有英文版的文档：链接跟着语言换
-  // App 截图：英文页放英文界面的
-  document.querySelectorAll('.deskshot img').forEach((im) => { im.src = `assets/app-${im.classList.contains('dk') ? 'dark' : 'light'}${lang() === 'en' ? '-en' : ''}.webp`; });
+  mobilePreview();
   document.querySelectorAll('[data-en-href]').forEach((a) => { a.dataset.zhHref ??= a.getAttribute('href'); a.setAttribute('href', lang() === 'en' ? a.dataset.enHref : a.dataset.zhHref); });
   $('lang').textContent = lang() === 'en' ? '中' : 'EN';
   document.title = lang() === 'en' ? 'creditia — See who writes your code' : 'creditia — See who writes your code · 字里行间，皆有其名';
