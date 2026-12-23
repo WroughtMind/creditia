@@ -126,6 +126,7 @@ impl Creditia {
         self.blame = None;
         self.focused = false;
         self.details = None;
+        self.expanded_unit = None;
         // Changing the watch cancels its worker asynchronously. Keep its identity
         // until completion so a queued project does not race the analysis lock.
         if !self.job_busy && !same_project {

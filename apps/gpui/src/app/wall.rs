@@ -994,7 +994,7 @@ impl Creditia {
     pub(super) fn pointer_up(
         &mut self,
         event: &MouseUpEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.panel.is_some() {
@@ -1011,6 +1011,23 @@ impl Creditia {
             if let Some(index) = drag.clicked_tile {
                 if !self.focused {
                     self.select_tile(index, true, cx);
+                } else if let Some(hit) = self.hover.clone()
+                    && self.selected.as_deref() != Some("__all__")
+                    && let Some(raw) = self.raw.clone()
+                {
+                    let query = crate::details_inspector::hit_filter_query(
+                        &hit,
+                        Some(raw.as_ref()),
+                        self.preferences.named,
+                    );
+                    let tab = crate::details_inspector::preferred_tab_for_hit(
+                        &hit,
+                        raw.as_ref(),
+                        self.details.as_ref(),
+                        self.preferences.named,
+                        &self.preferences.language,
+                    );
+                    self.open_details_inspector(tab, query, window, cx);
                 }
             } else if self.focused {
                 self.close_focus(cx);

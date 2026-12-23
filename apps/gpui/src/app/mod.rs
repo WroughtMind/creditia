@@ -239,6 +239,10 @@ pub struct Creditia {
     panel_tween: Option<Tween>,
     panel_closing: bool,
     settings_tab: &'static str,
+    details_tab: crate::details_inspector::DetailsTab,
+    details_filter: String,
+    details_filter_input: Entity<InputState>,
+    expanded_unit: Option<String>,
     backdrop_pending: Option<crate::material::RasterBackdrop>,
     backdrop_image: Option<Arc<Image>>,
     backdrop_background: Option<Arc<Image>>,
@@ -406,8 +410,20 @@ impl Creditia {
         });
         let blame_file = cx.new(|cx| InputState::new(window, cx).placeholder("src/main.rs"));
         let blame_line = cx.new(|cx| InputState::new(window, cx).default_value("1"));
+        let details_filter_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(preferences.language.text(
+                "按贡献者、标题、提交 SHA、区域或文件路径筛选",
+                "Filter by contributor, title, commit SHA, area, or file path",
+            ))
+        });
         let subscriptions = vec![
             cx.on_release(|view, cx| view.release_images(cx)),
+            cx.subscribe(&details_filter_input, |view, input, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    view.details_filter = input.read(cx).value().to_string();
+                    cx.notify();
+                }
+            }),
             cx.subscribe(&search_input, |view, input, event, cx| match event {
                 InputEvent::Change => {
                     view.picker_selected = None;
@@ -485,6 +501,10 @@ impl Creditia {
             panel_tween: None,
             panel_closing: false,
             settings_tab: "general",
+            details_tab: crate::details_inspector::DetailsTab::Summary,
+            details_filter: String::new(),
+            details_filter_input,
+            expanded_unit: None,
             backdrop_pending: None,
             backdrop_image: None,
             backdrop_background: None,
@@ -858,6 +878,9 @@ impl Creditia {
         state["export_size"] = json!(self.export_size);
         state["export_prompt_busy"] = json!(self.export_prompt_busy);
         state["export_workspace"] = json!(self.export_workspace_open());
+        state["details_tab"] = json!(self.details_tab.as_str());
+        state["details_filter"] = json!(self.details_filter);
+        state["expanded_unit"] = json!(self.expanded_unit);
         state["export_formats_open"] = json!(self.export_formats_open);
         state["failed_export"] = json!(self.failed_export);
         state["success_notice"] = json!(self.success_notice);

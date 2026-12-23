@@ -1,5 +1,8 @@
 use super::chrome::style_dot;
 use super::{CopyArchive, Creditia, OpenProject, Panel, Tween};
+use crate::details_inspector::{
+    self, DetailsTab, format_compact_count, format_timestamp_range, short_sha,
+};
 use crate::material::{Palette, ShellLabel};
 use crate::ui_controls::{choice_button, icon_button, row_button};
 use crate::{Language, Project};
@@ -73,6 +76,37 @@ impl Creditia {
             self.collect = service::collect_info();
         }
         cx.notify();
+    }
+
+    pub(super) fn open_details_inspector(
+        &mut self,
+        tab: DetailsTab,
+        filter: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.details_tab = tab;
+        self.expanded_unit = None;
+        let next_filter = filter.unwrap_or_default();
+        self.details_filter = next_filter.clone();
+        self.details_filter_input
+            .update(cx, |input, cx| input.set_value(next_filter, window, cx));
+        if self.panel == Some(Panel::Details) && !self.panel_closing {
+            cx.notify();
+        } else {
+            self.open_panel(Panel::Details, window, cx);
+        }
+    }
+
+    pub(super) fn trace_file_in_blame(
+        &mut self,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.blame_file
+            .update(cx, |input, cx| input.set_value(path, window, cx));
+        self.open_panel(Panel::Blame, window, cx);
     }
 
     pub(super) fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -256,6 +290,30 @@ impl Creditia {
     }
 
     #[cfg(feature = "visual-test")]
+    pub fn fixture_blame_file(&self, cx: &App) -> String {
+        self.blame_file.read(cx).value().to_string()
+    }
+
+    #[cfg(feature = "visual-test")]
+    pub fn fixture_set_details(&mut self, details: Value) {
+        self.details = Some(details);
+    }
+
+    #[cfg(feature = "visual-test")]
+    pub fn fixture_set_details_filter(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.details_filter = query.to_string();
+        self.details_filter_input.update(cx, |input, cx| {
+            input.set_value(query.to_string(), window, cx)
+        });
+        cx.notify();
+    }
+
+    #[cfg(feature = "visual-test")]
     pub fn fixture_panel_images_ready(&self, window: &mut Window, cx: &mut App) -> bool {
         match self.panel {
             Some(Panel::Settings) => self.settings_previews_ready(window, cx),
@@ -315,6 +373,7 @@ impl Creditia {
             Panel::Layouts => 236.,
             Panel::Exports => 460.,
             Panel::Pieces => 400.,
+            Panel::Details => 640.,
             Panel::Settings => 720.,
             _ => 560.,
         };
@@ -438,6 +497,20 @@ impl Creditia {
                         ),
                 );
             }
+            if panel == Panel::Details {
+                modal = modal.child(self.render_details_header(palette, cx));
+            }
+            let body_header_offset = if popover {
+                0.
+            } else if panel == Panel::Details {
+                if self.details_tab.shows_filter() {
+                    172.
+                } else {
+                    118.
+                }
+            } else {
+                68.
+            };
             modal = modal.child(
                 div()
                     .id("panel-body")
@@ -447,7 +520,7 @@ impl Creditia {
                     .when(matches!(panel, Panel::Styles | Panel::Pieces), |body| {
                         body.flex_1()
                     })
-                    .max_h(px((max_height - if popover { 0. } else { 68. }).max(1.)))
+                    .max_h(px((max_height - body_header_offset).max(1.)))
                     .px(px(if popover { 6. } else { 24. }))
                     .pt(px(if popover { 6. } else { 0. }))
                     .pb(px(if popover { 6. } else { 22. }))
@@ -470,9 +543,9 @@ impl Creditia {
                             )
                             .rounded(px(10.))
                             .disabled(self.job_busy)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.open_project(&OpenProject, window, cx)
-                            })),
+                            .on_click(cx.listener(
+                                |view, _, window, cx| view.open_project(&OpenProject, window, cx),
+                            )),
                         ),
                 );
             }
@@ -622,20 +695,27 @@ impl Creditia {
                 .map(|dot| img(style_dot(dot)).w(px(18.)).h(px(18.)).into_any_element())
                 .unwrap_or_else(|| div().into_any_element());
             choices = choices.child(
-                choice_button(("style", index), name, index == self.style_index, Some(preview))
-                    .w(px(column_width))
-                    .flex_shrink_0()
-                    .rounded(px(10.))
-                    .when(index == self.style_index, |button| button.bg(palette.selected))
-                    .disabled(
-                        self.focused
-                            && self.current_tile().is_some_and(|tile| {
-                                !style["pieces"].as_array().is_some_and(|pieces| {
-                                    pieces.iter().any(|piece| piece["id"] == tile.spec.piece)
-                                })
-                            }),
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose_style(index, cx))),
+                choice_button(
+                    ("style", index),
+                    name,
+                    index == self.style_index,
+                    Some(preview),
+                )
+                .w(px(column_width))
+                .flex_shrink_0()
+                .rounded(px(10.))
+                .when(index == self.style_index, |button| {
+                    button.bg(palette.selected)
+                })
+                .disabled(
+                    self.focused
+                        && self.current_tile().is_some_and(|tile| {
+                            !style["pieces"].as_array().is_some_and(|pieces| {
+                                pieces.iter().any(|piece| piece["id"] == tile.spec.piece)
+                            })
+                        }),
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.choose_style(index, cx))),
             );
         }
         body.child(choices)
@@ -664,14 +744,21 @@ impl Creditia {
             .unwrap_or(&id)
             .to_owned();
             choices = choices.child(
-                choice_button(("variant", index), name, selected == Some(id.as_str()), None)
-                    .w_full()
-                    .rounded(px(9.))
-                    .when(selected == Some(id.as_str()), |button| button.bg(palette.selected))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.choose_variant(id.clone(), cx);
-                        view.close_panel(window, cx);
-                    })),
+                choice_button(
+                    ("variant", index),
+                    name,
+                    selected == Some(id.as_str()),
+                    None,
+                )
+                .w_full()
+                .rounded(px(9.))
+                .when(selected == Some(id.as_str()), |button| {
+                    button.bg(palette.selected)
+                })
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.choose_variant(id.clone(), cx);
+                    view.close_panel(window, cx);
+                })),
             );
         }
         body.child(choices)
@@ -720,37 +807,693 @@ impl Creditia {
         )
     }
 
-    fn render_details_panel(&self, mut body: Div, muted: Hsla, cx: &mut Context<Self>) -> Div {
+    fn render_details_header(&self, palette: Palette, cx: &mut Context<Self>) -> Div {
+        let (sessions_count, commits_count, files_count) = self
+            .raw
+            .as_deref()
+            .map(details_inspector::tab_counts)
+            .unwrap_or((0, 0, 0));
+        let mut tabs = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(4.))
+            .pb(px(8.));
+        for tab in DetailsTab::ALL {
+            let active = self.details_tab == tab;
+            let count = match tab {
+                DetailsTab::Summary => None,
+                DetailsTab::Sessions => Some(sessions_count),
+                DetailsTab::Commits => Some(commits_count),
+                DetailsTab::Files => Some(files_count),
+            };
+            let label = match count {
+                Some(n) => format!("{} ({n})", tab.label(&self.preferences.language)),
+                None => tab.label(&self.preferences.language).to_string(),
+            };
+            let id = SharedString::from(format!("details-tab-{}", tab.as_str()));
+            tabs = tabs.child(
+                Button::new(id)
+                    .ghost()
+                    .h(px(30.))
+                    .px(px(10.))
+                    .rounded(px(9.))
+                    .text_color(if active { palette.ink } else { palette.soft })
+                    .when(active, |b| b.bg(palette.selected))
+                    .toggled(active)
+                    .shell_label(label)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.details_tab = tab;
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut header = div()
+            .flex_shrink_0()
+            .px(px(24.))
+            .pb(px(8.))
+            .border_b_1()
+            .border_color(palette.edge)
+            .mb(px(8.))
+            .flex()
+            .flex_col()
+            .child(tabs);
+        if self.details_tab.shows_filter() {
+            let has_filter = !self.details_filter.trim().is_empty();
+            header = header.child(
+                div()
+                    .id("details-filter")
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .track_focus(&self.details_filter_input.read(cx).focus_handle(cx))
+                            .child(Input::new(&self.details_filter_input)),
+                    )
+                    .when(has_filter, |row| {
+                        row.child(
+                            Button::new("details-filter-clear")
+                                .ghost()
+                                .h(px(30.))
+                                .px(px(8.))
+                                .rounded(px(8.))
+                                .shell_label(self.text("清除", "Clear"))
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    view.details_filter.clear();
+                                    view.details_filter_input.update(cx, |input, cx| {
+                                        input.set_value("", window, cx);
+                                    });
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            );
+        }
+        header
+    }
+
+    fn render_details_panel(&self, body: Div, muted: Hsla, cx: &mut Context<Self>) -> Div {
+        let palette = Palette::of(cx);
+        let Some(raw) = self.raw.as_deref() else {
+            return body.child(div().text_size(px(12.)).text_color(muted).child(self.text(
+                "尚未加载项目归因档案。",
+                "No project attribution archive loaded.",
+            )));
+        };
+        match self.details_tab {
+            DetailsTab::Summary => self.render_details_summary(body, raw, muted, cx),
+            DetailsTab::Sessions => self.render_details_sessions(body, raw, muted, palette),
+            DetailsTab::Commits => self.render_details_commits(body, raw, muted, palette, cx),
+            DetailsTab::Files => self.render_details_files(body, raw, muted, palette, cx),
+        }
+    }
+
+    fn render_details_summary(
+        &self,
+        mut body: Div,
+        raw: &Value,
+        muted: Hsla,
+        cx: &mut Context<Self>,
+    ) -> Div {
         for warning in &self.warnings {
             body = body.child(div().text_size(px(12.)).child(warning.clone()));
         }
-        if let Some(raw) = &self.raw {
-            body = body.child(div().text_size(px(12.)).text_color(muted).child(format!(
-                "{} {}",
-                self.text("档案生成于", "Archive generated"),
-                raw["generatedAt"].as_str().unwrap_or("—")
-            )));
-            for row in crate::contributions(raw) {
-                let name = if self.preferences.named {
-                    row.name
-                } else {
-                    self.text("贡献者", "Contributor").to_string()
-                };
-                body = body.child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child(name)
-                        .child(format!("{} / {}", row.lines_added, row.verified_lines)),
-                );
-            }
+        body = body.child(div().text_size(px(12.)).text_color(muted).child(format!(
+            "{} {}",
+            self.text("档案生成于", "Archive generated"),
+            raw["generatedAt"].as_str().unwrap_or("—")
+        )));
+        for row in crate::contributions(raw) {
+            let name = if self.preferences.named {
+                row.name
+            } else {
+                self.text("贡献者", "Contributor").to_string()
+            };
             body = body.child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(name)
+                    .child(format!("{} / {}", row.lines_added, row.verified_lines)),
+            );
+        }
+        body.child(
+            div().pt(px(6.)).child(
                 Button::new("copy-details")
                     .shell_label(self.text("复制完整档案", "Copy complete archive"))
                     .on_click(cx.listener(|view, _, window, cx| {
                         view.copy_archive(&CopyArchive, window, cx)
                     })),
+            ),
+        )
+    }
+
+    fn render_details_sessions(
+        &self,
+        mut body: Div,
+        raw: &Value,
+        muted: Hsla,
+        palette: Palette,
+    ) -> Div {
+        let tz_offset = raw["tzOffset"].as_i64().unwrap_or(0);
+        let all = details_inspector::parse_sessions(
+            raw,
+            self.details.as_ref(),
+            self.preferences.named,
+            &self.preferences.language,
+        );
+        if all.is_empty() {
+            return body.child(
+                div()
+                    .id("details-sessions-empty")
+                    .test_support()
+                    .py(px(18.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "此项目尚未记录 AI 会话。",
+                        "No AI sessions recorded for this project.",
+                    )),
             );
+        }
+        let filtered = details_inspector::filter_sessions(&all, &self.details_filter);
+        if filtered.is_empty() {
+            return body.child(
+                div()
+                    .id("details-sessions-no-match")
+                    .test_support()
+                    .py(px(18.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "没有匹配当前筛选条件的会话。",
+                        "No sessions match the current filter.",
+                    )),
+            );
+        }
+        if !self.details_filter.trim().is_empty() {
+            body = body.child(div().text_size(px(11.)).text_color(muted).child(format!(
+                "{} {} / {}",
+                self.text("匹配会话", "Matching sessions"),
+                filtered.len(),
+                all.len()
+            )));
+        }
+        const MAX_ROWS: usize = 200;
+        for (index, row) in filtered.iter().take(MAX_ROWS).enumerate() {
+            let mut top = div().flex().items_center().gap(px(6.)).min_w_0();
+            if let Some(icon) = crate::ui_icons::contributor(&row.contributor_id) {
+                top = top.child(icon.size(px(14.)).text_color(palette.ink));
+            }
+            top = top.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(row.display_name.clone()),
+            );
+            if row.review {
+                top = top.child(
+                    div()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(px(6.))
+                        .bg(palette.selected)
+                        .text_size(px(11.))
+                        .text_color(palette.ink)
+                        .child(self.text("评审", "Reviewer")),
+                );
+            }
+            let time_range = format_timestamp_range(row.start, row.end, tz_offset);
+            let meta = format!(
+                "{} · {} {} · {} {}",
+                time_range,
+                format_compact_count(row.tokens),
+                self.text("tokens", "tokens"),
+                row.prompts,
+                self.text("提示词", "prompts"),
+            );
+            body = body.child(
+                div()
+                    .id(("details-session", index))
+                    .test_support()
+                    .p(px(10.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(palette.edge)
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(top)
+                    .child(div().text_size(px(11.)).text_color(muted).child(meta)),
+            );
+        }
+        if filtered.len() > MAX_ROWS {
+            body = body.child(div().text_size(px(11.)).text_color(muted).child(format!(
+                "{} {MAX_ROWS} / {} — {}",
+                self.text("已显示", "Showing"),
+                filtered.len(),
+                self.text(
+                    "输入筛选词以进一步缩小范围",
+                    "refine filter to narrow results"
+                )
+            )));
+        }
+        body
+    }
+
+    fn render_details_commits(
+        &self,
+        mut body: Div,
+        raw: &Value,
+        muted: Hsla,
+        palette: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let all =
+            details_inspector::parse_units(raw, self.preferences.named, &self.preferences.language);
+        let snapshots = details_inspector::parse_snapshots(self.details.as_ref());
+        if all.is_empty() {
+            body = body.child(
+                div()
+                    .id("details-commits-empty")
+                    .test_support()
+                    .py(px(18.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "此项目暂无可展示的提交单元。",
+                        "No commit units available for this project.",
+                    )),
+            );
+            return self.append_snapshots_section(body, &snapshots, muted, palette);
+        }
+        let filtered = details_inspector::filter_units(&all, &self.details_filter);
+        if filtered.is_empty() {
+            return body.child(
+                div()
+                    .id("details-commits-no-match")
+                    .test_support()
+                    .py(px(18.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "没有匹配当前筛选条件的提交单元。",
+                        "No commit units match the current filter.",
+                    )),
+            );
+        }
+        if !self.details_filter.trim().is_empty() {
+            body = body.child(div().text_size(px(11.)).text_color(muted).child(format!(
+                "{} {} / {}",
+                self.text("匹配单元", "Matching units"),
+                filtered.len(),
+                all.len()
+            )));
+        }
+        const MAX_ROWS: usize = 200;
+        for (index, unit) in filtered.iter().take(MAX_ROWS).enumerate() {
+            let expanded = self.expanded_unit.as_deref() == Some(unit.id.as_str());
+            let unit_id = unit.id.clone();
+            let title = if unit.title.trim().is_empty() {
+                unit.id.clone()
+            } else {
+                unit.title.clone()
+            };
+            let sha_summary = match unit.commits.len() {
+                0 => String::new(),
+                1 => short_sha(&unit.commits[0]).to_string(),
+                n => format!("{} (+{})", short_sha(&unit.commits[0]), n - 1),
+            };
+            let shares_summary = unit
+                .shares
+                .iter()
+                .take(3)
+                .map(|s| format!("{} {}%", s.display_name, (s.share * 100.0).round() as u32))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let mut header_row = div().flex().items_center().gap(px(6.)).min_w_0().child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title),
+            );
+            if let Some(version) = &unit.version {
+                header_row = header_row.child(
+                    div()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(px(6.))
+                        .bg(palette.selected)
+                        .text_size(px(11.))
+                        .child(version.clone()),
+                );
+            }
+            header_row = header_row.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .flex_shrink_0()
+                    .child(format!("{} {}", unit.lines, self.text("行", "lines"))),
+            );
+            let mut meta_parts = Vec::new();
+            if !unit.date.is_empty() {
+                meta_parts.push(unit.date.clone());
+            }
+            if !sha_summary.is_empty() {
+                meta_parts.push(sha_summary);
+            }
+            if !unit.areas.is_empty() {
+                meta_parts.push(unit.areas.join(", "));
+            }
+            let mut card = div()
+                .id(("details-unit", index))
+                .test_support()
+                .p(px(10.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(palette.edge)
+                .when(expanded, |d| d.bg(palette.selected.opacity(0.45)))
+                .cursor_pointer()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if view.expanded_unit.as_deref() == Some(unit_id.as_str()) {
+                        view.expanded_unit = None;
+                    } else {
+                        view.expanded_unit = Some(unit_id.clone());
+                    }
+                    cx.notify();
+                }))
+                .child(header_row)
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .child(meta_parts.join(" · ")),
+                );
+            if !shares_summary.is_empty() {
+                card = card.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .truncate()
+                        .child(shares_summary),
+                );
+            }
+            if expanded {
+                let mut detail = div()
+                    .id(("details-unit-expanded", index))
+                    .test_support()
+                    .mt(px(4.))
+                    .pt(px(6.))
+                    .border_t_1()
+                    .border_color(palette.edge)
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .text_size(px(11.));
+                if !unit.commits.is_empty() {
+                    detail = detail.child(div().text_color(muted).child(format!(
+                        "{}: {}",
+                        self.text("提交 SHA", "Commits"),
+                        unit.commits
+                            .iter()
+                            .map(|c| short_sha(c))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )));
+                }
+                if !unit.areas.is_empty() {
+                    detail = detail.child(div().text_color(muted).child(format!(
+                        "{}: {}",
+                        self.text("涉及区域", "Areas"),
+                        unit.areas.join(", ")
+                    )));
+                }
+                for share in &unit.shares {
+                    let pct = (share.share * 100.0).round() as u32;
+                    let ev = if share.evidence.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · {}", share.evidence)
+                    };
+                    detail = detail.child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(div().truncate().child(share.display_name.clone()))
+                            .child(
+                                div()
+                                    .text_color(muted)
+                                    .flex_shrink_0()
+                                    .child(format!("{pct}%{ev}")),
+                            ),
+                    );
+                }
+                let matched_snapshots: Vec<_> = snapshots
+                    .iter()
+                    .filter(|s| unit.commits.iter().any(|c| c == &s.head))
+                    .collect();
+                if !matched_snapshots.is_empty() {
+                    for snap in matched_snapshots {
+                        detail = detail.child(div().text_color(muted).child(format!(
+                            "{}: {} ({})",
+                            self.text("快照", "Snapshot"),
+                            short_sha(&snap.head),
+                            snap.generated_at
+                        )));
+                    }
+                }
+                card = card.child(detail);
+            }
+            body = body.child(card);
+        }
+        if filtered.len() > MAX_ROWS {
+            body = body.child(div().text_size(px(11.)).text_color(muted).child(format!(
+                "{} {MAX_ROWS} / {} — {}",
+                self.text("已显示", "Showing"),
+                filtered.len(),
+                self.text(
+                    "输入筛选词以进一步缩小范围",
+                    "refine filter to narrow results"
+                )
+            )));
+        }
+        self.append_snapshots_section(body, &snapshots, muted, palette)
+    }
+
+    fn append_snapshots_section(
+        &self,
+        mut body: Div,
+        snapshots: &[details_inspector::SnapshotRow],
+        muted: Hsla,
+        palette: Palette,
+    ) -> Div {
+        if snapshots.is_empty() {
+            return body;
+        }
+        let q = self.details_filter.trim().to_lowercase();
+        let matched: Vec<_> = snapshots
+            .iter()
+            .filter(|s| {
+                q.is_empty()
+                    || s.head.to_lowercase().contains(&q)
+                    || s.generated_at.to_lowercase().contains(&q)
+            })
+            .take(10)
+            .collect();
+        if matched.is_empty() {
+            return body;
+        }
+        let mut section = div()
+            .mt(px(6.))
+            .pt(px(8.))
+            .border_t_1()
+            .border_color(palette.edge)
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(muted)
+                    .child(format!(
+                        "{} ({})",
+                        self.text("历史快照", "Snapshots"),
+                        snapshots.len()
+                    )),
+            );
+        for snap in matched {
+            section = section.child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child(short_sha(&snap.head).to_string())
+                    .child(snap.generated_at.clone()),
+            );
+        }
+        body = body.child(section);
+        body
+    }
+
+    fn render_details_files(
+        &self,
+        mut body: Div,
+        raw: &Value,
+        muted: Hsla,
+        palette: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let all =
+            details_inspector::parse_files(raw, self.preferences.named, &self.preferences.language);
+        if all.is_empty() {
+            return body.child(
+                div()
+                    .id("details-files-empty")
+                    .test_support()
+                    .py(px(18.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "此项目档案不包含文件级归因记录。",
+                        "No file-level attribution records in this archive.",
+                    )),
+            );
+        }
+        let all_hidden = all.iter().all(|f| f.path.is_none());
+        if all_hidden {
+            body = body.child(
+                div()
+                    .id("details-files-redacted")
+                    .test_support()
+                    .p(px(10.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(palette.edge)
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "该项目已启用路径脱敏（hidePaths），文件路径已隐藏，无法直接发起逐行追溯。",
+                        "File paths are redacted by project privacy settings (hidePaths); line tracing is unavailable.",
+                    )),
+            );
+        }
+        let filtered = details_inspector::filter_files(&all, &self.details_filter);
+        if filtered.is_empty() {
+            return body.child(
+                div()
+                    .id("details-files-no-match")
+                    .test_support()
+                    .py(px(18.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "没有匹配当前筛选条件的文件。",
+                        "No files match the current filter.",
+                    )),
+            );
+        }
+        if !self.details_filter.trim().is_empty() {
+            body = body.child(div().text_size(px(11.)).text_color(muted).child(format!(
+                "{} {} / {}",
+                self.text("匹配文件", "Matching files"),
+                filtered.len(),
+                all.len()
+            )));
+        }
+        const MAX_ROWS: usize = 200;
+        for (index, file) in filtered.iter().take(MAX_ROWS).enumerate() {
+            let display_path = file
+                .path
+                .clone()
+                .unwrap_or_else(|| self.text("路径已隐藏", "Path hidden").to_string());
+            let breakdown = file
+                .by
+                .iter()
+                .take(4)
+                .map(|c| format!("{}: {}", c.display_name, c.lines))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let trace_path = file.path.clone();
+            let top = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w_0()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(display_path),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .flex_shrink_0()
+                        .child(format!("{} {}", file.lines, self.text("行", "lines"))),
+                )
+                .when_some(trace_path, |row, path| {
+                    row.child(
+                        Button::new(("details-trace-file", index))
+                            .ghost()
+                            .h(px(26.))
+                            .px(px(8.))
+                            .rounded(px(8.))
+                            .shell_label(self.text("追溯这一行", "Trace a line"))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.trace_file_in_blame(path.clone(), window, cx);
+                            })),
+                    )
+                });
+            body = body.child(
+                div()
+                    .id(("details-file", index))
+                    .test_support()
+                    .p(px(10.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(palette.edge)
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(top)
+                    .when(!breakdown.is_empty(), |card| {
+                        card.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(muted)
+                                .truncate()
+                                .child(breakdown),
+                        )
+                    }),
+            );
+        }
+        if filtered.len() > MAX_ROWS {
+            body = body.child(div().text_size(px(11.)).text_color(muted).child(format!(
+                "{} {MAX_ROWS} / {} — {}",
+                self.text("已显示", "Showing"),
+                filtered.len(),
+                self.text(
+                    "输入筛选词以进一步缩小范围",
+                    "refine filter to narrow results"
+                )
+            )));
         }
         body
     }

@@ -705,26 +705,56 @@ impl Creditia {
             .child(playback)
             .child(separator())
             .child(
-                self.surface_anchors.wrap(
-                    "focus-export",
-                    icon_button(
-                        "focus-export",
-                        "export",
-                        self.text("导出作品", "Export artwork"),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        self.surface_anchors.wrap(
+                            "focus-details",
+                            icon_button(
+                                "focus-details",
+                                "info",
+                                self.text("归因与证据", "Attribution & evidence"),
+                            )
+                            .rounded(px(10.))
+                            .disabled(
+                                self.raw.is_none() || self.selected.as_deref() == Some("__all__"),
+                            )
+                            .on_click(cx.listener(
+                                |view, _, window, cx| {
+                                    view.open_details_inspector(
+                                        crate::details_inspector::DetailsTab::Summary,
+                                        None,
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
+                        ),
                     )
-                    .rounded(px(10.))
-                    .bg(p.ink)
-                    .text_color(p.bg)
-                    .disabled(
-                        self.selected_tile
-                            .is_none_or(|index| !self.can_open_export_for(index)),
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if let Some(index) = view.selected_tile {
-                            view.toggle_export(index, cx);
-                        }
-                    })),
-                ),
+                    .child(
+                        self.surface_anchors.wrap(
+                            "focus-export",
+                            icon_button(
+                                "focus-export",
+                                "export",
+                                self.text("导出作品", "Export artwork"),
+                            )
+                            .rounded(px(10.))
+                            .bg(p.ink)
+                            .text_color(p.bg)
+                            .disabled(
+                                self.selected_tile
+                                    .is_none_or(|index| !self.can_open_export_for(index)),
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(index) = view.selected_tile {
+                                    view.toggle_export(index, cx);
+                                }
+                            })),
+                        ),
+                    ),
             );
         let mut root = div().absolute().inset_0().child(
             div()
