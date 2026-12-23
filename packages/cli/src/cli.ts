@@ -16,7 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion']);
+const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'global', 'fetch-only', 'push-only']);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
 const pos: string[] = [];
@@ -62,7 +62,8 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   paths | link <路径> | unlink <路径>   一个项目的多处路径
   whoami                            当前在哪个 agent 里运行
   stamp     --harness H [--model M] 给下一次提交盖章
-  hook      install|uninstall|status   提交盖章：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
+  hook      install|uninstall|status [--global]  提交盖章（--global 启用全局 Git Notes 归因与重写迁移）
+  notes     sync|status|show [--remote origin]   同步或查看 refs/notes/creditia 归因记录
   release   install|uninstall|status   跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
   schedule  install|uninstall|status   每小时把各项目的新记录收进作品库：工具会清理旧日志，收进来的证据不会跟着没
   integrations                      上面两项的现状（init / analyze 在终端里会问一次要不要装）
@@ -110,7 +111,8 @@ Analysis (Rust core, all local, never calls a model)
   paths | link <path> | unlink <path>   one project in several places
   whoami                            which agent this is running in
   stamp     --harness H [--model M] stamp the next commit
-  hook      install|uninstall|status   commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
+  hook      install|uninstall|status [--global]  commit stamps (--global enables Git Notes attribution & rewrite migration)
+  notes     sync|status|show [--remote origin]   sync or inspect refs/notes/creditia attribution notes
   release   install|uninstall|status   release credits: write .github/workflows/creditia.yml (release notes, PR comments)
   schedule  install|uninstall|status   every hour, collect new records from every project into the library: tools delete old logs, collected evidence stays
   integrations                      where those two stand (init / analyze ask once in a terminal)
@@ -237,16 +239,79 @@ function existingCredits(repo: string): any | null {
   const f = [flags.credits && path.resolve(flags.credits), path.join(repo, '.creditia/credits.json'), path.join(repo, 'credits.json')].find((x) => x && existsSync(x));
   return f ? JSON.parse(readFileSync(f, 'utf8')) : null;
 }
-/** 提交上的盖章和各提交新增的行数。walk 为假时 revs 就是那几个提交，否则是一个范围 */
+/** 解析 refs/notes/creditia 里的 JSON note（兼容 concatenate 拼接的多段 JSON） */
+function parseCreditiaNote(raw: string): { lines?: string; harness?: string; model?: string } | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const notes: any[] = [];
+  let depth = 0, start = -1, inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') { if (depth === 0) start = i; depth++; }
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try { notes.push(JSON.parse(s.slice(start, i + 1))); } catch { /* ignore malformed */ }
+        start = -1;
+      }
+    }
+  }
+  if (!notes.length) return null;
+  let total = 0, hasSummary = false;
+  const counts = new Map<string, number>();
+  const harnesses = new Map<string, string | undefined>();
+  for (const n of notes) {
+    if (typeof n?.harness === 'string' && n.harness) {
+      harnesses.set(n.harness, typeof n.model === 'string' && n.model ? n.model : undefined);
+    }
+    if (Array.isArray(n?.summary) && n.summary.length === 2 && Array.isArray(n.summary[0]) && typeof n.summary[1] === 'number') {
+      hasSummary = true;
+      total += n.summary[1];
+      for (const pair of n.summary[0]) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'number') {
+          counts.set(pair[0], (counts.get(pair[0]) ?? 0) + pair[1]);
+        }
+      }
+    }
+  }
+  let lines: string | undefined;
+  if (hasSummary) {
+    const parts = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, v]) => `${k} ${v}`);
+    lines = parts.length ? `${parts.join(', ')} / ${total}` : `/ ${total}`;
+  }
+  const single = harnesses.size === 1 ? [...harnesses.entries()][0] : undefined;
+  return { lines, harness: single?.[0], model: single?.[1] };
+}
+/** 提交上的盖章（优先读 refs/notes/creditia，回退到提交 trailer）和各提交新增的行数。walk 为假时 revs 就是那几个提交，否则是一个范围 */
 function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
   if (!revs.length) return [];
-  const fmt = '--format=@@@%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)';
+  const noteCommits = new Set<string>();
+  if (sh(repo, ['rev-parse', '--verify', '-q', 'refs/notes/creditia'])) {
+    for (const row of sh(repo, ['notes', '--ref=refs/notes/creditia', 'list']).split('\n')) {
+      const sha = row.trim().split(/\s+/)[1];
+      if (sha) noteCommits.add(sha);
+    }
+  }
+  const fmt = '--format=@@@%x00%H%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)';
   const out = sh(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, ...revs]);
   const cs: Stamped[] = [];
   for (const line of out.split('\n')) {
     if (line.startsWith('@@@\0')) {
-      const [, l, h, m] = line.split('\0').map((x) => x.split('|')[0].trim() || undefined);
-      cs.push({ lines: l, harness: h, model: m, added: 0 });
+      const [, sha, l, h, m] = line.split('\0').map((x) => x.split('|')[0].trim() || undefined);
+      const note = sha && noteCommits.has(sha) ? parseCreditiaNote(sh(repo, ['notes', '--ref=refs/notes/creditia', 'show', sha])) : null;
+      cs.push({
+        lines: note?.lines ?? l,
+        harness: note?.harness ?? h,
+        model: note?.model ?? m,
+        added: 0,
+      });
     } else {
       const m = /^(\d+)\t\d+\t/.exec(line);
       if (m && cs.length) cs[cs.length - 1].added += Number(m[1]);
@@ -287,7 +352,7 @@ function write(out: string | undefined, data: string | Uint8Array) {
 }
 
 // ───────────────────────── 命令 ─────────────────────────
-const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
+const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'projects', 'stamp', 'hook', 'hook-trailers', 'hook-post-commit', 'hook-rewrite', 'notes', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
 
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());

@@ -259,7 +259,47 @@ pub fn read_history(repo: &Path, rev: &str, range: Option<&str>, paths: Option<&
     if !child.wait().map_err(|e| e.to_string())?.success() { return Err("Git history read failed".into()); }
     let (mut commits, mut stamps) = parsed.map_err(|e| e.to_string())?;
     web_bodies(repo, &spec, &mut commits, &mut stamps);
+    crate::notes::apply_notes(repo, &mut commits, &mut stamps);
     Ok((commits, stamps))
+}
+
+/// Reads a single commit (including root commits) without walking ancestors.
+pub fn read_single_commit(repo: &Path, rev: &str) -> Option<(Commit, Stamps)> {
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "core.quotepath=false",
+            "log",
+            "-1",
+            "--no-merges",
+            "-p",
+            "-M",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            &format!("--format={FMT}"),
+            rev,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let rd = BufReader::with_capacity(256 * 1024, child.stdout.take()?);
+    let (mut commits, stamps) = parse_log(rd, 1, None).ok()?;
+    if !child.wait().ok()?.success() {
+        return None;
+    }
+    Some((commits.pop()?, stamps))
+}
+
+/// Parses raw unified-0 git diff bytes into `Vec<FileAdd>`.
+pub(crate) fn parse_diff_files(diff: &[u8]) -> Vec<FileAdd> {
+    let head = "@@@C\x00diff\x00\x00\x000\x000\x00\x00\x00\x00\x00\n";
+    let (mut out, _) = parse_log(head.as_bytes().chain(diff), 0, None).unwrap_or_default();
+    out.pop().map(|c| c.files).unwrap_or_default()
 }
 
 /// 暂存区（`git diff --cached`）当成一个还没提交的提交：提交盖章 hook 用它算这次提交里各工具写了几行
@@ -340,6 +380,7 @@ fn parse_log(mut rd: impl BufRead, total: usize, mut paths: Option<&mut HashSet<
                 web: p.get(11).is_some_and(|e| e.trim().eq_ignore_ascii_case("noreply@github.com")),
                 // `%ai`：2026-10-02 22:55:10 +0800
                 tz: p.get(12).and_then(|s| s.trim().rsplit(' ').next()).and_then(creditia_core::util::parse_offset).unwrap_or(0),
+                note_declarations: vec![],
                 files: vec![],
             });
         } else if line.starts_with("diff --git ") {

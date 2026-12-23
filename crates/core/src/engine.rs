@@ -241,10 +241,30 @@ impl<'a> Engine<'a> {
                 }
             }
         }
+        // 第一轮半：Git Notes (`refs/notes/creditia`) 逐行声明，优先级低于已验证本地日志、高于提交 trailer 与推断
+        let mut note_hit = false;
+        if !c.note_declarations.is_empty() {
+            let positions: HashMap<(&str, u32), &LineDeclaration> = c.note_declarations.iter().map(|d| ((d.rel.as_str(), d.at), d)).collect();
+            for (fi, f) in c.files.iter().enumerate() {
+                for (i, &at) in f.at.iter().enumerate() {
+                    if lines[fi][i].is_some() {
+                        continue;
+                    }
+                    if let Some(d) = positions.get(&(f.rel.as_str(), at)) {
+                        lines[fi][i] = Some(Attr { who: self.reg.agent(&d.harness, d.model.as_deref()), level: Level::Declared });
+                        note_hit = true;
+                    }
+                }
+            }
+        }
         // 第二轮：提交本身的声明（盖章、agent 邮箱、Co-authored-by、bot、别人的提交），覆盖所有没对上的行。
-        // 带 Creditia-Lines 的提交，工具的声明只按它记下的行数算（见最后的配额），不再整个提交算给工具
-        let declared = if squash { None } else { self.declared(c, c.lines_stamp.is_some()) };
-        let mut reason = declared.as_ref().map(|d| d.1.clone());
+        // 带 Creditia-Lines 或 Git Notes 逐行声明的提交，工具的声明只按它记下的行数算（见最后的配额），不再整个提交算给工具
+        let declared = if squash { None } else { self.declared(c, c.lines_stamp.is_some() || !c.note_declarations.is_empty()) };
+        let mut reason = if note_hit {
+            Some(crate::tr!("Git Notes 归因 (refs/notes/creditia)", "Git Notes attribution (refs/notes/creditia)"))
+        } else {
+            declared.as_ref().map(|d| d.1.clone())
+        };
         // 第三轮：同一改动块里的推断。块里一半以上的行有逐行证据、其中八成以上是同一个工具，
         // 才把块里其余的行推给它；推断出来的行不再当证据。模型分不清时只记工具。
         // 提交有声明时，只在块的工具和声明一致时推断（补上声明里没有的模型），否则以声明为准
@@ -292,7 +312,7 @@ impl<'a> Engine<'a> {
         // 没有 AI 证据不说明是人写的：creditia 只认 AI 留下的记录，不推断谁手写
         let (fallback, r) = match &declared {
             Some(d) => d.clone(),
-            None if squash || c.lines_stamp.is_some() => (Attr { who: self.reg.unattributed(), level: Level::Unattributed }, crate::tr!("没有证据", "no evidence")),
+            None if squash || c.lines_stamp.is_some() || !c.note_declarations.is_empty() => (Attr { who: self.reg.unattributed(), level: Level::Unattributed }, crate::tr!("没有证据", "no evidence")),
             None => self.guess(c),
         };
         let reason = reason.unwrap_or(r);
@@ -346,7 +366,7 @@ impl<'a> Engine<'a> {
         // matching single-source total does not identify which lines survived.
         let mut reason = reason;
         let mut main = main;
-        if let Some((quota, stamped)) = c.lines_stamp.as_ref().filter(|_| !recovered && !c.web) {
+        if let Some((quota, stamped)) = c.lines_stamp.as_ref().filter(|_| !recovered && !c.web && c.note_declarations.is_empty()) {
             let actual: usize = out.iter().map(Vec::len).sum();
             let scale = |n: usize| if *stamped > actual { n * actual / stamped } else { n };
             let mut have: HashMap<usize, usize> = HashMap::new();
@@ -1199,5 +1219,50 @@ mod tests {
     fn stamp_parse() {
         assert_eq!(parse_stamp("Creditia-Harness: Codex\nCreditia-Model: gpt-6\n"), Some(("codex".into(), Some("gpt-6".into()))));
         assert_eq!(parse_stamp("Signed-off-by: x"), None);
+    }
+
+    #[test]
+    fn precedence_verified_logs_over_git_notes_over_commit_trailers() {
+        let mut store = Store::default();
+        // Line 1 has verified local log evidence from codex/gpt-5.
+        store.groups.entry("x".into()).or_default().evs = vec![ev(101, Src::Codex, "gpt-5")];
+        let idx = Index::build(&store);
+        let cfg = cfg();
+        let mut c = commit("me@x.com", vec![101, 102, 103]);
+        c.files[0].at = vec![1, 2, 3];
+        // Git Note declares lines 1 and 2 as claude-code/claude-sonnet-4-5.
+        c.note_declarations = vec![
+            LineDeclaration { rel: "a.rs".into(), at: 1, harness: "claude-code".into(), model: Some("claude-sonnet-4-5".into()) },
+            LineDeclaration { rel: "a.rs".into(), at: 2, harness: "claude-code".into(), model: Some("claude-sonnet-4-5".into()) },
+        ];
+        // Commit trailer claims the whole commit as cursor/composer.
+        let mut stamps = HashMap::new();
+        stamps.insert(c.hash.clone(), ("cursor".into(), Some("composer".into())));
+        let mut engine = Engine::new(&cfg, &idx, &[], &[], stamps);
+        let got = engine.attribute(&c);
+
+        // Line 1: verified local log wins over Git Note and trailer.
+        assert_eq!(got.lines[0][0].level, Level::Verified);
+        assert_eq!(engine.reg.list[got.lines[0][0].who].harness.as_deref(), Some("codex"));
+        // Line 2: Git Note wins over commit trailer.
+        assert_eq!(got.lines[0][1].level, Level::Declared);
+        assert_eq!(engine.reg.list[got.lines[0][1].who].harness.as_deref(), Some("claude-code"));
+        assert_eq!(engine.reg.list[got.lines[0][1].who].model.as_deref(), Some("claude-sonnet-4-5"));
+        // Line 3: not in Git Note, and whole-commit trailer does not override a commit with per-line note declarations.
+        assert_eq!(got.lines[0][2].level, Level::Unattributed);
+    }
+
+    #[test]
+    fn legacy_commit_trailer_fallback_without_notes() {
+        let idx = Index::build(&Store::default());
+        let cfg = cfg();
+        let mut c = commit("me@x.com", vec![201, 202]);
+        c.files[0].at = vec![1, 2];
+        let mut stamps = HashMap::new();
+        stamps.insert(c.hash.clone(), ("claude-code".into(), Some("claude-sonnet-4-5".into())));
+        let mut engine = Engine::new(&cfg, &idx, &[], &[], stamps);
+        let got = engine.attribute(&c);
+        assert!(got.lines[0].iter().all(|a| a.level == Level::Declared));
+        assert!(got.lines[0].iter().all(|a| engine.reg.list[a.who].harness.as_deref() == Some("claude-code")));
     }
 }

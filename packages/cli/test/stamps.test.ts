@@ -72,3 +72,30 @@ test('动态徽章：shields endpoint 的格式，没有档案时汇总全部提
     assert.equal(v.namedLogo, 'claude');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('CI 读取 refs/notes/creditia：无提交 trailer 也能生成 PR 评论与 Release 说明', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-notes-ci-'));
+  try {
+    git(dir, 'init', '-q', '-b', 'main');
+    writeFileSync(path.join(dir, 'a.txt'), 'base\n');
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'base');
+    git(dir, 'tag', 'v0.1.0');
+    writeFileSync(path.join(dir, 'b.txt'), Array.from({ length: 10 }, (_, i) => `line ${i}`).join('\n') + '\n');
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'feat: no trailer commit');
+    const head = git(dir, 'rev-parse', 'HEAD');
+    git(dir, 'notes', '--ref=refs/notes/creditia', 'add', '-m', JSON.stringify({
+      version: 1,
+      summary: [[['claude-code/claude-opus-5-5', 7], ['codex', 3]], 10],
+    }), head);
+    git(dir, 'tag', 'v0.2.0');
+    const run = (...a: string[]) => spawnSync(process.execPath, [bin, ...a, '--repo', dir, '--lang', 'en'], { encoding: 'utf8', env: { ...process.env, CREDITIA_CORE: '/nonexistent' } });
+    const pr = run('pr-comment', '--commits', head);
+    assert.equal(pr.status, 0, pr.stderr);
+    assert.ok(pr.stdout.startsWith('**creditia** · Claude Code (Claude Opus 5.5) 70% · Codex 30%'), pr.stdout);
+    const notesFile = path.join(dir, 'notes.md');
+    writeFileSync(notesFile, 'Release body.');
+    const rel = run('release-notes', 'v0.2.0', '--into', notesFile);
+    assert.equal(rel.status, 0, rel.stderr);
+    assert.ok(rel.stdout.includes('Claude Code (Claude Opus 5.5) 70% · Codex 30%'), rel.stdout);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
