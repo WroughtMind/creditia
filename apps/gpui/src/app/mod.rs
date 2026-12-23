@@ -7,6 +7,7 @@ mod panels;
 mod playback;
 mod project_panels;
 mod projects;
+mod publish;
 mod surfaces;
 mod wall;
 mod wall_images;
@@ -89,6 +90,7 @@ enum Panel {
     Pieces,
     Settings,
     Project,
+    Publish,
     Details,
     Blame,
     Exports,
@@ -338,6 +340,9 @@ pub struct Creditia {
     collect: Value,
     report: Option<Value>,
     remove_confirm: bool,
+    publish_state: Option<publish::PublishAuditState>,
+    publish_task: Option<Task<()>>,
+    publish_generation: u64,
     operation_task: Option<Task<()>>,
     operation_busy: bool,
     sign_input: Entity<InputState>,
@@ -585,6 +590,9 @@ impl Creditia {
             collect: Value::Null,
             report: None,
             remove_confirm: false,
+            publish_state: None,
+            publish_task: None,
+            publish_generation: 0,
             operation_task: None,
             operation_busy: false,
             sign_input,
@@ -835,6 +843,7 @@ impl Creditia {
                 Panel::Exports => "exports",
                 Panel::Settings => "settings",
                 Panel::Project => "project",
+                Panel::Publish => "publish",
                 Panel::Details => "details"
             }),
             "project": self.selected,

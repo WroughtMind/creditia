@@ -1,7 +1,9 @@
 //! Project operations shared by both desktop frontends and their panels.
 use crate::{Fail, Res};
+use creditia_core::privacy::{self, PrivacyCategory, PrivacyReport};
 use creditia_store::Library;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) fn config_lock(root: &Path) -> Res<std::fs::File> {
@@ -276,4 +278,33 @@ pub fn doctor() -> Value {
         }
         Err(error) => json!({"sources":[],"error":error}),
     }
+}
+
+/// 扫描项目当前归档中的隐私类别与潜在风险，不修改任何文件。
+pub fn privacy_audit(project_id: String) -> Res<PrivacyReport> {
+    let library = Library::open()?;
+    let _ = crate::project(&library, &project_id)?;
+    let raw = crate::credits(project_id)?;
+    Ok(privacy::check(&raw))
+}
+
+/// 按所选隐藏类别对归档脱敏，并原子写入 `<repo>/credits.json`。
+/// 绝不修改 `.creditia/credits.json` 或作品库快照。
+pub fn publish_credits(project_id: String, hide_categories: Vec<PrivacyCategory>) -> Res<Value> {
+    let library = Library::open()?;
+    let project = crate::project(&library, &project_id)?;
+    let root = PathBuf::from(&project.path);
+    let _lock = config_lock(&root)?;
+    let raw = crate::credits(project_id)?;
+    let hide: BTreeSet<PrivacyCategory> = hide_categories.into_iter().collect();
+    let redacted = privacy::redact(&raw, &hide);
+    let mut bytes = serde_json::to_vec_pretty(&redacted).map_err(|e| Fail::with("io", e))?;
+    bytes.push(b'\n');
+    let out = root.join("credits.json");
+    crate::settings::atomic_bytes_with_mode(&out, &bytes, 0o644)?;
+    let hidden: Vec<PrivacyCategory> = hide.into_iter().collect();
+    Ok(json!({
+        "path": out.display().to_string(),
+        "hidden": hidden,
+    }))
 }

@@ -22,10 +22,13 @@ pub use analysis::{
 };
 pub use background::BackgroundService;
 pub use collection::{collect_info, collect_now, collect_round, set_collect, set_collect_agent};
+pub use creditia_core::privacy::{
+    CategorySummary, PrivacyCategories, PrivacyCategory, PrivacyReport, Risk, RiskKind,
+};
 pub use export_tasks::{load_export_jobs, save_export_jobs};
 pub use projects::{
-    blame, doctor, evidence_archive, import_evidence, project_archives, project_details,
-    set_project_config,
+    blame, doctor, evidence_archive, import_evidence, privacy_audit, project_archives,
+    project_details, publish_credits, set_project_config,
 };
 pub use settings::{app_settings, edit_app_settings, patch_ui_preferences, ui_preferences};
 

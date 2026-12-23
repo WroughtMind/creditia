@@ -685,3 +685,105 @@ fn explicit_background_cancel_waits_for_a_new_head_despite_forced_refresh() {
     }
     assert!(!service::analysis_running());
 }
+
+#[test]
+fn privacy_audit_and_publish_credits_redact_without_mutating_local_archive() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("publish-credits");
+    let project = fixture.project();
+    let lib = Library::open().unwrap();
+    lib.upsert_project(&project).unwrap();
+
+    let raw = json!({
+        "project": {
+            "name": "demo",
+            "repos": ["https://bob:hunter2@github.com/acme/demo.git"]
+        },
+        "contributors": [
+            { "id": "h:1", "kind": "human", "name": "alice@example.com" },
+            { "id": "a:codex", "kind": "agent", "harness": "codex", "name": "Codex" }
+        ],
+        "units": [
+            { "id": "pr:7", "title": "rotate sk-ant-abcdefghijklmnopqrstuvwx", "commits": ["abcdef1234"] }
+        ],
+        "files": [
+            { "path": "/Users/alice/repo/src/lib.rs", "lines": 10 }
+        ],
+        "sessions": [{ "start": 1, "end": 2 }],
+        "clock": [[0, 1]]
+    });
+    let raw_text = serde_json::to_string_pretty(&raw).unwrap();
+    let live = Path::new(&project.path).join(".creditia/credits.json");
+    std::fs::write(&live, &raw_text).unwrap();
+    lib.save_snapshot(&project.id, "head", "2026-01-01", &raw_text)
+        .unwrap();
+
+    let report = service::privacy_audit(project.id.clone()).unwrap();
+    assert_eq!(report.project, "demo");
+    assert_eq!(report.cats.titles.n, 1);
+    assert_eq!(report.cats.paths.n, 1);
+    assert_eq!(report.cats.people.n, 1);
+    assert_eq!(report.cats.hours.n, 2);
+    assert_eq!(report.cats.repos.n, 1);
+    assert_eq!(report.risks.len(), 4);
+    let report_json = serde_json::to_string(&report).unwrap();
+    assert!(!report_json.contains("hunter2"));
+    assert!(!report_json.contains("abcdefghijklmnop"));
+
+    // Keep `repos` visible while hiding titles, paths, people, and hours:
+    // embedded repo credentials must still be stripped.
+    let result = service::publish_credits(
+        project.id.clone(),
+        vec![
+            service::PrivacyCategory::Titles,
+            service::PrivacyCategory::Paths,
+            service::PrivacyCategory::People,
+            service::PrivacyCategory::Hours,
+        ],
+    )
+    .unwrap();
+    let published_path = Path::new(&project.path).join("credits.json");
+    assert_eq!(result["path"], published_path.display().to_string());
+
+    let published: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&published_path).unwrap()).unwrap();
+    assert_eq!(published["units"][0]["title"], "PR #7");
+    assert!(published["files"][0].get("path").is_none());
+    assert!(published["contributors"][0].get("name").is_none());
+    assert_eq!(published["contributors"][1]["name"], "Codex");
+    assert!(published.get("sessions").is_none());
+    assert!(published.get("clock").is_none());
+    assert_eq!(
+        published["project"]["repos"],
+        json!(["https://github.com/acme/demo.git"])
+    );
+
+    // Local .creditia/credits.json and SQLite snapshot must stay untouched.
+    assert_eq!(std::fs::read_to_string(&live).unwrap(), raw_text);
+    assert_eq!(
+        lib.snapshot_json(&project.id).unwrap().as_deref(),
+        Some(raw_text.as_str())
+    );
+}
+
+#[test]
+fn publish_credits_reports_missing_directory_and_preserves_existing_file_on_error() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("publish-missing-dir");
+    let mut project = fixture.project();
+    let missing_dir = fixture.root.join("missing-repo");
+    project.path = missing_dir.display().to_string();
+    let lib = Library::open().unwrap();
+    lib.upsert_project(&project).unwrap();
+    lib.save_snapshot(
+        &project.id,
+        "head",
+        "2026-01-01",
+        r#"{"project":{"name":"demo"}}"#,
+    )
+    .unwrap();
+
+    let err = service::publish_credits(project.id.clone(), vec![]).unwrap_err();
+    assert_eq!(err.code, "dir_missing");
+    assert!(!missing_dir.exists());
+}

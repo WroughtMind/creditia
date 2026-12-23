@@ -607,6 +607,23 @@ impl Creditia {
                     "Published archive exists in this repository",
                 )));
             }
+            let has_archive = !details["archive"].is_null()
+                || self.settings_current().is_some_and(|p| p.has_credits);
+            let dir_exists = details["project"]["exists"] == true
+                || self.settings_current().is_some_and(|p| p.exists);
+            if has_archive && dir_exists {
+                body = body.child(
+                    row_button(
+                        "publish-credits",
+                        self.text("发布 credits…", "Publish credits…"),
+                        "export",
+                    )
+                    .disabled(self.operation_busy || self.job_busy)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.open_publish_audit(window, cx)
+                    })),
+                );
+            }
             if details["integrations"]["release"]["installed"] == true
                 && details["integrations"]["hook"]["installed"] != true
             {
