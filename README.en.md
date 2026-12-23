@@ -53,7 +53,7 @@ creditia export --list                        # every piece, layout, style and f
 creditia hook install                         # stamp future commits, so they count even after logs are gone
 creditia release install                      # release credits: credits in release notes and PR comments
 creditia schedule install                     # every hour, collect new records into the library, so evidence outlives the tools' log cleanup
-creditia blame src/core/analyze.ts:12         # which tool and model wrote this line
+creditia blame src/core/analyze.ts            # which tool and model wrote each line (also :12, :10-40, -L 10,40, --rev)
 creditia doc --by contributor                 # team repos: one row per committer, with what each tool wrote of their commits
 ```
 
