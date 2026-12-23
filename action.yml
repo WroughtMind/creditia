@@ -43,6 +43,41 @@ inputs:
       署名小网站写到哪个目录（留空不生成），配合 actions/upload-pages-artifact 发布到 GitHub Pages
       Directory for the small credits site (empty: none); publish it to GitHub Pages with actions/upload-pages-artifact
     default: ''
+  vibe:
+    description: |-
+      项目回顾写到哪里（留空不生成），支持 .html（离线交互回放）、.png / .svg（人物海报）或目录（全部 6 张海报），例如 assets/vibe.html
+      Where to write the project replay (empty: none); supports .html (offline interactive replay), .png / .svg (persona poster) or a directory (all 6 posters), e.g. assets/vibe.html
+    default: ''
+  pack:
+    description: |-
+      纪念卡包写到哪里（留空不生成），支持 .html（交互开包页）或目录（成套 SVG / PNG 与贴纸），例如 assets/pack.html
+      Where to write the collector card pack (empty: none); supports .html (interactive pack page) or a directory (full SVG / PNG cards and stickers), e.g. assets/pack.html
+    default: ''
+  collectibles:
+    description: |-
+      全套收藏卡片（tcg、persona、stickers、vinyl）写到哪个目录（留空不生成），例如 assets/collectibles
+      Directory for all four collectible cards (tcg, persona, stickers, vinyl; empty: none), e.g. assets/collectibles
+    default: ''
+  tcg:
+    description: |-
+      集换卡（tcg）写到哪里（留空不生成），格式按扩展名推断，例如 assets/tcg.svg 或 assets/tcg.png
+      Where to write the trading card (tcg; empty: none); format is inferred from the extension, e.g. assets/tcg.svg or assets/tcg.png
+    default: ''
+  persona:
+    description: |-
+      人物卡（persona）写到哪里（留空不生成），格式按扩展名推断，例如 assets/persona.svg 或 assets/persona.png
+      Where to write the persona card (persona; empty: none); format is inferred from the extension, e.g. assets/persona.svg or assets/persona.png
+    default: ''
+  stickers:
+    description: |-
+      贴纸张（stickers）写到哪里（留空不生成），格式按扩展名推断，例如 assets/stickers.svg 或 assets/stickers.png
+      Where to write the sticker sheet (stickers; empty: none); format is inferred from the extension, e.g. assets/stickers.svg or assets/stickers.png
+    default: ''
+  vinyl:
+    description: |-
+      黑胶封套（vinyl）写到哪里（留空不生成），格式按扩展名推断，例如 assets/vinyl.svg 或 assets/vinyl.png
+      Where to write the vinyl sleeve (vinyl; empty: none); format is inferred from the extension, e.g. assets/vinyl.svg or assets/vinyl.png
+    default: ''
   lang:
     description: |-
       zh 或 en
@@ -77,6 +112,10 @@ runs:
     - name: 安装渲染依赖 · Install render dependencies
       shell: bash
       run: cd "$GITHUB_ACTION_PATH/packages/render" && npm ci --omit=dev --no-audit --no-fund
+    - name: 安装回放与卡包依赖 · Install vibe and pack dependencies
+      if: inputs.vibe != '' || inputs.pack != ''
+      shell: bash
+      run: cd "$GITHUB_ACTION_PATH/packages/cli" && npm ci --no-audit --no-fund
     - name: 生成 · Generate
       shell: bash
       env:
@@ -90,19 +129,37 @@ runs:
         ASTERISK: ${{ inputs.asterisk }}
         DOC: ${{ inputs.doc }}
         SITE: ${{ inputs.site }}
+        VIBE: ${{ inputs.vibe }}
+        PACK: ${{ inputs.pack }}
+        COLLECTIBLES: ${{ inputs.collectibles }}
+        TCG: ${{ inputs.tcg }}
+        PERSONA: ${{ inputs.persona }}
+        STICKERS: ${{ inputs.stickers }}
+        VINYL: ${{ inputs.vinyl }}
       run: |
         set -e
         say() { if [ "$LANG_CT" = en ]; then echo "$2"; else echo "$1"; fi; }
         if [ -n "$BADGE_JSON" ]; then $CT badge-json --credits "$CREDITS" --lang "$LANG_CT" --group "$GROUP" --out "$BADGE_JSON"; fi
         if [ ! -f "$CREDITS" ]; then
           # 只写 PR 评论、Release 说明时不需要 credits.json（读提交盖章）
-          if [ -z "$BADGE$ASTERISK$DOC$SITE" ]; then exit 0; fi
+          if [ -z "$BADGE$ASTERISK$DOC$SITE$VIBE$PACK$COLLECTIBLES$TCG$PERSONA$STICKERS$VINYL" ]; then exit 0; fi
           say "::error::没有 $CREDITS。先在本机运行 creditia analyze && creditia publish，把 credits.json 提交进仓库。" "::error::no $CREDITS. Run creditia analyze && creditia publish locally first, then commit credits.json."; exit 1
         fi
         if [ -n "$BADGE" ]; then $CT export --credits "$CREDITS" --piece badge --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$BADGE"; fi
         if [ -n "$ASTERISK" ]; then $CT export --credits "$CREDITS" --piece asterisk --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$ASTERISK"; fi
         if [ -n "$DOC" ]; then $CT doc --credits "$CREDITS" --lang "$LANG_CT" --out "$DOC"; fi
         if [ -n "$SITE" ]; then $CT site --credits "$CREDITS" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$SITE"; fi
+        if [ -n "$VIBE" ]; then $CT vibe --credits "$CREDITS" --lang "$LANG_CT" --out "$VIBE"; fi
+        if [ -n "$PACK" ]; then $CT pack --credits "$CREDITS" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$PACK"; fi
+        if [ -n "$COLLECTIBLES" ]; then
+          for piece in tcg persona stickers vinyl; do
+            $CT export --credits "$CREDITS" --piece "$piece" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "${COLLECTIBLES%/}/$piece.svg"
+          done
+        fi
+        if [ -n "$TCG" ]; then $CT export --credits "$CREDITS" --piece tcg --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$TCG"; fi
+        if [ -n "$PERSONA" ]; then $CT export --credits "$CREDITS" --piece persona --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$PERSONA"; fi
+        if [ -n "$STICKERS" ]; then $CT export --credits "$CREDITS" --piece stickers --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$STICKERS"; fi
+        if [ -n "$VINYL" ]; then $CT export --credits "$CREDITS" --piece vinyl --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$VINYL"; fi
     - name: 跟着发版 · Release credits
       if: inputs.release-notes == 'true' || inputs.pr-comment == 'true'
       shell: bash

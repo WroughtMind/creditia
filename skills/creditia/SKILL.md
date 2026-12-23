@@ -1,6 +1,6 @@
 ---
 name: creditia
-description: 分析一个仓库的代码是哪些 AI 工具和模型写的：读本机 agent 日志与 git 历史（不调用大模型），生成 CREDITS.md、credits.json，导出署名榜、片尾字幕、徽章、统计图等（PNG / SVG / PDF / GIF / 可交互 HTML）。公开任何内容前必须让用户确认。 Find out which AI tools and models wrote a repo's code from local agent logs and git history (no model calls), then write CREDITS.md / credits.json and export credits, end credits, badges and charts. Always confirm with the user before publishing anything.
+description: 分析一个仓库的代码是哪些 AI 工具和模型写的：读本机 agent 日志与 git 历史（不调用大模型），生成 CREDITS.md、credits.json，导出署名榜、片尾字幕、徽章、统计图、项目回顾（vibe）、纪念卡包（pack）与收藏卡片等（PNG / SVG / PDF / GIF / 可交互 HTML）。公开任何内容前必须让用户确认。 Find out which AI tools and models wrote a repo's code from local agent logs and git history (no model calls), then write CREDITS.md / credits.json and export credits, end credits, badges, charts, project replays (vibe), collector packs (pack) and collectible cards. Always confirm with the user before publishing anything.
 ---
 
 # creditia
@@ -36,6 +36,9 @@ description: 分析一个仓库的代码是哪些 AI 工具和模型写的：读
    - 分享图：`creditia export --piece share --style glass --format png --size og --out assets/credits.png`
    - 片尾字幕：`creditia export --piece roll --variant slate --format png --out credits.png`（版式见 `--list`；`--format gif` 出动画，`--list` 里标了哪些卡片会动）
    - 全部卡片一页：`creditia board --style minimal --out credits.html`
+   - 项目回顾：`creditia vibe --out vibe.html`（离线交互回放；`--out vibe.png` 导出人物海报，`--out posters/` 导出全部 6 张 PNG / SVG 海报）
+   - 纪念卡包：`creditia pack --style manga --out pack.html`（交互开包页，包含 `tcg`、`persona`、`stickers`、`vinyl`；`--out pack/` 导出成套 SVG / PNG 与独立贴纸）
+   - 收藏卡片：`creditia export --piece <tcg|persona|stickers|vinyl> --style manga --format png --out card.png`（单张导出集换卡 `tcg`、人物卡 `persona`、贴纸张 `stickers` 或黑胶封套 `vinyl`）
    - 放到 GitHub：先 `creditia publish --check --json`（只检查不写）：把 `categories` 里将公开的每一类（标题、文件路径、人名、工作时间、仓库地址，带样例）和 `risks` 里看起来不该公开的内容念给用户，逐类问要不要公开。再按回答执行 `creditia publish --hide <不公开的类别，逗号分隔> --json`；`risks` 用户看过、确认没问题时才加 `--yes`。之后按 README「放到 GitHub 上」加 workflow
 9. **接入**：改官网 / README 时先给用户看 diff，确认后再写。
 
@@ -67,6 +70,13 @@ creditia doc --by contributor --json
 creditia export --list --json
 creditia export --piece roll --style ukiyoe --variant vertical --format png --out roll.png
 creditia export --piece tier --style cyber --format gif --out tier.gif
+creditia export --piece tcg --style manga --format png --out tcg.png
+creditia export --piece persona --style manga --format png --out persona.png
+creditia export --piece stickers --style manga --format png --out stickers.png
+creditia export --piece vinyl --style manga --format png --out vinyl.png
+creditia vibe --out vibe.html
+creditia vibe --out posters/
+creditia pack --style manga --out pack.html
 creditia board --style glass --out credits.html
 creditia blame src/foo.ts:42 --json
 creditia paths --json

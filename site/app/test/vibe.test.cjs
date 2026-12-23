@@ -44,3 +44,18 @@ test('user-supplied markup stays text in titles, SVG lettering and credits',()=>
   assert.doesNotMatch(renderScene(r,initial('en'),art),/<custom>/);
   assert.match(details(r,'en','tools'),/&lt;person&gt;/);
 });
+
+test('standalone vibe player offers one-click catnap sample and landing page replaces desktop-only mobile fallback',()=>{
+  const player=fs.readFileSync(path.join(root,'site/app/src/vibe/player.ts'),'utf8');
+  assert.match(player,/data-act="upload"/);
+  assert.match(player,/data-act="sample"/);
+  assert.match(player,/Try catnap replay/);
+  assert.match(player,/__CREDITIA_DEMO__/);
+  const build=fs.readFileSync(path.join(root,'site/build.ts'),'utf8');
+  assert.match(build,/\['index\.html',\s*'pack\.html',\s*'vibe\.html'\]/);
+  const landing=fs.readFileSync(path.join(root,'site/index.html'),'utf8');
+  assert.doesNotMatch(landing,/Open this page on a computer to try the app right here|在电脑上打开这一页，可以直接上手试/);
+  assert.match(landing,/data-mtab="vibe"/);
+  assert.match(landing,/data-mtab="pack"/);
+  assert.match(landing,/app\/vibe\.html\?sample=catnap/);
+});

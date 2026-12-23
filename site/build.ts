@@ -53,9 +53,10 @@ if (hasApp) {
     credits: { catnap: sample },
     doctor: [{ id: 'claude-code', ok: true }, { id: 'codex', ok: true }, { id: 'cursor', ok: true }],
   };
-  for (const page of ['index.html', 'pack.html']) {
+  for (const page of ['index.html', 'pack.html', 'vibe.html']) {
     const f = path.join(OUT, 'app', page);
-    writeFileSync(f, readFileSync(f, 'utf8').replace('<head>', () => `<head>\n<script>window.__CREDITIA_DEMO__ = ${JSON.stringify(demo).replace(/</g, '\\u003c')};</script>`));
+    const id = page === 'vibe.html' ? ' id="vibe-demo"' : '';
+    writeFileSync(f, readFileSync(f, 'utf8').replace('<head>', () => `<head>\n<script${id}>window.__CREDITIA_DEMO__ = ${JSON.stringify(demo).replace(/</g, '\\u003c')};</script>`));
   }
   cpSync(path.join(ROOT, 'packaging/icons/128x128@2x.png'), path.join(OUT, 'assets/app-icon.png'));
   console.log('✓ app');
@@ -258,8 +259,15 @@ for f in glob.glob(sys.argv[1] + '/**/*.png', recursive=True):
 `, path.join(OUT, 'assets/wall')], { stdio: 'inherit' });
 meta.thumbExt = webp.status === 0 ? 'webp' : 'png';
 console.log(`✓ wall thumbs: ${meta.thumbExt}`);
-// 手机上「App」那张卡放截图
+// 手机上「App」那张卡放截图（保留给外部引用）并生成移动端交互预览所需的四张收藏卡缩略图
 for (const t of ['dark', 'light']) for (const l of ['', '-en']) cpSync(path.join(import.meta.dirname, `app-${t}${l}.webp`), path.join(OUT, `assets/app-${t}${l}.webp`));
+for (const lang of LANGS) {
+  const vm = modelOf(sample, lang, 'v'), st = styleById('manga')!;
+  for (const piece of ['tcg', 'persona', 'stickers', 'vinyl']) {
+    const a = art(piece, vm, st);
+    if (a) write(`mobile/${lang}-${piece}.png`, exporter.png(a, 540 / a.w));
+  }
+}
 // 宣传片（promo/ 生成，成片放在 site/ 下）：放在站上，README 的封面图链到这里直接播放
 for (const f of ['promo.mp4', 'promo.jpg']) if (existsSync(path.join(import.meta.dirname, f))) cpSync(path.join(import.meta.dirname, f), path.join(OUT, f));
 
