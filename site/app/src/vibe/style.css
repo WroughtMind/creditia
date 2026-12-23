@@ -7,7 +7,7 @@ button{color:inherit;cursor:pointer;border:0;background:none;padding:0}
 button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
 button:disabled{cursor:default;opacity:.35}
 [hidden]{display:none!important}
-#replay{height:100vh;height:100svh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;isolation:isolate;position:relative;overflow:hidden;background:white}
+#replay{height:100vh;height:100svh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;isolation:isolate;position:relative;overflow:hidden;overflow:clip;background:white}
 #replay::before{content:"";position:absolute;z-index:-1;inset:8% 7%;background-image:radial-gradient(circle,#e2e2ea 1.5px,transparent 1.65px);background-size:14px 14px;-webkit-mask-image:radial-gradient(ellipse 46% 50% at center,#000 2%,rgba(0,0,0,.84) 40%,transparent 100%);mask-image:radial-gradient(ellipse 46% 50% at center,#000 2%,rgba(0,0,0,.84) 40%,transparent 100%);pointer-events:none}
 header,footer{display:flex;align-items:center;gap:14px;z-index:2}
 header{padding:24px clamp(18px,3.2vw,49px) 8px;min-width:0}
@@ -22,8 +22,8 @@ header{padding:24px clamp(18px,3.2vw,49px) 8px;min-width:0}
 .header-end{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
 .bar-button{min-height:31px;padding:6px 11px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;white-space:nowrap}
 header svg.icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7}
-main{min-height:0;overflow-y:auto;overflow-x:hidden;display:grid;align-items:safe center;text-align:center;position:relative}
-.scene{width:min(100%,810px);margin:auto;padding:19px 22px;perspective:1100px;letter-spacing:-.025em;line-height:1.16;font-size:clamp(28px,3.18vw,46px);font-weight:800;animation:arrive .32s ease-out both}
+main{min-height:0;overflow-y:auto;overflow-x:hidden;display:grid;grid-template-columns:minmax(0,1fr);align-items:safe center;text-align:center;position:relative}
+.scene{width:min(100%,810px);min-width:0;margin:auto;padding:19px 22px;perspective:1100px;letter-spacing:-.025em;line-height:1.16;font-size:clamp(28px,3.18vw,46px);font-weight:800;animation:arrive .32s ease-out both}
 .line{display:block;text-wrap:balance;overflow-wrap:anywhere}
 .line+.line{margin-top:.065em}
 .line.aside{font-size:.7em;margin-top:.52em;line-height:1.3}
@@ -53,7 +53,7 @@ mark{background:none;color:inherit;padding:0 .065em;-webkit-box-decoration-break
 .meta-pill{padding:5px 10px;font-size:11px;color:#393840}
 .start{display:inline-flex;align-items:center;gap:12px;padding:6px 7px 6px 17px;border-radius:44px;background:#19181c;color:#fff;box-shadow:0 3px 7px #19181d1b;font-size:14px;font-weight:700;letter-spacing:0;min-height:39px}
 .start span,.step b{border-radius:50%;display:inline-grid;place-items:center;background:var(--blue);width:26px;height:26px;color:white;line-height:1;font-weight:650}
-footer{padding:8px clamp(18px,3.2vw,49px) max(24px,env(safe-area-inset-bottom));justify-content:space-between}
+footer{padding:8px clamp(18px,3.2vw,49px) max(24px,env(safe-area-inset-bottom));justify-content:space-between;min-width:0}
 .step,.pager{font-weight:650;font-size:12px;padding:5px 12px 5px 5px;display:inline-flex;align-items:center;gap:7px;box-shadow:0 2px 5px #20203007}
 .step:last-child{flex-direction:row-reverse;padding:5px 5px 5px 12px}
 .step b{width:23px;height:23px;font-size:15px}
@@ -132,15 +132,15 @@ dialog dd{margin:0;font-variant-numeric:tabular-nums;font-weight:700}
 @keyframes capsule-in{from{opacity:0;transform:perspective(380px) translateY(14px) rotate(var(--tilt)) rotateY(-70deg)}to{opacity:1;transform:perspective(380px) rotate(var(--tilt)) rotateY(0)}}
 @keyframes card-in{from{opacity:.6;transform:translateX(-44%) rotate(3deg)}to{opacity:1;transform:translateX(-50%)}}
 @media(max-width:600px){
- header{gap:8px;padding:16px 14px 6px}.brand{font-size:15px}.brand svg{width:20px}.project-label{font-size:11px}.project-label:not(:empty)::before{margin-right:7px}.header-end{gap:4px}.bar-button{padding:6px 8px;font-size:11px}
+ header{flex-wrap:wrap;gap:6px 8px;padding:12px 14px 6px}.brand{font-size:15px}.brand svg{width:20px}.project-label{font-size:11px}.project-label:not(:empty)::before{margin-right:7px}.header-end{gap:4px}.bar-button{padding:6px 8px;font-size:11px}
  footer{padding:6px 14px max(18px,env(safe-area-inset-bottom))}.scene{font-size:clamp(25px,6.7vw,34px);padding:15px 16px}.scene .line.punch{font-size:.91em;max-width:12.8em}
  #replay::before{inset:8% -12%}.cover-intro,.cover-ending{font-size:27px}.project-word{font-size:clamp(52px,14.4vw,80px);max-width:81vw}.cover .satellite.left{left:-18px;bottom:-8px;width:33px;height:33px}.cover .satellite.right{right:-15px;top:-21px;width:48px;height:48px}.cover-meta{font-size:11px;margin:22px 0 17px}.meta-pill{font-size:10px}
- .large-stat{font-size:2.32em}.tool-word{font-size:1.46em}.toy{width:86px;height:83px}.scene .aside{font-size:.78em}.persona-name{font-size:36px;max-width:8.1em}.persona-toy{height:112px;width:116px}.traits{width:320px}.note{max-width:320px}
+ .large-stat{font-size:2.32em}.tool-word{font-size:1.46em}.toy{width:86px;height:83px}.scene .aside{font-size:.78em}.persona-name{font-size:36px;max-width:8.1em}.persona-toy{height:112px;width:116px}.traits{width:100%;max-width:320px}.day-strip{flex-wrap:wrap;justify-content:center;width:100%;overflow-x:visible}.note{max-width:320px}
  .reel{max-height:46vh;padding:6px 12px 18px}.roll-row{font-size:20px}.period h3{font-size:12px}.capsule{max-width:86%}
  .cluster{width:min(320px,96%);height:325px}.bubble{width:30%}.b0{left:19%;top:17%}.b1{left:50%;top:15%}.b2{left:80%;top:20%}.b3{left:32%;top:45%}.b4{left:64%;top:47%}.b5{left:18%;top:75%}.b6{left:49%;top:77%}.b7{left:80%;top:76%}.front small{font-size:10px}.front .enamel{font-size:23px}.back{font-size:10px}
  .deck{height:min(44vh,390px,101vw)}.downloads button{font-size:11px}
 }
-@media(max-height:560px){header{padding-top:7px}footer{padding-bottom:7px}.scene{font-size:25px}.toy{height:56px}.persona-toy{height:68px}.cluster{height:206px;width:340px}.reel{max-height:42vh}.deck{height:42vh}.persona-name{font-size:34px}}
+@media(max-height:560px){header{padding-top:7px}footer{padding-bottom:7px}.scene{font-size:25px}.toy{height:56px}.persona-toy{height:68px}.cluster{height:206px;width:min(340px,100%)}.reel{max-height:42vh}.deck{height:42vh}.persona-name{font-size:34px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .card>img{width:100%;height:100%;display:block;opacity:.68}
 .bubble{animation:drift 5s ease-in-out infinite alternate}
