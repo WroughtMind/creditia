@@ -41,7 +41,7 @@ const v2Board = value(boards, 'V2_BOARD');
 const capsuleBoard = value(boards, 'CAPSULE_BOARD', { V2_BOARD: v2Board });
 const classicNames = value(classicCatalog, 'THEME_INFO');
 const classicOrder = value(classicCatalog, 'THEME_ORDER');
-const skipped = [...value('packages/render/src/protocol.ts', 'SKIP_STYLES')];
+const skipped = [...value('packages/render/src/style-resolver.ts', 'SKIP_STYLES')];
 
 const arrays = {};
 for (const [name, file] of [

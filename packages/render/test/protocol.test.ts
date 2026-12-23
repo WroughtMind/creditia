@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { Readable, Writable } from 'node:stream';
 import { dispatchRender, renderCatalog, createRenderSession, MAX_REQUEST_BYTES } from '../src/protocol.ts';
 import { nativeBackend, renderRequest } from '../src/native-protocol.ts';
-import { buildModel, art, frame, frames, STYLES, raster } from '../src/index.ts';
+import { buildModel, art, frame, frames, STYLES, raster, resolveStyle, DEFAULT_RENDER_OPTIONS, CATALOG_STYLES } from '../src/index.ts';
+import { embedSnippet } from '../src/text.ts';
 import { makeExporter, sized, type Art } from '../src/export.ts';
 import * as C from '../src/classic/index.ts';
 import { serve } from '../tools/bridge.mjs';
@@ -333,6 +334,33 @@ test('hidden shared SVG styles remain addressable independently from desktop cla
   }
 });
 
+test('shared style resolver maps minimal to classic minimal-light and omits renderer by default', async () => {
+  assert.equal(DEFAULT_RENDER_OPTIONS.style, 'minimal-light');
+  assert.equal(DEFAULT_RENDER_OPTIONS.named, true);
+  assert.equal(CATALOG_STYLES.length, 29);
+  assert.equal(resolveStyle(undefined)?.id, 'minimal-light');
+  assert.equal(resolveStyle('minimal')?.id, 'minimal-light');
+  assert.equal(resolveStyle('minimal')?.renderer, 'classic');
+  assert.equal(resolveStyle('ink')?.id, 'ink');
+  assert.equal(resolveStyle('ink')?.renderer, 'svg');
+  assert.equal(resolveStyle('minimal', 'svg')?.id, 'minimal');
+  assert.equal(resolveStyle('minimal', 'svg')?.renderer, 'svg');
+  assert.equal(resolveStyle('noir'), undefined);
+  assert.equal(resolveStyle('noir', 'svg')?.id, 'noir');
+
+  const viaAlias = unwrap(await renderRequest({ ...request, style: 'minimal', piece: 'tier' })).art;
+  const viaCanonical = unwrap(await renderRequest({ ...request, style: 'minimal-light', piece: 'tier' })).art;
+  assert.deepEqual(normalizedArt(viaAlias), normalizedArt(viaCanonical));
+
+  const snippetDefault = embedSnippet('tier', 'minimal', '/credits.json');
+  assert.ok(snippetDefault.includes('style="minimal"'));
+  assert.ok(!snippetDefault.includes('theme='));
+  assert.ok(!snippetDefault.includes('renderer='));
+  assert.ok(!snippetDefault.includes('named='));
+  const snippetUnnamed = embedSnippet('tier', 'minimal', '/credits.json', undefined, { named: false });
+  assert.ok(snippetUnnamed.includes('named="false"'));
+});
+
 test('text, archive, embed and cross-project output use the shared data model', async () => {
   for (const format of ['md', 'txt', 'json', 'embed']) {
     const result = unwrap(await renderRequest({ ...request, op: 'export', format }));
@@ -341,12 +369,22 @@ test('text, archive, embed and cross-project output use the shared data model', 
     if (format === 'json') assert.deepEqual(JSON.parse(text), raw);
     if (format === 'embed') {
       assert.ok(text.includes('<creditia-card'));
-      assert.ok(text.includes('renderer="classic"'));
+      assert.ok(text.includes('style="minimal-light"'));
+      assert.ok(!text.includes('theme='));
+      assert.ok(!text.includes('renderer='));
       assert.ok(text.includes('lang="en"'));
       assert.ok(text.includes('group="auto"'));
-      assert.ok(text.includes('named="true"'));
+      assert.ok(!text.includes('named='));
     }
   }
+  const hiddenEmbed = unwrap(await renderRequest({ ...request, op: 'export', format: 'embed', named: false }));
+  const hiddenText = Buffer.from(hiddenEmbed.bytes, 'base64').toString();
+  assert.ok(hiddenText.includes('named="false"'));
+  assert.ok(!hiddenText.includes('renderer='));
+  const explicitSvgEmbed = unwrap(await renderRequest({ ...request, op: 'export', format: 'embed', style: 'minimal', renderer: 'svg' }));
+  const explicitSvgText = Buffer.from(explicitSvgEmbed.bytes, 'base64').toString();
+  assert.ok(explicitSvgText.includes('style="minimal"'));
+  assert.ok(explicitSvgText.includes('renderer="svg"'));
   const merge = unwrap(await renderRequest({ version: 1, id: 'merge', op: 'merge', projects: [raw, raw], lang: 'en' }));
   assert.equal(merge.raw.totals.linesAdded, raw.totals.linesAdded * 2);
   const malicious = await renderRequest({ ...request, op: 'export', format: 'embed', piece: '"><script>' });
