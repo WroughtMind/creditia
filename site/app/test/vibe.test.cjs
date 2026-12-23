@@ -44,3 +44,17 @@ test('user-supplied markup stays text in titles, SVG lettering and credits',()=>
   assert.doesNotMatch(renderScene(r,initial('en'),art),/<custom>/);
   assert.match(details(r,'en','tools'),/&lt;person&gt;/);
 });
+
+test('all nine replay views expose an h1 heading and avoid aria-label on generic div elements',()=>{
+  for(const sample of samples)for(const lang of ['zh','en']){
+    const r=buildReplay(sample), view=initial(lang);
+    for(let scene=0;scene<8;scene++){
+      const html=renderScene(r,{...view,scene},art);
+      assert.match(html,/<h1[\s>]/,`scene ${scene+1} (${lang}) must contain <h1>`);
+      assert.doesNotMatch(html,/<div(?![^>]*\brole=)[^>]*\baria-label=/,`scene ${scene+1} (${lang}) must not put aria-label on generic <div>`);
+    }
+    const deckHtml=renderScene(r,{...view,scene:7,deck:true,poster:0},art);
+    assert.match(deckHtml,/<h1[\s>]/,`sharing deck (${lang}) must contain <h1>`);
+    assert.doesNotMatch(deckHtml,/<div(?![^>]*\brole=)[^>]*\baria-label=/,`sharing deck (${lang}) must not put aria-label on generic <div>`);
+  }
+});

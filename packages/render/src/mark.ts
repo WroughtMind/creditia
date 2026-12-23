@@ -56,9 +56,10 @@ export function markPaths(o: MarkOpts = {}): string {
   }).join('');
 }
 
-export function markSvg(o: MarkOpts & { size?: number } = {}): string {
+export function markSvg(o: MarkOpts & { size?: number; decorative?: boolean } = {}): string {
   const s = o.size ? ` width="${o.size}" height="${o.size}"` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"${s}>${markPaths(o)}</svg>`;
+  const a = o.decorative ? ' aria-hidden="true" focusable="false"' : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"${s}${a}>${markPaths(o)}</svg>`;
 }
 
 export const toolColor = (tool: string) => TOOL_COLOR[tool] ?? MARK_GREY;

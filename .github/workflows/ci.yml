@@ -229,3 +229,27 @@ jobs:
       - run: npm ci --prefix site/app
       - name: Check the web preview used by the site
         run: npm test --prefix site/app
+
+  a11y:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            packages/render/package-lock.json
+            site/app/package-lock.json
+      - run: npm ci --prefix packages/render
+      - run: npm ci --prefix site/app
+      - name: Build Web App, Card Pack, and Replay
+        run: |
+          python3 -m pip install --timeout 20 --retries 2 fonttools brotli
+          npm run fonts --prefix site/app
+          npm run build --prefix site/app
+      - name: Audit rendered surfaces with axe-core (WCAG 2.2 A/AA)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/creditia-a11y-qa" --no-audit --no-fund playwright@1.62.1 axe-core
+          "$RUNNER_TEMP/creditia-a11y-qa/node_modules/.bin/playwright" install --with-deps chromium
+          CREDITIA_PLAYWRIGHT_MODULES="$RUNNER_TEMP/creditia-a11y-qa/node_modules" node site/app/tools/a11y-audit.mjs

@@ -16,11 +16,19 @@ let includeNames = embedded?.named !== false;
 let uploadSeq = 0, noticeTimer = 0;
 const screen = $('#screen'), dialog = $<HTMLDialogElement>('#details'), input = $<HTMLInputElement>('#archive-input');
 const icon = (path: string) => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="${path}"/></svg>`;
-$('#creditia-mark').innerHTML = markSvg({ size: 23 });
+$('#creditia-mark').innerHTML = markSvg({ size: 23, decorative: true });
+function clearStatus() {
+  const n = $('#notice');
+  n.classList.remove('show');
+  n.textContent = '';
+}
 function status(message: string) {
   const n = $('#notice');
-  n.textContent = message; n.hidden = false; clearTimeout(noticeTimer);
-  noticeTimer = window.setTimeout(()=>{ n.hidden=true; },4600);
+  clearTimeout(noticeTimer);
+  n.textContent = '';
+  n.classList.add('show');
+  requestAnimationFrame(() => { n.textContent = message; });
+  noticeTimer = window.setTimeout(clearStatus, 4600);
 }
 function paint() {
   const t = pick(v.lang), names = sceneNames(v.lang);
@@ -43,8 +51,7 @@ function paint() {
   prev.disabled = v.scene===0;
   prev.querySelector('span')!.textContent = v.deck?t('返回贴纸','Stickers'):t('上一页','Previous');
   $('footer [data-act=next] span').textContent = v.deck?t('从头看','Replay'):v.scene===7?t('分享海报','Posters'):t('下一页','Next');
-  $('.progress').textContent = `${String(v.scene+1).padStart(2,'0')} / 08`;
-  $('.progress').setAttribute('aria-label',`${v.scene+1} / 8 · ${names[v.scene]}`);
+  $('.progress').innerHTML = `<span aria-hidden="true">${String(v.scene+1).padStart(2,'0')} / 08</span><span class="sr-only">${v.scene+1} / 8 · ${esc(names[v.scene])}</span>`;
   if (v.scene===4) screen.querySelector('.day-strip .on')?.scrollIntoView({block:'nearest',inline:'center'});
 }
 function move(step: number) {
@@ -131,7 +138,7 @@ input.addEventListener('change',async()=>{
   try {
     const raw=JSON.parse(await file.text()), next=buildReplay(raw,includeNames);
     if(seq!==uploadSeq)return;
-    r=next;v=initial(v.lang);$('#notice').hidden=true;paint();
+    r=next;v=initial(v.lang);clearStatus();paint();
   } catch { if(seq===uploadSeq)status(pick(v.lang)('读不了这份档案，请选择有效的 credits.json。','Could not read this archive. Choose a valid credits.json.')); }
 });
 if(framed) window.addEventListener('message',e=>{

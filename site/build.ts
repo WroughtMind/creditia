@@ -237,7 +237,7 @@ if (own) {
     });
     const petals = sharePetals(rows.map((r: any, j: number) => ({ tool: String(j), lines: r.pct, color: r.color })));
     meta.self[lang] = {
-      rows: rows.map((r: any, j: number) => ({ ...r, j })), mark: markSvg({ petals }),
+      rows: rows.map((r: any, j: number) => ({ ...r, j })), mark: markSvg({ petals, decorative: true }),
       commits: m.commits, lines: m.linesAdded, from: m.range.from, to: m.range.to,
     };
   }
@@ -263,7 +263,7 @@ for (const t of ['dark', 'light']) for (const l of ['', '-en']) cpSync(path.join
 // 宣传片（promo/ 生成，成片放在 site/ 下）：放在站上，README 的封面图链到这里直接播放
 for (const f of ['promo.mp4', 'promo.jpg']) if (existsSync(path.join(import.meta.dirname, f))) cpSync(path.join(import.meta.dirname, f), path.join(OUT, f));
 
-const logo = readFileSync(path.join(ROOT, 'packages/render/assets/creditia/logo-star.svg'), 'utf8').trim().replace('<svg ', '<svg aria-hidden="true" ');
+const logo = readFileSync(path.join(ROOT, 'packages/render/assets/creditia/logo-star.svg'), 'utf8').trim().replace('<svg ', '<svg aria-hidden="true" focusable="false" ');
 
 let html = readFileSync(path.join(import.meta.dirname, 'index.html'), 'utf8');
 html = html

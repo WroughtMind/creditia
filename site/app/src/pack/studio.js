@@ -6,7 +6,7 @@
   const local = (zh, en) => pack.lang === 'zh' ? zh : en;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const sealed = byId('sealed'), collection = byId('collection'), inspector = byId('inspector');
-  const packet = byId('pack'), tear = byId('tear'), notice = byId('notice');
+  const packet = byId('pack'), tear = byId('tear'), notice = byId('notice'), inspectorNotice = byId('inspector-notice');
   const filename = (pack.project || 'creditia').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
   const prints = new Map();
   let current, state = 'sealed', opener, notification;
@@ -21,8 +21,10 @@
 
   function announce(message) {
     clearTimeout(notification);
-    notice.textContent = message;
-    notification = setTimeout(() => { notice.textContent = ''; }, 4000);
+    const target = inspector.open ? inspectorNotice : notice;
+    target.textContent = '';
+    requestAnimationFrame(() => { target.textContent = message; });
+    notification = setTimeout(() => { target.textContent = ''; }, 4000);
   }
   function tilt(el, surface = el) {
     const reset = () => {
@@ -77,11 +79,11 @@
     byId('print-name').textContent = item.name;
     byId('print-size').textContent = item.w * 2 + ' × ' + item.h * 2 + ' PX / PNG';
     byId('peeler').hidden = item.id !== 'stickers';
-    inspector.append(notice);
+    inspectorNotice.textContent = '';
     inspector.showModal(); inspector.scrollTop = 0; byId('close').focus({preventScroll: true});
   }
   byId('close').onclick = () => inspector.close();
-  inspector.addEventListener('close', () => { notice.textContent = ''; document.body.append(notice); opener?.focus({preventScroll: true}); });
+  inspector.addEventListener('close', () => { inspectorNotice.textContent = ''; opener?.focus({preventScroll: true}); });
   for (const [i, item] of pack.cards.entries()) {
     const button = document.createElement('button'), img = new Image(), caption = document.createElement('span');
     button.className = 'pull'; button.dataset.card = item.id;

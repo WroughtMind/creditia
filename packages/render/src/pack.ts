@@ -22,7 +22,7 @@ export interface PackTemplate { html: string; css: string; script: string; zip: 
 export function packDocument(pack: CollectorPack, template: PackTemplate) {
   const parts: Record<string, string> = {
     LANG: pack.lang, TITLE: esc(pack.project + (pack.lang === 'zh' ? ' · 纪念卡包' : ' · Card Pack')),
-    MARK: markSvg(), CSS: template.css, ZIP: template.zip, SCRIPT: template.script,
+    MARK: markSvg({ decorative: true }), CSS: template.css, ZIP: template.zip, SCRIPT: template.script,
     DATA: JSON.stringify(pack).replace(/</g, '\\u003c'),
   };
   return template.html.replace(/@@(LANG|TITLE|MARK|CSS|ZIP|SCRIPT|DATA)@@/g, (_, key: string) => parts[key]);
