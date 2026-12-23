@@ -438,6 +438,9 @@ pub struct Commit {
     /// 作者写提交时的时区偏移（秒，git 的 `%ai`）：按天、按周、作息按提交者当地的时间算
     #[serde(default)]
     pub tz: i64,
+    /// Line-level AI declarations from `refs/notes/ai` (e.g. git-ai authorship notes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_declarations: Vec<LineDeclaration>,
     #[serde(default)]
     pub files: Vec<FileAdd>,
 }

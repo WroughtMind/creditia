@@ -1,7 +1,7 @@
 //! git adapter：提交、逐行新增内容（只取哈希）、PR 划分、版本、存活代码、盖章 trailer
 
 use creditia_core::hash::{ext_of, normalize_into, short_hash, LineHasher};
-use creditia_core::model::{excluded, Commit, FileAdd, PrMeta, Unit, JOIN_WINDOWS};
+use creditia_core::model::{canonical_harness, excluded, Commit, FileAdd, LineDeclaration, PrMeta, Unit, JOIN_WINDOWS};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -116,7 +116,7 @@ pub fn worktrees(repo: &Path) -> Vec<String> {
 }
 
 // trailer 都指定 separator，这样 git 不会在值后面补换行，一条提交始终占一行
-const FMT: &str = "@@@C%x00%H%x00%ae%x00%an%x00%at%x00%ct%x00%s%x00%(trailers:key=Co-authored-by,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)%x00%(trailers:key=Assisted-by,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%ce%x00%ai";
+const FMT: &str = "@@@C%x00%H%x00%ae%x00%an%x00%at%x00%ct%x00%s%x00%(trailers:key=Co-authored-by,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)%x00%(trailers:key=Assisted-by,key=AI-Assisted-By,key=Made-with,key=Generated-by,key=Generated-with,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%ce%x00%ai";
 
 /// `Creditia-Lines: claude-code/claude-opus-5-5 30, codex 4 / 120` → ([(工具/模型, 行数)], 总行数)。没有 AI 行时写成 `/ 120`
 pub fn parse_lines_stamp(v: &str) -> Option<(Vec<(String, usize)>, usize)> {
@@ -181,7 +181,11 @@ pub fn body_stamps(body: &str) -> BodyStamps {
                     out.coauthors.push(v);
                 }
             }
-            "assisted-by" if !v.is_empty() && !out.assisted.iter().any(|a| a == v) => out.assisted.push(v.to_string()),
+            "assisted-by" | "ai-assisted-by" | "made-with" | "generated-by" | "generated-with"
+                if !v.is_empty() && !out.assisted.iter().any(|a| a == v) =>
+            {
+                out.assisted.push(v.to_string());
+            }
             _ => {}
         }
     }
@@ -232,6 +236,141 @@ pub(crate) fn read_commits_checked(repo: &Path, rev: &str, range: Option<&str>) 
     read_history(repo, rev, range, None)
 }
 
+/// Maximum lines expanded from a single `refs/notes/ai` range spec to guard against malformed notes.
+const MAX_NOTE_RANGE_LEN: u32 = 100_000;
+
+/// Parse a `git-ai` `refs/notes/ai` authorship note into line-level declarations.
+/// Returns `None` on malformed or unsupported payloads so callers can safely fall back to trailers.
+pub fn parse_ai_note(note: &str) -> Option<Vec<LineDeclaration>> {
+    let trimmed = note.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Split attestation header and JSON metadata on a standalone `---` separator line.
+    let mut header_lines = Vec::new();
+    let mut json_lines = Vec::new();
+    let mut in_json = false;
+    for raw in trimmed.lines() {
+        let line = raw.trim_end_matches('\r');
+        if !in_json && line.trim() == "---" {
+            in_json = true;
+            continue;
+        }
+        if in_json {
+            json_lines.push(line);
+        } else {
+            header_lines.push(line);
+        }
+    }
+    if !in_json || header_lines.is_empty() || json_lines.is_empty() {
+        return None;
+    }
+    let meta: serde_json::Value = serde_json::from_str(&json_lines.join("\n")).ok()?;
+    if let Some(ver) = meta.get("schema_version").and_then(|v| v.as_str()) {
+        if !(ver.starts_with("authorship/2.") || ver.starts_with("authorship/3.")) {
+            return None;
+        }
+    }
+    let prompts_obj = meta.get("prompts")?.as_object()?;
+    let mut prompts: HashMap<&str, (String, Option<String>)> = HashMap::new();
+    for (id, entry) in prompts_obj {
+        let agent = entry.get("agent_id");
+        let tool = agent
+            .and_then(|a| a.get("tool"))
+            .and_then(|v| v.as_str())
+            .or_else(|| entry.get("tool").and_then(|v| v.as_str()))
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let Some(tool) = tool else { continue };
+        let harness = canonical_harness(tool);
+        if harness.is_empty() {
+            continue;
+        }
+        let model = agent
+            .and_then(|a| a.get("model"))
+            .and_then(|v| v.as_str())
+            .or_else(|| entry.get("model").and_then(|v| v.as_str()))
+            .map(str::trim)
+            .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("unknown"))
+            .map(String::from);
+        prompts.insert(id.as_str(), (harness, model));
+    }
+    if prompts.is_empty() {
+        return None;
+    }
+    let mut declarations = Vec::new();
+    let mut current_file: Option<String> = None;
+    for line in header_lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if line.starts_with(' ') || line.starts_with('\t') {
+            let Some(rel) = current_file.as_deref() else { continue };
+            let mut parts = line.split_whitespace();
+            let Some(prompt_id) = parts.next() else { continue };
+            let Some(spec) = parts.next() else { continue };
+            let Some((harness, model)) = prompts.get(prompt_id) else { continue };
+            for token in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                let (start, end) = match token.split_once('-') {
+                    Some((a, b)) => match (a.parse::<u32>(), b.parse::<u32>()) {
+                        (Ok(s), Ok(e)) if s > 0 && s <= e && e - s <= MAX_NOTE_RANGE_LEN => (s, e),
+                        _ => return None,
+                    },
+                    None => match token.parse::<u32>() {
+                        Ok(n) if n > 0 => (n, n),
+                        _ => return None,
+                    },
+                };
+                for at in start..=end {
+                    declarations.push(LineDeclaration {
+                        rel: rel.to_string(),
+                        at,
+                        harness: harness.clone(),
+                        model: model.clone(),
+                    });
+                }
+            }
+        } else {
+            let trimmed_path = line.trim();
+            let decoded = if trimmed_path.starts_with('"') {
+                serde_json::from_str::<String>(trimmed_path).ok()?
+            } else {
+                trimmed_path.to_string()
+            };
+            let normalized = decoded.replace('\\', "/");
+            let normalized = normalized.strip_prefix("./").unwrap_or(&normalized);
+            if normalized.is_empty() || normalized.split('/').any(|s| s == "..") {
+                return None;
+            }
+            current_file = Some(normalized.to_string());
+        }
+    }
+    (!declarations.is_empty()).then_some(declarations)
+}
+
+/// If `refs/notes/ai` exists in the repository, read line-level AI authorship notes
+/// for commits in `spec` and attach valid declarations to matching commits.
+fn read_ai_notes(repo: &Path, spec: &str, commits: &mut [Commit]) {
+    if commits.is_empty() || !git_ok(repo, &["show-ref", "--verify", "--quiet", "refs/notes/ai"]) {
+        return;
+    }
+    let log = git(repo, &["log", "--no-merges", "--notes=refs/notes/ai", "--format=%H%x00%N%x1e", spec]);
+    let notes: HashMap<&str, &str> = log
+        .split('\x1e')
+        .filter_map(|r| r.trim_start().split_once('\0'))
+        .filter(|(_, n)| !n.trim().is_empty())
+        .collect();
+    if notes.is_empty() {
+        return;
+    }
+    for c in commits.iter_mut() {
+        let Some(note) = notes.get(c.hash.as_str()) else { continue };
+        if let Some(decls) = parse_ai_note(note) {
+            c.note_declarations = decls;
+        }
+    }
+}
+
 /// Read path records along with the patches, including changes that add no lines.
 pub fn read_history(repo: &Path, rev: &str, range: Option<&str>, paths: Option<&mut HashSet<String>>) -> Result<(Vec<Commit>, Stamps), String> {
     let spec = range.map(|r| r.to_string()).unwrap_or_else(|| rev.to_string());
@@ -259,6 +398,7 @@ pub fn read_history(repo: &Path, rev: &str, range: Option<&str>, paths: Option<&
     if !child.wait().map_err(|e| e.to_string())?.success() { return Err("Git history read failed".into()); }
     let (mut commits, mut stamps) = parsed.map_err(|e| e.to_string())?;
     web_bodies(repo, &spec, &mut commits, &mut stamps);
+    read_ai_notes(repo, &spec, &mut commits);
     Ok((commits, stamps))
 }
 
@@ -340,6 +480,7 @@ fn parse_log(mut rd: impl BufRead, total: usize, mut paths: Option<&mut HashSet<
                 web: p.get(11).is_some_and(|e| e.trim().eq_ignore_ascii_case("noreply@github.com")),
                 // `%ai`：2026-10-02 22:55:10 +0800
                 tz: p.get(12).and_then(|s| s.trim().rsplit(' ').next()).and_then(creditia_core::util::parse_offset).unwrap_or(0),
+                note_declarations: vec![],
                 files: vec![],
             });
         } else if line.starts_with("diff --git ") {
@@ -602,5 +743,96 @@ mod tests {
         assert!(!m("archive/**", "release/archive/x"));
         assert!(m("nightly-*", "nightly-2026-10-13"));
         assert!(!m("nightly-*", "v1-nightly-2"));
+    }
+
+    #[test]
+    fn squash_body_extracts_modern_ai_trailers() {
+        let body = "* feat: cursor pass\n\nMade-with: Cursor\n\n* fix: codex pass\n\nGenerated-by: Codex (gpt-5.1-codex)\nGenerated-with: Amp\nAI-Assisted-By: Gemini CLI\n";
+        let b = body_stamps(body);
+        assert_eq!(
+            b.assisted,
+            vec![
+                "Cursor".to_string(),
+                "Codex (gpt-5.1-codex)".to_string(),
+                "Amp".to_string(),
+                "Gemini CLI".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_ai_note_handles_valid_and_malformed_payloads() {
+        let valid = "src/lib.rs\n  p1 1-3,5\n  p2 7\n\"src/with space.rs\"\n  p1 2-3\n---\n{\"schema_version\":\"authorship/3.0.0\",\"prompts\":{\"p1\":{\"agent_id\":{\"tool\":\"cursor\",\"model\":\"claude-sonnet-4-5\"}},\"p2\":{\"agent_id\":{\"tool\":\"Amp\",\"model\":\"unknown\"}}}}\n";
+        let decls = parse_ai_note(valid).expect("valid note");
+        assert_eq!(decls.len(), 7);
+        assert_eq!(decls[0].rel, "src/lib.rs");
+        assert_eq!(decls[0].at, 1);
+        assert_eq!(decls[0].harness, "cursor");
+        assert_eq!(decls[0].model.as_deref(), Some("claude-sonnet-4-5"));
+        assert_eq!(decls[3].at, 5);
+        assert_eq!(decls[4].at, 7);
+        assert_eq!(decls[4].harness, "amp");
+        assert_eq!(decls[4].model, None);
+        assert_eq!(decls[5].rel, "src/with space.rs");
+        assert_eq!(decls[5].at, 2);
+
+        // Malformed / unsupported notes must soft-fail to None.
+        assert!(parse_ai_note("").is_none());
+        assert!(parse_ai_note("not a note").is_none());
+        assert!(parse_ai_note("src/lib.rs\n  p1 1-2\n---\n{bad json").is_none());
+        assert!(parse_ai_note("src/lib.rs\n  p1 5-2\n---\n{\"schema_version\":\"authorship/3.0.0\",\"prompts\":{\"p1\":{\"agent_id\":{\"tool\":\"cursor\"}}}}").is_none());
+        assert!(parse_ai_note("src/lib.rs\n  p1 1-2\n---\n{\"schema_version\":\"authorship/99.0.0\",\"prompts\":{\"p1\":{\"agent_id\":{\"tool\":\"cursor\"}}}}").is_none());
+        assert!(parse_ai_note("../escape.rs\n  p1 1\n---\n{\"schema_version\":\"authorship/3.0.0\",\"prompts\":{\"p1\":{\"agent_id\":{\"tool\":\"cursor\"}}}}").is_none());
+    }
+
+    #[test]
+    fn read_history_extracts_modern_trailers_and_ai_notes() {
+        let dir = std::env::temp_dir().join(format!("creditia-git-ai-notes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "core.hooksPath=", "-c", "user.name=Test", "-c", "user.email=me@example.com"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+        run_git(&["init", "-b", "main"]);
+        std::fs::write(dir.join("a.rs"), "fn alpha() {}\nfn beta() {}\nfn human() {}\n").unwrap();
+        run_git(&["add", "a.rs"]);
+        run_git(&[
+            "commit",
+            "-m",
+            "feat: trailers\n\nMade-with: Cursor\nGenerated-by: Codex\nGenerated-with: Amp\nAI-Assisted-By: Gemini CLI\n",
+        ]);
+        let c1 = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        let note = "a.rs\n  p1 1-2\n---\n{\"schema_version\":\"authorship/3.0.0\",\"prompts\":{\"p1\":{\"agent_id\":{\"tool\":\"cursor\",\"model\":\"claude-sonnet-4-5\"}}}}\n";
+        run_git(&["notes", "--ref=refs/notes/ai", "add", "-m", note, &c1]);
+
+        std::fs::write(dir.join("b.rs"), "fn bad_note_fallback() {}\n").unwrap();
+        run_git(&["add", "b.rs"]);
+        run_git(&["commit", "-m", "feat: malformed note\n\nMade-with: Windsurf\n"]);
+        let c2 = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        run_git(&["notes", "--ref=refs/notes/ai", "add", "-m", "corrupted payload", &c2]);
+
+        let (commits, _) = read_history(&dir, "HEAD", None, None).unwrap();
+        assert_eq!(commits.len(), 2);
+        let first = commits.iter().find(|c| c.hash == c1).unwrap();
+        assert_eq!(first.assisted, vec!["Cursor", "Codex", "Amp", "Gemini CLI"]);
+        assert_eq!(first.note_declarations.len(), 2);
+        assert_eq!(first.note_declarations[0].rel, "a.rs");
+        assert_eq!(first.note_declarations[0].at, 1);
+        assert_eq!(first.note_declarations[1].at, 2);
+        assert_eq!(first.note_declarations[0].harness, "cursor");
+        assert_eq!(first.note_declarations[0].model.as_deref(), Some("claude-sonnet-4-5"));
+
+        let second = commits.iter().find(|c| c.hash == c2).unwrap();
+        assert_eq!(second.assisted, vec!["Windsurf"]);
+        assert!(second.note_declarations.is_empty(), "malformed note should soft-fail");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

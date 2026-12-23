@@ -242,8 +242,10 @@ impl<'a> Engine<'a> {
             }
         }
         // 第二轮：提交本身的声明（盖章、agent 邮箱、Co-authored-by、bot、别人的提交），覆盖所有没对上的行。
-        // 带 Creditia-Lines 的提交，工具的声明只按它记下的行数算（见最后的配额），不再整个提交算给工具
-        let declared = if squash { None } else { self.declared(c, c.lines_stamp.is_some()) };
+        // 带 Creditia-Lines 或 refs/notes/ai 的提交，提交级声明不再代表整个提交
+        let has_notes = !c.note_declarations.is_empty();
+        let counted = c.lines_stamp.is_some() || has_notes;
+        let declared = if squash { None } else { self.declared(c, counted) };
         let mut reason = declared.as_ref().map(|d| d.1.clone());
         // 第三轮：同一改动块里的推断。块里一半以上的行有逐行证据、其中八成以上是同一个工具，
         // 才把块里其余的行推给它；推断出来的行不再当证据。模型分不清时只记工具。
@@ -292,7 +294,7 @@ impl<'a> Engine<'a> {
         // 没有 AI 证据不说明是人写的：creditia 只认 AI 留下的记录，不推断谁手写
         let (fallback, r) = match &declared {
             Some(d) => d.clone(),
-            None if squash || c.lines_stamp.is_some() => (Attr { who: self.reg.unattributed(), level: Level::Unattributed }, crate::tr!("没有证据", "no evidence")),
+            None if squash || counted => (Attr { who: self.reg.unattributed(), level: Level::Unattributed }, crate::tr!("没有证据", "no evidence")),
             None => self.guess(c),
         };
         let reason = reason.unwrap_or(r);
@@ -346,6 +348,38 @@ impl<'a> Engine<'a> {
         // matching single-source total does not identify which lines survived.
         let mut reason = reason;
         let mut main = main;
+        if !c.note_declarations.is_empty() {
+            let positions: HashMap<(&str, u32), &LineDeclaration> = c
+                .note_declarations
+                .iter()
+                .map(|d| ((d.rel.as_str(), d.at), d))
+                .collect();
+            let mut applied = false;
+            for (file, rows) in c.files.iter().zip(&mut out) {
+                for (a, at) in rows.iter_mut().zip(&file.at) {
+                    if a.level <= Level::Manual {
+                        continue;
+                    }
+                    if let Some(d) = positions.get(&(file.rel.as_str(), *at)) {
+                        *a = Attr {
+                            who: self.reg.agent(&d.harness, d.model.as_deref()),
+                            level: Level::Declared,
+                        };
+                        applied = true;
+                    }
+                }
+            }
+            if applied {
+                reason = crate::tr!("refs/notes/ai 行级声明", "refs/notes/ai line declarations");
+                let mut counts: HashMap<usize, usize> = HashMap::new();
+                for (file, rows) in c.files.iter().zip(&out) {
+                    for (a, _) in rows.iter().zip(&file.keys).filter(|(_, key)| **key != 0) {
+                        *counts.entry(a.who).or_default() += 1;
+                    }
+                }
+                main = counts.iter().max_by_key(|(w, n)| (**n, std::cmp::Reverse(**w))).map(|(w, _)| *w);
+            }
+        }
         if let Some((quota, stamped)) = c.lines_stamp.as_ref().filter(|_| !recovered && !c.web) {
             let actual: usize = out.iter().map(Vec::len).sum();
             let scale = |n: usize| if *stamped > actual { n * actual / stamped } else { n };
@@ -427,6 +461,37 @@ impl<'a> Engine<'a> {
     /// No native events are read or consumed here.
     pub fn whole_declaration(&mut self, c: &Commit) -> Option<(String, Option<String>)> {
         if c.web { return None; }
+        if !c.note_declarations.is_empty() {
+            let total_lines: usize = c.files.iter().map(|f| f.keys.len()).sum();
+            if total_lines == 0 {
+                return None;
+            }
+            let positions: HashMap<(&str, u32), &LineDeclaration> = c
+                .note_declarations
+                .iter()
+                .map(|d| ((d.rel.as_str(), d.at), d))
+                .collect();
+            let mut normalized = Registry::default();
+            let mut ids = Vec::with_capacity(total_lines);
+            for file in &c.files {
+                if file.at.len() != file.keys.len() {
+                    return None;
+                }
+                for &at in &file.at {
+                    let d = positions.get(&(file.rel.as_str(), at))?;
+                    ids.push(normalized.agent(&d.harness, d.model.as_deref()));
+                }
+            }
+            let first = normalized.list.get(*ids.first()?)?;
+            if ids.iter().any(|i| normalized.list[*i].harness != first.harness) {
+                return None;
+            }
+            let models: HashSet<_> = ids.iter().filter_map(|i| normalized.list[*i].model.clone()).collect();
+            if models.len() > 1 {
+                return None;
+            }
+            return Some((first.harness.clone()?, models.into_iter().next()));
+        }
         if let Some((quota, total)) = &c.lines_stamp {
             return (quota.len() == 1 && quota[0].1 == *total && *total > 0 && *total == c.files.iter().map(|f| f.keys.len()).sum::<usize>())
                 .then(|| {
@@ -436,13 +501,13 @@ impl<'a> Engine<'a> {
         }
         let mut claims = Vec::new();
         if let Some(s) = self.stamps.get(&c.hash) { claims.push(s.clone()); }
-        if let Some(h) = self.cfg.agent_emails.get(&c.email) { claims.push((h.clone(), None)); }
+        if let Some(h) = self.resolve_agent_email(&c.email) { claims.push((h, None)); }
         for co in &c.coauthors {
-            for (email, harness) in &self.cfg.agent_emails {
-                if co.contains(email) { claims.push((harness.clone(), coauthor_model(co))); }
+            if let Some(claim) = self.resolve_coauthor(co) {
+                claims.push(claim);
             }
         }
-        claims.extend(c.assisted.iter().filter_map(|a| assisted_by(a)));
+        claims.extend(c.assisted.iter().filter_map(|a| self.resolve_trailer(a)));
         if let Some((a, _)) = self.declared(c, false) {
             let who = &self.reg.list[a.who];
             if let Some(h) = &who.harness { claims.push((h.clone(), who.model.clone())); }
@@ -552,30 +617,121 @@ impl<'a> Engine<'a> {
         out
     }
 
-    /// 提交本身写明的来源。按优先级：盖章 trailer → agent 提交邮箱 → Co-authored-by → Assisted-by → bot → aider 的作者名 → 别人的提交（算那个人）。
-    /// `counted`：提交带 Creditia-Lines（提交时逐行算过），盖章、Co-authored-by、Assisted-by 就不再代表整个提交
+    fn resolve_agent_email(&self, email: &str) -> Option<String> {
+        let lower = email.trim().to_lowercase();
+        if let Some(h) = self
+            .cfg
+            .agent_emails
+            .get(&lower)
+            .or_else(|| self.cfg.agent_emails.iter().find(|(k, _)| k.eq_ignore_ascii_case(&lower)).map(|(_, v)| v))
+        {
+            return Some(h.clone());
+        }
+        if let Some(h) = crate::agents::email_harness(&lower) {
+            return Some(h.to_string());
+        }
+        gh_bot_login(&lower)
+            .and_then(crate::agents::bot_agent_harness)
+            .map(String::from)
+    }
+
+    fn resolve_coauthor(&self, co: &str) -> Option<(String, Option<String>)> {
+        let lower = co.to_lowercase();
+        let bracketed = lower
+            .split_once('<')
+            .and_then(|(_, r)| r.split_once('>'))
+            .map(|(e, _)| e.trim());
+        // Config overrides take precedence over catalogue defaults.
+        if let Some(email) = bracketed {
+            if let Some(h) = self
+                .cfg
+                .agent_emails
+                .get(email)
+                .or_else(|| self.cfg.agent_emails.iter().find(|(k, _)| k.eq_ignore_ascii_case(email)).map(|(_, v)| v))
+            {
+                return Some((h.clone(), coauthor_model(co)));
+            }
+        }
+        if let Some((_, h)) = self
+            .cfg
+            .agent_emails
+            .iter()
+            .find(|(e, _)| lower.contains(&e.to_lowercase()))
+        {
+            return Some((h.clone(), coauthor_model(co)));
+        }
+        if let Some(h) = crate::agents::coauthor_email_harness(&lower) {
+            return Some((h.to_string(), coauthor_model(co)));
+        }
+        if let Some(email) = bracketed {
+            if let Some(h) = gh_bot_login(email).and_then(crate::agents::bot_agent_harness) {
+                return Some((h.to_string(), coauthor_model(co)));
+            }
+        }
+        None
+    }
+
+    fn resolve_trailer(&self, raw: &str) -> Option<(String, Option<String>)> {
+        if raw.contains('@') {
+            return self.resolve_coauthor(raw);
+        }
+        assisted_by(raw)
+    }
+
+    fn resolve_bot_harness(&self, email: &str) -> Option<String> {
+        let lower = email.trim().to_lowercase();
+        let is_bot = lower.contains("[bot]")
+            || self.cfg.bot_emails.iter().any(|b| b.eq_ignore_ascii_case(&lower));
+        if !is_bot {
+            return None;
+        }
+        if let Some(login) = gh_bot_login(&lower) {
+            if login == "github-actions" {
+                return Some("github-actions".into());
+            }
+            if login == "dependabot" || login.starts_with("dependabot-") {
+                return Some("dependabot".into());
+            }
+            if login == "renovate" || login.starts_with("renovate-") {
+                return Some("renovate".into());
+            }
+            if let Some(h) = crate::agents::bot_agent_harness(login) {
+                return Some(h.to_string());
+            }
+            return Some(login.to_string());
+        }
+        if lower.contains("dependabot") {
+            Some("dependabot".into())
+        } else if lower.contains("renovate") {
+            Some("renovate".into())
+        } else if lower.contains("github-actions") {
+            Some("github-actions".into())
+        } else {
+            Some("bot".into())
+        }
+    }
+
+    /// 提交本身写明的来源。按优先级：盖章 trailer → agent 提交邮箱 → Co-authored-by → Assisted-by/Made-with/Generated-by → bot → aider 的作者名 → 别人的提交（算那个人）。
+    /// `counted`：提交带 Creditia-Lines 或 refs/notes/ai（已逐行算过），盖章、Co-authored-by、Assisted-by 就不再代表整个提交
     fn declared(&mut self, c: &Commit, counted: bool) -> Option<(Attr, String)> {
         if let Some((h, m)) = self.stamps.get(&c.hash).cloned().filter(|_| !counted) {
             return Some((Attr { who: self.reg.agent(&h, m.as_deref()), level: Level::Declared }, crate::tr!("Creditia 盖章", "Creditia stamp")));
         }
-        if let Some(h) = self.cfg.agent_emails.get(&c.email).cloned() {
+        if let Some(h) = self.resolve_agent_email(&c.email) {
             return Some((Attr { who: self.reg.agent(&h, None), level: Level::Declared }, crate::tr!("agent 提交邮箱 {}", "agent commit email {}", c.email)));
         }
         for co in c.coauthors.iter().filter(|_| !counted) {
-            if let Some((_, h)) = self.cfg.agent_emails.iter().find(|(e, _)| co.contains(e.as_str())) {
-                let h = h.clone();
-                let m = coauthor_model(co);
+            if let Some((h, m)) = self.resolve_coauthor(co) {
                 return Some((Attr { who: self.reg.agent(&h, m.as_deref()), level: Level::Declared }, format!("Co-authored-by {co}")));
             }
         }
         for a in c.assisted.iter().filter(|_| !counted) {
-            if let Some((h, m)) = assisted_by(a) {
+            if let Some((h, m)) = self.resolve_trailer(a) {
                 return Some((Attr { who: self.reg.agent(&h, m.as_deref()), level: Level::Declared }, format!("Assisted-by {a}")));
             }
         }
-        if self.cfg.bot_emails.contains(&c.email) || c.email.contains("[bot]") {
-            let h = if c.email.contains("dependabot") { "dependabot" } else if c.email.contains("renovate") { "renovate" } else { "github-actions" };
-            return Some((Attr { who: self.reg.agent(h, None), level: Level::Declared }, crate::tr!("bot 账号", "bot account")));
+        if let Some(h) = self.resolve_bot_harness(&c.email) {
+            return Some((Attr { who: self.reg.agent(&h, None), level: Level::Declared }, crate::tr!("bot 账号", "bot account")));
         }
         if c.name.trim_end().ends_with("(aider)") {
             return Some((Attr { who: self.reg.agent("aider", None), level: Level::Declared }, crate::tr!("aider 署名的作者", "author marked (aider)")));
@@ -601,8 +757,15 @@ impl<'a> Engine<'a> {
         }
         if self.strictness != Strictness::Strict {
             if let Some(b) = self.unit_branch.get(&c.hash) {
-                if let Some((_, h)) = self.cfg.branch_prefixes.iter().find(|(p, _)| b.starts_with(p.as_str())) {
-                    let h = h.clone();
+                let lower_b = b.to_lowercase();
+                let hit = self
+                    .cfg
+                    .branch_prefixes
+                    .iter()
+                    .find(|(p, _)| lower_b.starts_with(&p.to_lowercase()))
+                    .map(|(_, h)| h.clone())
+                    .or_else(|| crate::agents::branch_prefix_harness(b).map(String::from));
+                if let Some(h) = hit {
                     return (Attr { who: self.reg.agent(&h, None), level: Level::Inferred }, crate::tr!("分支前缀 {b}（推断）", "branch prefix {b} (inferred)"));
                 }
             }
@@ -628,6 +791,17 @@ fn gh_login(email: &str) -> Option<&str> {
     Some(local.rsplit_once('+').map_or(local, |(_, l)| l)).filter(|l| !l.is_empty())
 }
 
+/// Extract the sanitized bot login from a `[bot]` email (e.g. `123+gemini-code-assist[bot]@users.noreply.github.com` -> `gemini-code-assist`).
+fn gh_bot_login(email: &str) -> Option<&str> {
+    let local = email.split_once('@').map(|(l, _)| l).unwrap_or(email);
+    let login = local.rsplit_once('+').map_or(local, |(_, l)| l).strip_suffix("[bot]")?;
+    let valid = !login.is_empty()
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    valid.then_some(login)
+}
+
 /// Co-authored-by 的名字里写了模型（Claude Code 会写 `Claude Opus 5.5 <noreply@anthropic.com>`）就取出来；
 /// 只有工具名（`Claude`、`Copilot`）时没有模型
 fn coauthor_model(co: &str) -> Option<String> {
@@ -636,32 +810,43 @@ fn coauthor_model(co: &str) -> Option<String> {
     (words.len() >= 2 && name.chars().any(|c| c.is_ascii_digit())).then(|| words.join("-").to_lowercase())
 }
 
-/// `Assisted-by: 工具:模型 [别的工具…]`（Linux 内核的 AI 署名格式，Crush 默认写这个）→ (工具, 模型)。
-/// 写人名和邮箱的老用法（`Assisted-by: 某人 <a@b>`）不算
+/// `Assisted-by` / `AI-Assisted-By` / `Made-with` / `Generated-by` / `Generated-with` trailer → (工具, 模型)。
+/// 支持 `Tool:model`、`Tool/model`、`Tool (model)` 和纯工具名；写人名和邮箱的老用法（`Assisted-by: 某人 <a@b>`）不算
 fn assisted_by(v: &str) -> Option<(String, Option<String>)> {
-    let (name, rest) = match v.split_once(':') {
-        Some((n, r)) if !n.contains('<') => (n.trim(), r.trim()),
-        _ => (v.trim(), ""),
-    };
-    let key = name.to_lowercase().split_whitespace().collect::<Vec<_>>().join("-");
-    let h = match key.as_str() {
-        "claude" | "claude-code" | "anthropic-claude" => "claude-code",
-        "codex" | "openai-codex" => "codex",
-        "copilot" | "github-copilot" => "copilot",
-        "gemini" | "gemini-cli" => "gemini",
-        "qwen" | "qwen-code" => "qwen",
-        "roo" | "roo-code" => "roo",
-        "kilo" | "kilo-code" => "kilo",
-        "agy" | "antigravity" | "antigravity-cli" | "google-antigravity" => "antigravity",
-        k => k,
-    };
-    // 没写模型、又不是认识的工具名：多半是人
-    let known = Src::all().iter().any(|s| s.harness() == h) || ["devin", "jules", "windsurf"].contains(&h);
-    if h.is_empty() || v.contains('@') || (rest.is_empty() && !known) {
+    let v = v.trim();
+    if v.is_empty() || v.contains('@') {
         return None;
     }
-    let model = rest.split_whitespace().next().map(|m| m.to_string());
-    Some((h.to_string(), model))
+    let (name, rest, explicit_sep) = if let Some((n, r)) = v.split_once(':') {
+        if !n.contains('<') {
+            (n.trim(), r.trim(), true)
+        } else {
+            (v, "", false)
+        }
+    } else if let Some((n, r)) = v.split_once('/') {
+        (n.trim(), r.trim(), true)
+    } else if let Some((n, r)) = v.split_once('(') {
+        let model = r.trim().trim_end_matches(')').trim();
+        (n.trim(), model, !model.is_empty())
+    } else {
+        (v, "", false)
+    };
+    let h = canonical_harness(name);
+    let known = Src::from_harness(&h).is_some();
+    if h.is_empty() || (!explicit_sep && !known) {
+        return None;
+    }
+    // For `Tool/model` or `Tool (model)`, still require `Tool` to be a known harness so
+    // arbitrary strings like `path/to/file` or `Jane (contractor)` are not misattributed.
+    if explicit_sep && !v.contains(':') && !known {
+        return None;
+    }
+    let model = rest
+        .split_whitespace()
+        .next()
+        .map(|m| m.trim_matches(|c| c == '(' || c == ')').to_string())
+        .filter(|m| !m.is_empty());
+    Some((h, model))
 }
 
 /// 一个文件的新增行按改动块切开：[(起, 止)]。没记改动块的（旧缓存）整个文件算一块
@@ -1199,5 +1384,150 @@ mod tests {
     fn stamp_parse() {
         assert_eq!(parse_stamp("Creditia-Harness: Codex\nCreditia-Model: gpt-6\n"), Some(("codex".into(), Some("gpt-6".into()))));
         assert_eq!(parse_stamp("Signed-off-by: x"), None);
+    }
+
+    #[test]
+    fn catalogue_coauthors_attribute_newer_agents_without_config_edits() {
+        let idx = Index::build(&Store::default());
+        // Simulate an older minimal config.json with no agentEmails configured.
+        let mut cfg: Config = serde_json::from_str(r#"{"name":"demo","repo":"/tmp/demo","branch":"main"}"#).unwrap();
+        cfg.directors.push(crate::config::Director { id: "h:me".into(), name: "me".into(), emails: vec!["me@x.com".into()] });
+        let cases = [
+            ("Amp <amp@ampcode.com>", "amp"),
+            ("Windsurf <windsurf@codeium.com>", "windsurf"),
+            ("Cline <cline@cline.bot>", "cline"),
+            ("Roo Code <roo@roocode.com>", "roo"),
+            ("Gemini CLI <gemini@google.com>", "gemini"),
+            ("Kiro <kiro@kiro.dev>", "kiro"),
+            ("Junie <junie@jetbrains.com>", "junie"),
+            ("OpenHands <openhands@all-hands.dev>", "openhands"),
+            ("Factory Droid <droid@factory.ai>", "droid"),
+        ];
+        for (i, (coauthor, want)) in cases.iter().enumerate() {
+            let mut e = Engine::new(&cfg, &idx, &[], &[], HashMap::new());
+            let mut c = commit("me@x.com", vec![1]);
+            c.hash = format!("{i:040x}");
+            c.coauthors = vec![coauthor.to_lowercase()];
+            let a = e.attribute(&c);
+            assert_eq!(a.lines[0][0].level, Level::Declared, "{coauthor}");
+            assert_eq!(e.reg.list[a.lines[0][0].who].harness.as_deref(), Some(*want), "{coauthor}");
+            assert_eq!(e.whole_declaration(&c).map(|(h, _)| h).as_deref(), Some(*want), "whole {coauthor}");
+        }
+    }
+
+    #[test]
+    fn modern_trailers_resolve_tools_and_models_via_catalogue() {
+        let idx = Index::build(&Store::default());
+        let cfg = cfg();
+        let cases = [
+            ("Cursor", "cursor", None),
+            ("Factory Droid", "droid", None),
+            ("Codex (gpt-5.1-codex)", "codex", Some("gpt-5.1-codex")),
+            ("Cursor/claude-sonnet-4-5", "cursor", Some("claude-sonnet-4-5")),
+            ("Amp <amp@ampcode.com>", "amp", None),
+            ("Gemini CLI", "gemini", None),
+        ];
+        for (i, (trailer, want_h, want_m)) in cases.iter().enumerate() {
+            let mut e = Engine::new(&cfg, &idx, &[], &[], HashMap::new());
+            let mut c = commit("me@x.com", vec![1]);
+            c.hash = format!("{i:040x}");
+            c.assisted = vec![(*trailer).to_string()];
+            let a = e.attribute(&c);
+            let who = &e.reg.list[a.lines[0][0].who];
+            assert_eq!(who.harness.as_deref(), Some(*want_h), "{trailer}");
+            assert_eq!(who.model.as_deref(), *want_m, "{trailer}");
+        }
+    }
+
+    #[test]
+    fn cloud_bots_resolve_from_catalogue_and_unknown_bots_never_default_to_github_actions() {
+        let idx = Index::build(&Store::default());
+        // Existing repo config created before newer cloud agent bots were introduced.
+        let mut cfg: Config = serde_json::from_str(r#"{"name":"demo","repo":"/tmp/demo","branch":"main","botEmails":["legacy-ci@example.com"]}"#).unwrap();
+        cfg.directors.push(crate::config::Director { id: "h:me".into(), name: "me".into(), emails: vec!["me@x.com".into()] });
+        let mut e = Engine::new(&cfg, &idx, &[], &[], HashMap::new());
+
+        let cloud_bots = [
+            ("12345+gemini-code-assist[bot]@users.noreply.github.com", "gemini"),
+            ("67890+chatgpt-codex-connector[bot]@users.noreply.github.com", "codex"),
+            ("198982749+copilot-swe-agent[bot]@users.noreply.github.com", "copilot"),
+            ("158243242+devin-ai-integration[bot]@users.noreply.github.com", "devin"),
+        ];
+        for (email, want) in cloud_bots {
+            let a = e.attribute(&commit(email, vec![1]));
+            assert_eq!(a.lines[0][0].level, Level::Declared, "{email}");
+            assert_eq!(e.reg.list[a.lines[0][0].who].harness.as_deref(), Some(want), "{email}");
+        }
+
+        // Unrecognized [bot] accounts must NEVER default to github-actions.
+        let unknown = e.attribute(&commit("99999+my-custom-cloud[bot]@users.noreply.github.com", vec![1]));
+        let unknown_h = e.reg.list[unknown.lines[0][0].who].harness.as_deref();
+        assert_eq!(unknown_h, Some("my-custom-cloud"));
+        assert_ne!(unknown_h, Some("github-actions"));
+
+        let opaque = e.attribute(&commit("legacy-ci@example.com", vec![1]));
+        let opaque_h = e.reg.list[opaque.lines[0][0].who].harness.as_deref();
+        assert_eq!(opaque_h, Some("bot"));
+        assert_ne!(opaque_h, Some("github-actions"));
+
+        // Actual github-actions, dependabot, and renovate bots still resolve accurately.
+        for (email, want) in [
+            ("41898282+github-actions[bot]@users.noreply.github.com", "github-actions"),
+            ("49699333+dependabot[bot]@users.noreply.github.com", "dependabot"),
+            ("29139614+renovate[bot]@users.noreply.github.com", "renovate"),
+        ] {
+            let a = e.attribute(&commit(email, vec![1]));
+            assert_eq!(e.reg.list[a.lines[0][0].who].harness.as_deref(), Some(want), "{email}");
+        }
+    }
+
+    #[test]
+    fn config_overrides_take_precedence_over_catalogue_defaults() {
+        let idx = Index::build(&Store::default());
+        let mut cfg = cfg();
+        cfg.agent_emails.insert("amp@ampcode.com".into(), "codex".into());
+        cfg.branch_prefixes.insert("amp/".into(), "claude-code".into());
+        let mut e = Engine::new(&cfg, &idx, &[], &[], HashMap::new());
+
+        let mut c = commit("me@x.com", vec![1]);
+        c.coauthors = vec!["amp <amp@ampcode.com>".into()];
+        let a = e.attribute(&c);
+        assert_eq!(e.reg.list[a.lines[0][0].who].harness.as_deref(), Some("codex"));
+
+        let mut c2 = commit("me@x.com", vec![2]);
+        c2.hash = "b".repeat(40);
+        e.unit_branch.insert(c2.hash.clone(), "amp/feature".into());
+        let a2 = e.attribute(&c2);
+        assert_eq!(e.reg.list[a2.lines[0][0].who].harness.as_deref(), Some("claude-code"));
+    }
+
+    #[test]
+    fn ai_notes_attribute_only_recorded_lines_and_yield_to_verified_logs() {
+        let mut store = Store::default();
+        store.groups.entry("x".into()).or_default().evs.push(ev(1, Src::Codex, "gpt-5"));
+        let idx = Index::build(&store);
+        let cfg = cfg();
+        let mut e = Engine::new(&cfg, &idx, &[], &[], HashMap::new());
+
+        let mut c = commit("me@x.com", vec![1, 2, 3, 4]);
+        c.files[0].at = vec![1, 2, 3, 4];
+        // Commit also carries a whole-commit trailer, which must not spread to human lines 3 & 4.
+        c.assisted = vec!["Cursor".into()];
+        c.note_declarations = vec![
+            LineDeclaration { rel: "a.rs".into(), at: 1, harness: "cursor".into(), model: Some("claude-sonnet-4-5".into()) },
+            LineDeclaration { rel: "a.rs".into(), at: 2, harness: "cursor".into(), model: Some("claude-sonnet-4-5".into()) },
+        ];
+        let a = e.attribute(&c);
+        // Line 1: native verified log beats refs/notes/ai.
+        assert_eq!(a.lines[0][0].level, Level::Verified);
+        assert_eq!(e.reg.list[a.lines[0][0].who].id, "a:codex/gpt-5");
+        // Line 2: attributed by refs/notes/ai with agent + model.
+        assert_eq!(a.lines[0][1].level, Level::Declared);
+        assert_eq!(e.reg.list[a.lines[0][1].who].id, "a:cursor/claude-sonnet-4-5");
+        // Lines 3 & 4: human-written lines not in refs/notes/ai stay unattributed.
+        assert_eq!(a.lines[0][2].level, Level::Unattributed);
+        assert_eq!(a.lines[0][3].level, Level::Unattributed);
+        // Partial note_declarations must not be projected as a whole-commit declaration.
+        assert!(e.whole_declaration(&c).is_none());
     }
 }

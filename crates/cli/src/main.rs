@@ -373,9 +373,8 @@ pub fn detect_config(repo: &Path) -> Config {
         c.directors.push(Director { id: format!("h:{}", name.to_lowercase().replace(' ', "-")), name, emails });
     }
     // 把仓库里见过的 agent / bot 邮箱补进映射。只认确定的格式，不按邮箱里有没有「claude」「codex」这类字样去猜：
-    // - GitHub 的 bot 账号：<数字>+<名字>[bot]@users.noreply.github.com，名字是已知的 agent 应用才算 agent，否则算 bot
+    // - GitHub 的 bot 账号：<数字>+<名字>[bot]@users.noreply.github.com，名字是目录里已知的 agent 应用才算 agent，否则算 bot
     // - 各家官方的提交邮箱（default_agent_emails 里已有）
-    const BOT_AGENTS: [(&str, &str); 6] = [("copilot-swe-agent", "copilot"), ("devin-ai-integration", "devin"), ("google-labs-jules", "jules"), ("cursor", "cursor"), ("claude", "claude-code"), ("codex", "codex")];
     for l in log.lines() {
         if let Some((_, e)) = l.split_once('\0') {
             let e = e.to_lowercase();
@@ -384,8 +383,8 @@ pub fn detect_config(repo: &Path) -> Config {
             }
             let Some(local) = e.strip_suffix("@users.noreply.github.com") else { continue };
             let Some(app) = local.split_once('+').map(|(_, n)| n).unwrap_or(local).strip_suffix("[bot]") else { continue };
-            match BOT_AGENTS.iter().find(|(n, _)| *n == app) {
-                Some((_, h)) => { c.agent_emails.insert(e.clone(), h.to_string()); }
+            match creditia_core::agents::bot_agent_harness(app) {
+                Some(h) => { c.agent_emails.insert(e.clone(), h.to_string()); }
                 None => c.bot_emails.push(e.clone()),
             }
         }
