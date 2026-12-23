@@ -35,6 +35,8 @@ const PATHS: Record<string, string> = {
   info: '<circle cx="8" cy="8" r="5.75"/><path d="M8 7.25v3.75"/><circle cx="8" cy="5" r=".4"/>',
   home: '<circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5"/>',
   check: '<path d="M3.5 8.5l3 3 6-6.5"/>',
+  play: '<path d="M5.25 3.75 12.25 8l-7 4.25z"/>',
+  pause: '<path d="M5.5 3.75v8.5M10.5 3.75v8.5"/>',
 };
 
 /** 取一个图标；size 只改显示大小，线宽按 16 网格算 */
