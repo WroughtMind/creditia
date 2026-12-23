@@ -757,6 +757,73 @@ fn blame_key(line: &str, ext: &str, hasher: &LineHasher, normalized: &mut String
     }
 }
 
+/// 单行 blame：只对 `rev` 上的指定路径和行号运行 `git blame -L <line>,<line>`，
+/// 沿用与 `blame_head` 相同的常规文件、排除、生成物及文本判定规则。
+pub fn blame_line(
+    repo: &Path,
+    rev: &str,
+    path: &str,
+    line: usize,
+    generated: &[regex::Regex],
+) -> Option<BlameFile> {
+    if line == 0 || excluded(path) || generated.iter().any(|re| re.is_match(path)) {
+        return None;
+    }
+    let path_arg = git_path_arg(path)?;
+    let tree = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "core.quotepath=false",
+            "--literal-pathspecs",
+            "ls-tree",
+            rev,
+            "--",
+        ])
+        .arg(&path_arg)
+        .output()
+        .ok()?;
+    if !tree.status.success() {
+        return None;
+    }
+    let is_regular_blob = String::from_utf8_lossy(&tree.stdout).lines().any(|entry| {
+        let Some((meta, entry_path)) = entry.split_once('\t') else {
+            return false;
+        };
+        entry_path == path
+            && meta
+                .split_once(" blob ")
+                .is_some_and(|(mode, _)| regular(mode))
+    });
+    if !is_regular_blob || !grep_selected(repo, rev, [path]).contains(path) {
+        return None;
+    }
+    let range = format!("{line},{line}");
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "core.quotepath=false",
+            "--literal-pathspecs",
+            "blame",
+            "-L",
+            &range,
+            "--porcelain",
+            rev,
+            "--",
+        ])
+        .arg(&path_arg)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let res = parse_porcelain(&String::from_utf8_lossy(&output.stdout));
+    (res.len() == 1).then_some(res)
+}
+
 fn blame_file(repo: &Path, rev: &str, path: &str) -> BlameFile {
     let Some(path) = git_path_arg(path) else {
         return BlameFile::default();
@@ -777,7 +844,10 @@ fn blame_file(repo: &Path, rev: &str, path: &str) -> BlameFile {
     else {
         return BlameFile::default();
     };
-    let out = String::from_utf8_lossy(&output.stdout);
+    parse_porcelain(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_porcelain(out: &str) -> BlameFile {
     let mut res = BlameFile::default();
     let (mut commit, mut file, mut orig) = ("", "", 0u32);
     let mut filenames = HashMap::new();
@@ -1099,5 +1169,112 @@ mod tests {
         }
         eprintln!("checked {checked} fast files ({edited} edited) against Git blame");
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn blame_line_matches_blame_head_across_regular_renamed_merged_and_filtered_files() {
+        let repo = Repo::new();
+        repo.write(".gitattributes", "generated.rs linguist-generated\n");
+        repo.write(
+            "attrs/.gitattributes",
+            "excluded -diff\nforced diff\nexplicit diff=unset\nnamed diff=custom\n",
+        );
+        repo.git(&["config", "diff.custom.binary", "true"]);
+        repo.write("regular.rs", "fn first_line() {}\nfn second_line() {}\n");
+        repo.write("before_rename.rs", "fn original_before_rename() {}\n");
+        repo.write("generated.rs", "fn generated_code() {}\n");
+        repo.write("Cargo.lock", "lockfile line\n");
+        repo.write("empty.txt", b"");
+        repo.write("binary.bin", b"abc\0def\n");
+        repo.write("attrs/excluded", b"looks text\n");
+        repo.write("attrs/forced", b"a\0b\n");
+        repo.write("attrs/explicit", b"looks text\n");
+        repo.write("attrs/named", b"looks text\n");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("regular.rs", repo.0.join("link.rs")).unwrap();
+        let root = repo.save(&[]);
+
+        // Side branch adds a file
+        repo.write("side.rs", "fn from_side_branch() {}\n");
+        let side = repo.save(&[&root]);
+
+        // Main branch renames and edits
+        fs::remove_file(repo.0.join("side.rs")).unwrap();
+        repo.write(
+            "regular.rs",
+            "fn first_line() {}\nfn edited_second_line() {}\nfn third_line() {}\n",
+        );
+        fs::rename(
+            repo.0.join("before_rename.rs"),
+            repo.0.join("after_rename.rs"),
+        )
+        .unwrap();
+        repo.write(
+            "after_rename.rs",
+            "fn original_before_rename() {}\nfn added_after_rename() {}\n",
+        );
+        let main_tip = repo.save(&[&root]);
+
+        // Merge side branch into main
+        repo.write("side.rs", "fn from_side_branch() {}\n");
+        let merged = repo.save(&[&main_tip, &side]);
+
+        let generated = generated_patterns(&repo.0, &merged);
+        let (_, graph) = units(&repo.0, &merged, &[]);
+        let mut cache = HashMap::new();
+        let head = blame_head(&repo.0, &merged, &graph, &generated, &mut cache, &mut |_| {});
+
+        // Every line in blame_head must match blame_line identically
+        for (path, bf) in &head.files {
+            for (idx, expected) in bf.iter().enumerate() {
+                let single = blame_line(&repo.0, &merged, path, idx + 1, &generated)
+                    .unwrap_or_else(|| panic!("expected blame_line for {path}:{}", idx + 1));
+                let got = single.get(0).unwrap();
+                assert_eq!(
+                    (got.commit, got.rel, got.key, got.orig),
+                    (expected.commit, expected.rel, expected.key, expected.orig),
+                    "{path}:{}",
+                    idx + 1
+                );
+            }
+            // Out-of-bounds line numbers return None
+            assert!(blame_line(&repo.0, &merged, path, 0, &generated).is_none());
+            assert!(blame_line(&repo.0, &merged, path, bf.len() + 1, &generated).is_none());
+        }
+
+        // Verify renamed file preserved original path on line 1 and new path on line 2
+        let renamed_l1 = blame_line(&repo.0, &merged, "after_rename.rs", 1, &generated).unwrap();
+        assert_eq!(renamed_l1.get(0).unwrap().rel, "before_rename.rs");
+        assert_eq!(renamed_l1.get(0).unwrap().commit, root);
+        let renamed_l2 = blame_line(&repo.0, &merged, "after_rename.rs", 2, &generated).unwrap();
+        assert_eq!(renamed_l2.get(0).unwrap().rel, "after_rename.rs");
+        assert_eq!(renamed_l2.get(0).unwrap().commit, main_tip);
+
+        // Verify merged side-branch file points to side commit
+        let side_l1 = blame_line(&repo.0, &merged, "side.rs", 1, &generated).unwrap();
+        assert_eq!(side_l1.get(0).unwrap().commit, side);
+
+        // Forced-text and custom-named-text attributes are accepted
+        assert!(blame_line(&repo.0, &merged, "attrs/forced", 1, &generated).is_some());
+        assert!(blame_line(&repo.0, &merged, "attrs/explicit", 1, &generated).is_some());
+
+        // Excluded, generated, binary, empty, symlink, directory, and missing files return None
+        for rejected in [
+            "generated.rs",
+            "Cargo.lock",
+            "empty.txt",
+            "binary.bin",
+            "attrs/excluded",
+            "attrs/named",
+            "attrs",
+            "does_not_exist.rs",
+        ] {
+            assert!(
+                blame_line(&repo.0, &merged, rejected, 1, &generated).is_none(),
+                "expected None for {rejected}"
+            );
+        }
+        #[cfg(unix)]
+        assert!(blame_line(&repo.0, &merged, "link.rs", 1, &generated).is_none());
     }
 }
