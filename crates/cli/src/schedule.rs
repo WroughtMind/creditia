@@ -129,6 +129,162 @@ fn last() -> Value {
     json!({ "at": at.as_secs() as i64, "projects": c.len() - failed, "failed": failed, "newEvidence": new })
 }
 
+#[derive(Debug, Clone)]
+pub struct ScheduleHealth {
+    pub installed: bool,
+    pub configured_core: Option<PathBuf>,
+    pub current_core: Option<PathBuf>,
+    pub binary_stale: bool,
+    pub binary_missing: bool,
+    pub last: Value,
+}
+
+fn unxml(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&")
+}
+
+/// Extract the `<core>` binary path from a generated launchd plist.
+pub fn parse_plist_core(text: &str) -> Option<PathBuf> {
+    let (_, after_array) = text.split_once("<array>")?;
+    let (array_body, _) = after_array.split_once("</array>")?;
+    let mut strings = Vec::new();
+    let mut rest = array_body;
+    while let Some((_, after_open)) = rest.split_once("<string>") {
+        let (val, after_close) = after_open.split_once("</string>")?;
+        strings.push(unxml(val));
+        rest = after_close;
+    }
+    strings.get(3).filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
+/// Extract the `<core>` binary path from a generated systemd service file.
+pub fn parse_systemd_core(text: &str) -> Option<PathBuf> {
+    let line = text.lines().find_map(|l| l.trim().strip_prefix("ExecStart="))?;
+    let mut args = Vec::new();
+    let mut chars = line.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if c == '"' {
+            chars.next();
+            let mut val = String::new();
+            while let Some(ch) = chars.next() {
+                if ch == '\\' {
+                    if let Some(esc) = chars.next() {
+                        val.push(esc);
+                    }
+                } else if ch == '"' {
+                    break;
+                } else {
+                    val.push(ch);
+                }
+            }
+            args.push(val.replace("$$", "$").replace("%%", "%"));
+        } else {
+            let mut val = String::new();
+            while let Some(&ch) = chars.peek() {
+                if ch.is_whitespace() {
+                    break;
+                }
+                val.push(ch);
+                chars.next();
+            }
+            args.push(val);
+        }
+    }
+    // ExecStart=/bin/sh -c "<SCRIPT>" "<core>" "<lib>"
+    args.get(3).filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
+/// Inspect installed schedule state without mutating anything.
+pub fn inspect() -> ScheduleHealth {
+    let (on, path) = installed();
+    let current_core = core().ok();
+    let configured_core = if !on {
+        None
+    } else if cfg!(target_os = "macos") {
+        path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse_plist_core(&t))
+    } else if cfg!(windows) {
+        None
+    } else {
+        unit_dir()
+            .map(|d| d.join(format!("{UNIT}.service")))
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| parse_systemd_core(&t))
+    };
+    let binary_missing = configured_core.as_ref().is_some_and(|p| !p.exists());
+    let binary_stale = match (&configured_core, &current_core) {
+        (Some(cfg_p), Some(cur_p)) => {
+            let cfg_norm = cfg_p.canonicalize().unwrap_or_else(|_| cfg_p.clone());
+            let cur_norm = cur_p.canonicalize().unwrap_or_else(|_| cur_p.clone());
+            cfg_norm != cur_norm
+        }
+        _ => false,
+    };
+    ScheduleHealth {
+        installed: on,
+        configured_core,
+        current_core,
+        binary_stale,
+        binary_missing,
+        last: last(),
+    }
+}
+
+/// Update the binary path in an already-installed schedule definition.
+pub fn repair_binary_path() -> R<PathBuf> {
+    let (on, _) = installed();
+    if !on {
+        return Err(tr!("定时任务未安装", "scheduled collection is not installed"));
+    }
+    let core = core()?;
+    let lib = creditia_store::data_dir();
+    let ch = creditia_home();
+    if cfg!(target_os = "macos") {
+        let path = plist_path().ok_or(tr!("找不到用户目录", "no home directory"))?;
+        write(&path, &plist(&core, &lib, ch.as_deref()))?;
+        if let Ok(uid) = run("id", &["-u"]) {
+            let domain = format!("gui/{}", uid.trim());
+            let _ = run("launchctl", &["bootout", &domain, &path.display().to_string()]);
+            let _ = run("launchctl", &["bootstrap", &domain, &path.display().to_string()]);
+        }
+        Ok(path)
+    } else if cfg!(windows) {
+        run("schtasks", &["/Create", "/F", "/SC", "HOURLY", "/TN", TASK, "/TR", &task_command(&core)])?;
+        Ok(PathBuf::from(TASK))
+    } else {
+        let dir = unit_dir().ok_or(tr!("找不到用户目录", "no home directory"))?;
+        let (service, timer) = systemd(&core, &lib, ch.as_deref());
+        let service_path = dir.join(format!("{UNIT}.service"));
+        let timer_path = dir.join(format!("{UNIT}.timer"));
+        write(&service_path, &service)?;
+        write(&timer_path, &timer)?;
+        let _ = run("systemctl", &["--user", "daemon-reload"]);
+        Ok(service_path)
+    }
+}
+
+/// Summary of `collect-schedule.json` for diagnostic bundles (no raw log content).
+pub fn summary_json() -> Option<Value> {
+    let p = out_file();
+    if !p.exists() {
+        return None;
+    }
+    let l = last();
+    let (on, path) = installed();
+    Some(json!({
+        "installed": on,
+        "schedulePath": path,
+        "every": EVERY,
+        "last": l,
+    }))
+}
+
 fn installed() -> (bool, Option<PathBuf>) {
     if cfg!(target_os = "macos") {
         let p = plist_path();
@@ -257,5 +413,13 @@ mod tests {
     #[test]
     fn windows_task_quotes_the_core() {
         assert_eq!(task_command(Path::new(r"C:\Program Files\creditia\creditia-core.exe")), r#""C:\Program Files\creditia\creditia-core.exe" collect --all"#);
+    }
+
+    #[test]
+    fn parses_core_path_from_systemd_and_plist() {
+        let (service, _) = systemd(Path::new("/opt/my apps/100% $core/creditia-core"), Path::new("/home/me/lib"), None);
+        assert_eq!(parse_systemd_core(&service), Some(PathBuf::from("/opt/my apps/100% $core/creditia-core")));
+        let p = plist(Path::new("/Applications/A & B/creditia-core"), Path::new("/Users/me/lib"), None);
+        assert_eq!(parse_plist_core(&p), Some(PathBuf::from("/Applications/A & B/creditia-core")));
     }
 }
