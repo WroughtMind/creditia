@@ -642,12 +642,31 @@ fn end_to_end() {
     assert_eq!(v["newCommits"], 1);
     assert_eq!(v["commits"], 7);
 
-    // blame：agent.rs 第 1 行是 Codex 写的
+    // blame：agent.rs 第 1 行是 Codex 写的；整文件 blame 与单行 blame 一致
     let (ok, v) = run(&env, &["blame", "src/agent.rs:1", "--repo", &repo.display().to_string()]);
     assert!(ok, "{v}");
     assert_eq!(v["harness"], "codex");
     assert_eq!(v["model"], "gpt-test");
     assert_eq!(v["evidence"], "verified");
+
+    let (ok, vf) = run(&env, &["blame", "src/agent.rs", "--repo", &repo.display().to_string()]);
+    assert!(ok, "{vf}");
+    assert_eq!(vf["file"], "src/agent.rs");
+    let head = git(repo, &["rev-parse", "HEAD"]);
+    assert_eq!(vf["head"], head);
+    let flines = vf["lines"].as_array().unwrap();
+    assert!(!flines.is_empty());
+    assert_eq!(flines[0]["line"], 1);
+    assert_eq!(flines[0]["harness"], v["harness"]);
+    assert_eq!(flines[0]["model"], v["model"]);
+    assert_eq!(flines[0]["evidence"], v["evidence"]);
+    assert_eq!(flines[0]["commit"], v["commit"]);
+    assert_eq!(flines[0]["date"], v["date"]);
+    assert_eq!(flines[0]["subject"], v["subject"]);
+    assert_eq!(flines[0]["unit"], v["unit"]);
+    assert_eq!(flines[0]["unitTitle"], v["unitTitle"]);
+    assert_eq!(flines[0]["session"], v["session"]);
+    assert_eq!(flines[0]["sessionTime"], v["sessionTime"]);
 
     // 证据库里有记录；projects 列出项目
     let (ok, v) = run(&env, &["projects"]);
@@ -2542,4 +2561,48 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         assert_eq!(verified(), 8, "{source}: resolving the conflict restores the original evidence");
         fs::remove_dir_all(env.root).unwrap();
     }
+}
+
+#[test]
+fn whole_file_blame_respects_hide_titles_and_uses_cache_for_1000_lines() {
+    let env = setup();
+    let repo = &env.repo;
+    let rs = repo.display().to_string();
+    let body: String = (1..=1000).map(|i| format!("pub fn generated_line_{i}() -> usize {{ {i} }}\n")).collect();
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join("src/big.rs"), &body).unwrap();
+    commit(repo, "Secret commit subject\n\nCreditia-Harness: claude-code\nCreditia-Model: claude-opus-4-6", "me@example.com", "2026-06-01T12:00:00Z");
+
+    // Warm cache via analyze
+    let (ok, v) = run(&env, &["analyze", "--repo", &rs]);
+    assert!(ok, "{v}");
+
+    // Whole-file blame on cached 1,000-line file
+    let t0 = std::time::Instant::now();
+    let (ok, vf) = run(&env, &["blame", "src/big.rs", "--repo", &rs]);
+    let elapsed = t0.elapsed();
+    assert!(ok, "{vf}");
+    assert_eq!(vf["file"], "src/big.rs");
+    assert_eq!(vf["head"], git(repo, &["rev-parse", "HEAD"]));
+    let lines = vf["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1000);
+    assert_eq!(lines[0]["line"], 1);
+    assert_eq!(lines[999]["line"], 1000);
+    assert_eq!(lines[0]["harness"], "claude-code");
+    assert_eq!(lines[0]["model"], "claude-opus-4-6");
+    assert_eq!(lines[0]["evidence"], "declared");
+    assert_eq!(lines[0]["subject"], "Secret commit subject");
+    assert!(elapsed.as_millis() < 2000, "cached whole-file blame took {}ms", elapsed.as_millis());
+
+    // Privacy: hide_titles must suppress subject and unitTitle
+    let cfg_path = env.root.join("hide-titles.json");
+    fs::write(&cfg_path, r#"{"name":"big","repo":".","branch":"main","privacy":{"hideTitles":true}}"#).unwrap();
+    let (ok, vp) = run(&env, &["blame", "src/big.rs", "--repo", &rs, "--config", &cfg_path.display().to_string()]);
+    assert!(ok, "{vp}");
+    let plines = vp["lines"].as_array().unwrap();
+    assert_eq!(plines.len(), 1000);
+    assert_eq!(plines[0]["subject"], "");
+    assert_eq!(plines[0]["unitTitle"], "");
+
+    fs::remove_dir_all(env.root).unwrap();
 }

@@ -1,0 +1,109 @@
+{
+  "name": "creditia-vscode",
+  "displayName": "Creditia AI Blame",
+  "description": "Inline AI line-level attribution gutter markers and hover provenance powered by local Creditia CLI blame. Works in VS Code, Cursor, Windsurf, and Antigravity.",
+  "version": "0.1.0",
+  "publisher": "wroughtmind",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WroughtMind/creditia.git",
+    "directory": "packages/vscode"
+  },
+  "homepage": "https://github.com/WroughtMind/creditia",
+  "keywords": [
+    "creditia",
+    "ai-blame",
+    "attribution",
+    "git-blame",
+    "claude-code",
+    "codex",
+    "cursor",
+    "windsurf",
+    "antigravity"
+  ],
+  "categories": [
+    "Visualization",
+    "SCM Providers",
+    "Other"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "creditia.toggleAttribution",
+        "title": "Creditia: Toggle Attribution"
+      },
+      {
+        "command": "creditia.refreshAttribution",
+        "title": "Creditia: Refresh File Attribution"
+      },
+      {
+        "command": "creditia.openSettings",
+        "title": "Creditia: Configure Settings"
+      }
+    ],
+    "configuration": {
+      "title": "Creditia",
+      "properties": {
+        "creditia.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Creditia AI attribution gutter markers, active-line inline labels, and hover details."
+        },
+        "creditia.binaryPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the creditia-core or creditia executable. When empty, searches creditia-core then creditia on PATH."
+        },
+        "creditia.showGutterMarkers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show color-coded gutter bars for AI-attributed lines."
+        },
+        "creditia.showInlineAnnotation": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a compact inline attribution label on the active cursor line."
+        },
+        "creditia.showUnattributed": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show an inline label on unattributed lines when the cursor is on them."
+        },
+        "creditia.timeoutMs": {
+          "type": "number",
+          "default": 15000,
+          "minimum": 1000,
+          "description": "Maximum time in milliseconds to wait for Creditia CLI blame before cancelling."
+        },
+        "creditia.harnessColors": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Optional custom hex color overrides keyed by agent harness ID (for example, \"claude-code\": \"#D97757\")."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.25.10",
+    "typescript": "^5.7.3"
+  }
+}
