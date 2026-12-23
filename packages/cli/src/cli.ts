@@ -10,9 +10,11 @@ import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, 
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
+import { ensureCoreBinary, resolveCorePath } from './core.ts';
 import type { Look } from './graphics.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PKG_ROOT = path.resolve(HERE, '..');
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
@@ -145,35 +147,18 @@ Every command takes --json and --lang zh|en (or set CREDITIA_LANG).`;
 const USAGE = () => L(USAGE_ZH, USAGE_EN);
 
 // ───────────────────────── 核心二进制 ─────────────────────────
-const VERSION: string = JSON.parse(readFileSync(path.join(HERE, '../package.json'), 'utf8')).version;
-const TARGETS: Record<string, string> = {
-  'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'linux-x64': 'x86_64-unknown-linux-gnu',
-  'linux-arm64': 'aarch64-unknown-linux-gnu', 'win32-x64': 'x86_64-pc-windows-msvc',
-};
-const exeName = process.platform === 'win32' ? 'creditia-core.exe' : 'creditia-core';
-/** 下载后的核心放在这里，按版本分开 */
-const cachedCore = () => path.join(process.env.CREDITIA_HOME ?? path.join(process.env.HOME ?? process.env.USERPROFILE ?? '.', '.creditia'), 'bin', VERSION, exeName);
+const VERSION: string = JSON.parse(readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8')).version;
 
 function corePath(): string | null {
-  if (process.env.CREDITIA_CORE) return process.env.CREDITIA_CORE;
-  for (const p of [path.join(ROOT, 'target/release', exeName), path.join(ROOT, 'target/debug', exeName), cachedCore()]) if (existsSync(p)) return p;
-  const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', [exeName], { encoding: 'utf8' });
-  return which.status === 0 ? which.stdout.split('\n')[0].trim() : null;
+  return resolveCorePath({ version: VERSION, pkgRoot: PKG_ROOT, repoRoot: ROOT });
 }
-/** 第一次用分析功能时，从 GitHub Releases 下载对应平台的核心（只下一次） */
+/** 第一次用分析功能时，从 GitHub Releases 下载并校验对应平台的核心（只下一次） */
 async function ensureCore(): Promise<string> {
-  const found = corePath();
-  if (found) return found;
-  const target = TARGETS[`${process.platform}-${process.arch}`];
-  if (!target) die(L(`这个平台（${process.platform}-${process.arch}）没有预编译的核心；请从源码 cargo build --release，再设置 CREDITIA_CORE`, `no prebuilt core for this platform (${process.platform}-${process.arch}); build it with cargo build --release and set CREDITIA_CORE`));
-  const url = `https://github.com/WroughtMind/creditia/releases/download/v${VERSION}/creditia-core-${target}${process.platform === 'win32' ? '.exe' : ''}`;
-  if (!json) console.error(L(`第一次运行，下载分析核心：${url}`, `First run: downloading the analysis core: ${url}`));
-  const res = await fetch(url);
-  if (!res.ok) die(L(`下载失败（${res.status}）：${url}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`, `download failed (${res.status}): ${url}\nYou can build it with cargo build --release and set CREDITIA_CORE`));
-  const out = cachedCore();
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, new Uint8Array(await res.arrayBuffer()), { mode: 0o755 });
-  return out;
+  try {
+    return await ensureCoreBinary({ version: VERSION, pkgRoot: PKG_ROOT, repoRoot: ROOT, lang: LANG(), json });
+  } catch (e: any) {
+    die(e?.message ?? String(e));
+  }
 }
 let coreBin: string | null = null;
 function core(args: string[], inherit = true): { code: number; out: string } {
@@ -288,13 +273,29 @@ function write(out: string | undefined, data: string | Uint8Array) {
 
 // ───────────────────────── 命令 ─────────────────────────
 const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
+const PASS_NEEDS_REPO = new Set(['init', 'analyze', 'update', 'blame', 'hook', 'release', 'integrations', 'evidence', 'paths', 'link', 'unlink']);
+const LOCAL = new Set(['vibe', 'doc', 'release-notes', 'pr-comment', 'summary', 'badge-json', 'pack', 'export', 'board', 'site', 'publish', 'fetch']);
+
+function needsRepo(command: string): boolean {
+  if (PASS_NEEDS_REPO.has(command)) return true;
+  if (command === 'collect') return !on.has('all');
+  if (LOCAL.has(command)) {
+    if (command === 'summary' || on.has('all-projects') || !!flags.credits) return false;
+    if (command === 'export' && on.has('list')) return false;
+    return true;
+  }
+  return false;
+}
 
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
   if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
+  if (!PASS.has(cmd) && !LOCAL.has(cmd)) die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
+  // 前置校验：在触发任何核心下载之前，先确认本地 git 仓库状态
+  const validatedRepo = needsRepo(cmd) ? repoOf() : null;
   if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
-  const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
+  const top = validatedRepo ?? sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
   const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
   // CI 里写 PR 评论、Release 说明：没有档案时读提交盖章，不用核心
   const stampsOnly = (cmd === 'pr-comment' && flags.commits !== undefined) || (cmd === 'release-notes' && flags.into !== undefined) || cmd === 'badge-json';

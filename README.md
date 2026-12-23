@@ -61,11 +61,11 @@ creditia doc --by contributor                 # 团队仓库：按贡献者看�
 
 **在别的电脑、云端写代码**　分析只读这台电脑上的日志，别处写的代码在这里是「未确认」（分析时会提示有几个提交是这样）。两种补法：
 
-- 在那台电脑上也装 creditia 并打开提交盖章：提交时就按那台电脑的日志算好每个工具写了几行，记在提交里（`Creditia-Lines`），哪台电脑分析都认。云端环境（Codex 云端的 setup script、Codespaces 的 `postCreateCommand`、Claude Code 网页版的环境设置……）在启动脚本里加两行（这个样例还没在真实的云端会话里验证过）：
+- 在那台电脑上也装 creditia 并打开提交盖章：提交时就按那台电脑的日志算好每个工具写了几行，记在提交里（`Creditia-Lines`），哪台电脑分析都认。临时云端环境（Codex 云端的 setup script、Codespaces 的 `postCreateCommand`、Claude Code 网页版的环境设置……）可直接下载并校验预构建的 `creditia-core` 二进制，无需编译 Rust：
 
   ```bash
-  cargo install --git https://github.com/WroughtMind/creditia creditia-cli
-  creditia-core hook install --repo .
+  curl -fsSL https://raw.githubusercontent.com/WroughtMind/creditia/main/packaging/install-core.sh | sh
+  "$HOME/.local/bin/creditia-core" hook install --repo .
   ```
 
 - 那台电脑上 `creditia evidence export --out ev.json`，拿过来 `creditia evidence import ev.json`，再分析。
@@ -166,32 +166,27 @@ jobs:
 
 ## 安装
 
-桌面版使用 GPUI。macOS 提供 Apple 芯片和 Intel 两种 DMG，Windows x64 提供安装程序和便携 ZIP，Linux x64 提供 DEB 和 tar.gz。[桌面下载](https://github.com/WroughtMind/creditia/releases/tag/gpui-v0.1.0-rc.1) · [安装与回退](packaging/gpui/INSTALL.md)
-
-源码安装需要 Git、Rust 和 Node 22.18+：
+**命令行（推荐，需要 Node 22.18+）**——安装完整的 `creditia` CLI，包含归因分析、`CREDITS.md`、徽章、终端名片以及全部图形/展墙/网站导出命令：
 
 ```bash
-git clone https://github.com/WroughtMind/creditia
-cd creditia
-cargo build --release -p creditia-cli
-npm ci --prefix packages/render
-cd packages/cli
-npm ci
-npm run build
-npm link
+npm install -g creditia
+# 或不全局安装，直接运行：
+npx creditia analyze && npx creditia fetch
 ```
 
 安装后运行 `creditia --help` 查看命令，`creditia export --list` 查看可导出的作品。
 
-如果只需要分析核心，可单独安装；它的命令名是 `creditia-core`，不包含图形导出：
+**`creditia` 与 `creditia-core` 的区别**——`creditia` 是面向用户的完整命令行入口（含渲染、导出、终端名片和档案命令）；首次执行分析时，它会自动下载同版本、匹配当前平台的 Rust 分析引擎 `creditia-core`，对照发布版 `SHA256SUMS` 校验 SHA-256 摘要后缓存到 `~/.creditia/bin/<version>/`。如果在无图形导出需求的云端或无头环境中只需要独立分析核心（例如安装提交盖章 hook），可用预构建安装脚本：
 
 ```bash
-cargo install --git https://github.com/WroughtMind/creditia creditia-cli
+curl -fsSL https://raw.githubusercontent.com/WroughtMind/creditia/main/packaging/install-core.sh | sh
 ```
 
-安装包自带渲染器、字体和分析核心。macOS 采用 ad-hoc 签名，Windows 安装包未签名。下载后可用同版的 SHA256SUMS 核对。
+**桌面版**——使用 GPUI。macOS 提供 Apple 芯片和 Intel 两种 DMG，Windows x64 提供安装程序和便携 ZIP，Linux x64 提供 DEB 和 tar.gz。[桌面下载](https://github.com/WroughtMind/creditia/releases/tag/gpui-v0.1.0-rc.1) · [安装与回退](packaging/gpui/INSTALL.md)
 
-发布流程与验收步骤见 [发布说明](packaging/RELEASE.md)。
+桌面安装包自带渲染器、字体和分析核心。macOS 采用 ad-hoc 签名，Windows 安装包未签名。下载后可用同版的 `SHA256SUMS` 核对。
+
+发布流程与验收步骤见 [发布说明](packaging/RELEASE.md)；如需从源码构建 CLI，见下方 **开发** 章节。
 
 Agent skill（用 `creditia agents` 查询工具 ID，示例为 Claude Code）：
 
@@ -236,6 +231,27 @@ spike/        阶段 0 验证工程（保留作记录）
 
 <details>
 <summary><b>开发</b></summary>
+
+从源码构建并链接 CLI（需要 Git、Rust 和 Node 22.18+）：
+
+```bash
+git clone https://github.com/WroughtMind/creditia
+cd creditia
+cargo build --release -p creditia-cli
+npm ci --prefix packages/render
+cd packages/cli
+npm ci
+npm run build
+npm link
+```
+
+如仅需从源码编译独立分析核心 `creditia-core`（不包含图形导出）：
+
+```bash
+cargo install --git https://github.com/WroughtMind/creditia creditia-cli
+```
+
+完整工作区测试、渲染样张、桌面端与官网构建：
 
 ```bash
 cargo build --release && cargo test           # Rust 核心和共享桌面服务

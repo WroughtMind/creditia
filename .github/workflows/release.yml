@@ -59,4 +59,42 @@ jobs:
         with: { name: release-candidate, path: 'release-assets/*', if-no-files-found: error }
       - uses: softprops/action-gh-release@v2
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-        with: { draft: true, fail_on_unmatched_files: true, files: 'release-assets/*' }
+        with: { draft: false, fail_on_unmatched_files: true, files: 'release-assets/*' }
+
+  publish-npm:
+    needs: assemble
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+          cache-dependency-path: |
+            packages/render/package-lock.json
+            packages/cli/package-lock.json
+      - run: node packaging/release.mjs check
+      - run: npm ci --prefix packages/render
+      - run: npm ci --prefix packages/cli
+      - run: npm test --prefix packages/cli
+      - run: npm run build --prefix packages/cli
+      - name: Smoke-test the packed npm tarball outside the repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages/cli
+          npm pack --pack-destination "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          npm install --prefix creditia-npm-smoke ./creditia-*.tgz --no-audit --no-fund
+          cd creditia-npm-smoke
+          node_modules/.bin/creditia --version
+          node_modules/.bin/creditia --help
+          node_modules/.bin/creditia doc --credits "$GITHUB_WORKSPACE/packages/render/fixtures/catnap.json" --out CREDITS.md
+      - name: Publish creditia CLI package to npm
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        working-directory: packages/cli
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public

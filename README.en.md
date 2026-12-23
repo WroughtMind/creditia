@@ -61,11 +61,11 @@ One project in several places (worktrees, scratch clones, another machine): `cre
 
 **Code written on another computer or in the cloud** — Analysis reads only this computer's logs, so code written elsewhere is "unattributed" here (analysis tells you how many commits look like that). Two ways to fill it in:
 
-- Install creditia there too and turn on commit stamps: each commit then carries how many lines each tool wrote according to that computer's logs (`Creditia-Lines`), which any machine's analysis accepts. For cloud environments (Codex cloud's setup script, Codespaces' `postCreateCommand`, Claude Code on the web's environment setup…), add two lines to the startup script (this sample hasn't been tested in a real cloud session yet):
+- Install creditia there too and turn on commit stamps: each commit then carries how many lines each tool wrote according to that computer's logs (`Creditia-Lines`), which any machine's analysis accepts. For ephemeral cloud environments (Codex cloud's setup script, Codespaces' `postCreateCommand`, Claude Code on the web's environment setup…), install the prebuilt, SHA-256 verified `creditia-core` binary without compiling Rust:
 
   ```bash
-  cargo install --git https://github.com/WroughtMind/creditia creditia-cli
-  creditia-core hook install --repo .
+  curl -fsSL https://raw.githubusercontent.com/WroughtMind/creditia/main/packaging/install-core.sh | sh
+  "$HOME/.local/bin/creditia-core" hook install --repo .
   ```
 
 - Run `creditia evidence export --out ev.json` on that computer, bring the file over, `creditia evidence import ev.json`, and analyze again.
@@ -164,32 +164,27 @@ Run `creditia agents --json` for the full catalogue, or add `--tier tier1` or `-
 
 ## Install
 
-The native desktop uses GPUI. Download a DMG for Apple silicon or Intel, an installer or portable ZIP for Windows x64, or a DEB or tar.gz for Linux x64. [Desktop downloads](https://github.com/WroughtMind/creditia/releases/tag/gpui-v0.1.0-rc.1) · [Install and roll back](packaging/gpui/INSTALL.md)
-
-Source installation requires Git, Rust and Node 22.18+:
+**CLI (recommended, requires Node 22.18+)** — installs `creditia` with full analysis, `CREDITS.md`, badges, terminal card, and artwork/board/site/vibe/pack exports:
 
 ```bash
-git clone https://github.com/WroughtMind/creditia
-cd creditia
-cargo build --release -p creditia-cli
-npm ci --prefix packages/render
-cd packages/cli
-npm ci
-npm run build
-npm link
+npm install -g creditia
+# or run directly without a global install:
+npx creditia analyze && npx creditia fetch
 ```
 
 After installation, run `creditia --help` for commands and `creditia export --list` for the available artwork.
 
-To install only the analysis core, use the command below. Its executable is named `creditia-core` and does not include artwork export:
+**`creditia` vs `creditia-core`** — `creditia` is the full CLI (rendering, exports, terminal cards, and record commands) and automatically downloads the matching `creditia-core` Rust analysis binary for your platform on first analysis run, verifying its SHA-256 checksum against the release's `SHA256SUMS` and caching it under `~/.creditia/bin/<version>/`. If you only need the standalone Rust analysis engine (for example, to install commit hooks in headless or cloud containers without artwork export), use the prebuilt binary installer:
 
 ```bash
-cargo install --git https://github.com/WroughtMind/creditia creditia-cli
+curl -fsSL https://raw.githubusercontent.com/WroughtMind/creditia/main/packaging/install-core.sh | sh
 ```
 
-The installers include the renderer, fonts and analysis core. macOS packages are ad-hoc signed and Windows installers are unsigned. Verify the download against the release's SHA256SUMS.
+**Desktop app** — The native desktop uses GPUI. Download a DMG for Apple silicon or Intel, an installer or portable ZIP for Windows x64, or a DEB or tar.gz for Linux x64. [Desktop downloads](https://github.com/WroughtMind/creditia/releases/tag/gpui-v0.1.0-rc.1) · [Install and roll back](packaging/gpui/INSTALL.md)
 
-See the [release procedure](packaging/RELEASE.md) for packaging and acceptance checks.
+The desktop installers include the renderer, fonts and analysis core. macOS packages are ad-hoc signed and Windows installers are unsigned. Verify downloads against the release's `SHA256SUMS`.
+
+See the [release procedure](packaging/RELEASE.md) for packaging and acceptance checks, or the **Development** section below to build the CLI from source.
 
 Agent skill (use `creditia agents` to find an agent ID; this example uses Claude Code):
 
@@ -234,6 +229,27 @@ spike/        phase-0 validation project (kept for the record)
 
 <details>
 <summary><b>Development</b></summary>
+
+Build and link the CLI from source (requires Git, Rust and Node 22.18+):
+
+```bash
+git clone https://github.com/WroughtMind/creditia
+cd creditia
+cargo build --release -p creditia-cli
+npm ci --prefix packages/render
+cd packages/cli
+npm ci
+npm run build
+npm link
+```
+
+To build only the standalone `creditia-core` binary from source (without artwork export):
+
+```bash
+cargo install --git https://github.com/WroughtMind/creditia creditia-cli
+```
+
+Full workspace tests, renderer gallery, desktop app, and website:
 
 ```bash
 cargo build --release && cargo test           # Rust core and shared desktop service
