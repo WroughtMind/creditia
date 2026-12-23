@@ -23,7 +23,7 @@ header{padding:24px clamp(18px,3.2vw,49px) 8px;min-width:0}
 .bar-button{min-height:31px;padding:6px 11px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;white-space:nowrap}
 header svg.icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7}
 main{min-height:0;overflow-y:auto;overflow-x:hidden;display:grid;align-items:safe center;text-align:center;position:relative}
-.scene{width:min(100%,810px);margin:auto;padding:19px 22px;perspective:1100px;letter-spacing:-.025em;line-height:1.16;font-size:clamp(28px,3.18vw,46px);font-weight:800;animation:arrive .32s ease-out both}
+.scene{width:min(100%,810px);min-width:0;margin:auto;padding:19px 22px;perspective:1100px;letter-spacing:-.025em;line-height:1.16;font-size:clamp(28px,3.18vw,46px);font-weight:800;animation:arrive .32s ease-out both}
 .line{display:block;text-wrap:balance;overflow-wrap:anywhere}
 .line+.line{margin-top:.065em}
 .line.aside{font-size:.7em;margin-top:.52em;line-height:1.3}
@@ -76,11 +76,13 @@ footer{padding:8px clamp(18px,3.2vw,49px) max(24px,env(safe-area-inset-bottom));
 .traits button,.day-strip button{padding:7px 10px;flex:none;font-size:12px;line-height:1.1;font-weight:650}
 .traits button.on,.day-strip button.on{color:white;background:#201c2b;border-color:#201c2b}
 .day-detail,.hour-detail{display:block;margin:8px auto 0;min-height:17px;line-height:1.45;max-width:400px}
-.clock-strip,.clock-labels{width:min(295px,95%);margin:9px auto 0;display:flex;justify-content:space-between}
-.clock-strip button{width:4.16%;padding:0 2px;display:flex;align-items:flex-end;height:40px}
+.clock-strip{width:min(360px,100%);margin:9px auto 0;padding:4px 0;display:grid;grid-template-columns:repeat(12,minmax(24px,1fr));row-gap:4px;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
+.clock-strip button{min-width:24px;min-height:24px;width:100%;padding:0 4px;display:flex;align-items:flex-end;height:40px}
+.clock-strip button:focus-visible{outline-offset:1px}
 .clock-strip i{display:block;width:100%;height:var(--height);border-radius:5px;background:linear-gradient(90deg,#c6bce7,#e5def3);box-shadow:inset 0 1px #fff7,0 1px 0 #aa99c2}
 .clock-strip .on i{background:linear-gradient(90deg,#682bd0,#a666f0);box-shadow:inset 1px 1px 1px #edceff}
-.clock-labels{font:10px ui-monospace,monospace;margin-top:5px}
+.clock-labels{grid-column:1/-1;display:grid;grid-template-columns:repeat(12,minmax(24px,1fr));font:10px/1.2 ui-monospace,monospace;margin:0 0 6px;text-align:center}
+.clock-labels:last-child{margin-bottom:0}
 .persona-intro{font-size:.76em}
 .persona-name{font-size:clamp(35px,4.1vw,59px);max-width:12.2em;line-height:1.28;margin:.25em auto .16em;letter-spacing:-.045em;text-wrap:balance;overflow-wrap:anywhere}
 .persona-toy{width:143px;height:137px;margin-top:14px}
