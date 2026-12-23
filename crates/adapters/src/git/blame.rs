@@ -85,7 +85,9 @@ pub fn blame_head(
     };
     let sizes = removed_sizes(repo, &histories);
 
-    let mut cat = BlobBatch::open(repo);
+    let mut cat = (!candidates.is_empty())
+        .then(|| BlobBatch::open(repo))
+        .flatten();
     let mut buffer = Vec::new();
     let total = files.len();
     let mut live = Vec::with_capacity(total);
@@ -96,8 +98,15 @@ pub fn blame_head(
     let mut saved = Instant::now();
     creditia_core::progress::tick("blame", 0, total);
     for (i, (blob, path, key)) in files.into_iter().enumerate() {
-        let history = histories.get(path);
         let explicit_text = overrides.get(path).copied();
+        if explicit_text == Some(false) {
+            continue;
+        }
+        if cache.contains_key(&key) {
+            live.push((key, path));
+            continue;
+        }
+        let history = histories.get(path);
         let size = if history.is_some() || explicit_text.is_none() {
             let limit = if history.is_some() {
                 MAX_FAST_BLOB
@@ -116,20 +125,18 @@ pub fn blame_head(
         if !is_text {
             continue;
         }
-        if !cache.contains_key(&key) {
-            let fast = history
-                .filter(|_| size.is_some_and(|n| n <= MAX_FAST_BLOB))
-                .and_then(|h| fast_blame(path, h, cat.as_mut()?, &buffer, &sizes));
-            if let Some(result) = fast {
-                cache.insert(key.clone(), result);
-                cache_changed = true;
-                fast_count += 1;
-                unchanged_count += usize::from(history.is_some_and(|h| h.revisions.len() == 1));
-                creditia_core::progress::tick("blame", i + 1 - todo.len(), total);
-                checkpoint(cache, save, &mut saved);
-            } else {
-                todo.push((key.clone(), path));
-            }
+        let fast = history
+            .filter(|_| size.is_some_and(|n| n <= MAX_FAST_BLOB))
+            .and_then(|h| fast_blame(path, h, cat.as_mut()?, &buffer, &sizes));
+        if let Some(result) = fast {
+            cache.insert(key.clone(), result);
+            cache_changed = true;
+            fast_count += 1;
+            unchanged_count += usize::from(history.is_some_and(|h| h.revisions.len() == 1));
+            creditia_core::progress::tick("blame", i + 1 - todo.len(), total);
+            checkpoint(cache, save, &mut saved);
+        } else {
+            todo.push((key.clone(), path));
         }
         live.push((key, path));
     }
@@ -329,6 +336,11 @@ fn git_path_arg(path: &str) -> Option<OsString> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static BLOB_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 struct BlobBatch {
     child: Child,
     input: Option<ChildStdin>,
@@ -382,6 +394,8 @@ impl BlobBatch {
         let Some(input) = &mut self.input else {
             return Ok(None);
         };
+        #[cfg(test)]
+        BLOB_READS.with(|reads| reads.set(reads.get() + 1));
         writeln!(input, "{blob}")?;
         self.header.clear();
         self.output.read_line(&mut self.header)?;
@@ -1045,6 +1059,104 @@ mod tests {
         )
         .unwrap();
         assert_blame_eq(&repo.0, &merged, "side.rs", &result);
+    }
+
+    fn reset_blob_reads() {
+        BLOB_READS.with(|reads| reads.set(0));
+    }
+
+    fn blob_reads() -> usize {
+        BLOB_READS.with(|reads| reads.get())
+    }
+
+    #[test]
+    fn warm_blame_head_skips_blob_reads_when_all_files_are_cached() {
+        let repo = Repo::new();
+        repo.write("a.rs", "fn a() {}\n");
+        repo.write("b.rs", "fn b() {}\n");
+        repo.write("nested/c.rs", "fn c() {}\n");
+        let rev = repo.save(&[]);
+        let (_, graph) = units(&repo.0, &rev, &[]);
+        let mut cache = HashMap::new();
+
+        reset_blob_reads();
+        let cold = blame_head(&repo.0, &rev, &graph, &[], &mut cache, &mut |_| {});
+        assert_eq!(blob_reads(), 3);
+        assert!(cold.cache_changed);
+        assert_eq!(cold.files.len(), 3);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev, &graph, &[], &mut cache, &mut |_| {});
+        assert_eq!(blob_reads(), 0);
+        assert!(!warm.cache_changed);
+        assert_eq!(
+            warm.files.iter().map(|(p, _)| p).collect::<Vec<_>>(),
+            cold.files.iter().map(|(p, _)| p).collect::<Vec<_>>()
+        );
+        for (path, blame) in &warm.files {
+            assert_blame_eq(&repo.0, &rev, path, blame);
+        }
+    }
+
+    #[test]
+    fn mixed_warm_blame_head_reads_only_uncached_blobs() {
+        let repo = Repo::new();
+        repo.write("kept1.rs", "fn kept1() {}\n");
+        repo.write("kept2.rs", "fn kept2() {}\n");
+        repo.write("changed.rs", "fn v1() {}\n");
+        let rev1 = repo.save(&[]);
+        let (_, graph1) = units(&repo.0, &rev1, &[]);
+        let mut cache = HashMap::new();
+        let _ = blame_head(&repo.0, &rev1, &graph1, &[], &mut cache, &mut |_| {});
+
+        repo.write("changed.rs", "fn v2() {}\n");
+        repo.write("added.rs", "fn added() {}\n");
+        let rev2 = repo.save(&[&rev1]);
+        let (_, graph2) = units(&repo.0, &rev2, &[]);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev2, &graph2, &[], &mut cache, &mut |_| {});
+        assert_eq!(blob_reads(), 2);
+        assert!(warm.cache_changed);
+        let paths: HashSet<&str> = warm.files.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(
+            paths,
+            HashSet::from(["added.rs", "changed.rs", "kept1.rs", "kept2.rs"])
+        );
+        for (path, blame) in &warm.files {
+            assert_blame_eq(&repo.0, &rev2, path, blame);
+        }
+    }
+
+    #[test]
+    fn cached_file_excluded_after_adding_minus_diff_attribute() {
+        let repo = Repo::new();
+        repo.write("keep.rs", "fn keep() {}\n");
+        repo.write("toggle.txt", "looks like text\n");
+        let rev1 = repo.save(&[]);
+        let (_, graph1) = units(&repo.0, &rev1, &[]);
+        let mut cache = HashMap::new();
+        let cold = blame_head(&repo.0, &rev1, &graph1, &[], &mut cache, &mut |_| {});
+        assert!(cold.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
+
+        repo.write(".gitattributes", "toggle.txt -diff\n");
+        let rev2 = repo.save(&[&rev1]);
+        let (_, graph2) = units(&repo.0, &rev2, &[]);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev2, &graph2, &[], &mut cache, &mut |_| {});
+        // Only the newly added .gitattributes is uncached and read; keep.rs hits cache
+        // and toggle.txt is excluded by explicit_text == Some(false) before any blob read.
+        assert_eq!(blob_reads(), 1);
+        assert!(warm.cache_changed);
+        assert!(!warm.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(warm.files.iter().any(|(p, _)| p == "keep.rs"));
+        assert!(!cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
     }
 
     fn tree_blobs(tree: &str) -> Vec<(&str, &str)> {
