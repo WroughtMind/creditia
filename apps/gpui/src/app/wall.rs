@@ -64,7 +64,6 @@ impl Creditia {
                     spec,
                     art: None,
                     image: None,
-                    pending_image: None,
                     image_region: None,
                     pixels: 0,
                     texture_bytes: 0,
@@ -114,7 +113,6 @@ impl Creditia {
                 spec,
                 art: None,
                 image: None,
-                pending_image: None,
                 image_region: None,
                 pixels: 0,
                 texture_bytes: 0,
@@ -190,7 +188,6 @@ impl Creditia {
                     spec: slot.spec.clone(),
                     art: None,
                     image: None,
-                    pending_image: None,
                     image_region: None,
                     pixels: 0,
                     texture_bytes: 0,
@@ -199,7 +196,6 @@ impl Creditia {
                     loading: false,
                 });
                 tile.loading = false;
-                tile.pending_image = None;
                 tile
             });
             tile.identity = slot.slot_key;
@@ -209,28 +205,21 @@ impl Creditia {
         let mut retained = self
             .tiles
             .iter()
-            .filter_map(|tile| tile.image.as_ref().map(|image| Arc::as_ptr(image) as usize))
+            .filter_map(|tile| tile.image.as_ref().map(super::TileImage::key))
             .collect::<std::collections::BTreeSet<_>>();
         if let Some(image) = self
             .focus_placeholder
             .as_ref()
             .and_then(|tile| tile.image.as_ref())
         {
-            retained.insert(Arc::as_ptr(image) as usize);
+            retained.insert(image.key());
         }
         for (_, tile) in old {
-            if let Some(pending) = tile.pending_image {
-                crate::image_assets::release(pending.image, cx);
-            }
-            if tile.loading
-                && let Some(cancel) = &self.preview_cancellation
-            {
-                cancel.cancel();
-            }
+            self.cancel_preview_tile(&tile.identity);
             if let Some(image) = tile.image
-                && !retained.contains(&(Arc::as_ptr(&image) as usize))
+                && retained.insert(image.key())
             {
-                crate::image_assets::release(image, cx);
+                image.release(cx);
             }
         }
         self.selected_tile = selected
@@ -582,11 +571,7 @@ impl Creditia {
                             if view.all_archives.is_empty() {
                                 view.error = Some("No project archives are available".into());
                             } else {
-                                if let Some(cancel) = view.preview_cancellation.take() {
-                                    cancel.cancel();
-                                }
-                                view.preview_task = None;
-                                view.preview_busy = false;
+                                view.cancel_all_previews();
                                 view.preview_generation = view.preview_generation.wrapping_add(1);
                                 for tile in &mut view.tiles {
                                     tile.loading = false;
@@ -616,7 +601,6 @@ impl Creditia {
                 },
                 art: None,
                 image: None,
-                pending_image: None,
                 image_region: None,
                 pixels: 0,
                 texture_bytes: 0,

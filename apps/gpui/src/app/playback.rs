@@ -88,13 +88,12 @@ impl Creditia {
     pub(super) fn drop_focus_placeholder(&mut self, cx: &mut App) {
         if let Some(tile) = self.focus_placeholder.take()
             && let Some(image) = tile.image
-            && !self.tiles.iter().any(|tile| {
-                tile.image
-                    .as_ref()
-                    .is_some_and(|kept| Arc::ptr_eq(kept, &image))
-            })
+            && !self
+                .tiles
+                .iter()
+                .any(|tile| tile.image.as_ref().is_some_and(|kept| kept.ptr_eq(&image)))
         {
-            crate::image_assets::release(image, cx);
+            image.release(cx);
         }
     }
 
@@ -108,8 +107,6 @@ impl Creditia {
             .cloned()
         {
             self.drop_focus_placeholder(cx);
-            let mut tile = tile;
-            tile.pending_image = None;
             self.focus_placeholder = Some(tile);
         }
     }
@@ -123,7 +120,7 @@ impl Creditia {
             return;
         }
         if let Some(image) = self.current_tile().and_then(|tile| tile.image.clone()) {
-            if crate::image_assets::track(&image, window, cx).is_some() {
+            if image.render_image(window, cx).is_some() {
                 self.drop_focus_placeholder(cx);
             } else if self.window_visible && window.is_window_active() {
                 window.request_animation_frame();
@@ -132,25 +129,22 @@ impl Creditia {
     }
 
     pub(super) fn clear_preview(&mut self, cx: &mut Context<Self>) {
-        if let Some(c) = self.preview_cancellation.take() {
-            c.cancel();
-        }
+        self.cancel_all_previews();
         self.preview_generation = self.preview_generation.wrapping_add(1);
-        self.preview_task = None;
-        self.preview_busy = false;
         self.stop_playback(cx);
+        let mut released = std::collections::BTreeSet::new();
+        if let Some(image) = self
+            .focus_placeholder
+            .as_ref()
+            .and_then(|tile| tile.image.as_ref())
+        {
+            released.insert(image.key());
+        }
         for tile in &mut self.tiles {
-            if let Some(pending) = tile.pending_image.take() {
-                crate::image_assets::release(pending.image, cx);
-            }
             if let Some(image) = tile.image.take()
-                && !self
-                    .focus_placeholder
-                    .as_ref()
-                    .and_then(|tile| tile.image.as_ref())
-                    .is_some_and(|kept| Arc::ptr_eq(kept, &image))
+                && released.insert(image.key())
             {
-                crate::image_assets::release(image, cx);
+                image.release(cx);
             }
         }
         self.tiles.clear();
@@ -474,7 +468,7 @@ impl Creditia {
         cx: &mut App,
     ) -> Option<Arc<RenderImage>> {
         let image = self.current_tile()?.image.as_ref()?;
-        crate::image_assets::track(image, window, cx)
+        image.render_image(window, cx)
     }
 
     pub fn fixture_images_ready(&self, window: &mut Window, cx: &mut App) -> bool {
@@ -561,7 +555,7 @@ impl Creditia {
             if tile
                 .image
                 .as_ref()
-                .is_none_or(|image| crate::image_assets::track(image, window, cx).is_none())
+                .is_none_or(|image| image.render_image(window, cx).is_none())
             {
                 return false;
             }
