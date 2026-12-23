@@ -4,7 +4,9 @@
 //! 模型取 assistant 消息的 `usage.model`，没有就取 `env.initial.tags` 里的 `model:…`。
 //! 2026 年 3 月以后的 Amp 把线程存在服务器上、本地不再有这些文件：那之后的线程读不到，doctor 会说明。
 
-use crate::{added_lines, any_ts, apply_patch_files, file_uri_path, source_dir, Activity, Health, Stats};
+use crate::{
+    added_lines, any_ts, apply_patch_files, file_uri_path, source_dir, Activity, Health, Stats,
+};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -12,24 +14,47 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 fn threads() -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(source_dir(Src::Amp).join("threads")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "json").unwrap_or(false)).collect();
+    let mut v: Vec<PathBuf> = std::fs::read_dir(source_dir(Src::Amp).join("threads"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|x| x == "json").unwrap_or(false))
+        .collect();
     v.sort();
     v
 }
 
 fn cwd_of(v: &Value) -> String {
-    v["env"]["initial"]["trees"].as_array().and_then(|t| t.first()).and_then(|t| t["uri"].as_str()).map(file_uri_path).unwrap_or_default()
+    v["env"]["initial"]["trees"]
+        .as_array()
+        .and_then(|t| t.first())
+        .and_then(|t| t["uri"].as_str())
+        .map(file_uri_path)
+        .unwrap_or_default()
 }
 
 /// 一次工具调用写下的（路径, 新增的行）
 fn edits(name: &str, input: &Value, cwd: &str) -> Vec<(String, String)> {
-    let path = input["path"].as_str().map(file_uri_path).unwrap_or_default();
+    let path = input["path"]
+        .as_str()
+        .map(file_uri_path)
+        .unwrap_or_default();
     let s = |k: &str| input[k].as_str().unwrap_or("").to_string();
-    let abs = |p: &str| if p.starts_with('/') || p.get(1..2) == Some(":") || cwd.is_empty() { p.to_string() } else { format!("{}/{}", cwd.trim_end_matches('/'), p) };
+    let abs = |p: &str| {
+        if p.starts_with('/') || p.get(1..2) == Some(":") || cwd.is_empty() {
+            p.to_string()
+        } else {
+            format!("{}/{}", cwd.trim_end_matches('/'), p)
+        }
+    };
     match name {
         "create_file" => vec![(abs(&path), s("content"))],
         "edit_file" => vec![(abs(&path), added_lines(&s("old_str"), &s("new_str")))],
-        "apply_patch" => apply_patch_files(&s("patchText")).into_iter().map(|(p, t)| (abs(&p), t)).collect(),
+        "apply_patch" => apply_patch_files(&s("patchText"))
+            .into_iter()
+            .map(|(p, t)| (abs(&p), t))
+            .collect(),
         _ => vec![],
     }
 }
@@ -38,14 +63,29 @@ fn parse(v: &Value, pm: &PathMap, g: &mut FileGroup) {
     let id = v["id"].as_str().unwrap_or("").to_string();
     let cwd = cwd_of(v);
     let created = any_ts(&v["created"]).unwrap_or(0);
-    let tag_model = v["env"]["initial"]["tags"].as_array().into_iter().flatten().filter_map(|t| t.as_str()?.strip_prefix("model:")).next().unwrap_or("").to_string();
+    let tag_model = v["env"]["initial"]["tags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.as_str()?.strip_prefix("model:"))
+        .next()
+        .unwrap_or("")
+        .to_string();
     let msgs = v["messages"].as_array().cloned().unwrap_or_default();
     // 每个 tool_use 的结果
     let mut status: HashMap<String, (String, i64)> = HashMap::new();
     for m in &msgs {
-        for b in m["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_result") {
+        for b in m["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["type"] == "tool_result")
+        {
             let code = b["run"]["result"]["exitCode"].as_i64().unwrap_or(0);
-            status.insert(b["toolUseID"].as_str().unwrap_or("").to_string(), (b["run"]["status"].as_str().unwrap_or("").to_string(), code));
+            status.insert(
+                b["toolUseID"].as_str().unwrap_or("").to_string(),
+                (b["run"]["status"].as_str().unwrap_or("").to_string(), code),
+            );
         }
     }
     let (mut start, mut end, mut tokens, mut prompts) = (created, created, 0i64, 0i64);
@@ -54,22 +94,45 @@ fn parse(v: &Value, pm: &PathMap, g: &mut FileGroup) {
     for m in &msgs {
         if let Some(t) = any_ts(&m["meta"]["sentAt"]).or(any_ts(&m["usage"]["timestamp"])) {
             ts = t;
-            if start == 0 || t < start { start = t; }
+            if start == 0 || t < start {
+                start = t;
+            }
             end = end.max(t);
         }
         let u = &m["usage"];
-        if m["role"] == "user" && m["content"].as_array().map(|c| c.iter().any(|b| b["type"] == "text")).unwrap_or(false) {
+        if m["role"] == "user"
+            && m["content"]
+                .as_array()
+                .map(|c| c.iter().any(|b| b["type"] == "text"))
+                .unwrap_or(false)
+        {
             prompts += 1;
         }
-        tokens += ["inputTokens", "outputTokens", "cacheCreationInputTokens", "cacheReadInputTokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
-        let model = u["model"].as_str().map(String::from).unwrap_or_else(|| tag_model.clone());
+        tokens += [
+            "inputTokens",
+            "outputTokens",
+            "cacheCreationInputTokens",
+            "cacheReadInputTokens",
+        ]
+        .iter()
+        .map(|k| u[*k].as_i64().unwrap_or(0))
+        .sum::<i64>();
+        let model = u["model"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| tag_model.clone());
         if m["role"] != "assistant" {
             continue;
         }
         if !model.is_empty() {
             *models.entry(model.clone()).or_default() += 1;
         }
-        for b in m["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use") {
+        for b in m["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["type"] == "tool_use")
+        {
             let name = b["name"].as_str().unwrap_or("");
             match status.get(b["id"].as_str().unwrap_or("")) {
                 Some((s, code)) if s == "done" && *code == 0 => {}
@@ -78,8 +141,14 @@ fn parse(v: &Value, pm: &PathMap, g: &mut FileGroup) {
             // shell：命令原文作为它提到的文件的候选证据（同 Claude Code、Codex）
             if name == "Bash" || name == "shell_command" {
                 let input = &b["input"];
-                let cmd = input["cmd"].as_str().or(input["command"].as_str()).unwrap_or("");
-                let wd = input["cwd"].as_str().or(input["workdir"].as_str()).unwrap_or(&cwd);
+                let cmd = input["cmd"]
+                    .as_str()
+                    .or(input["command"].as_str())
+                    .unwrap_or("");
+                let wd = input["cwd"]
+                    .as_str()
+                    .or(input["workdir"].as_str())
+                    .unwrap_or(&cwd);
                 for rel in crate::shell_targets(cmd, wd, pm) {
                     crate::push_rel(&mut g.evs, &rel, cmd, Src::Amp, &model, &id, ts);
                 }
@@ -90,9 +159,25 @@ fn parse(v: &Value, pm: &PathMap, g: &mut FileGroup) {
             }
         }
     }
-    let model = models.into_iter().max_by_key(|(m, n)| (*n, m.clone())).map(|(m, _)| m).unwrap_or(tag_model);
+    let model = models
+        .into_iter()
+        .max_by_key(|(m, n)| (*n, m.clone()))
+        .map(|(m, _)| m)
+        .unwrap_or(tag_model);
     if start > 0 {
-        g.sessions.push(Session { src: Src::Amp, id, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: true, provider: None });
+        g.sessions.push(Session {
+            src: Src::Amp,
+            id,
+            model,
+            start,
+            end,
+            tokens,
+            branch: None,
+            prompts,
+            reviewer: false,
+            has_content: true,
+            provider: None,
+        });
     }
 }
 
@@ -105,8 +190,14 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             n += g.sessions.len();
             continue;
         }
-        let v: Value = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut g = FileGroup { fp, ..Default::default() };
+        let v: Value = std::fs::read_to_string(&f)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        let mut g = FileGroup {
+            fp,
+            ..Default::default()
+        };
         if pm.in_project(&cwd_of(&v)) {
             parse(&v, pm, &mut g);
         }
@@ -114,21 +205,44 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         store.groups.insert(gk, g);
     }
     if n > 0 {
-        st.notes.push(creditia_core::tr!("amp: 项目相关线程 {n} 个", "amp: {n} threads for this project"));
+        st.notes.push(creditia_core::tr!(
+            "amp: 项目相关线程 {n} 个",
+            "amp: {n} threads for this project"
+        ));
     }
 }
 
 pub fn discover() -> Vec<Activity> {
     let mut m: HashMap<String, Activity> = HashMap::new();
     for f in threads() {
-        let Some(v) = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        let Some(v) = std::fs::read_to_string(&f)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        else {
+            continue;
+        };
         let cwd = cwd_of(&v);
         if cwd.is_empty() {
             continue;
         }
-        let remote = v["env"]["initial"]["trees"][0]["repository"]["url"].as_str().map(String::from);
-        let last = v["messages"].as_array().into_iter().flatten().filter_map(|m| any_ts(&m["meta"]["sentAt"]).or(any_ts(&m["usage"]["timestamp"]))).max().or(any_ts(&v["created"])).unwrap_or(0);
-        let e = m.entry(cwd.clone()).or_insert(Activity { src: Src::Amp, cwd, remote, sessions: 0, last: 0 });
+        let remote = v["env"]["initial"]["trees"][0]["repository"]["url"]
+            .as_str()
+            .map(String::from);
+        let last = v["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| any_ts(&m["meta"]["sentAt"]).or(any_ts(&m["usage"]["timestamp"])))
+            .max()
+            .or(any_ts(&v["created"]))
+            .unwrap_or(0);
+        let e = m.entry(cwd.clone()).or_insert(Activity {
+            src: Src::Amp,
+            cwd,
+            remote,
+            sessions: 0,
+            last: 0,
+        });
         e.sessions += 1;
         e.last = e.last.max(last);
     }
@@ -138,7 +252,15 @@ pub fn discover() -> Vec<Activity> {
 pub fn doctor() -> Health {
     let base = source_dir(Src::Amp);
     let ts = threads();
-    let created: Vec<i64> = ts.iter().filter_map(|f| std::fs::read_to_string(f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| any_ts(&v["created"]))).collect();
+    let created: Vec<i64> = ts
+        .iter()
+        .filter_map(|f| {
+            std::fs::read_to_string(f)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|v| any_ts(&v["created"]))
+        })
+        .collect();
     Health {
         source: "amp".into(),
         path: base.join("threads").display().to_string(),
@@ -163,7 +285,17 @@ mod tests {
 
     #[test]
     fn only_finished_tool_runs_count() {
-        let pm = PathMap { known: ["src/a.ts".to_string(), "src/b.ts".to_string(), "src/c.ts".to_string()].into_iter().collect(), markers: vec!["/demo/".into()], excludes: vec![] };
+        let pm = PathMap {
+            known: [
+                "src/a.ts".to_string(),
+                "src/b.ts".to_string(),
+                "src/c.ts".to_string(),
+            ]
+            .into_iter()
+            .collect(),
+            markers: vec!["/demo/".into()],
+            excludes: vec![],
+        };
         let v = json!({
             "id": "T-1", "created": 1_787_000_000_000i64,
             "env": { "initial": { "trees": [{ "uri": "file:///home/me/demo" }], "tags": ["model:claude-opus-4-6"] } },

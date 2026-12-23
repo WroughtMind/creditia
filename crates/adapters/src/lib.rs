@@ -2,92 +2,92 @@
 //! Aider、GitHub Copilot（VS Code 和命令行）、Amp、TRAE CLI、Crush、Goose、Continue、Zed、Amazon Q 命令行。
 //! 只读打开，输出统一的行级证据和会话元数据。只认「成功写进文件」的编辑；路径映射回仓库内相对路径。
 
-pub mod pi;
-mod native_history;
-mod harness_paths;
-pub mod aiderdesk;
-pub mod dexto;
-pub mod pochi;
-pub mod firebender;
-pub mod moxby;
-pub mod rovodev;
-pub mod lingma;
-pub mod eve;
-mod eve_codec;
-pub mod forgecode;
-pub mod kode;
-pub mod mux;
-pub mod reasonix;
-pub mod jazz;
-pub mod deepagents;
-pub mod fx;
-pub mod astrbot;
 pub mod adal;
-pub mod posit;
-pub mod tinycloud;
-pub mod zencoder;
-pub mod terramind;
-pub mod zenflow;
-pub mod sarvam;
-pub mod codestudio;
-pub mod codearts;
-pub mod hermes;
-pub mod openclaw;
-pub mod longtail;
-pub mod remaining_native;
-pub mod muse;
-pub mod t3;
-pub mod tabnine_ide;
-pub mod minimax;
-pub mod vibe;
 pub mod aider;
+pub mod aiderdesk;
+pub mod astrbot;
+pub mod bolt;
 pub mod cascade;
 pub mod cloud;
 pub mod cloud_native;
-pub mod bolt;
-pub mod lovable;
+pub mod codearts;
+pub mod codestudio;
+pub mod deepagents;
 pub mod devin_cloud;
-pub mod editor_history;
+pub mod dexto;
 pub mod dsh;
-pub mod traces;
+pub mod editor_history;
+pub mod eve;
+mod eve_codec;
+pub mod firebender;
+pub mod forgecode;
+pub mod fx;
+mod harness_paths;
+pub mod hermes;
+pub mod jazz;
+pub mod kode;
+pub mod lingma;
+pub mod longtail;
+pub mod lovable;
+pub mod minimax;
+pub mod moxby;
+pub mod muse;
+pub mod mux;
+mod native_history;
+pub mod openclaw;
+pub mod pi;
+pub mod pochi;
+pub mod posit;
+pub mod reasonix;
+pub mod remaining_native;
+pub mod rovodev;
+pub mod sarvam;
+pub mod t3;
+pub mod tabnine_ide;
+pub mod terramind;
+pub mod tinycloud;
 mod trace_import;
+pub mod traces;
+pub mod vibe;
+pub mod zencoder;
+pub mod zenflow;
 // Native TRAE storage is decrypted into a read-only in-memory SQLite snapshot.
-mod sqlcipher_pages;
+pub mod acp;
 pub mod amazonq;
 pub mod amp;
 pub mod antigravity;
 pub mod antigravity_ide;
 pub mod claude;
-pub mod cline;
 pub mod cli_agents;
+pub mod cline;
 pub mod codeflicker;
-pub mod comate;
-pub mod cursor_cli;
-pub mod ide_agents;
-pub mod junie;
-pub mod kiro;
-pub mod kiro_sessions;
 pub mod codex;
+pub mod comate;
+mod command;
 pub mod cont;
 pub mod copilot;
 pub mod crush;
 pub mod cursor;
+pub mod cursor_cli;
 pub mod gemini;
 pub mod git;
-mod command;
-pub mod squash;
 pub mod goose;
 pub mod grok;
+pub mod ide_agents;
+pub mod junie;
 pub mod kimi;
+pub mod kiro;
+pub mod kiro_sessions;
 pub mod opencode;
-pub mod acp;
 pub mod qwen;
 pub mod registry;
+mod sqlcipher_pages;
+pub mod squash;
 pub mod trae;
 pub mod trae_native;
-pub mod zed;
-pub mod zcode;
 pub mod warp;
+pub mod zcode;
+pub mod zed;
 
 pub use registry::{discover_all, doctor_all, scan_all};
 
@@ -104,27 +104,49 @@ pub struct Stats {
 }
 
 pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default())
+    PathBuf::from(
+        std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default(),
+    )
 }
 
 /// 各数据源根目录：环境变量优先，便于测试重定向和自定义路径
 pub fn source_dir(src: Src) -> PathBuf {
-    let env = |k: &str| std::env::var(k).ok().filter(|s| !s.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var(k)
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    };
     match src {
         Src::Codex => env("CODEX_HOME").unwrap_or_else(|| home().join(".codex")),
         Src::Claude => env("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home().join(".claude")),
         Src::Cursor => env("CREDITIA_CURSOR_DIR").unwrap_or_else(|| home().join(".cursor")),
         Src::Grok => env("CREDITIA_GROK_DIR").unwrap_or_else(|| home().join(".grok")),
         Src::Kimi => env("CREDITIA_KIMI_DIR").unwrap_or_else(|| home().join(".kimi-code")),
-        Src::Gemini => env("CREDITIA_GEMINI_DIR").or_else(|| env("GEMINI_CLI_HOME").map(|p| p.join(".gemini"))).unwrap_or_else(|| home().join(".gemini")),
-        Src::Qwen => env("CREDITIA_QWEN_DIR").or_else(|| env("QWEN_RUNTIME_DIR")).unwrap_or_else(|| home().join(".qwen")),
-        Src::OpenCode => env("CREDITIA_OPENCODE_DIR").unwrap_or_else(|| xdg_data().join("opencode")),
+        Src::Gemini => env("CREDITIA_GEMINI_DIR")
+            .or_else(|| env("GEMINI_CLI_HOME").map(|p| p.join(".gemini")))
+            .unwrap_or_else(|| home().join(".gemini")),
+        Src::Qwen => env("CREDITIA_QWEN_DIR")
+            .or_else(|| env("QWEN_RUNTIME_DIR"))
+            .unwrap_or_else(|| home().join(".qwen")),
+        Src::OpenCode => {
+            env("CREDITIA_OPENCODE_DIR").unwrap_or_else(|| xdg_data().join("opencode"))
+        }
         // VS Code 扩展：真实位置有多个（Code、Cursor、Windsurf……），见 cline::roots
-        Src::Cline | Src::Roo | Src::Kilo => env("CREDITIA_VSCODE_STORAGE").unwrap_or_else(vscode_storage),
+        Src::Cline | Src::Roo | Src::Kilo => {
+            env("CREDITIA_VSCODE_STORAGE").unwrap_or_else(vscode_storage)
+        }
         // Copilot 命令行；VS Code 里的 Copilot Chat 见 copilot::user_dirs
-        Src::Copilot => env("CREDITIA_COPILOT_DIR").or_else(|| env("COPILOT_HOME")).unwrap_or_else(|| home().join(".copilot")),
+        Src::Copilot => env("CREDITIA_COPILOT_DIR")
+            .or_else(|| env("COPILOT_HOME"))
+            .unwrap_or_else(|| home().join(".copilot")),
         Src::Amp => env("CREDITIA_AMP_DIR").unwrap_or_else(|| xdg_data().join("amp")),
-        Src::Trae => env("CREDITIA_TRAE_DIR").or_else(|| env("TRAECLI_HOME")).or_else(|| env("TRAE_HOME").map(|p| p.join("cli"))).unwrap_or_else(|| home().join(".trae/cli")),
+        Src::Trae => env("CREDITIA_TRAE_DIR")
+            .or_else(|| env("TRAECLI_HOME"))
+            .or_else(|| env("TRAE_HOME").map(|p| p.join("cli")))
+            .unwrap_or_else(|| home().join(".trae/cli")),
         // Crush：projects.json 所在的全局目录；每个项目的库在项目里（.crush/crush.db）
         Src::Crush => crush::global_dir(),
         Src::Goose => goose::data_dir(),
@@ -132,7 +154,8 @@ pub fn source_dir(src: Src) -> PathBuf {
         Src::Zed => zed::data_dir(),
         Src::AmazonQ => amazonq::data_dir(),
         // Antigravity CLI（agy）；编辑器的 native trajectory 与摘要独立读取。
-        Src::Antigravity => env("CREDITIA_ANTIGRAVITY_DIR").unwrap_or_else(|| home().join(".gemini/antigravity-cli")),
+        Src::Antigravity => env("CREDITIA_ANTIGRAVITY_DIR")
+            .unwrap_or_else(|| home().join(".gemini/antigravity-cli")),
         Src::AntigravityIde => editor_history::antigravity_dir(),
         // Aider 的记录在每个仓库根目录里（.aider.chat.history.md），没有统一位置
         Src::Aider => home(),
@@ -141,10 +164,24 @@ pub fn source_dir(src: Src) -> PathBuf {
         Src::T3 => t3::data_dir(),
         Src::Vibe => vibe::data_dir(),
         Src::MiniMax => minimax::data_dir(),
-        Src::GlmAgent | Src::Crow | Src::SiGit | Src::VtCode | Src::MinionCode | Src::Stakpak | Src::Kimchi | Src::Autohand | Src::Dirac | Src::Bob => longtail::data_dir(src),
-        Src::Cortex | Src::Poolside | Src::Nova | Src::DimCode | Src::Corust => remaining_native::data_dir(src),
+        Src::GlmAgent
+        | Src::Crow
+        | Src::SiGit
+        | Src::VtCode
+        | Src::MinionCode
+        | Src::Stakpak
+        | Src::Kimchi
+        | Src::Autohand
+        | Src::Dirac
+        | Src::Bob => longtail::data_dir(src),
+        Src::Cortex | Src::Poolside | Src::Nova | Src::DimCode | Src::Corust => {
+            remaining_native::data_dir(src)
+        }
         _ => {
-            let key = format!("CREDITIA_{}_DIR", src.harness().to_ascii_uppercase().replace('-', "_"));
+            let key = format!(
+                "CREDITIA_{}_DIR",
+                src.harness().to_ascii_uppercase().replace('-', "_")
+            );
             env(&key).unwrap_or_else(|| home().join(format!(".{}", src.harness())))
         }
     }
@@ -152,22 +189,42 @@ pub fn source_dir(src: Src) -> PathBuf {
 
 /// XDG 数据目录（OpenCode 等用）；Windows / macOS 上 OpenCode 也用 ~/.local/share
 pub fn xdg_data() -> PathBuf {
-    std::env::var("XDG_DATA_HOME").ok().filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"))
+    std::env::var("XDG_DATA_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/share"))
 }
 
 /// VS Code 系编辑器的 globalStorage（默认 Code；其他编辑器在 cline::roots 里一起找）
 pub fn vscode_storage() -> PathBuf {
-    vscode_user_dirs().into_iter().next().unwrap_or_default().join("globalStorage")
+    vscode_user_dirs()
+        .into_iter()
+        .next()
+        .unwrap_or_default()
+        .join("globalStorage")
 }
 /// 各个 VS Code 系编辑器的 User 目录：Code、Code - Insiders、Cursor、Windsurf、VSCodium、Trae（国际版、国内版）
 pub fn vscode_user_dirs() -> Vec<PathBuf> {
-    let names = ["Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium", "Trae", "Trae CN"];
+    let names = [
+        "Code",
+        "Code - Insiders",
+        "Cursor",
+        "Windsurf",
+        "VSCodium",
+        "Trae",
+        "Trae CN",
+    ];
     #[cfg(target_os = "macos")]
     let base = home().join("Library/Application Support");
     #[cfg(target_os = "windows")]
     let base = PathBuf::from(std::env::var("APPDATA").unwrap_or_default());
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let base = std::env::var("XDG_CONFIG_HOME").ok().filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
+    let base = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".config"));
     names.iter().map(|n| base.join(n).join("User")).collect()
 }
 
@@ -180,12 +237,35 @@ pub fn new_text(name: &str, args: &serde_json::Value) -> Option<String> {
     }
     if n.contains("edit") || n.contains("replace") || n.contains("patch") {
         // 编辑的新文本里通常带着几行没改的上下文：减掉旧文本里已有的行
-        let old_of = |e: &serde_json::Value| ["old_string", "oldString", "old_str"].iter().find_map(|k| e[*k].as_str()).unwrap_or("").to_string();
+        let old_of = |e: &serde_json::Value| {
+            ["old_string", "oldString", "old_str"]
+                .iter()
+                .find_map(|k| e[*k].as_str())
+                .unwrap_or("")
+                .to_string()
+        };
         if let Some(edits) = args["edits"].as_array() {
-            let all: Vec<String> = edits.iter().filter_map(|e| e["new_string"].as_str().or(e["newString"].as_str()).map(|t| added_lines(&old_of(e), t))).collect();
-            if !all.is_empty() { return Some(all.concat()); }
+            let all: Vec<String> = edits
+                .iter()
+                .filter_map(|e| {
+                    e["new_string"]
+                        .as_str()
+                        .or(e["newString"].as_str())
+                        .map(|t| added_lines(&old_of(e), t))
+                })
+                .collect();
+            if !all.is_empty() {
+                return Some(all.concat());
+            }
         }
-        return get(&["new_string", "newString", "new_str", "replacement", "content"]).map(|t| added_lines(&old_of(args), &t));
+        return get(&[
+            "new_string",
+            "newString",
+            "new_str",
+            "replacement",
+            "content",
+        ])
+        .map(|t| added_lines(&old_of(args), &t));
     }
     None
 }
@@ -195,7 +275,8 @@ pub fn new_text(name: &str, args: &serde_json::Value) -> Option<String> {
 pub fn shell_targets(cmd: &str, cwd: &str, pm: &PathMap) -> Vec<String> {
     use std::sync::OnceLock;
     static CD: OnceLock<regex::Regex> = OnceLock::new();
-    let cd = CD.get_or_init(|| regex::Regex::new(r#"(?:^|[;&|(]\s*)cd\s+["']?([^\s;&|)"']+)"#).unwrap());
+    let cd =
+        CD.get_or_init(|| regex::Regex::new(r#"(?:^|[;&|(]\s*)cd\s+["']?([^\s;&|)"']+)"#).unwrap());
     let join = |base: &str, p: &str| harness_paths::target(p, base);
     // Only the native absolute cwd can bind relative shell targets.
     let cwd = join("", cwd);
@@ -206,10 +287,18 @@ pub fn shell_targets(cmd: &str, cwd: &str, pm: &PathMap) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for tok in cmd.split(|c: char| c.is_whitespace() || ";&|<>()=,`'\"{}[]".contains(c)) {
         let tok = tok.trim_end_matches(':');
-        if tok.len() < 3 || tok.starts_with('-') || tok.starts_with('$') || !(tok.contains('/') || tok.contains('.')) {
+        if tok.len() < 3
+            || tok.starts_with('-')
+            || tok.starts_with('$')
+            || !(tok.contains('/') || tok.contains('.'))
+        {
             continue;
         }
-        let cands: Vec<String> = if tok.starts_with('/') { vec![join("", tok)] } else { dirs.iter().map(|d| join(d, tok)).collect() };
+        let cands: Vec<String> = if tok.starts_with('/') {
+            vec![join("", tok)]
+        } else {
+            dirs.iter().map(|d| join(d, tok)).collect()
+        };
         for abs in cands {
             if let Some(rel) = pm.to_rel(&abs) {
                 if !out.contains(&rel) {
@@ -223,15 +312,37 @@ pub fn shell_targets(cmd: &str, cwd: &str, pm: &PathMap) -> Vec<String> {
 }
 
 /// 把一段文本记成某个仓库内相对路径的证据（push_text 的相对路径版）
-pub fn push_rel(out: &mut Vec<Ev>, rel: &str, text: &str, src: Src, model: &str, session: &str, ts: i64) {
+pub fn push_rel(
+    out: &mut Vec<Ev>,
+    rel: &str,
+    text: &str,
+    src: Src,
+    model: &str,
+    session: &str,
+    ts: i64,
+) {
     let ext = ext_of(rel);
-    let ev = |key: u32| Ev { rel: rel.to_string(), key, src, model: model.to_string(), session: session.to_string(), ts, tab: false, next: 0, single_use: true };
+    let ev = |key: u32| Ev {
+        rel: rel.to_string(),
+        key,
+        src,
+        model: model.to_string(),
+        session: session.to_string(),
+        ts,
+        tab: false,
+        next: 0,
+        single_use: true,
+    };
     // 每一行：长行的键，或者短行本身的哈希
     let lines: Vec<(bool, u32)> = text
         .lines()
         .map(|line| {
             let n = normalize(line, &ext);
-            if n.chars().count() >= 4 { (true, line_key(rel, &n)) } else { (false, short_hash(&n)) }
+            if n.chars().count() >= 4 {
+                (true, line_key(rel, &n))
+            } else {
+                (false, short_hash(&n))
+            }
         })
         .collect();
     let start = out.len();
@@ -285,7 +396,12 @@ pub fn added_from_patch(patch: &serde_json::Value) -> String {
     let mut out = String::new();
     for h in patch.as_array().into_iter().flatten() {
         let (mut old, mut new) = (String::new(), String::new());
-        for l in h["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str()) {
+        for l in h["lines"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| l.as_str())
+        {
             if let Some(a) = l.strip_prefix('+') {
                 new.push_str(a);
                 new.push('\n');
@@ -306,14 +422,21 @@ pub fn apply_patch_files(patch: &str) -> Vec<(String, String)> {
     let mut cur: Option<usize> = None;
     for l in patch.lines() {
         let t = l.trim_end();
-        if let Some(p) = t.strip_prefix("*** Add File: ").or(t.strip_prefix("*** Update File: ")) {
+        if let Some(p) = t
+            .strip_prefix("*** Add File: ")
+            .or(t.strip_prefix("*** Update File: "))
+        {
             out.push((p.trim().to_string(), String::new(), String::new()));
             cur = Some(out.len() - 1);
         } else if let Some(p) = t.strip_prefix("*** Move to: ") {
-            if let Some(i) = cur { out[i].0 = p.trim().to_string(); }
+            if let Some(i) = cur {
+                out[i].0 = p.trim().to_string();
+            }
         } else if t.starts_with("*** ") {
             // Delete File、End Patch、End of File
-            if !t.starts_with("*** End of File") { cur = None; }
+            if !t.starts_with("*** End of File") {
+                cur = None;
+            }
         } else if let (Some(i), Some(a)) = (cur, l.strip_prefix('+')) {
             out[i].2.push_str(a);
             out[i].2.push('\n');
@@ -322,21 +445,40 @@ pub fn apply_patch_files(patch: &str) -> Vec<(String, String)> {
             out[i].1.push('\n');
         }
     }
-    out.into_iter().filter_map(|(p, old, new)| { let added = added_lines(&old, &new); (!added.is_empty()).then_some((p, added)) }).collect()
+    out.into_iter()
+        .filter_map(|(p, old, new)| {
+            let added = added_lines(&old, &new);
+            (!added.is_empty()).then_some((p, added))
+        })
+        .collect()
 }
 
 /// `file:///Users/me/x`、`file:///c%3A/work` 这类地址 → 本地路径；不是 file 地址原样返回
 pub fn file_uri_path(uri: &str) -> String {
-    let Some(rest) = uri.strip_prefix("file://") else { return uri.to_string() };
+    let Some(rest) = uri.strip_prefix("file://") else {
+        return uri.to_string();
+    };
     let p = percent_decode(rest.strip_prefix("localhost").unwrap_or(rest));
     // /C:/work → C:/work
     let b = p.as_bytes();
-    if b.len() >= 3 && b[0] == b'/' && b[2] == b':' && b[1].is_ascii_alphabetic() { p[1..].to_string() } else { p }
+    if b.len() >= 3 && b[0] == b'/' && b[2] == b':' && b[1].is_ascii_alphabetic() {
+        p[1..].to_string()
+    } else {
+        p
+    }
 }
 
 /// 文件路径参数（各家字段名不同）
 pub fn path_arg(args: &serde_json::Value) -> Option<String> {
-    ["file_path", "filePath", "path", "absolute_path", "target_file"].iter().find_map(|k| args[*k].as_str().map(String::from))
+    [
+        "file_path",
+        "filePath",
+        "path",
+        "absolute_path",
+        "target_file",
+    ]
+    .iter()
+    .find_map(|k| args[*k].as_str().map(String::from))
 }
 
 /// 统一 diff / SEARCH-REPLACE 块里新增的行
@@ -346,38 +488,79 @@ pub fn added_from_diff(diff: &str) -> String {
         let (mut old, mut new, mut phase) = (String::new(), String::new(), 0);
         for l in diff.lines() {
             let t = l.trim();
-            if t.starts_with("<<<<<<< SEARCH") || t.starts_with("------- SEARCH") { old.clear(); new.clear(); phase = 1; continue; }
-            if t == "=======" && phase == 1 { phase = 2; continue; }
-            if t.starts_with(">>>>>>> REPLACE") || t.starts_with("+++++++ REPLACE") { if phase == 2 { out.push_str(&added_lines(&old, &new)); } phase = 0; continue; }
-            let target = match phase { 1 => &mut old, 2 => &mut new, _ => continue };
-            target.push_str(l); target.push('\n');
+            if t.starts_with("<<<<<<< SEARCH") || t.starts_with("------- SEARCH") {
+                old.clear();
+                new.clear();
+                phase = 1;
+                continue;
+            }
+            if t == "=======" && phase == 1 {
+                phase = 2;
+                continue;
+            }
+            if t.starts_with(">>>>>>> REPLACE") || t.starts_with("+++++++ REPLACE") {
+                if phase == 2 {
+                    out.push_str(&added_lines(&old, &new));
+                }
+                phase = 0;
+                continue;
+            }
+            let target = match phase {
+                1 => &mut old,
+                2 => &mut new,
+                _ => continue,
+            };
+            target.push_str(l);
+            target.push('\n');
         }
         return out;
     }
     let (mut out, mut old, mut new) = (String::new(), String::new(), String::new());
     for l in diff.lines() {
         if l.starts_with("@@") || l.starts_with("diff --git ") {
-            out.push_str(&added_lines(&old, &new)); old.clear(); new.clear();
+            out.push_str(&added_lines(&old, &new));
+            old.clear();
+            new.clear();
         } else if !l.starts_with("+++ ") && !l.starts_with("--- ") {
-            if let Some(text) = l.strip_prefix('+') { new.push_str(text); new.push('\n'); }
-            else if let Some(text) = l.strip_prefix('-') { old.push_str(text); old.push('\n'); }
+            if let Some(text) = l.strip_prefix('+') {
+                new.push_str(text);
+                new.push('\n');
+            } else if let Some(text) = l.strip_prefix('-') {
+                old.push_str(text);
+                old.push('\n');
+            }
         }
     }
-    out.push_str(&added_lines(&old, &new)); out
+    out.push_str(&added_lines(&old, &new));
+    out
 }
 
 pub fn open_ro(p: &Path) -> rusqlite::Result<Connection> {
-    let c = Connection::open_with_flags(p, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    let c = Connection::open_with_flags(
+        p,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
     c.busy_timeout(std::time::Duration::from_secs(3))?;
     Ok(c)
 }
 
 /// 把一段新文本拆成行，生成证据。返回是否映射到了本项目
 #[allow(clippy::too_many_arguments)]
-pub fn push_text(out: &mut Vec<Ev>, pm: &PathMap, abs: &str, text: &str, src: Src, model: &str, session: &str, ts: i64) -> bool {
+pub fn push_text(
+    out: &mut Vec<Ev>,
+    pm: &PathMap,
+    abs: &str,
+    text: &str,
+    src: Src,
+    model: &str,
+    session: &str,
+    ts: i64,
+) -> bool {
     // Normalize before suffix matching; an unbound relative path cannot borrow
     // this process's cwd, and a live symlink cannot disguise an external file.
-    let Some(rel) = pm.to_rel(&harness_paths::target(abs, "")) else { return false };
+    let Some(rel) = pm.to_rel(&harness_paths::target(abs, "")) else {
+        return false;
+    };
     push_rel(out, &rel, text, src, model, session, ts);
     true
 }
@@ -441,8 +624,15 @@ pub fn percent_decode(s: &str) -> String {
 /// 把 JSON 里的 epoch 毫秒 / 秒 / ISO 字符串统一成 epoch 秒
 pub fn any_ts(v: &serde_json::Value) -> Option<i64> {
     match v {
-        serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).map(|x| if x > 10_000_000_000 { x / 1000 } else { x }),
-        serde_json::Value::String(s) => creditia_core::util::parse_iso(s).or_else(|| s.parse::<i64>().ok().map(|x| if x > 10_000_000_000 { x / 1000 } else { x })),
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .or_else(|| n.as_f64().map(|f| f as i64))
+            .map(|x| if x > 10_000_000_000 { x / 1000 } else { x }),
+        serde_json::Value::String(s) => creditia_core::util::parse_iso(s).or_else(|| {
+            s.parse::<i64>()
+                .ok()
+                .map(|x| if x > 10_000_000_000 { x / 1000 } else { x })
+        }),
         _ => None,
     }
 }
@@ -454,33 +644,87 @@ mod tests {
 
     #[test]
     fn new_text_by_tool_kind() {
-        assert_eq!(new_text("Write", &json!({ "file_path": "a", "content": "x = 1" })).as_deref(), Some("x = 1"));
-        assert_eq!(new_text("create_file", &json!({ "file_text": "y" })).as_deref(), Some("y"));
-        assert_eq!(new_text("Edit", &json!({ "old_string": "a", "new_string": "b" })).as_deref(), Some("b\n"));
-        assert_eq!(new_text("edit", &json!({ "oldString": "a", "newString": "c" })).as_deref(), Some("c\n"));
+        assert_eq!(
+            new_text("Write", &json!({ "file_path": "a", "content": "x = 1" })).as_deref(),
+            Some("x = 1")
+        );
+        assert_eq!(
+            new_text("create_file", &json!({ "file_text": "y" })).as_deref(),
+            Some("y")
+        );
+        assert_eq!(
+            new_text("Edit", &json!({ "old_string": "a", "new_string": "b" })).as_deref(),
+            Some("b\n")
+        );
+        assert_eq!(
+            new_text("edit", &json!({ "oldString": "a", "newString": "c" })).as_deref(),
+            Some("c\n")
+        );
         // 新文本里带着的上下文行（旧文本里就有）不算新写的
-        assert_eq!(new_text("Edit", &json!({ "old_string": "ctx\nold\nctx2", "new_string": "ctx\nnew\nctx2" })).as_deref(), Some("new\n"));
+        assert_eq!(
+            new_text(
+                "Edit",
+                &json!({ "old_string": "ctx\nold\nctx2", "new_string": "ctx\nnew\nctx2" })
+            )
+            .as_deref(),
+            Some("new\n")
+        );
         // MultiEdit：每段新增的行连起来
         assert_eq!(new_text("MultiEdit", &json!({ "edits": [{ "new_string": "one" }, { "old_string": "k", "newString": "k\ntwo" }] })).as_deref(), Some("one\ntwo\n"));
         // 读文件、跑命令这类不算写入
-        assert_eq!(new_text("Read", &json!({ "file_path": "a", "content": "x" })), None);
+        assert_eq!(
+            new_text("Read", &json!({ "file_path": "a", "content": "x" })),
+            None
+        );
         assert_eq!(new_text("Bash", &json!({ "command": "ls" })), None);
     }
 
     #[test]
     fn shell_targets_resolve_repo_files() {
-        let pm = PathMap { known: ["src/a.rs".to_string(), "web/b.ts".to_string(), "README.md".to_string()].into_iter().collect(), markers: vec!["/demo/".into()], excludes: vec![] };
+        let pm = PathMap {
+            known: [
+                "src/a.rs".to_string(),
+                "web/b.ts".to_string(),
+                "README.md".to_string(),
+            ]
+            .into_iter()
+            .collect(),
+            markers: vec!["/demo/".into()],
+            excludes: vec![],
+        };
         // 相对路径按工作目录解析；绝对路径直接认；`cd` 过的目录也算
-        assert_eq!(shell_targets("cat > src/a.rs <<'EOF'\nfn x() {}\nEOF", "/home/me/demo", &pm), vec!["src/a.rs"]);
-        assert_eq!(shell_targets("tee /home/me/demo/web/b.ts < x", "/tmp", &pm), vec!["web/b.ts"]);
-        assert_eq!(shell_targets("cd web && printf 'a' > b.ts", "/home/me/demo", &pm), vec!["web/b.ts"]);
+        assert_eq!(
+            shell_targets(
+                "cat > src/a.rs <<'EOF'\nfn x() {}\nEOF",
+                "/home/me/demo",
+                &pm
+            ),
+            vec!["src/a.rs"]
+        );
+        assert_eq!(
+            shell_targets("tee /home/me/demo/web/b.ts < x", "/tmp", &pm),
+            vec!["web/b.ts"]
+        );
+        assert_eq!(
+            shell_targets("cd web && printf 'a' > b.ts", "/home/me/demo", &pm),
+            vec!["web/b.ts"]
+        );
         // 仓库外的文件、选项、变量不算
-        assert!(shell_targets("ls -la /etc/hosts $HOME/x.rs --out=foo.rs", "/home/me/demo", &pm).is_empty());
+        assert!(shell_targets(
+            "ls -la /etc/hosts $HOME/x.rs --out=foo.rs",
+            "/home/me/demo",
+            &pm
+        )
+        .is_empty());
     }
 
     #[test]
     fn final_path_binding_rejects_traversal_and_unbound_relative_paths() {
-        let pm = PathMap { known: ["a.rs".into()].into(), markers: vec!["/creditia-path-project/".into()], excludes: vec![] };
+        let pm = PathMap {
+            known: ["a.rs".into()].into(),
+            markers: vec!["/creditia-path-project/".into()],
+            excludes: vec![],
+        };
         let mut out = vec![];
         for path in [
             "/creditia-missing-history/creditia-path-project/../other/a.rs",
@@ -489,13 +733,48 @@ mod tests {
             "a.rs",
             "creditia-path-project/a.rs",
         ] {
-            assert!(!push_text(&mut out, &pm, path, "let generated_line = 42;", Src::Codex, "m", "s", 1), "{path}");
+            assert!(
+                !push_text(
+                    &mut out,
+                    &pm,
+                    path,
+                    "let generated_line = 42;",
+                    Src::Codex,
+                    "m",
+                    "s",
+                    1
+                ),
+                "{path}"
+            );
         }
         assert!(out.is_empty());
         let process_dir = std::env::current_dir().unwrap();
-        let process_marker = format!("/{}/", process_dir.file_name().unwrap().to_string_lossy().to_lowercase());
-        let process_pm = PathMap { known: ["a.rs".into()].into(), markers: vec![process_marker], excludes: vec![] };
-        assert!(!push_text(&mut out, &process_pm, "a.rs", "let generated_line = 42;", Src::Codex, "m", "s", 1), "the process cwd must not supply missing native workspace metadata");
+        let process_marker = format!(
+            "/{}/",
+            process_dir
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_lowercase()
+        );
+        let process_pm = PathMap {
+            known: ["a.rs".into()].into(),
+            markers: vec![process_marker],
+            excludes: vec![],
+        };
+        assert!(
+            !push_text(
+                &mut out,
+                &process_pm,
+                "a.rs",
+                "let generated_line = 42;",
+                Src::Codex,
+                "m",
+                "s",
+                1
+            ),
+            "the process cwd must not supply missing native workspace metadata"
+        );
         assert!(shell_targets("echo text > a.rs", "", &process_pm).is_empty());
         assert!(shell_targets("echo text > a.rs", "relative-workspace", &process_pm).is_empty());
         // Remote/deleted paths still bind lexically, including Windows exports.
@@ -505,28 +784,65 @@ mod tests {
             "https://example.test/creditia-path-project/sub/../a.rs",
             "https:/example.test/creditia-path-project/a.rs",
         ] {
-            assert!(push_text(&mut out, &pm, path, "let generated_line = 42;", Src::Codex, "m", "s", 1), "{path}");
+            assert!(
+                push_text(
+                    &mut out,
+                    &pm,
+                    path,
+                    "let generated_line = 42;",
+                    Src::Codex,
+                    "m",
+                    "s",
+                    1
+                ),
+                "{path}"
+            );
         }
         assert_eq!(out.len(), 4);
     }
 
     #[test]
     fn shell_paths_use_native_cwd_and_reject_traversal() {
-        let pm = PathMap { known: ["a.rs".into()].into(), markers: vec!["/creditia-path-project/".into()], excludes: vec![] };
+        let pm = PathMap {
+            known: ["a.rs".into()].into(),
+            markers: vec!["/creditia-path-project/".into()],
+            excludes: vec![],
+        };
         let cwd = "/creditia-missing-history/creditia-path-project";
         assert!(shell_targets("echo text > ../other/a.rs", cwd, &pm).is_empty());
         assert!(shell_targets("echo text > a.rs", "", &pm).is_empty());
         assert!(shell_targets("echo text > a.rs", "creditia-path-project", &pm).is_empty());
-        assert_eq!(shell_targets("echo text > sub/../a.rs", cwd, &pm), vec!["a.rs"]);
-        assert_eq!(shell_targets("echo text > a.rs", "C:\\history\\creditia-path-project", &pm), vec!["a.rs"]);
+        assert_eq!(
+            shell_targets("echo text > sub/../a.rs", cwd, &pm),
+            vec!["a.rs"]
+        );
+        assert_eq!(
+            shell_targets(
+                "echo text > a.rs",
+                "C:\\history\\creditia-path-project",
+                &pm
+            ),
+            vec!["a.rs"]
+        );
     }
 
     #[cfg(unix)]
     #[test]
     fn final_path_binding_resolves_workspace_links_and_excludes_external_links() {
-        let root = std::env::temp_dir().join(format!("creditia-final-paths-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!(
+            "creditia-final-paths-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         struct Cleanup(PathBuf);
-        impl Drop for Cleanup { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
         let _cleanup = Cleanup(root.clone());
         let repo = root.join("creditia-path-project");
         let outside = root.join("outside");
@@ -535,15 +851,51 @@ mod tests {
         std::fs::write(outside.join("a.rs"), "outside file").unwrap();
         std::os::unix::fs::symlink(&repo, root.join("workspace")).unwrap();
         std::os::unix::fs::symlink(&outside, repo.join("external")).unwrap();
-        let pm = PathMap { known: ["a.rs".into()].into(), markers: vec!["/creditia-path-project/".into()], excludes: vec![] };
+        let pm = PathMap {
+            known: ["a.rs".into()].into(),
+            markers: vec!["/creditia-path-project/".into()],
+            excludes: vec![],
+        };
         let mut out = vec![];
-        for path in ["external/a.rs", "external/deleted/a.rs", "missing/../external/a.rs"] {
-            assert!(!push_text(&mut out, &pm, &repo.join(path).to_string_lossy(), "let generated_line = 42;", Src::Codex, "m", "s", 1), "{path}");
-            assert!(shell_targets(&format!("echo text > {path}"), repo.to_str().unwrap(), &pm).is_empty(), "{path}");
+        for path in [
+            "external/a.rs",
+            "external/deleted/a.rs",
+            "missing/../external/a.rs",
+        ] {
+            assert!(
+                !push_text(
+                    &mut out,
+                    &pm,
+                    &repo.join(path).to_string_lossy(),
+                    "let generated_line = 42;",
+                    Src::Codex,
+                    "m",
+                    "s",
+                    1
+                ),
+                "{path}"
+            );
+            assert!(
+                shell_targets(&format!("echo text > {path}"), repo.to_str().unwrap(), &pm)
+                    .is_empty(),
+                "{path}"
+            );
         }
         let workspace = root.join("workspace");
-        assert!(push_text(&mut out, &pm, &workspace.join("a.rs").to_string_lossy(), "let generated_line = 42;", Src::Codex, "m", "s", 1));
-        assert_eq!(shell_targets("echo text > a.rs", workspace.to_str().unwrap(), &pm), vec!["a.rs"]);
+        assert!(push_text(
+            &mut out,
+            &pm,
+            &workspace.join("a.rs").to_string_lossy(),
+            "let generated_line = 42;",
+            Src::Codex,
+            "m",
+            "s",
+            1
+        ));
+        assert_eq!(
+            shell_targets("echo text > a.rs", workspace.to_str().unwrap(), &pm),
+            vec!["a.rs"]
+        );
     }
 
     #[test]
@@ -558,21 +910,40 @@ mod tests {
     #[test]
     fn apply_patch_and_file_uris() {
         let patch = "*** Begin Patch\n*** Add File: src/new.rs\n+fn a() {}\n+fn b() {}\n*** Update File: src/old.rs\n@@ fn main\n-    old();\n+    new();\n     keep();\n*** Update File: src/moved.rs\n*** Move to: src/there.rs\n@@\n+moved line\n*** Delete File: gone.rs\n*** End Patch";
-        assert_eq!(apply_patch_files(patch), vec![
-            ("src/new.rs".to_string(), "fn a() {}\nfn b() {}\n".to_string()),
-            ("src/old.rs".to_string(), "    new();\n".to_string()),
-            ("src/there.rs".to_string(), "moved line\n".to_string()),
-        ]);
+        assert_eq!(
+            apply_patch_files(patch),
+            vec![
+                (
+                    "src/new.rs".to_string(),
+                    "fn a() {}\nfn b() {}\n".to_string()
+                ),
+                ("src/old.rs".to_string(), "    new();\n".to_string()),
+                ("src/there.rs".to_string(), "moved line\n".to_string()),
+            ]
+        );
         assert!(apply_patch_files("no patch here").is_empty());
-        assert_eq!(file_uri_path("file:///Users/me/my%20app"), "/Users/me/my app");
+        assert_eq!(
+            file_uri_path("file:///Users/me/my%20app"),
+            "/Users/me/my app"
+        );
         assert_eq!(file_uri_path("file:///c%3A/work/x"), "c:/work/x");
         assert_eq!(file_uri_path("/plain/path"), "/plain/path");
     }
 
     #[test]
     fn path_arg_field_names() {
-        for k in ["file_path", "filePath", "path", "absolute_path", "target_file"] {
-            assert_eq!(path_arg(&json!({ k: "/r/a.rs" })).as_deref(), Some("/r/a.rs"), "{k}");
+        for k in [
+            "file_path",
+            "filePath",
+            "path",
+            "absolute_path",
+            "target_file",
+        ] {
+            assert_eq!(
+                path_arg(&json!({ k: "/r/a.rs" })).as_deref(),
+                Some("/r/a.rs"),
+                "{k}"
+            );
         }
         assert_eq!(path_arg(&json!({ "command": "ls" })), None);
     }
@@ -581,8 +952,12 @@ mod tests {
     fn added_lines_from_diffs() {
         let unified = "--- a/x.rs\n+++ b/x.rs\n@@ -1,2 +1,3 @@\n keep\n-old\n+new one\n+new two\n";
         assert_eq!(added_from_diff(unified), "new one\nnew two\n");
-        let search_replace = "<<<<<<< SEARCH\nold line\n=======\nreplacement a\nreplacement b\n>>>>>>> REPLACE\n";
-        assert_eq!(added_from_diff(search_replace), "replacement a\nreplacement b\n");
+        let search_replace =
+            "<<<<<<< SEARCH\nold line\n=======\nreplacement a\nreplacement b\n>>>>>>> REPLACE\n";
+        assert_eq!(
+            added_from_diff(search_replace),
+            "replacement a\nreplacement b\n"
+        );
         // Roo 的写法
         let roo = "<<<<<<< SEARCH\n:start_line:3\n-------\nold\n=======\nfresh\n+++++++ REPLACE\n";
         assert_eq!(added_from_diff(roo), "fresh\n");
@@ -595,13 +970,24 @@ mod tests {
         let search = "<<<<<<< SEARCH\nhuman_original_line\n=======\nhuman_original_line\nmodel_new_line\n>>>>>>> REPLACE";
         assert_eq!(added_from_diff(search), "model_new_line\n");
         let patch = "*** Begin Patch\n*** Update File: a.rs\n@@\n-human_original_line\n+human_original_line\n+model_new_line\n*** End Patch";
-        assert_eq!(apply_patch_files(patch), vec![("a.rs".into(),"model_new_line\n".into())]);
-        assert_eq!(added_from_patch(&json!([{"lines":["-human_original_line","+human_original_line","+model_new_line"]}])), "model_new_line\n");
+        assert_eq!(
+            apply_patch_files(patch),
+            vec![("a.rs".into(), "model_new_line\n".into())]
+        );
+        assert_eq!(
+            added_from_patch(
+                &json!([{"lines":["-human_original_line","+human_original_line","+model_new_line"]}])
+            ),
+            "model_new_line\n"
+        );
     }
 
     #[test]
     fn percent_decoding() {
-        assert_eq!(percent_decode("%2FUsers%2Fme%2F%E7%A4%BA%E4%BE%8B"), "/Users/me/示例");
+        assert_eq!(
+            percent_decode("%2FUsers%2Fme%2F%E7%A4%BA%E4%BE%8B"),
+            "/Users/me/示例"
+        );
         assert_eq!(percent_decode("plain-name"), "plain-name");
         // 不完整的转义原样保留
         assert_eq!(percent_decode("50%"), "50%");
@@ -614,17 +1000,33 @@ mod tests {
         assert_eq!(any_ts(&json!(1_787_000_000_123i64)), Some(1_787_000_000));
         assert_eq!(any_ts(&json!(1_787_000_000.5)), Some(1_787_000_000));
         assert_eq!(any_ts(&json!("1787000000123")), Some(1_787_000_000));
-        assert_eq!(any_ts(&json!("2026-08-17T20:53:20.000Z")), Some(1_787_000_000));
+        assert_eq!(
+            any_ts(&json!("2026-08-17T20:53:20.000Z")),
+            Some(1_787_000_000)
+        );
         assert_eq!(any_ts(&json!(null)), None);
         assert_eq!(any_ts(&json!("yesterday")), None);
     }
 
     #[test]
     fn push_text_skips_short_lines_and_foreign_paths() {
-        let pm = PathMap { known: ["src/a.rs".to_string()].into_iter().collect(), markers: vec!["/demo/".into()], excludes: vec![] };
+        let pm = PathMap {
+            known: ["src/a.rs".to_string()].into_iter().collect(),
+            markers: vec!["/demo/".into()],
+            excludes: vec![],
+        };
         let mut out = vec![];
         let text = "fn main() { run(); }\n}\n\n  let value = compute();\n";
-        assert!(push_text(&mut out, &pm, "/home/me/demo/src/a.rs", text, Src::Claude, "m", "s", 1));
+        assert!(push_text(
+            &mut out,
+            &pm,
+            "/home/me/demo/src/a.rs",
+            text,
+            Src::Claude,
+            "m",
+            "s",
+            1
+        ));
         // 两条长行，第一条记着下一条；「}」和空行本身不作证据，只按它上下的长行各记一条位置
         let ext = ext_of("src/a.rs");
         let k = |l: &str| line_key("src/a.rs", &normalize(l, &ext));
@@ -634,9 +1036,20 @@ mod tests {
         let brace = short_key("src/a.rs", out[0].key, 'v', 1, short_hash("}"));
         assert!(out[2..].iter().any(|e| e.key == brace));
         assert_eq!(out.len(), 6);
-        assert!(out.iter().all(|e| e.rel == "src/a.rs" && e.src == Src::Claude));
+        assert!(out
+            .iter()
+            .all(|e| e.rel == "src/a.rs" && e.src == Src::Claude));
         // 别的项目的路径：不映射
-        assert!(!push_text(&mut out, &pm, "/home/me/other/src/a.rs", text, Src::Claude, "m", "s", 1));
+        assert!(!push_text(
+            &mut out,
+            &pm,
+            "/home/me/other/src/a.rs",
+            text,
+            Src::Claude,
+            "m",
+            "s",
+            1
+        ));
         assert_eq!(out.len(), 6);
     }
 
@@ -645,7 +1058,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("creditia-zst-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.jsonl"), "plain\n").unwrap();
-        std::fs::write(dir.join("b.jsonl.zst"), zstd::stream::encode_all(&b"packed\n"[..], 3).unwrap()).unwrap();
+        std::fs::write(
+            dir.join("b.jsonl.zst"),
+            zstd::stream::encode_all(&b"packed\n"[..], 3).unwrap(),
+        )
+        .unwrap();
         assert_eq!(read_maybe_zst(&dir.join("a.jsonl")), "plain\n");
         assert_eq!(read_maybe_zst(&dir.join("b.jsonl.zst")), "packed\n");
         assert_eq!(read_maybe_zst(&dir.join("missing")), "");

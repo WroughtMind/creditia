@@ -2,21 +2,54 @@ use creditia_adapters::git::{units, versions};
 use std::{fs, path::PathBuf, process::Command};
 
 struct Repo(PathBuf);
-impl Drop for Repo { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 impl Repo {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let p = std::env::temp_dir().join(format!("creditia-version-tags-{}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let p = std::env::temp_dir().join(format!(
+            "creditia-version-tags-{}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         fs::create_dir_all(&p).unwrap();
         let r = Self(p);
         r.git(&["init", "-q", "-b", "main"], "2026-01-01T00:00:00Z");
         r
     }
     fn git(&self, args: &[&str], date: &str) -> String {
-        let o = Command::new("git").arg("-C").arg(&self.0)
-            .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
-            .args(args).env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date).output().unwrap();
-        assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&self.0)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "tag.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
         String::from_utf8(o.stdout).unwrap().trim().into()
     }
     fn commit(&self, name: &str, date: &str) -> String {
@@ -33,9 +66,18 @@ fn versions_follow_history_not_annotation_dates_and_stay_on_the_analyzed_branch(
     let a = r.commit("first", "2026-01-01T00:00:00Z");
     let b = r.commit("second", "2026-01-02T00:00:00Z");
     let c = r.commit("unreleased", "2026-01-03T00:00:00Z");
-    r.git(&["tag", "-am", "new release", "v2", &b], "2026-01-04T00:00:00Z");
-    r.git(&["tag", "-am", "backfilled old release", "v1", &a], "2026-01-05T00:00:00Z");
-    r.git(&["tag", "-am", "tag alias", "nested-v2", "v2"], "2026-01-06T00:00:00Z");
+    r.git(
+        &["tag", "-am", "new release", "v2", &b],
+        "2026-01-04T00:00:00Z",
+    );
+    r.git(
+        &["tag", "-am", "backfilled old release", "v1", &a],
+        "2026-01-05T00:00:00Z",
+    );
+    r.git(
+        &["tag", "-am", "tag alias", "nested-v2", "v2"],
+        "2026-01-06T00:00:00Z",
+    );
     r.git(&["tag", "archive/backup", &c], "2026-01-06T00:00:00Z");
     let tree = r.git(&["rev-parse", "HEAD^{tree}"], "2026-01-06T00:00:00Z");
     r.git(&["tag", "tree-only", &tree], "2026-01-06T00:00:00Z");
@@ -45,7 +87,10 @@ fn versions_follow_history_not_annotation_dates_and_stay_on_the_analyzed_branch(
     // HEAD 刻意停在别的分支，分析范围仍然是 main。
     let (_, parents) = units(&r.0, "main", &[]);
     let (tags, by) = versions(&r.0, "main", &parents, &["archive/**".into()]).unwrap();
-    assert_eq!(tags.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["v1", "v2", "nested-v2"]);
+    assert_eq!(
+        tags.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),
+        ["v1", "v2", "nested-v2"]
+    );
     assert_eq!(by.get(&a).map(String::as_str), Some("v1"));
     assert_eq!(by.get(&b).map(String::as_str), Some("v2"));
     assert!(!by.contains_key(&c));

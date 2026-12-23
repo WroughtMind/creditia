@@ -470,9 +470,9 @@ impl Creditia {
                             )
                             .rounded(px(10.))
                             .disabled(self.job_busy)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.open_project(&OpenProject, window, cx)
-                            })),
+                            .on_click(cx.listener(
+                                |view, _, window, cx| view.open_project(&OpenProject, window, cx),
+                            )),
                         ),
                 );
             }
@@ -622,20 +622,27 @@ impl Creditia {
                 .map(|dot| img(style_dot(dot)).w(px(18.)).h(px(18.)).into_any_element())
                 .unwrap_or_else(|| div().into_any_element());
             choices = choices.child(
-                choice_button(("style", index), name, index == self.style_index, Some(preview))
-                    .w(px(column_width))
-                    .flex_shrink_0()
-                    .rounded(px(10.))
-                    .when(index == self.style_index, |button| button.bg(palette.selected))
-                    .disabled(
-                        self.focused
-                            && self.current_tile().is_some_and(|tile| {
-                                !style["pieces"].as_array().is_some_and(|pieces| {
-                                    pieces.iter().any(|piece| piece["id"] == tile.spec.piece)
-                                })
-                            }),
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose_style(index, cx))),
+                choice_button(
+                    ("style", index),
+                    name,
+                    index == self.style_index,
+                    Some(preview),
+                )
+                .w(px(column_width))
+                .flex_shrink_0()
+                .rounded(px(10.))
+                .when(index == self.style_index, |button| {
+                    button.bg(palette.selected)
+                })
+                .disabled(
+                    self.focused
+                        && self.current_tile().is_some_and(|tile| {
+                            !style["pieces"].as_array().is_some_and(|pieces| {
+                                pieces.iter().any(|piece| piece["id"] == tile.spec.piece)
+                            })
+                        }),
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.choose_style(index, cx))),
             );
         }
         body.child(choices)
@@ -664,14 +671,21 @@ impl Creditia {
             .unwrap_or(&id)
             .to_owned();
             choices = choices.child(
-                choice_button(("variant", index), name, selected == Some(id.as_str()), None)
-                    .w_full()
-                    .rounded(px(9.))
-                    .when(selected == Some(id.as_str()), |button| button.bg(palette.selected))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.choose_variant(id.clone(), cx);
-                        view.close_panel(window, cx);
-                    })),
+                choice_button(
+                    ("variant", index),
+                    name,
+                    selected == Some(id.as_str()),
+                    None,
+                )
+                .w_full()
+                .rounded(px(9.))
+                .when(selected == Some(id.as_str()), |button| {
+                    button.bg(palette.selected)
+                })
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.choose_variant(id.clone(), cx);
+                    view.close_panel(window, cx);
+                })),
             );
         }
         body.child(choices)

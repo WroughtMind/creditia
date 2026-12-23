@@ -106,9 +106,11 @@ fn parse_messages(metadata: &Value, messages: &[Value]) -> Parsed {
                     added_lines(before, after)
                 }
                 Some("Write") => {
-                    let Some(before) = success["beforeFullFileContent"].as_str() else { continue; };
+                    let Some(before) = success["beforeFullFileContent"].as_str() else {
+                        continue;
+                    };
                     added_lines(before, after)
-                },
+                }
                 _ => continue,
             };
             if !text.is_empty() && (Path::new(path).is_absolute() || path.get(1..2) == Some(":")) {
@@ -255,7 +257,7 @@ mod tests {
         assert!(parse_messages(&Value::Null, &[v]).edits.is_empty());
         assert_eq!(unhex("7b7d"), Some(b"{}".to_vec()));
         assert!(unhex("7bgd").is_none());
-        let overwrite=json!({"role":"tool","content":[{"type":"tool-result","toolCallId":"overwrite","toolName":"Write"}],"providerOptions":{"cursor":{"highLevelToolCallResult":{"isError":false,"output":{"success":{"path":"/repo/x.rs","afterFullFileContent":"human context\nnew line"}}}}}});
-        assert!(parse_messages(&Value::Null,&[overwrite]).edits.is_empty());
+        let overwrite = json!({"role":"tool","content":[{"type":"tool-result","toolCallId":"overwrite","toolName":"Write"}],"providerOptions":{"cursor":{"highLevelToolCallResult":{"isError":false,"output":{"success":{"path":"/repo/x.rs","afterFullFileContent":"human context\nnew line"}}}}}});
+        assert!(parse_messages(&Value::Null, &[overwrite]).edits.is_empty());
     }
 }

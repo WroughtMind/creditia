@@ -170,7 +170,10 @@ pub(crate) fn diff_files(diff: &str) -> Vec<(String, String)> {
             hunk = false;
         } else if l.starts_with("@@ ") {
             hunk = true;
-            if let Some(i) = current { out[i].1.push_str(l); out[i].1.push('\n'); }
+            if let Some(i) = current {
+                out[i].1.push_str(l);
+                out[i].1.push('\n');
+            }
         } else if hunk {
             if let Some(i) = current {
                 out[i].1.push_str(l);
@@ -178,7 +181,12 @@ pub(crate) fn diff_files(diff: &str) -> Vec<(String, String)> {
             }
         }
     }
-    out.into_iter().filter_map(|(p, diff)| { let added = crate::added_from_diff(&diff); (!added.is_empty()).then_some((p, added)) }).collect()
+    out.into_iter()
+        .filter_map(|(p, diff)| {
+            let added = crate::added_from_diff(&diff);
+            (!added.is_empty()).then_some((p, added))
+        })
+        .collect()
 }
 
 /// Git quotes paths with C escapes, including octal UTF-8 bytes; JSON strings

@@ -49,9 +49,12 @@ fn summaries(path: &Path) -> Result<Vec<Summary>, String> {
 }
 pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     crate::antigravity_ide::scan(store, pm, st);
-    let native_ids: std::collections::HashSet<_> = store.groups.iter()
+    let native_ids: std::collections::HashSet<_> = store
+        .groups
+        .iter()
         .filter(|(key, _)| key.starts_with("antigravity-native:"))
-        .flat_map(|(_, g)| g.sessions.iter().map(|s| s.id.clone())).collect();
+        .flat_map(|(_, g)| g.sessions.iter().map(|s| s.id.clone()))
+        .collect();
     let p = antigravity_dir().join("conversation_summaries.db");
     let key = format!("antigravity-ide:{}", p.display());
     if !p.is_file() {
@@ -103,16 +106,18 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 pub fn discover() -> Vec<Activity> {
     let (mut activities, native_ids) = crate::antigravity_ide::discover();
-    activities.extend(summaries(&antigravity_dir().join("conversation_summaries.db"))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|r| !native_ids.contains(&r.id))
-        .flat_map(|r| {
-            r.roots
-                .into_iter()
-                .map(move |p| imp::activity(Src::AntigravityIde, p, None, r.end))
-        })
-        .collect::<Vec<_>>());
+    activities.extend(
+        summaries(&antigravity_dir().join("conversation_summaries.db"))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| !native_ids.contains(&r.id))
+            .flat_map(|r| {
+                r.roots
+                    .into_iter()
+                    .map(move |p| imp::activity(Src::AntigravityIde, p, None, r.end))
+            })
+            .collect::<Vec<_>>(),
+    );
     activities
 }
 pub fn doctor() -> Vec<Health> {
@@ -134,7 +139,9 @@ pub fn doctor() -> Vec<Health> {
         &note,
         false,
     )];
-    if let Some(native) = crate::antigravity_ide::doctor() { out[0] = native; }
+    if let Some(native) = crate::antigravity_ide::doctor() {
+        out[0] = native;
+    }
     out
 }
 

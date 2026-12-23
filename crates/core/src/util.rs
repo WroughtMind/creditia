@@ -35,7 +35,11 @@ pub fn parse_iso(s: &str) -> Option<i64> {
     let mut t = days * 86400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?;
     let rest = &s[19..];
     let rest = rest.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
-    if let Some(off) = rest.strip_prefix('+').map(|o| (1, o)).or(rest.strip_prefix('-').map(|o| (-1, o))) {
+    if let Some(off) = rest
+        .strip_prefix('+')
+        .map(|o| (1, o))
+        .or(rest.strip_prefix('-').map(|o| (-1, o)))
+    {
         let (sign, o) = off;
         let h: i64 = o.get(0..2)?.parse().ok()?;
         let m: i64 = o.get(3..5).and_then(|x| x.parse().ok()).unwrap_or(0);
@@ -57,7 +61,11 @@ pub fn parse_offset(s: &str) -> Option<i64> {
     };
     let o = o.replace(':', "");
     let h: i64 = o.get(0..2)?.parse().ok()?;
-    let m: i64 = if o.len() > 2 { o.get(2..4)?.parse().ok()? } else { 0 };
+    let m: i64 = if o.len() > 2 {
+        o.get(2..4)?.parse().ok()?
+    } else {
+        0
+    };
     (h <= 14 && m < 60).then_some(sign * (h * 3600 + m * 60))
 }
 
@@ -67,7 +75,9 @@ static OFFSET: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(
 
 /// `CREDITIA_TZ`（如 `+08:00`、`UTC`）：指定了就全部按它
 pub fn forced_offset() -> Option<i64> {
-    std::env::var("CREDITIA_TZ").ok().and_then(|v| parse_offset(&v))
+    std::env::var("CREDITIA_TZ")
+        .ok()
+        .and_then(|v| parse_offset(&v))
 }
 
 /// 这台电脑的时区偏移（只在没有别的依据时用）
@@ -94,7 +104,10 @@ pub fn offset() -> i64 {
 
 /// 分析一个项目时定下时区（`CREDITIA_TZ` 优先）
 pub fn set_offset(secs: i64) {
-    OFFSET.store(forced_offset().unwrap_or(secs), std::sync::atomic::Ordering::Relaxed);
+    OFFSET.store(
+        forced_offset().unwrap_or(secs),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// epoch 秒 → 指定时区的日期 `YYYY-MM-DD`
@@ -121,16 +134,30 @@ pub fn week_at(ts: i64, off: i64) -> String {
 /// 偏移秒 → `+08:00`
 pub fn fmt_offset(off: i64) -> String {
     let a = off.abs();
-    format!("{}{:02}:{:02}", if off < 0 { '-' } else { '+' }, a / 3600, a / 60 % 60)
+    format!(
+        "{}{:02}:{:02}",
+        if off < 0 { '-' } else { '+' },
+        a / 3600,
+        a / 60 % 60
+    )
 }
 
 /// 当前时间的 ISO 8601（当前时区）
 pub fn now_iso() -> String {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
     let off = offset();
     let (y, m, d) = civil_from_days((t + off).div_euclid(86400));
     let s = (t + off).rem_euclid(86400);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}{}", s / 3600, s / 60 % 60, s % 60, fmt_offset(off))
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}{}",
+        s / 3600,
+        s / 60 % 60,
+        s % 60,
+        fmt_offset(off)
+    )
 }
 
 #[cfg(test)]
@@ -145,7 +172,10 @@ mod tests {
         // 同一时刻（北京 10 月 3 日凌晨 1 点）：纽约还是 10 月 2 日，东京已经是 10 月 3 日
         assert_eq!(date_at(1790952910 + 3 * 3600, -4 * 3600), "2026-10-02");
         assert_eq!(date_at(1790952910 + 3 * 3600, 9 * 3600), "2026-10-03");
-        assert_eq!(week_at(parse_iso("2026-07-03T12:00:00Z").unwrap(), 0), "2026-W27");
+        assert_eq!(
+            week_at(parse_iso("2026-07-03T12:00:00Z").unwrap(), 0),
+            "2026-W27"
+        );
     }
     #[test]
     fn offsets() {

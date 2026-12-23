@@ -50,7 +50,12 @@ impl Sess {
 fn local_ts(s: &str) -> Option<i64> {
     let s = s.trim();
     let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
-    Some(days_from_civil(n(0..4)?, n(5..7)?, n(8..10)?) * 86400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?)
+    Some(
+        days_from_civil(n(0..4)?, n(5..7)?, n(8..10)?) * 86400
+            + n(11..13)? * 3600
+            + n(14..16)? * 60
+            + n(17..19)?,
+    )
 }
 
 /// `2.3k`、`1.1M`、`145` → 数字
@@ -66,12 +71,25 @@ fn tok(s: &str) -> i64 {
 
 /// `Tokens: 2.3k sent, 1.2k cache write, 800 cache hit, 145 received. Cost: …`：发送 + 缓存命中 + 接收（缓存写入已经算在发送里）
 fn tokens_of(line: &str) -> i64 {
-    let body = line.trim_start_matches("Tokens:").split(". Cost").next().unwrap_or("");
-    body.split(',').map(|part| {
-        let part = part.trim();
-        let (n, what) = part.split_once(' ').unwrap_or((part, ""));
-        if what.starts_with("sent") || what.starts_with("cache hit") || what.starts_with("received") { tok(n) } else { 0 }
-    }).sum()
+    let body = line
+        .trim_start_matches("Tokens:")
+        .split(". Cost")
+        .next()
+        .unwrap_or("");
+    body.split(',')
+        .map(|part| {
+            let part = part.trim();
+            let (n, what) = part.split_once(' ').unwrap_or((part, ""));
+            if what.starts_with("sent")
+                || what.starts_with("cache hit")
+                || what.starts_with("received")
+            {
+                tok(n)
+            } else {
+                0
+            }
+        })
+        .sum()
 }
 
 /// `Model: X with diff edit format, prompt cache` → (X, diff)
@@ -83,11 +101,18 @@ fn model_line(rest: &str) -> Option<(String, String)> {
 
 /// 一行像不像文件名：Aider 在编辑块前单独一行写文件名，可能带反引号、星号、井号、冒号
 fn as_filename(l: &str) -> Option<String> {
-    let t = l.trim().trim_matches(|c: char| c == '`' || c == '*' || c == '#' || c == ':' || c.is_whitespace());
-    if t.is_empty() || t.contains(' ') && !t.contains('/') || t.starts_with("```") || t.len() > 300 {
+    let t = l
+        .trim()
+        .trim_matches(|c: char| c == '`' || c == '*' || c == '#' || c == ':' || c.is_whitespace());
+    if t.is_empty() || t.contains(' ') && !t.contains('/') || t.starts_with("```") || t.len() > 300
+    {
         return None;
     }
-    if t.contains('.') || t.contains('/') { Some(t.to_string()) } else { None }
+    if t.contains('.') || t.contains('/') {
+        Some(t.to_string())
+    } else {
+        None
+    }
 }
 
 fn is_fence(l: &str) -> bool {
@@ -213,7 +238,10 @@ fn parse(text: &str) -> Vec<Sess> {
             flush(&mut out, &mut chunk, &mut pending);
             pending.clear();
             uncommitted.clear();
-            out.push(Sess { local: local_ts(rest).unwrap_or(0), ..Default::default() });
+            out.push(Sess {
+                local: local_ts(rest).unwrap_or(0),
+                ..Default::default()
+            });
             prev_user = false;
             continue;
         }
@@ -236,7 +264,11 @@ fn parse(text: &str) -> Vec<Sess> {
             flush(&mut out, &mut chunk, &mut pending);
             let rest = rest.trim_end();
             let s = out.last_mut().unwrap();
-            if let Some(m) = rest.strip_prefix("Model: ").or(rest.strip_prefix("Main model: ")).and_then(model_line) {
+            if let Some(m) = rest
+                .strip_prefix("Model: ")
+                .or(rest.strip_prefix("Main model: "))
+                .and_then(model_line)
+            {
                 (s.model, s.format) = m;
             } else if let Some(m) = rest.strip_prefix("Editor model: ").and_then(model_line) {
                 (s.editor_model, s.editor_format) = m;
@@ -245,7 +277,12 @@ fn parse(text: &str) -> Vec<Sess> {
                 while k < pending.len() {
                     if same_file(&pending[k].0, f) {
                         let (_, text, model) = pending.remove(k);
-                        s.edits.push(Edit { file: f.trim().to_string(), text, model, commit: None });
+                        s.edits.push(Edit {
+                            file: f.trim().to_string(),
+                            text,
+                            model,
+                            commit: None,
+                        });
                         uncommitted.push(s.edits.len() - 1);
                     } else {
                         k += 1;
@@ -283,7 +320,9 @@ fn commit_times(repo: &Path, hashes: &[String]) -> HashMap<String, (i64, i64)> {
             if p.len() < 6 {
                 continue;
             }
-            let (Ok(at), Some(z)) = (p[2].parse::<i64>(), tz_secs(p[5])) else { continue };
+            let (Ok(at), Some(z)) = (p[2].parse::<i64>(), tz_secs(p[5])) else {
+                continue;
+            };
             for h in chunk.iter().filter(|h| p[1].starts_with(h.as_str())) {
                 m.insert(h.clone(), (at, z));
             }
@@ -294,7 +333,11 @@ fn commit_times(repo: &Path, hashes: &[String]) -> HashMap<String, (i64, i64)> {
 
 /// `+0800` → 28800
 fn tz_secs(z: &str) -> Option<i64> {
-    let sign = match z.chars().next()? { '+' => 1, '-' => -1, _ => return None };
+    let sign = match z.chars().next()? {
+        '+' => 1,
+        '-' => -1,
+        _ => return None,
+    };
     let h: i64 = z.get(1..3)?.parse().ok()?;
     let m: i64 = z.get(3..5)?.parse().ok()?;
     Some(sign * (h * 3600 + m * 60))
@@ -302,7 +345,11 @@ fn tz_secs(z: &str) -> Option<i64> {
 
 /// 一个项目里能找到的记录文件：每个已知根目录下的 .aider.chat.history.md，加上 AIDER_CHAT_HISTORY_FILE
 fn files(roots: &[String]) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = roots.iter().map(|r| Path::new(r).join(FILE)).filter(|p| p.is_file()).collect();
+    let mut v: Vec<PathBuf> = roots
+        .iter()
+        .map(|r| Path::new(r).join(FILE))
+        .filter(|p| p.is_file())
+        .collect();
     if let Ok(p) = std::env::var("AIDER_CHAT_HISTORY_FILE") {
         let p = PathBuf::from(p);
         if p.is_absolute() && p.is_file() && !v.contains(&p) {
@@ -318,7 +365,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
     let mut n = 0;
     for f in files(roots) {
         // 记录里的路径相对于 Aider 运行时的仓库根目录：就是记录文件所在的目录
-        let root = f.parent().map(|p| p.display().to_string()).unwrap_or_default();
+        let root = f
+            .parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
         let gk = format!("aider:{}", f.display());
         let fp = fingerprint(&f);
         if store.groups.get(&gk).map(|g| g.fp == fp).unwrap_or(false) {
@@ -327,24 +377,44 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
         }
         let text = std::fs::read_to_string(&f).unwrap_or_default();
         let sessions = parse(&text);
-        let hashes: Vec<String> = sessions.iter().flat_map(|s| s.commits.iter().cloned()).collect();
+        let hashes: Vec<String> = sessions
+            .iter()
+            .flat_map(|s| s.commits.iter().cloned())
+            .collect();
         let times = commit_times(repo, &hashes);
         // 没有提交可查时区的会话：用这份记录里任意一个提交的时区，再不行用仓库最新提交的
         let fallback_tz = times.values().next().map(|t| t.1).or_else(|| {
             let ai = crate::git::git(repo, &["log", "-1", "--format=%ai"]);
             ai.split_whitespace().nth(2).and_then(tz_secs)
         });
-        let mut g = FileGroup { fp, ..Default::default() };
+        let mut g = FileGroup {
+            fp,
+            ..Default::default()
+        };
         for (k, s) in sessions.iter().enumerate() {
-            let tz = s.commits.iter().find_map(|h| times.get(h)).map(|t| t.1).or(fallback_tz);
+            let tz = s
+                .commits
+                .iter()
+                .find_map(|h| times.get(h))
+                .map(|t| t.1)
+                .or(fallback_tz);
             // 不知道时区就取最早可能的时刻（UTC+14），证据只会比提交早，不会落到提交之后
             let start = s.local - tz.unwrap_or(14 * 3600);
             let id = format!("aider-{}-{k}", s.local);
             let mut end = start;
             for e in &s.edits {
-                let ts = e.commit.as_ref().and_then(|h| times.get(h)).map(|t| t.0).unwrap_or(start);
+                let ts = e
+                    .commit
+                    .as_ref()
+                    .and_then(|h| times.get(h))
+                    .map(|t| t.0)
+                    .unwrap_or(start);
                 end = end.max(ts);
-                let abs = format!("{}/{}", root.trim_end_matches('/'), e.file.trim_start_matches("./"));
+                let abs = format!(
+                    "{}/{}",
+                    root.trim_end_matches('/'),
+                    e.file.trim_start_matches("./")
+                );
                 crate::push_text(&mut g.evs, pm, &abs, &e.text, Src::Aider, &e.model, &id, ts);
             }
             for h in &s.commits {
@@ -354,21 +424,38 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
             }
             if s.local > 0 {
                 let (m, _) = s.writer();
-                g.sessions.push(Session { src: Src::Aider, id, model: m.to_string(), start, end, tokens: s.tokens, branch: None, prompts: s.prompts, reviewer: false, has_content: true, provider: provider_hint(m) });
+                g.sessions.push(Session {
+                    src: Src::Aider,
+                    id,
+                    model: m.to_string(),
+                    start,
+                    end,
+                    tokens: s.tokens,
+                    branch: None,
+                    prompts: s.prompts,
+                    reviewer: false,
+                    has_content: true,
+                    provider: provider_hint(m),
+                });
             }
         }
         n += g.sessions.len();
         store.groups.insert(gk, g);
     }
     if n > 0 {
-        st.notes.push(creditia_core::tr!("aider: 项目相关会话 {n} 个（仓库里的 {FILE}）", "aider: {n} sessions for this project ({FILE} in the repository)"));
+        st.notes.push(creditia_core::tr!(
+            "aider: 项目相关会话 {n} 个（仓库里的 {FILE}）",
+            "aider: {n} sessions for this project ({FILE} in the repository)"
+        ));
     }
 }
 
 /// doctor：Aider 的记录跟着仓库走，这里只能看当前目录
 pub fn doctor() -> Health {
     let here = std::env::current_dir().unwrap_or_default();
-    let top = crate::git::git(&here, &["rev-parse", "--show-toplevel"]).trim().to_string();
+    let top = crate::git::git(&here, &["rev-parse", "--show-toplevel"])
+        .trim()
+        .to_string();
     let f = Path::new(if top.is_empty() { "." } else { &top }).join(FILE);
     let text = std::fs::read_to_string(&f).unwrap_or_default();
     let ss = parse(&text);
@@ -381,7 +468,10 @@ pub fn doctor() -> Health {
         records: ss.len() as u64,
         earliest: days.iter().min().copied().map(date_local),
         latest: days.iter().max().copied().map(date_local),
-        note: creditia_core::tr!("记录在每个仓库的根目录里；这里只看当前仓库", "kept in each repository's root; this only checks the current one"),
+        note: creditia_core::tr!(
+            "记录在每个仓库的根目录里；这里只看当前仓库",
+            "kept in each repository's root; this only checks the current one"
+        ),
         ..Default::default()
     }
 }
@@ -466,12 +556,26 @@ It greets people.
         assert_eq!(a.tokens, 2300 + 145);
         // 两个块都在 src/app.py（第二个块没写文件名，跟着上一个）；plan.md 没被应用，不算
         assert_eq!(a.edits.len(), 2);
-        assert!(a.edits.iter().all(|e| e.file == "src/app.py" && e.commit.as_deref() == Some("1a2b3c4")));
+        assert!(a
+            .edits
+            .iter()
+            .all(|e| e.file == "src/app.py" && e.commit.as_deref() == Some("1a2b3c4")));
         assert_eq!(a.edits[0].text, "    greet()\n    farewell()\n");
-        assert_eq!(a.edits[1].text, "def greet():\n    print(\"hello there\")\n");
+        assert_eq!(
+            a.edits[1].text,
+            "def greet():\n    print(\"hello there\")\n"
+        );
         let b = &ss[1];
         assert_eq!((b.model.as_str(), b.format.as_str()), ("gpt-5", "whole"));
-        assert_eq!(b.edits, vec![Edit { file: "README.md".into(), text: "# Demo project\nIt greets people.\n".into(), model: "gpt-5".into(), commit: None }]);
+        assert_eq!(
+            b.edits,
+            vec![Edit {
+                file: "README.md".into(),
+                text: "# Demo project\nIt greets people.\n".into(),
+                model: "gpt-5".into(),
+                commit: None
+            }]
+        );
     }
 
     #[test]

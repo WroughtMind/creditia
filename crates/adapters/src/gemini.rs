@@ -33,7 +33,10 @@ fn projects(src: Src) -> Vec<Proj> {
         if !dir.join("chats").is_dir() {
             continue;
         }
-        let root = std::fs::read_to_string(dir.join(".project_root")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let root = std::fs::read_to_string(dir.join(".project_root"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         out.push(Proj { dir, root });
     }
     out
@@ -44,7 +47,11 @@ fn belongs(p: &Proj, pm: &PathMap, hashes: &HashMap<String, String>) -> bool {
     if let Some(r) = &p.root {
         return pm.in_project(r);
     }
-    let name = p.dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let name = p
+        .dir
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
     hashes.contains_key(&name)
 }
 
@@ -53,13 +60,34 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, roots: &[String], st:
     let mut hashes = HashMap::new();
     for r in roots {
         let r = r.trim_end_matches('/');
-        for v in [r.to_string(), format!("/private{r}"), r.strip_prefix("/private").unwrap_or(r).to_string()] {
+        for v in [
+            r.to_string(),
+            format!("/private{r}"),
+            r.strip_prefix("/private").unwrap_or(r).to_string(),
+        ] {
             hashes.insert(sha(&v), v);
         }
     }
     let mut n = 0;
-    for p in projects(src).into_iter().filter(|p| belongs(p, pm, &hashes)) {
-        let root = p.root.clone().or_else(|| hashes.get(&p.dir.file_name().unwrap_or_default().to_string_lossy().to_string()).cloned()).unwrap_or_default();
+    for p in projects(src)
+        .into_iter()
+        .filter(|p| belongs(p, pm, &hashes))
+    {
+        let root = p
+            .root
+            .clone()
+            .or_else(|| {
+                hashes
+                    .get(
+                        &p.dir
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
+                    )
+                    .cloned()
+            })
+            .unwrap_or_default();
         for path in chat_files(&p.dir) {
             let gk = format!("{}:{}", src.harness(), path.display());
             let fp = fingerprint(&path);
@@ -67,7 +95,10 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, roots: &[String], st:
                 n += 1;
                 continue;
             }
-            let mut g = FileGroup { fp, ..Default::default() };
+            let mut g = FileGroup {
+                fp,
+                ..Default::default()
+            };
             let v = load(&path);
             parse(src, &v, &root, pm, &mut g);
             n += g.sessions.len();
@@ -75,7 +106,11 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, roots: &[String], st:
         }
     }
     if n > 0 {
-        st.notes.push(creditia_core::tr!("{}: 项目相关会话 {n} 个（按项目路径哈希识别）", "{}: {n} sessions for this project (by project path hash)", src.harness()));
+        st.notes.push(creditia_core::tr!(
+            "{}: 项目相关会话 {n} 个（按项目路径哈希识别）",
+            "{}: {n} sessions for this project (by project path hash)",
+            src.harness()
+        ));
     }
 }
 
@@ -83,9 +118,21 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, roots: &[String], st:
 fn chat_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
     let mut dirs = vec![dir.join("chats")];
-    dirs.extend(std::fs::read_dir(dir.join("chats")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+    dirs.extend(
+        std::fs::read_dir(dir.join("chats"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir()),
+    );
     for d in dirs {
-        for f in std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
+        for f in std::fs::read_dir(&d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+        {
             match f.extension().and_then(|x| x.to_str()) {
                 Some("jsonl") => out.push(f),
                 Some("json") if !f.with_extension("jsonl").is_file() => out.push(f),
@@ -115,7 +162,9 @@ pub(crate) fn load(path: &Path) -> Value {
         }
     };
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let Ok(r) = serde_json::from_str::<Value>(line) else { continue };
+        let Ok(r) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
         if r.get("$patch").is_some() || r.get("$rewindTo").is_some() {
             continue;
         }
@@ -123,11 +172,21 @@ pub(crate) fn load(path: &Path) -> Value {
             for (k, v) in set.iter().filter(|(k, _)| *k != "messages") {
                 meta.insert(k.clone(), v.clone());
             }
-            for m in set.get("messages").and_then(|m| m.as_array()).into_iter().flatten() {
+            for m in set
+                .get("messages")
+                .and_then(|m| m.as_array())
+                .into_iter()
+                .flatten()
+            {
                 put(m, &mut order, &mut msgs);
             }
         } else if r["sessionId"].is_string() && r["projectHash"].is_string() {
-            for (k, v) in r.as_object().into_iter().flatten().filter(|(k, _)| *k != "messages") {
+            for (k, v) in r
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| *k != "messages")
+            {
                 meta.insert(k.clone(), v.clone());
             }
             for m in r["messages"].as_array().into_iter().flatten() {
@@ -137,7 +196,10 @@ pub(crate) fn load(path: &Path) -> Value {
             put(&r, &mut order, &mut msgs);
         }
     }
-    meta.insert("messages".into(), Value::Array(order.iter().filter_map(|id| msgs.remove(id)).collect()));
+    meta.insert(
+        "messages".into(),
+        Value::Array(order.iter().filter_map(|id| msgs.remove(id)).collect()),
+    );
     Value::Object(meta)
 }
 
@@ -157,32 +219,93 @@ pub(crate) fn parse(src: Src, v: &Value, root: &str, pm: &PathMap, g: &mut FileG
                 if !model.is_empty() {
                     *models.entry(model.clone()).or_default() += 1;
                 }
-                tokens += msg["tokens"]["total"].as_i64().unwrap_or_else(|| ["input", "output", "cached", "thoughts", "tool"].iter().map(|k| msg["tokens"][*k].as_i64().unwrap_or(0)).sum());
+                tokens += msg["tokens"]["total"].as_i64().unwrap_or_else(|| {
+                    ["input", "output", "cached", "thoughts", "tool"]
+                        .iter()
+                        .map(|k| msg["tokens"][*k].as_i64().unwrap_or(0))
+                        .sum()
+                });
                 for tc in msg["toolCalls"].as_array().into_iter().flatten() {
-                    if src == Src::Tabnine && tc["status"] != "success" { continue; }
-                    if tc["status"].as_str().map(|s| s != "success").unwrap_or(false) {
+                    if src == Src::Tabnine && tc["status"] != "success" {
+                        continue;
+                    }
+                    if tc["status"]
+                        .as_str()
+                        .map(|s| s != "success")
+                        .unwrap_or(false)
+                    {
                         continue;
                     }
                     let name = tc["name"].as_str().unwrap_or("");
                     let args = &tc["args"];
                     if src == Src::Tabnine {
                         let n = name.to_lowercase();
-                        let old = ["old_string", "oldString", "old_str"].iter().any(|k| args[*k].is_string());
-                        let edits = args["edits"].as_array().is_some_and(|a| !a.is_empty() && a.iter().all(|e| ["old_string", "oldString", "old_str"].iter().any(|k| e[*k].is_string())));
-                        if n.contains("write") || n.contains("create") || (!old && !edits) { continue; }
+                        let old = ["old_string", "oldString", "old_str"]
+                            .iter()
+                            .any(|k| args[*k].is_string());
+                        let edits = args["edits"].as_array().is_some_and(|a| {
+                            !a.is_empty()
+                                && a.iter().all(|e| {
+                                    ["old_string", "oldString", "old_str"]
+                                        .iter()
+                                        .any(|k| e[*k].is_string())
+                                })
+                        });
+                        if n.contains("write") || n.contains("create") || (!old && !edits) {
+                            continue;
+                        }
                     }
-                    let (Some(p), Some(text)) = (path_arg(args), new_text(name, args)) else { continue };
-                    let abs = if Path::new(&p).is_absolute() || root.is_empty() { p } else { format!("{}/{}", root.trim_end_matches('/'), p) };
-                    let m = if model.is_empty() { models.iter().max_by_key(|(_, n)| **n).map(|(m, _)| m.clone()).unwrap_or_default() } else { model.clone() };
-                    crate::push_text(&mut g.evs, pm, &abs, &text, src, &m, &sid, any_ts(&tc["timestamp"]).unwrap_or(ts));
+                    let (Some(p), Some(text)) = (path_arg(args), new_text(name, args)) else {
+                        continue;
+                    };
+                    let abs = if Path::new(&p).is_absolute() || root.is_empty() {
+                        p
+                    } else {
+                        format!("{}/{}", root.trim_end_matches('/'), p)
+                    };
+                    let m = if model.is_empty() {
+                        models
+                            .iter()
+                            .max_by_key(|(_, n)| **n)
+                            .map(|(m, _)| m.clone())
+                            .unwrap_or_default()
+                    } else {
+                        model.clone()
+                    };
+                    crate::push_text(
+                        &mut g.evs,
+                        pm,
+                        &abs,
+                        &text,
+                        src,
+                        &m,
+                        &sid,
+                        any_ts(&tc["timestamp"]).unwrap_or(ts),
+                    );
                 }
             }
             _ => {}
         }
     }
-    let model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or_default();
+    let model = models
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(m, _)| m)
+        .unwrap_or_default();
     if start > 0 {
-        g.sessions.push(Session { src, id: sid, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: true, provider: None });
+        g.sessions.push(Session {
+            src,
+            id: sid,
+            model,
+            start,
+            end,
+            tokens,
+            branch: None,
+            prompts,
+            reviewer: false,
+            has_content: true,
+            provider: None,
+        });
     }
 }
 
@@ -199,8 +322,26 @@ pub fn discover() -> Vec<Activity> {
         for p in projects(src) {
             let Some(root) = p.root else { continue };
             let files = chat_files(&p.dir);
-            let last = files.iter().filter_map(|f| std::fs::metadata(f).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).max().unwrap_or(0);
-            out.push(Activity { src, cwd: root, remote: None, sessions: files.len() as u64, last });
+            let last = files
+                .iter()
+                .filter_map(|f| {
+                    std::fs::metadata(f)
+                        .ok()?
+                        .modified()
+                        .ok()?
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                })
+                .map(|d| d.as_secs() as i64)
+                .max()
+                .unwrap_or(0);
+            out.push(Activity {
+                src,
+                cwd: root,
+                remote: None,
+                sessions: files.len() as u64,
+                last,
+            });
         }
     }
     out
@@ -210,16 +351,34 @@ pub fn doctor(src: Src) -> Health {
     let base = source_dir(src).join("tmp");
     let ps = projects(src);
     let files: Vec<PathBuf> = ps.iter().flat_map(|p| chat_files(&p.dir)).collect();
-    let mt: Vec<i64> = files.iter().filter_map(|f| std::fs::metadata(f).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).collect();
+    let mt: Vec<i64> = files
+        .iter()
+        .filter_map(|f| {
+            std::fs::metadata(f)
+                .ok()?
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+        })
+        .map(|d| d.as_secs() as i64)
+        .collect();
     Health {
         source: src.harness().into(),
         path: base.display().to_string(),
         readable: base.is_dir(),
-        format: creditia_core::tr!("tmp/<项目>/chats/session-*.json(l)", "tmp/<project>/chats/session-*.json(l)"),
+        format: creditia_core::tr!(
+            "tmp/<项目>/chats/session-*.json(l)",
+            "tmp/<project>/chats/session-*.json(l)"
+        ),
         records: files.len() as u64,
         earliest: mt.iter().min().copied().map(date_local),
         latest: mt.iter().max().copied().map(date_local),
-        note: creditia_core::tr!("{} 个项目目录（按 .project_root 或项目路径的 SHA-256 对应）", "{} project folders (matched by .project_root or the SHA-256 of the project path)", ps.len()),
+        note: creditia_core::tr!(
+            "{} 个项目目录（按 .project_root 或项目路径的 SHA-256 对应）",
+            "{} project folders (matched by .project_root or the SHA-256 of the project path)",
+            ps.len()
+        ),
         ..Default::default()
     }
 }
@@ -230,7 +389,10 @@ mod tests {
     #[test]
     fn sha_of_path() {
         assert_eq!(sha("/tmp/demo").len(), 64);
-        assert_eq!(sha(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(
+            sha(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
     }
 }
 
@@ -255,7 +417,11 @@ mod jsonl_tests {
         std::fs::write(dir.join("chats/session-1.jsonl"), lines.join("\n") + "\n").unwrap();
         // 迁移前留下的同名 .json 不再读；子代理的会话在子目录里
         std::fs::write(dir.join("chats/session-1.json"), "{}").unwrap();
-        std::fs::write(dir.join("chats/parent1/sub.jsonl"), lines[0].to_string() + "\n").unwrap();
+        std::fs::write(
+            dir.join("chats/parent1/sub.jsonl"),
+            lines[0].to_string() + "\n",
+        )
+        .unwrap();
         let files = chat_files(&dir);
         assert_eq!(files.len(), 2, "{files:?}");
         let v = load(&dir.join("chats/session-1.jsonl"));

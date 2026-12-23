@@ -53,13 +53,19 @@ impl Integrations {
     }
     /// 读项目里记下的决定。配置文件不完整也能读（只认 integrations 这一段）
     pub fn of(repo: &Path) -> Integrations {
-        let v: serde_json::Value = std::fs::read_to_string(repo.join(".creditia/config.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let v: serde_json::Value = std::fs::read_to_string(repo.join(".creditia/config.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
         serde_json::from_value(v["integrations"].clone()).unwrap_or_default()
     }
     /// 记下一项决定（which 是 hook / release），配置里别的字段原样保留
     pub fn record(repo: &Path, which: &str, on: bool) -> Result<(), String> {
         let p = repo.join(".creditia/config.json");
-        let mut v: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+        let mut v: serde_json::Value = std::fs::read_to_string(&p)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
         if !v["integrations"].is_object() {
             v["integrations"] = serde_json::json!({});
         }
@@ -67,7 +73,11 @@ impl Integrations {
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&p, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n").map_err(|e| e.to_string())
+        std::fs::write(
+            &p,
+            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n",
+        )
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -120,9 +130,15 @@ pub struct Config {
     pub version: u32,
 }
 
-fn one() -> u32 { 1 }
-fn standard() -> String { "standard".into() }
-pub fn default_ignore_tags() -> Vec<String> { vec!["archive/**".into()] }
+fn one() -> u32 {
+    1
+}
+fn standard() -> String {
+    "standard".into()
+}
+pub fn default_ignore_tags() -> Vec<String> {
+    vec!["archive/**".into()]
+}
 
 impl Default for Config {
     fn default() -> Self {
@@ -142,8 +158,20 @@ impl Default for Config {
             ],
             level: "standard".into(),
             paths: vec![],
-            branch_prefixes: [("codex/", "codex"), ("cursor/", "cursor"), ("claude/", "claude-code"), ("grok/", "grok"), ("kimi/", "kimi"), ("copilot/", "copilot"), ("devin/", "devin"), ("jules/", "jules"), ("opencode/", "opencode")]
-                .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            branch_prefixes: [
+                ("codex/", "codex"),
+                ("cursor/", "cursor"),
+                ("claude/", "claude-code"),
+                ("grok/", "grok"),
+                ("kimi/", "kimi"),
+                ("copilot/", "copilot"),
+                ("devin/", "devin"),
+                ("jules/", "jules"),
+                ("opencode/", "opencode"),
+            ]
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
             segments: vec![],
             ignore_tags: default_ignore_tags(),
             privacy: Privacy::default(),
@@ -163,8 +191,14 @@ pub fn default_agent_emails() -> HashMap<String, String> {
         ("codex@openai.com", "codex"),
         ("198982749+copilot@users.noreply.github.com", "copilot"),
         ("167198135+copilot@users.noreply.github.com", "copilot"),
-        ("158243242+devin-ai-integration[bot]@users.noreply.github.com", "devin"),
-        ("161369871+google-labs-jules[bot]@users.noreply.github.com", "jules"),
+        (
+            "158243242+devin-ai-integration[bot]@users.noreply.github.com",
+            "devin",
+        ),
+        (
+            "161369871+google-labs-jules[bot]@users.noreply.github.com",
+            "jules",
+        ),
         ("noreply@aider.chat", "aider"),
     ]
     .iter()
@@ -174,8 +208,16 @@ pub fn default_agent_emails() -> HashMap<String, String> {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config, String> {
-        let s = std::fs::read_to_string(path).map_err(|e| crate::tr!("读取 {} 失败：{e}", "couldn't read {}: {e}", path.display()))?;
-        serde_json::from_str(&s).map_err(|e| crate::tr!("解析 {} 失败：{e}", "couldn't parse {}: {e}", path.display()))
+        let s = std::fs::read_to_string(path).map_err(|e| {
+            crate::tr!("读取 {} 失败：{e}", "couldn't read {}: {e}", path.display())
+        })?;
+        serde_json::from_str(&s).map_err(|e| {
+            crate::tr!(
+                "解析 {} 失败：{e}",
+                "couldn't parse {}: {e}",
+                path.display()
+            )
+        })
     }
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if let Some(dir) = path.parent() {
@@ -185,11 +227,18 @@ impl Config {
         std::fs::write(path, s + "\n").map_err(|e| e.to_string())
     }
     pub fn director_emails(&self) -> Vec<String> {
-        self.directors.iter().flat_map(|d| d.emails.iter().map(|e| e.to_lowercase())).collect()
+        self.directors
+            .iter()
+            .flat_map(|d| d.emails.iter().map(|e| e.to_lowercase()))
+            .collect()
     }
     /// 展示用的人名：别名优先
     pub fn display_name(&self, name: &str) -> String {
-        self.privacy.aliases.get(name).cloned().unwrap_or_else(|| name.to_string())
+        self.privacy
+            .aliases
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| name.to_string())
     }
 }
 
@@ -199,48 +248,75 @@ mod tests {
 
     #[test]
     fn minimal_file_gets_defaults() {
-        let c: Config = serde_json::from_str(r#"{"name":"demo","repo":"/tmp/demo","branch":"main"}"#).unwrap();
+        let c: Config =
+            serde_json::from_str(r#"{"name":"demo","repo":"/tmp/demo","branch":"main"}"#).unwrap();
         assert_eq!(c.level, "standard");
         assert_eq!(c.version, 1);
         assert_eq!(c.ignore_tags, ["archive/**"]);
         assert!(!c.display.hide_names);
         // 旧配置的 named:false 是当时的默认值，不当成「不写名字」
-        let old: Config = serde_json::from_str(r#"{"name":"d","repo":"/d","branch":"main","display":{"named":false}}"#).unwrap();
+        let old: Config = serde_json::from_str(
+            r#"{"name":"d","repo":"/d","branch":"main","display":{"named":false}}"#,
+        )
+        .unwrap();
         assert!(!old.display.hide_names);
         assert!(c.directors.is_empty());
     }
 
     #[test]
     fn own_ignore_tags_replace_default() {
-        let c: Config = serde_json::from_str(r#"{"name":"d","repo":"/d","branch":"main","ignoreTags":["nightly-*"]}"#).unwrap();
+        let c: Config = serde_json::from_str(
+            r#"{"name":"d","repo":"/d","branch":"main","ignoreTags":["nightly-*"]}"#,
+        )
+        .unwrap();
         assert_eq!(c.ignore_tags, ["nightly-*"]);
-        let none: Config = serde_json::from_str(r#"{"name":"d","repo":"/d","branch":"main","ignoreTags":[]}"#).unwrap();
+        let none: Config =
+            serde_json::from_str(r#"{"name":"d","repo":"/d","branch":"main","ignoreTags":[]}"#)
+                .unwrap();
         assert!(none.ignore_tags.is_empty());
     }
 
     #[test]
     fn me_is_an_alias_of_directors() {
         let c: Config = serde_json::from_str(r#"{"name":"d","repo":"/d","branch":"main","me":[{"id":"me","name":"Me","emails":["Me@Example.com","second@example.com"]}]}"#).unwrap();
-        assert_eq!(c.director_emails(), ["me@example.com", "second@example.com"]);
+        assert_eq!(
+            c.director_emails(),
+            ["me@example.com", "second@example.com"]
+        );
     }
 
     #[test]
     fn save_then_load_round_trips() {
         let dir = std::env::temp_dir().join(format!("creditia-config-test-{}", std::process::id()));
         let p = dir.join("nested/config.json");
-        let mut c = Config { name: "demo".into(), repo: "/tmp/demo".into(), ..Config::default() };
+        let mut c = Config {
+            name: "demo".into(),
+            repo: "/tmp/demo".into(),
+            ..Config::default()
+        };
         c.privacy.aliases.insert("Real Name".into(), "R.".into());
         c.save(&p).unwrap();
         let back = Config::load(&p).unwrap();
         assert_eq!(back.name, "demo");
-        assert_eq!(back.agent_emails.get("noreply@anthropic.com").map(String::as_str), Some("claude-code"));
-        assert_eq!(back.branch_prefixes.get("codex/").map(String::as_str), Some("codex"));
+        assert_eq!(
+            back.agent_emails
+                .get("noreply@anthropic.com")
+                .map(String::as_str),
+            Some("claude-code")
+        );
+        assert_eq!(
+            back.branch_prefixes.get("codex/").map(String::as_str),
+            Some("codex")
+        );
         assert_eq!(back.ignore_tags, ["archive/**"]);
         assert_eq!(back.display_name("Real Name"), "R.");
         assert_eq!(back.display_name("Other"), "Other");
         // 文件写成 camelCase
         let raw = std::fs::read_to_string(&p).unwrap();
-        assert!(raw.contains("\"ignoreTags\"") && raw.contains("\"agentEmails\""), "{raw}");
+        assert!(
+            raw.contains("\"ignoreTags\"") && raw.contains("\"agentEmails\""),
+            "{raw}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -248,9 +324,13 @@ mod tests {
     fn load_reports_bad_files() {
         let dir = std::env::temp_dir().join(format!("creditia-config-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(Config::load(&dir.join("missing.json")).unwrap_err().contains("读取"));
+        assert!(Config::load(&dir.join("missing.json"))
+            .unwrap_err()
+            .contains("读取"));
         std::fs::write(dir.join("bad.json"), "{ not json").unwrap();
-        assert!(Config::load(&dir.join("bad.json")).unwrap_err().contains("解析"));
+        assert!(Config::load(&dir.join("bad.json"))
+            .unwrap_err()
+            .contains("解析"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -258,14 +338,32 @@ mod tests {
     fn integrations_are_recorded_without_touching_the_rest() {
         let dir = std::env::temp_dir().join(format!("creditia-config-int-{}", std::process::id()));
         assert_eq!(Integrations::of(&dir), Integrations::default());
-        let c = Config { name: "demo".into(), level: "strict".into(), ..Config::default() };
+        let c = Config {
+            name: "demo".into(),
+            level: "strict".into(),
+            ..Config::default()
+        };
         c.save(&dir.join(".creditia/config.json")).unwrap();
-        assert!(!std::fs::read_to_string(dir.join(".creditia/config.json")).unwrap().contains("integrations"), "没决定过就不写");
+        assert!(
+            !std::fs::read_to_string(dir.join(".creditia/config.json"))
+                .unwrap()
+                .contains("integrations"),
+            "没决定过就不写"
+        );
         Integrations::record(&dir, "hook", true).unwrap();
         Integrations::record(&dir, "release", false).unwrap();
-        assert_eq!(Integrations::of(&dir), Integrations { hook: Some(true), release: Some(false) });
+        assert_eq!(
+            Integrations::of(&dir),
+            Integrations {
+                hook: Some(true),
+                release: Some(false)
+            }
+        );
         let back = Config::load(&dir.join(".creditia/config.json")).unwrap();
-        assert_eq!((back.level.as_str(), back.integrations.hook), ("strict", Some(true)));
+        assert_eq!(
+            (back.level.as_str(), back.integrations.hook),
+            ("strict", Some(true))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

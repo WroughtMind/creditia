@@ -16,49 +16,74 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     let mut sessions = 0;
     let files = histories::files();
     let keys: HashSet<_> = files.iter().map(|(key, _)| key.as_str()).collect();
-    store.groups.retain(|key, _| !key.starts_with("claude:") || keys.contains(key.as_str()));
+    store
+        .groups
+        .retain(|key, _| !key.starts_with("claude:") || keys.contains(key.as_str()));
     for (gk, p) in files {
         let fp = fingerprint(&p);
         if store.groups.get(&gk).map(|g| g.fp == fp).unwrap_or(false) {
             sessions += store.groups[&gk].sessions.len();
             continue;
         }
-        let mut g = FileGroup { fp, ..Default::default() };
+        let mut g = FileGroup {
+            fp,
+            ..Default::default()
+        };
         let text = match std::fs::read_to_string(&p) {
             Ok(text) => text,
             Err(e) => {
                 store.groups.remove(&gk);
-                st.warnings.push(format!("claude-code {}: {e}", p.display()));
+                st.warnings
+                    .push(format!("claude-code {}: {e}", p.display()));
                 continue;
             }
         };
         // Host work/project may be a symlink whose spelling contains no repo
         // marker. Resolve each recorded cwd before testing project ownership.
-        let session = gk.strip_prefix("claude:native-v3:").expect("native Claude identity");
+        let session = gk
+            .strip_prefix("claude:native-v3:")
+            .expect("native Claude identity");
         parse(&text, pm, session, &mut g);
         sessions += g.sessions.len();
         store.groups.insert(gk, g);
     }
-    st.notes.push(creditia_core::tr!("claude-code: 项目相关会话 {sessions} 个（按 cwd 识别）", "claude-code: {sessions} sessions for this project (by cwd)"));
+    st.notes.push(creditia_core::tr!(
+        "claude-code: 项目相关会话 {sessions} 个（按 cwd 识别）",
+        "claude-code: {sessions} sessions for this project (by cwd)"
+    ));
 }
 
 /// Older libraries used the parent ID for both main and subagent transcripts.
 /// Only completely read transcripts may claim matching old evidence.
 pub fn legacy_sessions(store: &Store) -> Vec<(String, String)> {
-    let mut aliases: Vec<_> = store.groups.iter()
+    let mut aliases: Vec<_> = store
+        .groups
+        .iter()
         .filter(|(key, _)| key.starts_with("claude:native-v3:"))
         .flat_map(|(_, g)| &g.reconciled_sessions)
         .filter(|(src, _)| *src == Src::Claude)
-        .map(|(_, id)| (id.rsplit_once(":agent-").map_or(id.as_str(), |(parent, _)| parent).to_string(), id.clone()))
+        .map(|(_, id)| {
+            (
+                id.rsplit_once(":agent-")
+                    .map_or(id.as_str(), |(parent, _)| parent)
+                    .to_string(),
+                id.clone(),
+            )
+        })
         .collect();
-    aliases.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| (a.0 != a.1).cmp(&(b.0 != b.1))).then_with(|| a.1.cmp(&b.1)));
+    aliases.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| (a.0 != a.1).cmp(&(b.0 != b.1)))
+            .then_with(|| a.1.cmp(&b.1))
+    });
     aliases.dedup();
     aliases
 }
 
 fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     let mut in_project = false;
-    let (sid, mut start, mut end, mut prompts, mut tokens) = (session.to_string(), i64::MAX, 0i64, 0i64, 0i64);
+    let (sid, mut start, mut end, mut prompts, mut tokens) =
+        (session.to_string(), i64::MAX, 0i64, 0i64, 0i64);
     let mut complete = true;
     let mut models: HashMap<String, usize> = HashMap::new();
     let mut seen_msg: HashSet<String> = HashSet::new();
@@ -71,14 +96,21 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     let mut completed: HashSet<String> = HashSet::new();
     let mut patched: HashMap<String, String> = HashMap::new();
     for line in text.lines() {
-        if line.trim().is_empty() { continue; }
-        let Ok(o) = serde_json::from_str::<Value>(line) else { complete = false; continue };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(o) = serde_json::from_str::<Value>(line) else {
+            complete = false;
+            continue;
+        };
         if let Some(cwd) = o["cwd"].as_str() {
             if pm.in_project(&crate::harness_paths::cwd(cwd)) {
                 in_project = true;
             }
         }
-        let Some(ts) = o["timestamp"].as_str().and_then(parse_iso) else { continue };
+        let Some(ts) = o["timestamp"].as_str().and_then(parse_iso) else {
+            continue;
+        };
         start = start.min(ts);
         end = end.max(ts);
         let m = &o["message"];
@@ -87,7 +119,9 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                 if b["type"] != "tool_result" {
                     continue;
                 }
-                let Some(id) = b["tool_use_id"].as_str() else { continue };
+                let Some(id) = b["tool_use_id"].as_str() else {
+                    continue;
+                };
                 if b["is_error"] == true {
                     failed.insert(id.to_string());
                     continue;
@@ -99,14 +133,20 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                         patched.insert(id.to_string(), c.to_string());
                     }
                 } else if r["structuredPatch"].is_array() {
-                    patched.insert(id.to_string(), crate::added_from_patch(&r["structuredPatch"]));
+                    patched.insert(
+                        id.to_string(),
+                        crate::added_from_patch(&r["structuredPatch"]),
+                    );
                 }
             }
         }
         if o["type"] == "user" && o["isMeta"] != true {
             let human = match &m["content"] {
                 Value::String(_) => true,
-                Value::Array(a) => a.iter().any(|b| b["type"] == "text") && !a.iter().any(|b| b["type"] == "tool_result"),
+                Value::Array(a) => {
+                    a.iter().any(|b| b["type"] == "text")
+                        && !a.iter().any(|b| b["type"] == "tool_result")
+                }
                 _ => false,
             };
             if human {
@@ -126,7 +166,15 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
             }
             if seen_msg.insert(id.to_string()) {
                 let u = &m["usage"];
-                tokens += ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                tokens += [
+                    "input_tokens",
+                    "output_tokens",
+                    "cache_creation_input_tokens",
+                    "cache_read_input_tokens",
+                ]
+                .iter()
+                .map(|k| u[*k].as_i64().unwrap_or(0))
+                .sum::<i64>();
             }
         }
         *models.entry(model.to_string()).or_default() += 1;
@@ -138,7 +186,14 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
             if b["name"] == "Bash" {
                 if let Some(cmd) = inp["command"].as_str() {
                     let cwd = crate::harness_paths::cwd(o["cwd"].as_str().unwrap_or(""));
-                    pending.push((b["id"].as_str().unwrap_or("").to_string(), String::new(), cmd.to_string(), model.to_string(), ts, Some(cwd)));
+                    pending.push((
+                        b["id"].as_str().unwrap_or("").to_string(),
+                        String::new(),
+                        cmd.to_string(),
+                        model.to_string(),
+                        ts,
+                        Some(cwd),
+                    ));
                 }
                 continue;
             }
@@ -146,12 +201,32 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
             // Tool input is used only after a matching successful result.
             let text = match b["name"].as_str() {
                 Some("Write") => inp["content"].as_str().unwrap_or("").to_string(),
-                Some("Edit") => crate::added_lines(inp["old_string"].as_str().unwrap_or(""), inp["new_string"].as_str().unwrap_or("")),
-                Some("MultiEdit") => inp["edits"].as_array().into_iter().flatten().map(|ed| crate::added_lines(ed["old_string"].as_str().unwrap_or(""), ed["new_string"].as_str().unwrap_or(""))).collect(),
+                Some("Edit") => crate::added_lines(
+                    inp["old_string"].as_str().unwrap_or(""),
+                    inp["new_string"].as_str().unwrap_or(""),
+                ),
+                Some("MultiEdit") => inp["edits"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|ed| {
+                        crate::added_lines(
+                            ed["old_string"].as_str().unwrap_or(""),
+                            ed["new_string"].as_str().unwrap_or(""),
+                        )
+                    })
+                    .collect(),
                 _ => continue,
             };
             let path = crate::harness_paths::target(path, o["cwd"].as_str().unwrap_or(""));
-            pending.push((b["id"].as_str().unwrap_or("").to_string(), path, text, model.to_string(), ts, None));
+            pending.push((
+                b["id"].as_str().unwrap_or("").to_string(),
+                path,
+                text,
+                model.to_string(),
+                ts,
+                None,
+            ));
         }
     }
     if complete && !sid.is_empty() {
@@ -175,11 +250,32 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
         return;
     }
     // An interrupted/malformed transcript cannot replace its persisted snapshot.
-    if !complete { g.evs.clear(); }
-    let model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or_default();
+    if !complete {
+        g.evs.clear();
+    }
+    let model = models
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(m, _)| m)
+        .unwrap_or_default();
     if start <= end {
-        let provider = providers.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p);
-        g.sessions.push(Session { src: Src::Claude, id: sid, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: complete, provider });
+        let provider = providers
+            .into_iter()
+            .max_by_key(|(_, n)| *n)
+            .map(|(p, _)| p);
+        g.sessions.push(Session {
+            src: Src::Claude,
+            id: sid,
+            model,
+            start,
+            end,
+            tokens,
+            branch: None,
+            prompts,
+            reviewer: false,
+            has_content: complete,
+            provider,
+        });
     }
 }
 
@@ -212,7 +308,9 @@ fn head_info(p: &Path) -> Option<(String, i64)> {
         if i > 40 && cwd.is_some() {
             break;
         }
-        let Ok(o) = serde_json::from_str::<Value>(&l) else { continue };
+        let Ok(o) = serde_json::from_str::<Value>(&l) else {
+            continue;
+        };
         if cwd.is_none() {
             cwd = o["cwd"].as_str().map(crate::harness_paths::cwd);
         }
@@ -220,7 +318,12 @@ fn head_info(p: &Path) -> Option<(String, i64)> {
             last = last.max(t);
         }
     }
-    let mt = std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(last);
+    let mt = std::fs::metadata(p)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(last);
     cwd.map(|c| (c, mt.max(last)))
 }
 
@@ -230,8 +333,16 @@ pub fn discover() -> Vec<Activity> {
         if p.to_string_lossy().contains("claude-mem-observer") {
             continue;
         }
-        let Some((cwd, last)) = head_info(&p) else { continue };
-        let e = m.entry(cwd.clone()).or_insert(Activity { src: Src::Claude, cwd, remote: None, sessions: 0, last: 0 });
+        let Some((cwd, last)) = head_info(&p) else {
+            continue;
+        };
+        let e = m.entry(cwd.clone()).or_insert(Activity {
+            src: Src::Claude,
+            cwd,
+            remote: None,
+            sessions: 0,
+            last: 0,
+        });
         e.sessions += 1;
         e.last = e.last.max(last);
     }
@@ -241,7 +352,14 @@ pub fn discover() -> Vec<Activity> {
 pub fn doctor() -> Health {
     let base = source_dir(Src::Claude).join("projects");
     let files = session_files();
-    let mut h = Health { source: "claude-code".into(), path: base.display().to_string(), format: "projects/*/*.jsonl; MCPJam local home/.claude/projects".into(), readable: histories::roots().iter().any(|p| p.is_dir()), records: files.len() as u64, ..Default::default() };
+    let mut h = Health {
+        source: "claude-code".into(),
+        path: base.display().to_string(),
+        format: "projects/*/*.jsonl; MCPJam local home/.claude/projects".into(),
+        readable: histories::roots().iter().any(|p| p.is_dir()),
+        records: files.len() as u64,
+        ..Default::default()
+    };
     let (mut lo, mut hi) = (i64::MAX, 0);
     for p in files.iter().take(400) {
         if let Some((_, t)) = head_info(p) {
@@ -253,6 +371,9 @@ pub fn doctor() -> Health {
         h.earliest = Some(date_local(lo));
         h.latest = Some(date_local(hi));
     }
-    h.note = creditia_core::tr!("逐条记录含 cwd、model、Edit/Write 内容", "each record has cwd, model and Edit/Write content");
+    h.note = creditia_core::tr!(
+        "逐条记录含 cwd、model、Edit/Write 内容",
+        "each record has cwd, model and Edit/Write content"
+    );
     h
 }

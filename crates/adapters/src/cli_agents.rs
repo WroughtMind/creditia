@@ -52,7 +52,11 @@ fn sources() -> Vec<Source> {
         // https://docs.qoder.cn/en/cli/sessions
         Source {
             src: Src::Qoder,
-            root: root("CREDITIA_QODER_CN_DIR", Some("QODERCN_CONFIG_DIR"), ".qoder-cn"),
+            root: root(
+                "CREDITIA_QODER_CN_DIR",
+                Some("QODERCN_CONFIG_DIR"),
+                ".qoder-cn",
+            ),
             format: Format::Anthropic,
         },
         Source {
@@ -186,7 +190,9 @@ impl Parsed {
                 Some("str_replace") => {
                     let mut text = String::new();
                     if let Some(new) = args["new_str"].as_str() {
-                        if let Some(old) = args["old_str"].as_str() { text.push_str(&added_lines(old, new)); }
+                        if let Some(old) = args["old_str"].as_str() {
+                            text.push_str(&added_lines(old, new));
+                        }
                     }
                     let mut indices: Vec<_> = args
                         .as_object()
@@ -196,31 +202,52 @@ impl Parsed {
                         .collect();
                     indices.sort();
                     for i in indices {
-                        if let (Some(new),Some(old)) = (args[format!("new_str_{i}")].as_str(),args[format!("old_str_{i}")].as_str()) {
-                            text.push_str(&added_lines(
-                                old,
-                                new,
-                            ));
+                        if let (Some(new), Some(old)) = (
+                            args[format!("new_str_{i}")].as_str(),
+                            args[format!("old_str_{i}")].as_str(),
+                        ) {
+                            text.push_str(&added_lines(old, new));
                         }
                     }
                     Some(text)
                 }
                 _ => None,
             }
-        } else if name == "save-file" || name.to_lowercase().contains("write") || name.to_lowercase().contains("create") {
+        } else if name == "save-file"
+            || name.to_lowercase().contains("write")
+            || name.to_lowercase().contains("create")
+        {
             // A successful full overwrite can retain arbitrary human context.
             // Only parse_auggie's verified new-file receipt permits full text.
             None
         } else if name == "edit_file" && args["new_text"].is_string() {
-            args["new_text"].as_str().and_then(|s|args["old_text"].as_str().map(|old|added_lines(old,s)).or_else(||args["insert_line"].as_i64().map(|_|s.to_string())))
+            args["new_text"].as_str().and_then(|s| {
+                args["old_text"]
+                    .as_str()
+                    .map(|old| added_lines(old, s))
+                    .or_else(|| args["insert_line"].as_i64().map(|_| s.to_string()))
+            })
         } else if name == "replace" {
             args["new_string"]
                 .as_str()
-                .and_then(|s| args["old_string"].as_str().map(|old| added_lines(old,s)))
+                .and_then(|s| args["old_string"].as_str().map(|old| added_lines(old, s)))
         } else {
-            let old = ["old_string","oldString","old_str"].iter().any(|k|args[*k].is_string());
-            let edits_have_old = args["edits"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|e|["old_string","oldString","old_str"].iter().any(|k|e[*k].is_string())));
-            if old || edits_have_old { crate::new_text(name,args) } else { None }
+            let old = ["old_string", "oldString", "old_str"]
+                .iter()
+                .any(|k| args[*k].is_string());
+            let edits_have_old = args["edits"].as_array().is_some_and(|a| {
+                !a.is_empty()
+                    && a.iter().all(|e| {
+                        ["old_string", "oldString", "old_str"]
+                            .iter()
+                            .any(|k| e[*k].is_string())
+                    })
+            });
+            if old || edits_have_old {
+                crate::new_text(name, args)
+            } else {
+                None
+            }
         };
         if let Some(text) = text.filter(|s| !s.is_empty()) {
             self.edits.push((abs(cwd, &path), text, model.into(), ts));
@@ -418,7 +445,12 @@ fn parse_auggie(v: &Value) -> Parsed {
                     ok.insert(id.to_string());
                     // Official SaveFileTool rejects existing files, except an
                     // identical-content no-op success with a different receipt.
-                    if result["content"].as_str().is_some_and(|s|s.starts_with("File saved.  Saved file {")) { created.insert(id.to_string()); }
+                    if result["content"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("File saved.  Saved file {"))
+                    {
+                        created.insert(id.to_string());
+                    }
                 }
             }
             for folder in n["ide_state_node"]["workspace_folders"]
@@ -445,11 +477,16 @@ fn parse_auggie(v: &Value) -> Parsed {
             let call = &n["tool_use"];
             if ok.contains(call["tool_use_id"].as_str().unwrap_or("")) {
                 if call["tool_name"] == "save-file" {
-                    let id=call["tool_use_id"].as_str().unwrap_or("");
-                    let args=json_arg(&call["input_json"]);
+                    let id = call["tool_use_id"].as_str().unwrap_or("");
+                    let args = json_arg(&call["input_json"]);
                     if created.contains(id) {
-                        if let (Some(path),Some(text))=(args["path"].as_str(),args["file_content"].as_str()) {
-                            if !text.is_empty(){p.edits.push((abs(&p.cwd,path),text.into(),model.into(),ts));}
+                        if let (Some(path), Some(text)) =
+                            (args["path"].as_str(), args["file_content"].as_str())
+                        {
+                            if !text.is_empty() {
+                                p.edits
+                                    .push((abs(&p.cwd, path), text.into(), model.into(), ts));
+                            }
                         }
                     }
                     continue;
@@ -839,22 +876,41 @@ mod tests {
         let p = parse_lines(&lines(&rows), Format::Anthropic);
         assert_eq!(p.edits.len(), 1);
         assert_eq!(p.edits[0].0, "/other/x.rs");
-        let pm = PathMap { known: ["x.rs".into()].into(), markers: vec!["/repo/".into()], excludes: vec![] };
+        let pm = PathMap {
+            known: ["x.rs".into()].into(),
+            markers: vec!["/repo/".into()],
+            excludes: vec![],
+        };
         assert!(pm.to_rel(&p.edits[0].0).is_none());
     }
     #[test]
     fn successful_whole_writes_without_before_are_not_all_generated_lines() {
-        let mut p=Parsed::default();
-        for name in ["Write","write_file","Create","save-file","edit"] {
+        let mut p = Parsed::default();
+        for name in ["Write", "write_file", "Create", "save-file", "edit"] {
             p.tool(name,&json!({"path":"/repo/x.rs","file_path":"/repo/x.rs","content":"human context\nnew line","file_content":"human context\nnew line"}),"/repo","m",1);
         }
-        p.tool("edit_file",&json!({"path":"/repo/x.rs","new_text":"human context\nnew line"}),"/repo","m",1);
+        p.tool(
+            "edit_file",
+            &json!({"path":"/repo/x.rs","new_text":"human context\nnew line"}),
+            "/repo",
+            "m",
+            1,
+        );
         assert!(p.edits.is_empty());
     }
     #[test]
     fn auggie_save_file_needs_actual_creation_receipt_not_existing_identical_success() {
-        let v=json!({"sessionId":"a","chatHistory":[{"exchange":{"model_id":"m","request_nodes":[{"ide_state_node":{"workspace_folders":[{"folder_root":"/repo"}]}}],"response_nodes":[{"tool_use":{"tool_use_id":"new","tool_name":"save-file","input_json":{"path":"new.rs","file_content":"new generated line"}}},{"tool_use":{"tool_use_id":"same","tool_name":"save-file","input_json":{"path":"human.rs","file_content":"retained human line"}}}]}},{"exchange":{"request_nodes":[{"tool_result_node":{"tool_use_id":"new","is_error":false,"content":"File saved.  Saved file {/repo/new.rs}"}},{"tool_result_node":{"tool_use_id":"same","is_error":false,"content":"File already exists and content is the same: {/repo/human.rs}"}}]}}]});
-        let p=parse_auggie(&v);assert_eq!(p.edits,vec![("/repo/new.rs".into(),"new generated line".into(),"m".into(),0)]);
+        let v = json!({"sessionId":"a","chatHistory":[{"exchange":{"model_id":"m","request_nodes":[{"ide_state_node":{"workspace_folders":[{"folder_root":"/repo"}]}}],"response_nodes":[{"tool_use":{"tool_use_id":"new","tool_name":"save-file","input_json":{"path":"new.rs","file_content":"new generated line"}}},{"tool_use":{"tool_use_id":"same","tool_name":"save-file","input_json":{"path":"human.rs","file_content":"retained human line"}}}]}},{"exchange":{"request_nodes":[{"tool_result_node":{"tool_use_id":"new","is_error":false,"content":"File saved.  Saved file {/repo/new.rs}"}},{"tool_result_node":{"tool_use_id":"same","is_error":false,"content":"File already exists and content is the same: {/repo/human.rs}"}}]}}]});
+        let p = parse_auggie(&v);
+        assert_eq!(
+            p.edits,
+            vec![(
+                "/repo/new.rs".into(),
+                "new generated line".into(),
+                "m".into(),
+                0
+            )]
+        );
     }
     #[test]
     fn qoder_requires_explicit_success_and_preserves_per_call_model() {
