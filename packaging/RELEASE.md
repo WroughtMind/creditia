@@ -12,7 +12,7 @@
 
 1. 检查 Rust、渲染器和 CLI 版本，运行 `node packaging/release.mjs check`。确认已公开对应 GPUI 候选并更新 desktop-channel。
 2. 创建匹配版本的 `vX.Y.Z` 标签。release 工作流在五种目标上运行独立核心的分析，并把通过桌面验收的原始安装包复制进正式 Release。它检查候选源码、发行说明、文件哈希和实际桌面代码。
-3. 打开草稿核对文件、校验和和 Homebrew cask，发布正式 Release。官网通过已有的发布资产显示下载。npm 和 Homebrew 继续按各自版本单独发布。
+3. 打开草稿核对文件、校验和和 Homebrew cask，发布正式 Release。官网通过已有的发布资产显示下载。发布 npm 包前，用发布产物中的 `core-checksums.json` 更新 `packages/cli/core-checksums.json`（或在构建时设置 `CREDITIA_CORE_CHECKSUMS`），使 CLI 内嵌该版本全部五个核心目标的固定 SHA-256 校验和。npm 和 Homebrew 继续按各自版本单独发布。
 
 ## 回退
 
