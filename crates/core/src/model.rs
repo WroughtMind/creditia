@@ -438,6 +438,9 @@ pub struct Commit {
     /// 作者写提交时的时区偏移（秒，git 的 `%ai`）：按天、按周、作息按提交者当地的时间算
     #[serde(default)]
     pub tz: i64,
+    /// Per-line declarations loaded from Git Notes (`refs/notes/creditia`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_declarations: Vec<LineDeclaration>,
     #[serde(default)]
     pub files: Vec<FileAdd>,
 }
@@ -811,13 +814,103 @@ impl Registry {
     }
 }
 
-/// A declaration at an exact final position, recovered from original PR history.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+/// A declaration at an exact final position, recovered from original PR history
+/// or stored in `refs/notes/creditia`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct LineDeclaration {
     pub rel: String,
     pub at: u32,
     pub harness: String,
     pub model: Option<String>,
+}
+
+fn note_version() -> u32 {
+    1
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+/// A single added line declaration stored in `refs/notes/creditia`.
+/// Contains only line number, normalized hash, and tool/model metadata (never source code or prompts).
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct NoteLine {
+    pub at: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub key: u32,
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// Per-file added line declarations stored in `refs/notes/creditia`.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct NoteFile {
+    pub rel: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<NoteLine>,
+}
+
+/// Structured attribution payload stored in `refs/notes/creditia`.
+/// Stores only metadata and line numbers/hashes — never raw source code or user prompts.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct CommitNote {
+    #[serde(default = "note_version")]
+    pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<String>,
+    /// Per-contributor line counts and total added lines: `([(harness[/model], lines)], total)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<(Vec<(String, usize)>, usize)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<NoteFile>,
+}
+
+impl CommitNote {
+    /// Parses one or more concatenated JSON `CommitNote` objects (as produced by
+    /// `notes.rewriteMode=concatenate`).
+    pub fn parse_many(text: &str) -> Vec<CommitNote> {
+        let mut out = Vec::new();
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return out;
+        }
+        let stream = serde_json::Deserializer::from_str(trimmed).into_iter::<CommitNote>();
+        for item in stream {
+            match item {
+                Ok(n) => out.push(n),
+                Err(_) => break,
+            }
+        }
+        out
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.harness.is_none() && self.summary.is_none() && self.files.iter().all(|f| f.lines.is_empty())
+    }
+
+    pub fn line_declarations(&self) -> Vec<LineDeclaration> {
+        let mut out = Vec::new();
+        for f in &self.files {
+            for l in &f.lines {
+                if l.harness.is_empty() {
+                    continue;
+                }
+                out.push(LineDeclaration {
+                    rel: f.rel.clone(),
+                    at: l.at,
+                    harness: canonical_harness(&l.harness),
+                    model: l.model.clone(),
+                });
+            }
+        }
+        out
+    }
 }
 
 /// PR number in GitHub's usual squash subject. This is only a lookup hint;

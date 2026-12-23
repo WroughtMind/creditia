@@ -4,6 +4,7 @@
 mod analyze;
 mod schedule;
 mod agents;
+mod hooks;
 
 use creditia_adapters as ad;
 use creditia_core::config::{Config, Director, Integrations};
@@ -36,7 +37,7 @@ fn parse_args() -> Args {
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
                 a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named") {
+            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "global" | "fetch-only" | "push-only") {
                 a.flags.insert(k.into(), raw[i + 1].clone());
                 i += 1;
             } else {
@@ -80,10 +81,13 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
   blame     <路径>:<行号> [--repo P]  这一行是谁写的
   stamp     --harness H [--model M] [--share S]   给下一次提交盖章
-  hook      install|uninstall|status [--repo P]    提交盖章 hook：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
+  hook      install|uninstall|status [--global] [--repo P]  提交盖章 hook（--global 启用全局 Git Notes 归因与重写迁移）
+  notes     sync|status|show [--remote origin] [--repo P]   同步或查看 refs/notes/creditia 归因记录
   release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
   integrations [--repo P]          上面两项的现状
   hook-trailers <msgfile>          （hook 调用）追加 Creditia-* trailer
+  hook-post-commit                 （全局 hook 调用）写入 refs/notes/creditia 归因记录
+  hook-rewrite [reason]            （全局 hook 调用）在 rebase/amend/squash 时迁移 refs/notes/creditia
   evidence  export [--out F] | import <文件>   多台电脑之间合并证据库
   schedule  install|uninstall|status        每小时把各项目的新记录收进作品库（工具清理旧日志之前）
   projects                         本地已记录的项目
@@ -113,10 +117,13 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
                                    opt-in transparent capture of completed ACP edits
   blame     <path>:<line> [--repo P]  which tool and model wrote this line
   stamp     --harness H [--model M] [--share S]   stamp the next commit
-  hook      install|uninstall|status [--repo P]    commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
+  hook      install|uninstall|status [--global] [--repo P]  commit stamps (--global enables Git Notes attribution & rewrite migration)
+  notes     sync|status|show [--remote origin] [--repo P]   sync or inspect refs/notes/creditia attribution notes
   release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
   integrations [--repo P]          where those two stand
   hook-trailers <msgfile>          (called by the hook) append Creditia-* trailers
+  hook-post-commit                 (called by global hook) record attribution in refs/notes/creditia
+  hook-rewrite [reason]            (called by global hook) migrate refs/notes/creditia on rebase/amend/squash
   evidence  export [--out F] | import <file>   merge evidence between machines
   schedule  install|uninstall|status        every hour, collect new records from every project into the library (before tools delete old logs)
   projects                         projects in the library
@@ -167,9 +174,12 @@ fn main() {
         "blame" => cmd_blame(&a),
         "stamp" => cmd_stamp(&a),
         "hook" => cmd_hook(&a),
+        "notes" => hooks::cmd_notes(&a),
         "release" => cmd_release(&a),
         "integrations" => cmd_integrations(&a),
         "hook-trailers" => cmd_hook_trailers(&a),
+        "hook-post-commit" => hooks::cmd_hook_post_commit(&a),
+        "hook-rewrite" => hooks::cmd_hook_rewrite(&a),
         "evidence" => cmd_evidence(&a),
         "schedule" => schedule::cmd(a.pos.first().map(String::as_str)).map(|v| (v, vec![])),
         "projects" => cmd_projects(&a),
@@ -710,6 +720,10 @@ fn hook_installed(repo: &Path) -> bool {
 }
 
 fn cmd_hook(a: &Args) -> R<(Value, Vec<String>)> {
+    if a.on("global") {
+        let r = hooks::global_hook_set(a.pos.first().map(String::as_str))?;
+        return Ok((r, vec![]));
+    }
     let repo = a.repo()?;
     let r = hook_set(&repo, a.pos.first().map(String::as_str))?;
     Ok((r, vec![]))
@@ -780,7 +794,7 @@ fn release_workflow(lang: &str) -> String {
         "# 由 creditia release install 写入；creditia release uninstall 删除。\n# 发 Release 时把这一版的署名写进说明；PR 上评论这个 PR 的署名。\n# CI 里没有 agent 日志：读提交盖章（creditia hook install）在每个提交上记下的各工具行数；仓库里有 credits.json 时优先用它。"
     };
     format!(
-        "{RELEASE_MARK}\n{head}\nname: creditia\non:\n  pull_request:\n  release:\n    types: [published]\npermissions:\n  contents: write\n  pull-requests: write\njobs:\n  credits:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - uses: WroughtMind/creditia@main\n        with:\n          release-notes: true\n          pr-comment: true\n          lang: {lang}\n"
+        "{RELEASE_MARK}\n{head}\nname: creditia\non:\n  pull_request:\n  release:\n    types: [published]\npermissions:\n  contents: write\n  pull-requests: write\njobs:\n  credits:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - name: Fetch Creditia notes\n        run: git fetch origin 'refs/notes/creditia:refs/notes/creditia' || true\n      - uses: WroughtMind/creditia@main\n        with:\n          release-notes: true\n          pr-comment: true\n          lang: {lang}\n"
     )
 }
 

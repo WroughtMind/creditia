@@ -4,7 +4,7 @@ use crate::detect_config;
 use creditia_adapters as ad;
 use creditia_core::config::Config;
 use creditia_core::engine::{self, Engine};
-use creditia_core::model::{area, vendor, BlameFile, Commit, CommitAttr, FileGroup, Index, Level, PathMap, PrMeta, Session, Src, Store, STORE_VERSION, UNATTR};
+use creditia_core::model::{area, vendor, BlameFile, Commit, CommitAttr, FileGroup, Index, Level, NoteFile, NoteLine, PathMap, PrMeta, Session, Src, Store, STORE_VERSION, UNATTR};
 use creditia_core::util::{date_at, date_local, now_iso, week_at};
 use creditia_store::{cache_dir, load_json, save_json, Library, Project};
 use serde_json::{json, Value};
@@ -54,9 +54,12 @@ struct CommitCache {
     /// Paths from the raw history, including deletions and changes with no added lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paths: Option<HashSet<String>>,
+    /// OID of `refs/notes/creditia` when the cache was last updated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    notes_ref: Option<String>,
 }
 
-const COMMIT_CACHE_VERSION: u32 = 7;
+const COMMIT_CACHE_VERSION: u32 = 8;
 
 fn load_cache<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, bool) {
     let packed = File::open(path).ok()
@@ -314,6 +317,60 @@ pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
     Ok((v, total))
 }
 
+pub type CommitNoteData = (Vec<NoteFile>, Vec<(String, usize)>, usize);
+
+/// Computes per-file added line declarations and summary counts for a single commit (used by `post-commit` hook).
+/// Stores only line numbers, normalized hashes, and tool/model metadata (never source code or prompts).
+pub fn commit_note(repo: &Path, rev: &str) -> Result<CommitNoteData, String> {
+    let Some((c, _)) = ad::git::read_single_commit(repo, rev) else {
+        return Ok((vec![], vec![], 0));
+    };
+    let total: usize = c.files.iter().filter(|f| !f.binary).map(|f| f.keys.len()).sum();
+    if total == 0 {
+        return Ok((vec![], vec![], 0));
+    }
+    let cfg = load_config(repo, None);
+    let mut lib = Library::open()?;
+    let proj = project_of(repo, &cfg, Some(&lib));
+    lib.upsert_project(&proj)?;
+    let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &c.hash, None)?;
+    let idx = Index::build(&store);
+    let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
+    let mut eng = Engine::new(&cfg, &idx, &sessions, &[], HashMap::new());
+    let a = eng.attribute(&c);
+    let mut by: BTreeMap<String, usize> = BTreeMap::new();
+    let mut note_files: Vec<NoteFile> = Vec::new();
+    for (f, lines) in c.files.iter().zip(&a.lines) {
+        if f.binary {
+            continue;
+        }
+        let mut nlines: Vec<NoteLine> = Vec::new();
+        for ((x, &at), &key) in lines.iter().zip(&f.at).zip(&f.keys) {
+            let w = &eng.reg.list[x.who];
+            if w.kind == "agent" {
+                *by.entry(w.id.trim_start_matches("a:").to_string()).or_default() += 1;
+                if let Some(h) = &w.harness {
+                    nlines.push(NoteLine {
+                        at,
+                        key,
+                        harness: h.clone(),
+                        model: w.model.clone(),
+                    });
+                }
+            }
+        }
+        if !nlines.is_empty() {
+            note_files.push(NoteFile {
+                rel: f.rel.clone(),
+                lines: nlines,
+            });
+        }
+    }
+    let mut v: Vec<(String, usize)> = by.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    Ok((note_files, v, total))
+}
+
 pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let t0 = Instant::now();
     let timing = std::env::var_os("CREDITIA_TIMING").is_some_and(|v| v == "1");
@@ -362,7 +419,12 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if !standard_paths {
         paths_changed = cc.paths.take().is_some();
     }
+    let current_notes_ref = ad::notes::notes_ref_oid(repo);
+    let notes_changed = cc.notes_ref != current_notes_ref;
     let (new_commits, new_stamps) = if base == Some(head.as_str()) {
+        if notes_changed {
+            ad::notes::apply_notes(repo, &mut cc.commits, &mut cc.stamps);
+        }
         (vec![], HashMap::new())
     } else {
         let range = base.map(|b| format!("{b}..{head}"));
@@ -389,6 +451,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     cc.stamps.extend(new_stamps);
     let head_changed = cc.head.as_deref() != Some(head.as_str());
     cc.head = Some(head.clone());
+    cc.notes_ref = current_notes_ref;
     // 时区：你自己的提交里最常见的那个（不看这台电脑：CI 上多半是 UTC）；你没有提交就看全部提交
     let forced_tz = creditia_core::util::forced_offset();
     {
@@ -408,7 +471,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     }
     phase("history");
     // 读历史是最慢的几步之一：读完先存下，后面被取消也不用重读
-    if head_changed || paths_changed || !packed || skipped_generated > 0 {
+    if head_changed || paths_changed || notes_changed || !packed || skipped_generated > 0 {
         save_cache(&commits_path, &cc)?;
     }
 
