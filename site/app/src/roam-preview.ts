@@ -44,7 +44,7 @@ export function releaseRoamPreview(root: HTMLElement) {
 export function mountRoamPreview(root: HTMLElement, art: Art, source: Blob, pixelWidth: number) {
   const canvas = document.createElement('canvas');
   canvas.width = pixelWidth; canvas.height = Math.ceil(pixelWidth * art.h / art.w);
-  canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', art.title);
+  canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', art.altText || art.title);
   // 调整窗口时先缩放已画好的图，新的清晰度准备好后原位替换。
   const previous = root.querySelector('canvas');
   if (previous?.dataset.ready) {

@@ -41,9 +41,55 @@ function highlighted(s: string, y: number, size: number, maxW: number) {
   }).join('');
 }
 function sized(s: string, max: number, width: number) { return Math.min(max, max * width / Math.max(1, measure(s, black, max, -.055))); }
-export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
+let posterSeq = 0;
+
+export function posterSummary(r: Replay, lang: Lang, id: PosterId): { altText: string; longDesc: string } {
   const t = pick(lang), h = headline(r, lang), p = r.name || t('未命名项目', 'Untitled project');
   const title = posterName(id, lang);
+  const byline = [r.directors.join(', '), span(r)].filter(Boolean).join(' · ');
+  const cap = (s: string) => (s.length > 200 ? `${s.slice(0, 199)}…` : s);
+
+  if (id === 'persona') {
+    const altText = cap(lang === 'zh' ? `${p} ${title}：${h.title}。` : `${p} ${title}: ${h.title}.`);
+    const parts = [
+      lang === 'zh' ? `${p}「${title}」：${h.title}。` : `${p} ${title}: ${h.title}.`,
+      h.reason,
+      byline ? (lang === 'zh' ? `署名与时间范围：${byline}。` : `Byline and span: ${byline}.`) : '',
+    ].filter(Boolean);
+    return { altText, longDesc: parts.join(' ') };
+  }
+
+  if (id === 'highlights') {
+    const metrics = highlights(r, lang);
+    const brief = metrics.slice(0, 3).map((b) => `${b.label} ${b.value}`).join(lang === 'zh' ? '、' : ', ');
+    const altText = cap(lang === 'zh' ? `${p} ${title}：${brief} 等 8 项指标。` : `${p} ${title}: ${brief}, and 5 more metrics.`);
+    const allMetrics = metrics.map((b) =>
+      lang === 'zh' ? `${b.label}：${b.value}（${b.unit}，${b.detail}）` : `${b.label}: ${b.value} (${b.unit}; ${b.detail})`,
+    ).join(lang === 'zh' ? '；' : '; ');
+    const longDesc = lang === 'zh'
+      ? `${p}「${title}」8 项关键指标：${allMetrics}。${byline ? ` ${byline}。` : ''}`
+      : `${p} ${title} — 8 highlight metrics: ${allMetrics}.${byline ? ` ${byline}.` : ''}`;
+    return { altText, longDesc };
+  }
+
+  const quote = r.work?.title || t('从第一次提交开始记录', 'Recorded from the first commit');
+  const added = r.work ? r.work.lines : r.lines;
+  const addedLabel = t(r.work ? '行代码一次合入' : '行新增代码', r.work ? 'lines in one change' : 'lines added');
+  const altText = cap(lang === 'zh'
+    ? `${p} ${title}：${quote}${added !== null ? `（+${number(added)} 行）` : ''}。`
+    : `${p} ${title}: ${quote}${added !== null ? ` (+${number(added)} lines)` : ''}.`);
+  const longDesc = lang === 'zh'
+    ? `${p}「${title}」：单次最大改动「${quote}」${added !== null ? `，共 ${number(added)} ${addedLabel}` : ''}。${byline ? ` ${byline}。` : ''}`
+    : `${p} ${title}: Biggest single change "${quote}"${added !== null ? `, ${number(added)} ${addedLabel}` : ''}.${byline ? ` ${byline}.` : ''}`;
+  return { altText, longDesc };
+}
+
+export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
+  const t = pick(lang), h = headline(r, lang), p = r.name || t('未命名项目', 'Untitled project');
+  const { altText, longDesc } = posterSummary(r, lang, id);
+  const uid = `${id}-${++posterSeq}`;
+  const titleId = `creditia-poster-title-${uid}`;
+  const descId = `creditia-poster-desc-${uid}`;
   const defs = `<defs>${Object.entries(enamelColors).map(([k,v]) => gradient('ink-'+k, v)).join('')}<pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#d4d4e1"/></pattern><radialGradient id="fade"><stop offset="0" stop-color="white"/><stop offset=".56" stop-color="white"/><stop offset="1"/></radialGradient><mask id="dot-mask"><rect width="540" height="720" fill="url(#fade)"/></mask></defs>`;
   let body = '';
   if (id === 'persona') {
@@ -77,5 +123,5 @@ export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
     }
   }
   const byline = [r.directors.join(', '), span(r)].filter(Boolean).join('  ·  ');
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="${esc(p+' / '+title)}" width="540" height="720" viewBox="0 0 540 720">${defs}<rect width="540" height="720" fill="#fff"/><rect width="540" height="720" fill="url(#dots)" mask="url(#dot-mask)" opacity=".7"/><g transform="translate(30 31) scale(1.05)">${markPaths()}</g>${text('Creditia',64,52,19,800,'#141418','start')}${text(t('项目回顾', 'PROJECT REPLAY'),506,49,12,700,'#53525e','end')}${body}${text(clip(p,type,17,310),34,656,17,800,'#18171b','start')}${text(clip(byline,type,13,370),34,681,13,500,'#575561','start')}${text(String(posterIds.indexOf(id)+1).padStart(2,'0')+' / 03',506,680,12,700,'#54515d','end')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="${esc(altText)}" aria-labelledby="${titleId}" aria-describedby="${descId}" width="540" height="720" viewBox="0 0 540 720"><title id="${titleId}">${esc(altText)}</title><desc id="${descId}">${esc(longDesc)}</desc>${defs}<rect width="540" height="720" fill="#fff"/><rect width="540" height="720" fill="url(#dots)" mask="url(#dot-mask)" opacity=".7"/><g transform="translate(30 31) scale(1.05)">${markPaths()}</g>${text('Creditia',64,52,19,800,'#141418','start')}${text(t('项目回顾', 'PROJECT REPLAY'),506,49,12,700,'#53525e','end')}${body}${text(clip(p,type,17,310),34,656,17,800,'#18171b','start')}${text(clip(byline,type,13,370),34,681,13,500,'#575561','start')}${text(String(posterIds.indexOf(id)+1).padStart(2,'0')+' / 03',506,680,12,700,'#54515d','end')}</svg>`;
 }

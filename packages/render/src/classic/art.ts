@@ -12,6 +12,7 @@ import { animate, terminalCursorTargets, placeTerminalCursors } from './motion.t
 import { motionDuration } from '../motion.ts';
 import { hitsOf, type Seen } from './hits.ts';
 import { portableFontFamilies } from '../fonts.ts';
+import { artText } from '../text.ts';
 
 export type Satori = (tree: any, o: { width: number; height: number; fonts: any[]; onNodeDetected?: (n: any) => void; embedFont?: boolean }) => Promise<string>;
 type FontSource = any[] | ((tree: any) => any[]);
@@ -171,13 +172,15 @@ export const variantsOf = (id: string): string[] => {
 export const defaultVariant = (id: string, t: Theme): string | undefined => FORMS[id]?.def?.(t) ?? (BRIDGED_LAYOUTS[id] ? 'original' : undefined);
 
 export async function classicArt(id: string, m: Model, t: Theme, ctx: Ctx, satori: Satori, fontSource: FontSource): Promise<Art | null> {
-  const title = `${m.project || 'credits'} · ${pieceName(id, ctx.lang, m.raw)}`;
+  const name = pieceName(id, ctx.lang, m.raw);
+  const title = `${m.project || 'credits'} · ${name}`;
+  const { altText, longDesc } = artText(m, name, ctx.lang);
   // 原版没有的作品、追加的新风格版式：按这个主题的颜色、字体、框线用新风格的画法画
   if (isBridged(id, ctx.variant)) return bridgeArt(id, m, t, ctx);
   if (id === 'badge') {
     const svg = portableFontFamilies(ctx.lang === 'en' ? enSvg(badge(m, t)) : badge(m, t));
     const w = Number(/width="([\d.]+)"/.exec(svg)?.[1] ?? 200), h = Number(/height="([\d.]+)"/.exec(svg)?.[1] ?? 28);
-    return { w, h, svg, hits: [], bg: 'transparent', title, selection: { style: t.id, piece: id, lang: ctx.lang, variant: ctx.variant ?? defaultVariant(id, t) } };
+    return { w, h, svg, hits: [], bg: 'transparent', title, altText, longDesc, selection: { style: t.id, piece: id, lang: ctx.lang, variant: ctx.variant ?? defaultVariant(id, t) } };
   }
   const f = FORMS[id];
   if (!f) throw new Error(`未知卡片：${id}`);
@@ -194,7 +197,7 @@ export async function classicArt(id: string, m: Model, t: Theme, ctx: Ctx, sator
   const svg = tidy(await fitted(out, satori, fonts, seen), out.w, out.h);
   if (t.family === 'terminal') placeTerminalCursors(terminalCursorTargets(out.tree), seen);
   rememberLayout(layoutKey(id, m, t, ctx), out.tree, out.w, out.h);
-  return { w: out.w, h: out.h, svg, hits: hitsOf(seen, m, t, ctx.lang, out.w, out.h), bg: ctx.transparent ? 'transparent' : t.bg, title, selection: { style: t.id, piece: id, lang: ctx.lang, variant: ctx.variant ?? defaultVariant(id, t) } };
+  return { w: out.w, h: out.h, svg, hits: hitsOf(seen, m, t, ctx.lang, out.w, out.h), bg: ctx.transparent ? 'transparent' : t.bg, title, altText, longDesc, selection: { style: t.id, piece: id, lang: ctx.lang, variant: ctx.variant ?? defaultVariant(id, t) } };
 }
 
 /** 原版形式、原生 SVG 徽章和桥接作品都能出帧。 */
@@ -231,14 +234,16 @@ export async function classicFrames(id: string, m: Model, t: Theme, ctx: Ctx, sa
     if (groups.length) placeTerminalCursors(groups, positions);
     layout = rememberLayout(key, out.tree, out.w, out.h);
   }
-  const title = `${m.project || 'credits'} · ${pieceName(id, ctx.lang, m.raw)}`;
+  const name = pieceName(id, ctx.lang, m.raw);
+  const title = `${m.project || 'credits'} · ${name}`;
+  const { altText, longDesc } = artText(m, name, ctx.lang);
   const frames: Art[] = [];
   for (const k of samples) {
     const tree = JSON.parse(layout.tree);
     fonts ??= resolveFonts(fontSource, tree);
     animate(tree, k, t);
     const svg = tidy(await satori(tree, { width: layout.w, height: layout.h, fonts }), layout.w, layout.h);
-    frames.push({ w: layout.w, h: layout.h, svg, hits: [], bg: ctx.transparent ? 'transparent' : t.bg, title, frameDelay, selection: { style: t.id, piece: id, lang: ctx.lang, variant: ctx.variant ?? defaultVariant(id, t) } });
+    frames.push({ w: layout.w, h: layout.h, svg, hits: [], bg: ctx.transparent ? 'transparent' : t.bg, title, altText, longDesc, frameDelay, selection: { style: t.id, piece: id, lang: ctx.lang, variant: ctx.variant ?? defaultVariant(id, t) } });
   }
   return frames;
 }

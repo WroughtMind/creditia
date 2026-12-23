@@ -1,5 +1,6 @@
 :root{color-scheme:dark;--ink:#f8f7ff;--soft:#b8b6c8;--acid:#f4ff00;--mono:"JetBrains Mono",ui-monospace,monospace;--x:50%;--y:36%;--rx:0deg;--ry:0deg}
 *{box-sizing:border-box} [hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 body{margin:0;min-height:100vh;color:var(--ink);background:radial-gradient(ellipse at 71% 44%,#383046 0,#231e32 30%,#15141d 62%,#101016 91%);font:16px Inter,"Noto Sans SC",system-ui,sans-serif}
 button,a{font:inherit;color:inherit}button{cursor:pointer;border:1px solid #686476;background:#26232f;border-radius:8px;padding:12px 17px;font-weight:650}
 button:hover,a:hover{border-color:#eae4fd;color:#fff}button:focus-visible,a:focus-visible{outline:3px solid var(--acid);outline-offset:4px}button:disabled{cursor:progress;opacity:.65}

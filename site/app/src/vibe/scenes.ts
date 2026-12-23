@@ -2,7 +2,7 @@ import { esc } from '../../../../packages/render/src/svg.ts';
 import type { Lang, Replay } from '../../../../packages/render/src/vibe/archive.ts';
 import { entryName, toolName } from '../../../../packages/render/src/vibe/archive.ts';
 import { logoSvg, material, splitModel, toolLogo } from '../../../../packages/render/src/vibe/models.ts';
-import { candyWord, posterIds, posterName, posterSvg } from '../../../../packages/render/src/vibe/posters.ts';
+import { candyWord, posterIds, posterName, posterSummary, posterSvg } from '../../../../packages/render/src/vibe/posters.ts';
 import { autopilot, burn, dollarsText, headline, highlights, niceDate, number, personas, pick, pricing, shortNumber, span, time, type Toy, type ToyArt } from '../../../../packages/render/src/vibe/story.ts';
 
 export const sceneNames = (lang: Lang) => lang === 'zh'
@@ -88,7 +88,8 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
     const svg = posterSvg(r,lang,id,art);
     if (!pos) return `<div class="card front-card">${svg}</div>`;
     const side = pos === 1 ? 'right' : 'left', action = pos === 1 ? 'next-poster' : 'prev-poster';
-    return `<button class="card ${side}-card" data-act="${action}" aria-label="${posterName(id,lang)}"><img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></button>`;
+    const { altText } = posterSummary(r, lang, id);
+    return `<button class="card ${side}-card" data-act="${action}" aria-label="${esc(altText)}"><img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></button>`;
   }).join('')}</div><div class="deck-controls"><button data-act="prev-poster" aria-label="${t('上一张海报','Previous poster')}">←</button><strong>${posterName(posterIds[v.poster],lang)}</strong><button data-act="next-poster" aria-label="${t('下一张海报','Next poster')}">→</button></div><div class="poster-dots" aria-hidden="true">${posterIds.map((_,i)=>`<i class="${i===v.poster?'on':''}"></i>`).join('')}</div><div class="downloads"><button data-act="png">↓ PNG <small>2×</small></button><button data-act="svg">↓ SVG</button><button data-act="html">${t('保存离线 HTML','Save offline HTML')}</button></div>`, 'sharing');
 }
 
