@@ -111,15 +111,22 @@ const petalsOf = (m: Model) => sharePetals(m.agents.filter((a) => a.kind === 'ag
 const markOf = (id: string): Petal[] | null => { try { return JSON.parse(store.get('mark.full.' + id) ?? 'null'); } catch { return null; } };
 type Act = { label: string; run: () => void };
 let toastTimer = 0, toastMs = 0;
+function hideToast() {
+  const el = $('#toast');
+  el.classList.remove('show');
+  el.innerHTML = '';
+}
 /** 提示条：可以带按钮（在访达中显示、取消……）、转圈的 *、或者一个项目的 *；ms 为 0 就一直留着。鼠标停在上面时不消失 */
 function toast(msg: string, ms = 2600, o: { acts?: Act[]; spin?: boolean; mark?: Petal[] | null } = {}) {
   const el = $('#toast');
   el.innerHTML = `${o.spin ? SPIN() : o.mark ? markEl(o.mark, 'bloom') : ''}<span class="msg"></span>${(o.acts ?? []).map((a, i) => `<button data-i="${i}">${esc(a.label)}</button>`).join('')}`;
-  el.querySelector('.msg')!.textContent = msg;
-  el.onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; el.hidden = true; o.acts![Number(b.dataset.i)].run(); };
-  el.hidden = false;
+  const msgEl = el.querySelector('.msg')!;
+  msgEl.textContent = '';
+  requestAnimationFrame(() => { msgEl.textContent = msg; });
+  el.onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; hideToast(); o.acts![Number(b.dataset.i)].run(); };
+  el.classList.add('show');
   toastMs = ms; clearTimeout(toastTimer);
-  if (ms > 0) toastTimer = setTimeout(() => (el.hidden = true), ms);
+  if (ms > 0) toastTimer = setTimeout(hideToast, ms);
 }
 /** 原生端的错误只带代码和细节，文案在这里按语言写 */
 const ERRORS: Record<string, [string, string]> = {
@@ -766,10 +773,16 @@ function toggleFormats(host: HTMLElement, id: string, run: (fmt: string) => void
 const EXPORTS = FORMATS.filter((f) => f.id !== 'embed');
 const exportsFor = (id: string, kit = state.style) => EXPORTS.filter((f) => f.id !== 'gif' || kit.animated(id));
 const SIZE_NAME: Record<string, [string, string]> = { native: ['原尺寸', 'Native'], og: ['横图', 'Wide'], square: ['方图', 'Square'], portrait: ['竖图', 'Portrait'], story: ['竖屏', 'Story'] };
-const sizeButtons = () => SIZES.filter((s) => s.id !== 'a4').map((s) => `<button data-s="${s.id}" class="${s.id === state.size ? 'on' : ''}" title="${s.w ? `${s.w}×${s.h}` : ''}">${esc(SIZE_NAME[s.id] ? L(...SIZE_NAME[s.id]) : s.id)}</button>`).join('');
+const sizeButtons = () => SIZES.filter((s) => s.id !== 'a4').map((s) => `<button data-s="${s.id}" class="${s.id === state.size ? 'on' : ''}" aria-pressed="${s.id === state.size}" title="${s.w ? `${s.w}×${s.h}` : ''}">${esc(SIZE_NAME[s.id] ? L(...SIZE_NAME[s.id]) : s.id)}</button>`).join('');
 function setSize(id: string) {
   state.size = id; store.set('size', id);
-  document.querySelectorAll<HTMLElement>('[data-s]').forEach((b) => { if (b.closest('.szs, #sizes, #defsize')) b.classList.toggle('on', b.dataset.s === id); });
+  document.querySelectorAll<HTMLElement>('[data-s]').forEach((b) => {
+    if (b.closest('.szs, #sizes, #defsize')) {
+      const active = b.dataset.s === id;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', String(active));
+    }
+  });
 }
 
 type ExportJob = { key: string; raw: unknown; name: string; status: 'running' | 'saved' | 'failed'; path?: string; error?: string };
@@ -1350,7 +1363,11 @@ function wireRoam() {
 /** 墙 / 漫游。没有作品（空状态）时总是墙，空状态的说明在墙上 */
 function applyView() {
   const on = view() === 'roam' && !!state.model && $('#empty').hidden;
-  document.querySelectorAll<HTMLElement>('#view button').forEach((b) => b.classList.toggle('on', b.dataset.v === view()));
+  document.querySelectorAll<HTMLElement>('#view button').forEach((b) => {
+    const active = b.dataset.v === view();
+    b.classList.toggle('on', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
   // 没有作品（空作品库、第一次打开）：只留语言和设置，风格条也收起来
   document.body.classList.toggle('bare', !$('#empty').hidden || !$('#welcome').hidden);
   const was = document.body.classList.contains('roam');
@@ -1414,7 +1431,7 @@ function applyLang() {
   $('#booster-pack').textContent = L('纪念卡包', 'Card Pack');
   const gear = $('#gear');
   gear.title = `${L('设置', 'Settings')} (${MOD},)`; gear.setAttribute('aria-label', L('设置', 'Settings'));
-  $('#project').setAttribute('aria-label', L('切换项目', 'Switch project'));
+  $('#project').removeAttribute('aria-label');
   $('#project').title = `${L('切换项目', 'Switch project')} (${MOD}K)`;
   $('#dots').setAttribute('aria-label', L('风格', 'Styles'));
   $('#dock').setAttribute('aria-label', L('导出', 'Export'));
@@ -1435,7 +1452,7 @@ function wireTop() {
   });
   const t = $('#toast');
   t.onmouseenter = () => clearTimeout(toastTimer);
-  t.onmouseleave = () => { if (toastMs > 0) toastTimer = setTimeout(() => (t.hidden = true), 1500); };
+  t.onmouseleave = () => { if (toastMs > 0) toastTimer = setTimeout(hideToast, 1500); };
   $('#booster-pack').onclick = () => {
     if (!state.raw || !state.current) return toast(L('请先打开项目档案', 'Open a project archive first'));
     const params = new URLSearchParams({ project: state.current.id, style: state.style.id, lang: state.lang, group: groupPref(), named: String(namesOn()) });
@@ -1517,35 +1534,65 @@ function toggleMenu() {
   pill.setAttribute('aria-expanded', 'true');
   menu.style.left = `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
   menu.hidden = false;
-  menu.innerHTML = `<label class="q">${icon('search', 14)}<input id="q" placeholder="${L('搜索项目', 'Search projects')}" autocomplete="off" spellcheck="false"></label>
-    <div class="list" id="plist" role="listbox" aria-label="${L('项目', 'Projects')}"></div>
+  menu.innerHTML = `<label class="q">${icon('search', 14)}<input id="q" role="combobox" aria-label="${L('搜索项目', 'Search projects')}" aria-controls="plist" aria-expanded="true" aria-autocomplete="list" placeholder="${L('搜索项目', 'Search projects')}" autocomplete="off" spellcheck="false"></label>
+    <div class="list-wrap">
+      <div class="list" id="plist" role="listbox" aria-label="${L('项目', 'Projects')}"></div>
+      <div class="row-actions" id="pacts"></div>
+    </div>
     <div class="foot"><button id="add" ${analyzing ? 'disabled' : ''}>${icon('addFolder')}${L('添加文件夹…', 'Add folder…')}<kbd>${MOD}O</kbd></button></div>`;
   const day = (t: number) => new Date(t * 1000).toLocaleDateString(state.lang === 'zh' ? 'zh-CN' : 'en-US');
-  const more = (id: string) => `<button class="more" data-more="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${L('更多', 'More')}" title="${L('更多', 'More')}">${icon('more')}</button>`;
   const renderedRows = new WeakMap<HTMLElement, string>();
+  const syncMoreButtons = () => {
+    const list = $('#plist'), acts = $('#pacts');
+    const existing = new Map([...acts.querySelectorAll<HTMLElement>('[data-more]')].map((b) => [b.dataset.more!, b]));
+    const rows = [...list.querySelectorAll<HTMLElement>('.item[data-id]')].filter((r) => r.dataset.id !== ALL_ID);
+    const keep = new Set<string>();
+    const label = L('更多', 'More');
+    for (const row of rows) {
+      const id = row.dataset.id!;
+      keep.add(id);
+      let btn = existing.get(id);
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.className = 'more';
+        btn.dataset.more = id;
+        btn.setAttribute('aria-haspopup', 'menu');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.innerHTML = icon('more');
+        acts.appendChild(btn);
+      }
+      const proj = state.projects.find((p) => p.id === id);
+      const fullLabel = proj ? `${label} · ${proj.name}` : label;
+      btn.setAttribute('aria-label', fullLabel);
+      btn.title = label;
+      btn.style.top = `${row.offsetTop + Math.max(0, Math.round((row.offsetHeight - 26) / 2))}px`;
+    }
+    for (const [id, btn] of existing) if (!keep.has(id)) btn.remove();
+  };
   const draw = () => {
     const q = ($('#q') as HTMLInputElement).value.trim().toLowerCase();
     const hit = (s: string) => !q || s.toLowerCase().includes(q);
+    let optIndex = 0;
     const all = state.projects.length > 1 && (hit(L('全部项目', 'All projects')) || 'all'.includes(q))
-      ? `<div class="item all ${state.current?.all ? 'on' : ''}" data-id="${ALL_ID}" role="option" aria-selected="${!!state.current?.all}">${markEl(markOf(ALL_ID) ?? UNREAD)}<b>${L('全部项目', 'All projects')}</b><span class="r">${L(`${state.projects.length} 个`, `${state.projects.length}`)}</span></div>` : '';
+      ? `<div id="popt-${optIndex++}" class="item all ${state.current?.all ? 'on' : ''}" data-id="${ALL_ID}" role="option" aria-selected="${!!state.current?.all}">${markEl(markOf(ALL_ID) ?? UNREAD)}<b>${L('全部项目', 'All projects')}</b><span class="r">${L(`${state.projects.length} 个`, `${state.projects.length}`)}</span></div>` : '';
     const mine = state.projects.filter((p) => hit(`${p.name} ${p.path}`)).map((p) => `
-      <div class="item ${p.id === state.current?.id ? 'on' : ''} ${p.exists === false ? 'gone' : ''}" data-id="${esc(p.id)}" role="option" aria-selected="${p.id === state.current?.id}">
-        ${markEl(markOf(p.id) ?? UNREAD)}<b>${esc(p.name)}</b><span class="r">${p.exists === false ? L('目录不在了', 'folder missing') : p.lastAnalyzed ? day(p.lastAnalyzed) : ''}</span>${more(p.id)}
+      <div id="popt-${optIndex++}" class="item ${p.id === state.current?.id ? 'on' : ''} ${p.exists === false ? 'gone' : ''}" data-id="${esc(p.id)}" role="option" aria-selected="${p.id === state.current?.id}">
+        ${markEl(markOf(p.id) ?? UNREAD)}<b>${esc(p.name)}</b><span class="r">${p.exists === false ? L('目录不在了', 'folder missing') : p.lastAnalyzed ? day(p.lastAnalyzed) : ''}</span>
         <span class="path" title="${esc(p.path)}">${esc(short(p.path))}</span>
       </div>`).join('');
     // 本机用过 AI 工具、还没加进来的项目：点一下就分析
     const fresh = (found ?? []).filter((d) => hit(`${d.name} ${d.path}`)).map((d) => `
-      <div class="item new" data-path="${esc(d.path)}" role="option" aria-selected="false">
+      <div id="popt-${optIndex++}" class="item new" data-path="${esc(d.path)}" role="option" aria-selected="false">
         ${markEl(UNREAD)}<b>${esc(d.name)}</b><span class="r">${esc(toolsOf(d))}</span>
         <span class="path" title="${esc(d.path)}">${esc(short(d.path))}</span>
       </div>`).join('');
-    const html = all + mine + (fresh ? `<div class="sec">${L('还没添加', 'Not added yet')}</div>${fresh}` : '')
-      || `<div class="item"><span>${L('没有匹配的项目', 'No match')}</span></div>`;
+    const html = all + mine + (fresh ? `<div class="sec" role="presentation">${L('还没添加', 'Not added yet')}</div>${fresh}` : '')
+      || `<div class="item empty-opt" role="option" aria-selected="false" aria-disabled="true"><span>${L('没有匹配的项目', 'No match')}</span></div>`;
     // 后台发现项目或补齐标记时保留原行与按钮。整表替换会让正在
     // 激活的原生控件失效，也会丢掉已打开的“更多”按钮状态。
     const list = $('#plist'), template = document.createElement('template');
     const selected = kb >= 0 ? items()[kb] : undefined;
-    const expanded = list.querySelector('[data-more][aria-expanded="true"]');
+    const expanded = $('#pacts').querySelector('[data-more][aria-expanded="true"]');
     template.innerHTML = html;
     const key = (row: HTMLElement) => row.dataset.id ? `id:${row.dataset.id}` : row.dataset.path ? `path:${row.dataset.path}` : undefined;
     const previous = new Map([...list.children].map(row => [key(row as HTMLElement), row as HTMLElement]));
@@ -1554,16 +1601,10 @@ function toggleMenu() {
       const id = key(row), old = id ? previous.get(id) : undefined, markup = row.outerHTML;
       if (old) {
         if (renderedRows.get(old) !== markup) {
-          const button = old.querySelector('[data-more]'), replacement = row.querySelector('[data-more]');
+          old.id = row.id;
           old.className = row.className;
           old.setAttribute('aria-selected', row.getAttribute('aria-selected') ?? 'false');
-          if (button && replacement) {
-            // 按钮须始终留在页面上；移出再放回仍会丢失焦点和按下中的点击。
-            const children = [...row.childNodes], at = children.indexOf(replacement);
-            [...old.childNodes].forEach(child => { if (child !== button) child.remove(); });
-            button.before(...children.slice(0, at));
-            button.after(...children.slice(at + 1));
-          } else old.replaceChildren(...row.childNodes);
+          old.replaceChildren(...row.childNodes);
         }
         row = old;
       }
@@ -1571,6 +1612,7 @@ function toggleMenu() {
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
     });
     while (list.children.length > next.length) list.lastElementChild!.remove();
+    syncMoreButtons();
     kb = selected ? items().indexOf(selected) : -1;
     markKb();
     if (expanded && !expanded.isConnected) closeRowMenu();
@@ -1578,7 +1620,23 @@ function toggleMenu() {
   // ↑ ↓ 选，回车打开（没选就开第一个）
   let kb = -1;
   const items = () => [...$('#plist').querySelectorAll<HTMLElement>('.item[data-id], .item[data-path]')];
-  const markKb = () => items().forEach((x, j) => { x.classList.toggle('kb', j === kb); if (j === kb) x.scrollIntoView({ block: 'nearest' }); });
+  const markKb = () => {
+    const qInput = $('#q') as HTMLInputElement;
+    const list = items();
+    let activeId = '';
+    list.forEach((x, j) => {
+      const on = j === kb;
+      x.classList.toggle('kb', on);
+      if (on) {
+        x.scrollIntoView({ block: 'nearest' });
+        activeId = x.id;
+      }
+    });
+    if (activeId) qInput.setAttribute('aria-activedescendant', activeId);
+    else qInput.removeAttribute('aria-activedescendant');
+    const activeRowId = kb >= 0 ? list[kb]?.dataset.id : undefined;
+    $('#pacts').querySelectorAll<HTMLElement>('[data-more]').forEach((b) => b.classList.toggle('hot', !!activeRowId && b.dataset.more === activeRowId));
+  };
   redrawMenu = draw;
   draw();
   if (!demo && found === null) void discover().then(() => redrawMenu?.(), e => toast(errText(e), 6000));
@@ -1592,9 +1650,19 @@ function toggleMenu() {
     else if (e.key === 'Enter' && n) { items()[Math.max(kb, 0)].click(); e.preventDefault(); }
   };
   q.focus();
-  $('#plist').onclick = (e) => {
+  $('#plist').onpointerover = (e) => {
+    const it = (e.target as HTMLElement).closest<HTMLElement>('.item[data-id]');
+    const id = it?.dataset.id;
+    $('#pacts').querySelectorAll<HTMLElement>('[data-more]').forEach((b) => b.classList.toggle('hover', !!id && b.dataset.more === id));
+  };
+  $('#menu .list-wrap').onpointerleave = () => {
+    $('#pacts').querySelectorAll<HTMLElement>('[data-more]').forEach((b) => b.classList.remove('hover'));
+  };
+  $('#pacts').onclick = (e) => {
     const m = (e.target as HTMLElement).closest<HTMLElement>('[data-more]');
-    if (m) { e.stopPropagation(); return rowMenu(m); }
+    if (m) { e.stopPropagation(); rowMenu(m); }
+  };
+  $('#plist').onclick = (e) => {
     const it = (e.target as HTMLElement).closest('.item') as HTMLElement | null; if (!it) return;
     if (it.dataset.path) { closeMenu(); return void addProjects([it.dataset.path]); }
     if (!it.dataset.id) return;
@@ -1603,7 +1671,7 @@ function toggleMenu() {
     const p = state.projects.find((x) => x.id === it.dataset.id);
     if (p && p !== state.current) openProject(p);
   };
-  $('#plist').onscroll = closeRowMenu;
+  $('#menu .list-wrap').onscroll = closeRowMenu;
   $('#add').onclick = () => { closeMenu(); addProject(); };
   setTimeout(() => document.addEventListener('click', function off(e) { if (!menu.contains(e.target as Node) && !pill.contains(e.target as Node)) { closeMenu(); document.removeEventListener('click', off); } }), 0);
 }

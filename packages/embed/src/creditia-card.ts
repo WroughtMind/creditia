@@ -167,7 +167,6 @@ class CreditiaCard extends HTMLElement {
     this.control.disabled = this.media.matches || !this.animation || this.animation.frames.length < 2;
     this.control.hidden = this.control.disabled;
     this.control.textContent = this.paused ? (this.language() === 'zh' ? '播放' : 'Play') : (this.language() === 'zh' ? '暂停' : 'Pause');
-    this.control.setAttribute('aria-pressed', String(!this.paused));
   }
   play() { this.paused = false; this.lastTick = 0; this.updateControl(); this.schedule(); }
   pause() { this.paused = true; this.stop(); this.updateControl(); }
