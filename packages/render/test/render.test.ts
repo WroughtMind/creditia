@@ -20,7 +20,11 @@ const m = buildModel(raw);
 const ex = makeExporter(raster, (d) => new Uint8Array(deflateSync(d)));
 
 test('带数字词的像素字体在浏览器 SVG 中正确引用，导出字形不变', () => {
-  const text = el('text', { x: 4, y: 32, fontFamily: 'Press Start 2P, Noto Sans SC', fontSize: 22, fill: '#fff' }, 'catnap 48.3%');
+  const text = el(
+    'text',
+    { x: 4, y: 32, fontFamily: 'Press Start 2P, Noto Sans SC', fontSize: 22, fill: '#fff' },
+    'catnap 48.3%',
+  );
   assert.match(text, /font-family="&quot;Press Start 2P&quot;, Noto Sans SC"/);
   assert.deepEqual(familiesIn(/font-family="([^"]+)"/.exec(text)![1]), ['Press Start 2P', 'Noto Sans SC']);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="45">${text}</svg>`;
@@ -29,13 +33,22 @@ test('带数字词的像素字体在浏览器 SVG 中正确引用，导出字形
 });
 
 test('模型：agent 按工具归组，其他贡献者按名字进排名，合计 100%，没有主导者', () => {
-  assert.deepEqual(m.rows.map((r) => r.key), ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'h:mara okafor', 'unattributed']);
+  assert.deepEqual(
+    m.rows.map((r) => r.key),
+    ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'h:mara okafor', 'unattributed'],
+  );
   assert.equal(m.rows.find((r) => r.kind === 'person')!.name, 'Mara Okafor');
   const sum = m.rows.reduce((s, r) => s + r.pct, 0);
   assert.ok(Math.abs(sum - 100) < 0.05, `占比合计 ${sum}`);
   // 「你」不是贡献者行：自己的提交没有 AI 证据就是未确认
   assert.ok(!m.rows.some((r) => r.name === 'Lin'));
-  assert.deepEqual(m.authors.map((a) => [a.name, a.me]), [['Lin', true], ['Mara Okafor', false]]);
+  assert.deepEqual(
+    m.authors.map((a) => [a.name, a.me]),
+    [
+      ['Lin', true],
+      ['Mara Okafor', false],
+    ],
+  );
   assert.ok(Math.abs(m.authors.reduce((s, a) => s + a.pct, 0) - 100) < 0.05);
   // 不署名：名字换成「其他贡献者」
   const anon = buildModel(raw, { named: false });
@@ -55,10 +68,15 @@ test('模型名好读', () => {
 test('星号作品保留小份额工具的名称、百分比和提示，不折叠为其他', () => {
   const tools = ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'gemini-cli', 'aider', 'cline'];
   const sample = {
-    schemaVersion: 0, project: { name: 'Small shares' },
+    schemaVersion: 0,
+    project: { name: 'Small shares' },
     totals: { linesAdded: 10000, linesSurviving: 10000 },
     contributors: tools.map((tool) => ({ id: tool, kind: 'agent', harness: tool })),
-    breakdown: tools.map((tool, i) => ({ contributor: tool, linesAdded: i === 0 ? 9993 : 1, linesSurviving: i === 0 ? 9993 : 1 })),
+    breakdown: tools.map((tool, i) => ({
+      contributor: tool,
+      linesAdded: i === 0 ? 9993 : 1,
+      linesSurviving: i === 0 ? 9993 : 1,
+    })),
   };
   const model = buildModel(sample, { lang: 'en' });
   for (const st of STYLES) {
@@ -66,17 +84,23 @@ test('星号作品保留小份额工具的名称、百分比和提示，不折�
     assert.equal(scene.hits[0].d?.length, tools.length);
     for (const row of model.all) {
       assert.ok(scene.svg.includes(row.name), `${st.id}: missing ${row.name}`);
-      assert.ok(scene.hits.some((h) => h.t === row.name), `${st.id}: missing tooltip for ${row.name}`);
+      assert.ok(
+        scene.hits.some((h) => h.t === row.name),
+        `${st.id}: missing tooltip for ${row.name}`,
+      );
     }
     assert.ok(!scene.hits.some((h) => h.k === 'other'));
     assert.equal((markOf(model, st, 0, 0, 24).match(/<path /g) ?? []).length, tools.length);
-    for (const hit of scene.hits) assert.ok(hit.x >= 0 && hit.y >= 0 && hit.x + hit.w <= scene.w && hit.y + hit.h <= scene.h);
+    for (const hit of scene.hits)
+      assert.ok(hit.x >= 0 && hit.y >= 0 && hit.x + hit.w <= scene.w && hit.y + hit.h <= scene.h);
   }
 });
 
 test('作品落款的工具份额和颜色不随模型排名改变', () => {
   const sample = {
-    schemaVersion: 0, project: { name: 'Model ranking' }, totals: { linesAdded: 180 },
+    schemaVersion: 0,
+    project: { name: 'Model ranking' },
+    totals: { linesAdded: 180 },
     contributors: [
       { id: 'a:claude-code/model-a', kind: 'agent', harness: 'claude-code', model: 'model-a' },
       { id: 'a:claude-code/model-b', kind: 'agent', harness: 'claude-code', model: 'model-b' },
@@ -88,7 +112,8 @@ test('作品落款的工具份额和颜色不随模型排名改变', () => {
       { contributor: 'a:codex/model-c', linesAdded: 80 },
     ],
   };
-  const byTool = buildModel(sample, { group: 'tool' }), byModel = buildModel(sample, { group: 'model' });
+  const byTool = buildModel(sample, { group: 'tool' }),
+    byModel = buildModel(sample, { group: 'model' });
   for (const st of STYLES) assert.equal(markOf(byTool, st, 0, 0, 24), markOf(byModel, st, 0, 0, 24), st.id);
 });
 
@@ -108,7 +133,11 @@ test('每种作品在每种风格下都能出图，交互区域都在画面里',
         assert.ok(a!.svg.startsWith('<svg') && a!.svg.endsWith('</svg>'), `${id}/${st.id}`);
         assert.ok(!/NaN|undefined/.test(withoutImageBytes(a!.svg)), `${id}/${v}/${st.id} 有 NaN 或 undefined`);
         assert.ok(a!.hits.length > 0, `${id}/${v}/${st.id} 没有交互区域`);
-        for (const h of a!.hits) assert.ok(h.x >= -2 && h.y >= -2 && h.x + h.w <= a!.w + 2 && h.y + h.h <= a!.h + 2, `${id}/${v}/${st.id} 区域越界 ${JSON.stringify(h)}`);
+        for (const h of a!.hits)
+          assert.ok(
+            h.x >= -2 && h.y >= -2 && h.x + h.w <= a!.w + 2 && h.y + h.h <= a!.h + 2,
+            `${id}/${v}/${st.id} 区域越界 ${JSON.stringify(h)}`,
+          );
       }
     }
   }
@@ -124,7 +153,10 @@ test('不写「主导」；其他贡献者默认写 git 名字，关掉署名后
   assert.ok(!all.includes('主导'));
   assert.ok(all.includes('Mara Okafor'));
   const anon = buildModel(raw, { named: false });
-  const hidden = STYLES.flatMap((st) => Object.keys(PIECES).map((id) => art(id, anon, st)?.svg ?? '')).join('') + creditsBlock(anon) + creditsBlock(anon, 10, 'contributor');
+  const hidden =
+    STYLES.flatMap((st) => Object.keys(PIECES).map((id) => art(id, anon, st)?.svg ?? '')).join('') +
+    creditsBlock(anon) +
+    creditsBlock(anon, 10, 'contributor');
   assert.ok(!hidden.includes('Mara'), '关掉署名后还有名字');
   const named = buildModel(raw, { sign: 'Lin' });
   const svg = art('hand', named, STYLES[0])!.svg + art('roll', named, STYLES[0])!.svg;
@@ -181,7 +213,9 @@ test('银幕滚动的 GIF：取景框扫过整张字幕', () => {
 /** 只留一个工具（Claude Code，两个模型） */
 const single = (() => {
   const one = structuredClone(raw);
-  const keep = new Set(one.contributors.filter((c: any) => c.harness === 'claude-code' || c.kind !== 'agent').map((c: any) => c.id));
+  const keep = new Set(
+    one.contributors.filter((c: any) => c.harness === 'claude-code' || c.kind !== 'agent').map((c: any) => c.id),
+  );
   one.contributors = one.contributors.filter((c: any) => keep.has(c.id));
   one.breakdown = one.breakdown.filter((b: any) => keep.has(b.contributor));
   return one;
@@ -193,17 +227,27 @@ test('分组：默认按工具（不按占比自动切换）；指定按模型�
   assert.equal(resolveGroup(single), 'tool');
   const ms = buildModel(single, { group: 'model' });
   assert.equal(ms.group, 'model');
-  assert.deepEqual(ms.rows.filter((r) => r.kind === 'agent').map((r) => r.name), ['Claude Opus 5.5', 'Claude Fable 5.1']);
+  assert.deepEqual(
+    ms.rows.filter((r) => r.kind === 'agent').map((r) => r.name),
+    ['Claude Opus 5.5', 'Claude Fable 5.1'],
+  );
   assert.equal(buildModel(single).group, 'tool');
   assert.equal(buildModel(raw, { group: 'model' }).group, 'model');
 });
 
 test('按模型分组：key 是「工具/模型」，占比合计不变，按工具的排名还在 tools 里，两套渲染器数字一致', () => {
   const mm = buildModel(raw, { group: 'model' });
-  assert.ok(mm.rows.some((r) => r.key === 'claude-code/claude-opus-5-5' && r.tool === 'claude-code' && r.toolName === 'Claude Code'));
+  assert.ok(
+    mm.rows.some(
+      (r) => r.key === 'claude-code/claude-opus-5-5' && r.tool === 'claude-code' && r.toolName === 'Claude Code',
+    ),
+  );
   const sum = mm.rows.reduce((s, r) => s + r.pct, 0);
   assert.ok(Math.abs(sum - 100) < 0.5, `占比合计 ${sum}`);
-  assert.deepEqual(mm.tools.map((r) => r.key), m.rows.map((r) => r.key));
+  assert.deepEqual(
+    mm.tools.map((r) => r.key),
+    m.rows.map((r) => r.key),
+  );
   // 按周、按天的 key 也换成了模型
   assert.ok(mm.weeks.some((w) => 'claude-code/claude-fable-5-1' in w.by));
   const cm = C.buildModel(raw, { director: false, lang: 'zh', group: 'model' });
@@ -229,21 +273,38 @@ test('按模型分组：每种作品在每种风格下都能出图；英文里�
   }
   for (const [id, v] of Object.entries(MODEL_VARIANTS).flatMap(([id, vs]) => vs.map((v) => [id, v]))) {
     const a = art(id, m, STYLES[0], { variant: v })!;
-    assert.ok(a.hits.some((h) => /Claude Fable 5\.1/.test(JSON.stringify(h))), `${id}/${v} 没有分出模型`);
+    assert.ok(
+      a.hits.some((h) => /Claude Fable 5\.1/.test(JSON.stringify(h))),
+      `${id}/${v} 没有分出模型`,
+    );
   }
 });
 
 test('旧档案：按天、按文件的 key 是工具名时，按模型分组也能画', () => {
   const old = structuredClone(single);
-  for (const d of old.days ?? []) d.by = Object.fromEntries(Object.entries(d.by).map(([k, v]) => [k.startsWith('a:') ? k.slice(2).split('/')[0] : k, v]));
+  for (const d of old.days ?? [])
+    d.by = Object.fromEntries(
+      Object.entries(d.by).map(([k, v]) => [k.startsWith('a:') ? k.slice(2).split('/')[0] : k, v]),
+    );
   const mm = buildModel(old, { group: 'model' });
   for (const id of ['calendar', 'mosaic', 'codemap']) assert.ok(art(id, mm, STYLES[0], {}), id);
 });
 
 test('PR 评论按分支上的提交汇总；Release 说明只换掉上次放的那段', () => {
   const units = [
-    { commits: ['aaaaaaa1111111111'], lines: 300, shares: [{ contributor: 'a:claude-code/claude-opus-5-5', share: 1 }] },
-    { commits: ['bbbbbbb2222222222'], lines: 100, shares: [{ contributor: 'a:codex/gpt-5.6-sol', share: 0.998 }, { contributor: 'unattributed', share: 0.002 }] },
+    {
+      commits: ['aaaaaaa1111111111'],
+      lines: 300,
+      shares: [{ contributor: 'a:claude-code/claude-opus-5-5', share: 1 }],
+    },
+    {
+      commits: ['bbbbbbb2222222222'],
+      lines: 100,
+      shares: [
+        { contributor: 'a:codex/gpt-5.6-sol', share: 0.998 },
+        { contributor: 'unattributed', share: 0.002 },
+      ],
+    },
     { commits: ['ccccccc3333333333'], lines: 999, shares: [{ contributor: 'a:kimi/kimi-k3', share: 1 }] },
   ];
   const mm = { ...m, units, lang: 'en' as const };
@@ -254,7 +315,7 @@ test('PR 评论按分支上的提交汇总；Release 说明只换掉上次放的
   const once = mergeMarked('My notes', '### Credits\n\nA 60%');
   assert.ok(once.startsWith('My notes\n\n<!-- creditia:release -->'), once);
   const twice = mergeMarked(once, '### Credits\n\nB 40%');
-  assert.equal(twice.split("<!-- creditia:release -->").length, 2);
+  assert.equal(twice.split('<!-- creditia:release -->').length, 2);
   assert.ok(twice.includes('B 40%') && !twice.includes('A 60%') && twice.startsWith('My notes'), twice);
 });
 
@@ -276,7 +337,10 @@ test('星号：每个风格都画得出，瓣跟着动画长出来', () => {
   for (const st of STYLES) {
     const a = art('asterisk', m, st, {})!;
     assert.ok(a && a.svg.includes('<path'), st.id);
-    assert.ok(a.hits.some((h) => /Claude Code/.test(JSON.stringify(h))), st.id);
+    assert.ok(
+      a.hits.some((h) => /Claude Code/.test(JSON.stringify(h))),
+      st.id,
+    );
   }
   const fr = frames('asterisk', m, STYLES[0], {}, 4);
   assert.equal(fr.length, 5);

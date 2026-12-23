@@ -12,8 +12,12 @@ const staging = await fs.mkdtemp(path.join(cli, '.dist-'));
 try {
   // Bundle the used weights of the largest font families from the renderer's
   // pinned npm install. Remaining families resolve as regular dependencies.
-  await copyRuntimeFonts(render, path.join(staging, 'fonts'), pkg => !manifest.dependencies[`@expo-google-fonts/${pkg}`]);
-  await fs.writeFile(path.join(staging, 'vibe.html'), await buildReplayShell(entry => esbuildPlayer(build, entry)));
+  await copyRuntimeFonts(
+    render,
+    path.join(staging, 'fonts'),
+    (pkg) => !manifest.dependencies[`@expo-google-fonts/${pkg}`],
+  );
+  await fs.writeFile(path.join(staging, 'vibe.html'), await buildReplayShell((entry) => esbuildPlayer(build, entry)));
   const pack = path.join(staging, 'pack');
   await fs.mkdir(pack);
   for (const name of ['studio.html', 'studio.css', 'studio.js']) {

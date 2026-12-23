@@ -18,6 +18,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
     "prepack": "npm run build"
   },
   "dependencies": {
@@ -64,7 +65,9 @@
     "satori": "0.38.2"
   },
   "devDependencies": {
-    "esbuild": "^0.25.10"
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.10",
+    "typescript": "^5.6.0"
   },
   "repository": {
     "type": "git",

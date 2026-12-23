@@ -13,9 +13,28 @@ import { prepareScrollCanvas } from './scroll-player.ts';
 import { rasterExtent } from './raster-viewport.ts';
 
 /** 一张可导出的作品 */
-export interface Art { w: number; h: number; svg: string; hits: Hit[]; bg: string; title: string; selection?: { style: string; piece: string; lang: 'zh' | 'en'; variant?: string }; motion?: Motion; crop?: Crop; frameDelay?: number }
+export interface Art {
+  w: number;
+  h: number;
+  svg: string;
+  hits: Hit[];
+  bg: string;
+  title: string;
+  selection?: { style: string; piece: string; lang: 'zh' | 'en'; variant?: string };
+  motion?: Motion;
+  crop?: Crop;
+  frameDelay?: number;
+}
 /** 滚动片尾字幕的一帧：整卷 svg 里从 y 开始、高 h 的一段 */
-export interface Crop { svg: string; w: number; h: number; y: number; motion?: ScrollMotion; progress?: number; /** 调整画幅后，裁窗在输出画布内的位置 */ viewport?: { x: number; y: number; w: number; h: number } }
+export interface Crop {
+  svg: string;
+  w: number;
+  h: number;
+  y: number;
+  motion?: ScrollMotion;
+  progress?: number /** 调整画幅后，裁窗在输出画布内的位置 */;
+  viewport?: { x: number; y: number; w: number; h: number };
+}
 /** HTML 里的动态：scroll = 片尾字幕在银幕里滚动 */
 export type Motion = ScrollMotion;
 
@@ -56,19 +75,39 @@ const strip = (svg: string) => svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s
 export function sized(a: Art, W: number, H: number, pad = 0.06): Art {
   if (!W || !H) return a;
   const k = Math.min((W * (1 - pad * 2)) / a.w, (H * (1 - pad * 2)) / a.h);
-  const dx = (W - a.w * k) / 2, dy = (H - a.h * k) / 2;
+  const dx = (W - a.w * k) / 2,
+    dy = (H - a.h * k) / 2;
   // Preserve the scrolling origin and visible window. Native raster adapters
   // can defer this named clip until after rendering the complete filtered reel.
   const content = a.crop
     ? `<defs><clipPath id="creditia-scroll-viewport"><rect width="${a.w}" height="${a.h}"/></clipPath></defs><g clip-path="url(#creditia-scroll-viewport)"><g transform="translate(0 ${-a.crop.y})">${strip(a.svg)}</g></g>`
     : strip(a.svg);
-  const extent = rasterExtent(a.svg), actualK = Number(k.toFixed(4)), actualDx = Number(dx.toFixed(2)), actualDy = Number(dy.toFixed(2));
-  const metadata = extent ? ` data-creditia-raster="${actualDy + extent[0] * actualK} ${actualDy + extent[1] * actualK}"${a.crop ? ` data-creditia-window="${actualDx} ${actualDy} ${a.w * actualK} ${a.h * actualK}" data-creditia-bg="${attr(a.bg)}"` : ''}` : '';
+  const extent = rasterExtent(a.svg),
+    actualK = Number(k.toFixed(4)),
+    actualDx = Number(dx.toFixed(2)),
+    actualDy = Number(dy.toFixed(2));
+  const metadata = extent
+    ? ` data-creditia-raster="${actualDy + extent[0] * actualK} ${actualDy + extent[1] * actualK}"${a.crop ? ` data-creditia-window="${actualDx} ${actualDy} ${a.w * actualK} ${a.h * actualK}" data-creditia-bg="${attr(a.bg)}"` : ''}`
+    : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"${metadata}><rect width="${W}" height="${H}" fill="${a.bg}"/><g transform="translate(${dx.toFixed(2)} ${dy.toFixed(2)}) scale(${k.toFixed(4)})">${content}</g></svg>`;
   // Keep the source reel and map its viewport into the padded output canvas.
   // GIF can still rasterize one atlas while SVG/PNG retain native crop metadata.
   const viewport = a.crop?.viewport ?? { x: 0, y: 0, w: a.w, h: a.h };
-  return { ...a, w: W, h: H, svg, ...(a.crop ? { crop: { ...a.crop, viewport: { x: dx + viewport.x * k, y: dy + viewport.y * k, w: viewport.w * k, h: viewport.h * k } } } : {}), hits: a.hits.map((x) => ({ ...x, x: dx + x.x * k, y: dy + x.y * k, w: x.w * k, h: x.h * k })) };
+  return {
+    ...a,
+    w: W,
+    h: H,
+    svg,
+    ...(a.crop
+      ? {
+          crop: {
+            ...a.crop,
+            viewport: { x: dx + viewport.x * k, y: dy + viewport.y * k, w: viewport.w * k, h: viewport.h * k },
+          },
+        }
+      : {}),
+    hits: a.hits.map((x) => ({ ...x, x: dx + x.x * k, y: dy + x.y * k, w: x.w * k, h: x.h * k })),
+  };
 }
 
 export function makeExporter(R: Raster, deflate?: Deflate) {
@@ -78,8 +117,11 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     // Already outlined Satori art needs no parser/serializer round trip; it
     // would round existing path coordinates and can change edge pixels.
     const source = fontMode === 'embed' ? R.embed!(a.svg) : a.svg.includes('<text') ? R.flat(a.svg) : a.svg;
-    return source.replace(/^<svg\b([^>]*?)(\/?)>/, (_root, attributes: string, slash: string) =>
-      `<svg${attributes.replace(/\s+(?:role|aria-label)="[^"]*"/g, '')} role="img" aria-label="${attr(a.title)}"${slash}>`);
+    return source.replace(
+      /^<svg\b([^>]*?)(\/?)>/,
+      (_root, attributes: string, slash: string) =>
+        `<svg${attributes.replace(/\s+(?:role|aria-label)="[^"]*"/g, '')} role="img" aria-label="${attr(a.title)}"${slash}>`,
+    );
   };
 
   async function pdf(a: Art, scale = 3, pagePoints?: { w: number; h: number }): Promise<Uint8Array> {
@@ -90,16 +132,22 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     const alpha = new Uint8Array(n);
     let opaque = true;
     for (let i = 0; i < n; i++) {
-      rgb[i * 3] = img.data[i * 4]; rgb[i * 3 + 1] = img.data[i * 4 + 1]; rgb[i * 3 + 2] = img.data[i * 4 + 2];
+      rgb[i * 3] = img.data[i * 4];
+      rgb[i * 3 + 1] = img.data[i * 4 + 1];
+      rgb[i * 3 + 2] = img.data[i * 4 + 2];
       alpha[i] = img.data[i * 4 + 3];
       if (alpha[i] !== 255) opaque = false;
     }
-    const pw = pagePoints?.w ?? a.w * 0.75, ph = pagePoints?.h ?? a.h * 0.75; // CSS px → pt; print presets use their paper dimensions
+    const pw = pagePoints?.w ?? a.w * 0.75,
+      ph = pagePoints?.h ?? a.h * 0.75; // CSS px → pt; print presets use their paper dimensions
     return buildPdf(a.title, pw, ph, img.w, img.h, await deflate(rgb), opaque ? null : await deflate(alpha));
   }
 
   /** frames：同一作品在动画各时刻的画面 */
-  function gif(frames: Art[], o: { width?: number; fps?: number; hold?: number; delays?: number[]; repeat?: number } = {}): Uint8Array {
+  function gif(
+    frames: Art[],
+    o: { width?: number; fps?: number; hold?: number; delays?: number[]; repeat?: number } = {},
+  ): Uint8Array {
     const enc = GIFEncoder();
     const delay = Math.round(1000 / (o.fps ?? 20));
     const width = o.width ?? Math.min(frames[0].w, 960);
@@ -108,9 +156,20 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     // 公共导出器也接受不同长卷或普通帧的混合；只有同卷同倍率时复用栅格。
     const viewport = c0?.viewport;
     const motionSignature = JSON.stringify(c0?.motion);
-    const sameReel = c0 && frames.every(f => f.crop?.svg === c0.svg && f.crop.w === c0.w && f.w === frames[0].w && f.h === frames[0].h && f.bg === frames[0].bg && JSON.stringify(f.crop.viewport) === JSON.stringify(viewport) && JSON.stringify(f.crop.motion) === motionSignature);
+    const sameReel =
+      c0 &&
+      frames.every(
+        (f) =>
+          f.crop?.svg === c0.svg &&
+          f.crop.w === c0.w &&
+          f.w === frames[0].w &&
+          f.h === frames[0].h &&
+          f.bg === frames[0].bg &&
+          JSON.stringify(f.crop.viewport) === JSON.stringify(viewport) &&
+          JSON.stringify(f.crop.motion) === motionSignature,
+      );
     const atlas = sameReel && c0.motion?.material ? scrollAtlas(c0.svg, c0.w, c0.h, c0.motion) : null;
-    const logicalWidth = Math.round(width * (viewport?.w ?? c0?.w ?? frames[0].w) / frames[0].w);
+    const logicalWidth = Math.round((width * (viewport?.w ?? c0?.w ?? frames[0].w)) / frames[0].w);
     const whole = sameReel ? R.rgba(atlas?.svg ?? c0.svg, logicalWidth * (atlas ? 3 : 1)) : null;
     const composite = atlas && whole ? createScrollCompositor(whole, atlas, c0!.motion!) : null;
     const backgrounds = new Map<string, number[]>();
@@ -118,46 +177,67 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
       let rgba = backgrounds.get(color);
       if (!rgba) {
         // 产品六位 RGB 无额外栅格；其他 CSS 颜色由原 SVG 引擎解析一次 1px 色样。
-        rgba = /^#[0-9a-f]{6}$/i.test(color) ? [...[1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)), 255]
-          : Array.from(R.rgba(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="${attr(color)}"/></svg>`, 1).data.slice(0, 4));
+        rgba = /^#[0-9a-f]{6}$/i.test(color)
+          ? [...[1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)), 255]
+          : Array.from(
+              R.rgba(
+                `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="${attr(color)}"/></svg>`,
+                1,
+              ).data.slice(0, 4),
+            );
         backgrounds.set(color, rgba);
       }
       return rgba;
     };
     const pad = (img: ReturnType<Raster['rgba']>, f: Art, view: Crop['viewport']) => {
       if (!view) return img;
-      const scale = width / f.w, w = Math.round(width), height = Math.round(f.h * scale);
+      const scale = width / f.w,
+        w = Math.round(width),
+        height = Math.round(f.h * scale);
       const out = new Uint8Array(w * height * 4);
       const bg = background(f.bg);
-      for (let i = 0; i < out.length; i += 4) { out[i] = bg[0]; out[i + 1] = bg[1]; out[i + 2] = bg[2]; out[i + 3] = bg[3]; }
-      const x = Math.round(view.x * scale), y = Math.round(view.y * scale);
-      for (let row = 0; row < img.h && row + y < height; row++) out.set(img.data.subarray(row * img.w * 4, (row + 1) * img.w * 4), ((row + y) * w + x) * 4);
+      for (let i = 0; i < out.length; i += 4) {
+        out[i] = bg[0];
+        out[i + 1] = bg[1];
+        out[i + 2] = bg[2];
+        out[i + 3] = bg[3];
+      }
+      const x = Math.round(view.x * scale),
+        y = Math.round(view.y * scale);
+      for (let row = 0; row < img.h && row + y < height; row++)
+        out.set(img.data.subarray(row * img.w * 4, (row + 1) * img.w * 4), ((row + y) * w + x) * 4);
       return { w, h: height, data: out };
     };
     const mixedMaterials = new Map<string, ReturnType<typeof createScrollCompositor>>();
     const mixedFrame = (f: Art) => {
       const c = f.crop;
       if (!c?.motion?.material) return R.rgba(f.svg, width);
-      const w = Math.round(width * (c.viewport?.w ?? c.w) / f.w);
+      const w = Math.round((width * (c.viewport?.w ?? c.w)) / f.w);
       const key = JSON.stringify([c.svg, c.motion, w]);
       let renderer = mixedMaterials.get(key);
       if (!renderer) {
         const a = scrollAtlas(c.svg, c.w, c.h, c.motion);
-        renderer = createScrollCompositor(R.rgba(a.svg, w * 3), a, c.motion); mixedMaterials.set(key, renderer);
+        renderer = createScrollCompositor(R.rgba(a.svg, w * 3), a, c.motion);
+        mixedMaterials.set(key, renderer);
       }
       return pad(renderer.render(c.progress ?? 1, c.y) as ReturnType<Raster['rgba']>, f, c.viewport);
     };
     const cut = (f: Art, reel: ReturnType<Raster['rgba']>) => {
       const k = reel.w / f.crop!.w;
-      const h = Math.round(viewport ? reel.w * viewport.h / viewport.w : f.h * k);
+      const h = Math.round(viewport ? (reel.w * viewport.h) / viewport.w : f.h * k);
       const top = Math.max(0, Math.min(Math.round(f.crop!.y * k), reel.h - h));
       // gifenc 读取整块 ArrayBuffer，不能把带偏移/多余行的 subarray 传进去。
       const data = reel.data.slice(top * reel.w * 4, (top + h) * reel.w * 4);
       return pad({ w: reel.w, h, data }, f, viewport);
     };
-    let elapsed = 0, encoded = 0;
+    let elapsed = 0,
+      encoded = 0;
     frames.forEach((f, i) => {
-      const img = composite ? pad(composite.render(f.crop!.progress ?? 1, f.crop!.y) as ReturnType<Raster['rgba']>, f, viewport) : whole ? cut(f, whole) : mixedFrame(f);
+      const img = composite
+        ? pad(composite.render(f.crop!.progress ?? 1, f.crop!.y) as ReturnType<Raster['rgba']>, f, viewport)
+        : whole
+          ? cut(f, whole)
+          : mixedFrame(f);
       const transparent = img.data.some((value, index) => index % 4 === 3 && value < 128);
       const palette = quantize(img.data, transparent ? 255 : 256, { format: 'rgb565' });
       const index = applyPalette(img.data, palette, 'rgb565');
@@ -165,10 +245,19 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
         palette.unshift([0, 0, 0]);
         for (let p = 0; p < index.length; p++) index[p] = img.data[p * 4 + 3] < 128 ? 0 : index[p] + 1;
       }
-      elapsed += o.delays?.[i] ?? (i === frames.length - 1 ? (o.hold ?? 2400) : o.fps === undefined ? f.frameDelay ?? delay : delay);
+      elapsed +=
+        o.delays?.[i] ??
+        (i === frames.length - 1 ? (o.hold ?? 2400) : o.fps === undefined ? (f.frameDelay ?? delay) : delay);
       // GIF 只存 10ms；量化累计边界，避免长卷逐帧舍入后偏离 App/HTML 时长。
       const until = Math.round(elapsed / 10) * 10;
-      enc.writeFrame(index, img.w, img.h, { palette, transparent, transparentIndex: transparent ? 0 : -1, dispose: transparent ? 2 : 0, delay: until - encoded, repeat: o.repeat ?? 0 });
+      enc.writeFrame(index, img.w, img.h, {
+        palette,
+        transparent,
+        transparentIndex: transparent ? 0 : -1,
+        dispose: transparent ? 2 : 0,
+        delay: until - encoded,
+        repeat: o.repeat ?? 0,
+      });
       encoded = until;
     });
     enc.finish();
@@ -176,27 +265,56 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
   }
 
   /** 单文件 HTML：画面是文字转路径后的 SVG，交互层盖在上面。arts 多于一张时排成一页 */
-  function html(arts: Art[], o: { title: string; lang?: string; bg?: string; note?: string; fontMode?: 'outline' | 'embed'; reducedMotion?: boolean; motionWidth?: number } ): string {
+  function html(
+    arts: Art[],
+    o: {
+      title: string;
+      lang?: string;
+      bg?: string;
+      note?: string;
+      fontMode?: 'outline' | 'embed';
+      reducedMotion?: boolean;
+      motionWidth?: number;
+    },
+  ): string {
     const bg = o.bg ?? arts[0]?.bg ?? '#111';
     const materials: any[] = [];
-    const blocks = arts.map((a, i) => {
-      const flat = svg(a, o.fontMode);
-      if (a.motion?.kind === 'scroll') {
-        const m = a.motion;
-        if (m.material) {
-          const atlas = scrollAtlas(a.svg, a.w, a.h, m);
-          // 字体只转路径；浏览器按实际可见宽度×DPR 一次栅格化图集，避免固定像素上限。
-          const encoded = new TextEncoder().encode(R.flat(atlas.svg));
-          let binary = '';
-          for (let offset = 0; offset < encoded.length; offset += 0x8000) binary += String.fromCharCode(...encoded.subarray(offset, offset + 0x8000));
-          materials.push({ i, width: o.motionWidth, source: `data:image/svg+xml;base64,${btoa(binary)}`, atlas: { originalW: atlas.originalW, originalH: atlas.originalH, layers: atlas.layers.map(({ paint: _paint, ...layer }) => ({ ...layer, paint: '' })) }, motion: { ...m, material: { style: m.material.style, layers: [] } } });
-          return `<figure class="screen material-screen" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
+    const blocks = arts
+      .map((a, i) => {
+        const flat = svg(a, o.fontMode);
+        if (a.motion?.kind === 'scroll') {
+          const m = a.motion;
+          if (m.material) {
+            const atlas = scrollAtlas(a.svg, a.w, a.h, m);
+            // 字体只转路径；浏览器按实际可见宽度×DPR 一次栅格化图集，避免固定像素上限。
+            const encoded = new TextEncoder().encode(R.flat(atlas.svg));
+            let binary = '';
+            for (let offset = 0; offset < encoded.length; offset += 0x8000)
+              binary += String.fromCharCode(...encoded.subarray(offset, offset + 0x8000));
+            materials.push({
+              i,
+              width: o.motionWidth,
+              source: `data:image/svg+xml;base64,${btoa(binary)}`,
+              atlas: {
+                originalW: atlas.originalW,
+                originalH: atlas.originalH,
+                layers: atlas.layers.map(({ paint: _paint, ...layer }) => ({ ...layer, paint: '' })),
+              },
+              motion: { ...m, material: { style: m.material.style, layers: [] } },
+            });
+            return `<figure class="screen material-screen" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
+          }
+          const keys = scrollTransforms(m.keys, a.h)
+            .map(
+              (key) =>
+                `${key.offset * 100}%{transform:${key.transform};animation-timing-function:${key.easing ?? 'linear'}}`,
+            )
+            .join('');
+          return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
         }
-        const keys = scrollTransforms(m.keys, a.h).map(key => `${key.offset * 100}%{transform:${key.transform};animation-timing-function:${key.easing ?? 'linear'}}`).join('');
-        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
-      }
-      return `<figure class="piece${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" style="max-width:${a.w}px"><div class="ct-art" id="a${i}">${flat}</div></figure>`;
-    }).join('\n');
+        return `<figure class="piece${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" style="max-width:${a.w}px"><div class="ct-art" id="a${i}">${flat}</div></figure>`;
+      })
+      .join('\n');
     const wall = arts.length > 1;
     const data = arts.map((a) => ({ w: a.w, h: a.h, hits: a.hits }));
     return `<!doctype html>
@@ -269,25 +387,53 @@ MATERIALS.forEach(async config=>{
 // ───────────────────────── PDF ─────────────────────────
 
 const enc = new TextEncoder();
-function buildPdf(title: string, pw: number, ph: number, iw: number, ih: number, rgbZ: Uint8Array, alphaZ: Uint8Array | null): Uint8Array {
+function buildPdf(
+  title: string,
+  pw: number,
+  ph: number,
+  iw: number,
+  ih: number,
+  rgbZ: Uint8Array,
+  alphaZ: Uint8Array | null,
+): Uint8Array {
   const parts: Uint8Array[] = [];
   const offsets: number[] = [];
   let size = 0;
-  const push = (x: Uint8Array | string) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); size += b.length; };
+  const push = (x: Uint8Array | string) => {
+    const b = typeof x === 'string' ? enc.encode(x) : x;
+    parts.push(b);
+    size += b.length;
+  };
   const obj = (n: number, body: string, stream?: Uint8Array) => {
     offsets[n] = size;
     push(`${n} 0 obj\n${body}\n`);
-    if (stream) { push('stream\n'); push(stream); push('\nendstream\n'); }
+    if (stream) {
+      push('stream\n');
+      push(stream);
+      push('\nendstream\n');
+    }
     push('endobj\n');
   };
   push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
   const content = enc.encode(`q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im0 Do Q`);
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
   obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
-  obj(4, `<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${alphaZ ? ' /SMask 6 0 R' : ''} /Length ${rgbZ.length} >>`, rgbZ);
+  obj(
+    3,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`,
+  );
+  obj(
+    4,
+    `<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${alphaZ ? ' /SMask 6 0 R' : ''} /Length ${rgbZ.length} >>`,
+    rgbZ,
+  );
   obj(5, `<< /Length ${content.length} >>`, content);
-  if (alphaZ) obj(6, `<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaZ.length} >>`, alphaZ);
+  if (alphaZ)
+    obj(
+      6,
+      `<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaZ.length} >>`,
+      alphaZ,
+    );
   const info = alphaZ ? 7 : 6;
   obj(info, `<< /Title ${pdfStr(title)} /Producer (creditia) >>`);
   const xref = size;
@@ -296,14 +442,23 @@ function buildPdf(title: string, pw: number, ph: number, iw: number, ih: number,
   push(`trailer\n<< /Size ${info + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   const out = new Uint8Array(size);
   let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
   return out;
 }
 /** PDF 字符串只放 ASCII；非 ASCII 标题转成 UTF-16BE 十六进制 */
 function pdfStr(s: string): string {
   if (/^[\x20-\x7E]*$/.test(s)) return `(${s.replace(/[()\\]/g, '\\$&')})`;
   let hex = 'FEFF';
-  for (const ch of s) { const c = ch.codePointAt(0)!; if (c > 0xffff) { const v = c - 0x10000; hex += ((0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16)).toUpperCase(); } else hex += c.toString(16).padStart(4, '0').toUpperCase(); }
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    if (c > 0xffff) {
+      const v = c - 0x10000;
+      hex += ((0xd800 + (v >> 10)).toString(16) + (0xdc00 + (v & 0x3ff)).toString(16)).toUpperCase();
+    } else hex += c.toString(16).padStart(4, '0').toUpperCase();
+  }
   return `<${hex}>`;
 }
 

@@ -22,26 +22,47 @@ export function fetchSegs(m: Model): Seg[][] {
     [{ text: '' }],
     ...ranked.map((r, i) => [
       { text: r.name.padEnd(w + (r.key === 'unattributed' ? -1 : 0), ' '), dim: r.key === 'unattributed' },
-      { text: blocks(r.pct), color: r.key === 'unattributed' ? undefined : r.key, rank: i, dim: r.key === 'unattributed' },
+      {
+        text: blocks(r.pct),
+        color: r.key === 'unattributed' ? undefined : r.key,
+        rank: i,
+        dim: r.key === 'unattributed',
+      },
       { text: `  ${pct(r.pct)}`, dim: true },
     ]),
     // 贡献者（别人的提交）：和上面同一个分母
-    ...m.humans.map((r) => [{ text: r.name.padEnd(w, ' ') }, { text: blocks(r.pct), dim: true }, { text: `  ${pct(r.pct)}`, dim: true }]),
+    ...m.humans.map((r) => [
+      { text: r.name.padEnd(w, ' ') },
+      { text: blocks(r.pct), dim: true },
+      { text: `  ${pct(r.pct)}`, dim: true },
+    ]),
   ];
 }
 
 /** creditia blame */
 export function blameSegs(b: any): Seg[][] {
-  const who = b.harness ? nameOf(b.harness) : b.name ?? nameOf('unattributed');
-  const t = b.sessionTime ? new Date((b.sessionTime + tzOf(b)) * 1000).toISOString().replace('T', ' ').slice(0, 16) : '';
-  const ev: Record<string, string> = { verified: '日志里的编辑与这一行逐字对上', declared: '提交信息或会话时间吻合', inferred: '按分支名推断', unattributed: '没有证据' };
+  const who = b.harness ? nameOf(b.harness) : (b.name ?? nameOf('unattributed'));
+  const t = b.sessionTime
+    ? new Date((b.sessionTime + tzOf(b)) * 1000).toISOString().replace('T', ' ').slice(0, 16)
+    : '';
+  const ev: Record<string, string> = {
+    verified: '日志里的编辑与这一行逐字对上',
+    declared: '提交信息或会话时间吻合',
+    inferred: '按分支名推断',
+    unattributed: '没有证据',
+  };
   const kv = (k: string, v: Seg[]): Seg[] => [{ text: k.padEnd(6, ' '), dim: true }, ...v];
   return [
-    kv('作者', [{ text: who, color: b.harness, bold: true }, ...(b.model ? [{ text: `  ${b.model}`, dim: true }] : [])]),
+    kv('作者', [
+      { text: who, color: b.harness, bold: true },
+      ...(b.model ? [{ text: `  ${b.model}`, dim: true }] : []),
+    ]),
     ...(b.session ? [kv('会话', [{ text: `${b.session.slice(0, 8)}  ` }, { text: t, dim: true }])] : []),
     kv('提交', [{ text: `${b.commit}  ` }, { text: b.date ?? '', dim: true }]),
     kv('', [{ text: b.subject ?? '' }]),
-    ...(b.unit ? [kv('PR', [{ text: `#${b.unit.replace('pr:', '')}  ` }, { text: clean(b.unitTitle ?? ''), dim: true }])] : []),
+    ...(b.unit
+      ? [kv('PR', [{ text: `#${b.unit.replace('pr:', '')}  ` }, { text: clean(b.unitTitle ?? ''), dim: true }])]
+      : []),
     kv('证据', [{ text: ev[b.evidence] ?? '' }]),
   ];
 }

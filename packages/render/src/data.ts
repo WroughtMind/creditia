@@ -13,7 +13,12 @@ export { TOOL_NAMES } from './tool-names.ts';
 
 export type Lang = 'zh' | 'en';
 
-export interface ModelLine { id: string; name: string; lines: number; share: number }
+export interface ModelLine {
+  id: string;
+  name: string;
+  lines: number;
+  share: number;
+}
 export interface Agent {
   key: string;
   name: string;
@@ -46,10 +51,28 @@ export interface Agent {
   /** 折叠行（其他、其他贡献者）里的各项：提示框里列出全部 */
   members?: Agent[];
 }
-export interface Person { key: string; name: string; lines: number; pct: number; surviving: number }
+export interface Person {
+  key: string;
+  name: string;
+  lines: number;
+  pct: number;
+  surviving: number;
+}
 /** 按贡献者看：一位提交者的提交里，各工具、模型、他本人（没有 AI 记录）和未确认各多少。pct 都是占全部新增行的比例 */
-export interface AuthorPart { key: string; name: string; lines: number; pct: number }
-export interface Author { key: string; name: string; me: boolean; lines: number; pct: number; parts: AuthorPart[] }
+export interface AuthorPart {
+  key: string;
+  name: string;
+  lines: number;
+  pct: number;
+}
+export interface Author {
+  key: string;
+  name: string;
+  me: boolean;
+  lines: number;
+  pct: number;
+  parts: AuthorPart[];
+}
 
 export interface Hand {
   /** 发出的指令（会话里人发的消息） */
@@ -144,8 +167,24 @@ export const ROW_SLOTS = 6;
 // ───────────────────────── 名称 ─────────────────────────
 
 const BOTS = new Set(['github-actions', 'dependabot', 'renovate']);
-const ZH: Record<string, string> = { other: '其他', unattributed: '未确认', human: '贡献者', hand: '贡献者', people: '其他贡献者', me: '项目作者', noai: '没有 AI 记录' };
-const EN: Record<string, string> = { other: 'Others', unattributed: 'Unattributed', human: 'Contributors', hand: 'Contributors', people: 'Other contributors', me: 'Maintainer', noai: 'No AI trace' };
+const ZH: Record<string, string> = {
+  other: '其他',
+  unattributed: '未确认',
+  human: '贡献者',
+  hand: '贡献者',
+  people: '其他贡献者',
+  me: '项目作者',
+  noai: '没有 AI 记录',
+};
+const EN: Record<string, string> = {
+  other: 'Others',
+  unattributed: 'Unattributed',
+  human: 'Contributors',
+  hand: 'Contributors',
+  people: 'Other contributors',
+  me: 'Maintainer',
+  noai: 'No AI trace',
+};
 export const nameOf = (k: string, lang: Lang = 'zh') => (lang === 'en' ? EN : ZH)[k] ?? TOOL_NAMES[k] ?? k;
 
 /** 模型 id → 好读的名字：claude-opus-5-5 → Claude Opus 5.5，gpt-5.6-sol → GPT-5.6 Sol */
@@ -157,7 +196,10 @@ export function modelName(id: string): string {
   const out: string[] = [];
   for (const p of parts) {
     const prev = out[out.length - 1];
-    if (/^\d+(\.\d+)?$/.test(p) && prev && /\d$/.test(prev) && !/^\d{6,}$/.test(p)) { out[out.length - 1] = `${prev}.${p}`; continue; }
+    if (/^\d+(\.\d+)?$/.test(p) && prev && /\d$/.test(prev) && !/^\d{6,}$/.test(p)) {
+      out[out.length - 1] = `${prev}.${p}`;
+      continue;
+    }
     if (/^\d{8}$/.test(p)) continue; // 日期后缀
     if (UP.has(p)) out.push(p.toUpperCase());
     else if (/^k\d/.test(p)) out.push(p.toUpperCase());
@@ -174,7 +216,10 @@ export function agentOf(c: any, id: string): { tool: string; model: string } | n
   const x = (c.contributors ?? []).find((q: any) => q.id === id);
   if (id === 'unattributed' || x?.kind === 'unattributed') return null;
   if (x?.harness) return { tool: x.harness, model: x.model ?? '' };
-  if (id.startsWith('a:')) { const [tool, ...rest] = id.slice(2).split('/'); return { tool, model: rest.join('/') }; }
+  if (id.startsWith('a:')) {
+    const [tool, ...rest] = id.slice(2).split('/');
+    return { tool, model: rest.join('/') };
+  }
   return null;
 }
 
@@ -203,9 +248,21 @@ export const SHADES = new Map<string, number>();
 export function modelGroups(c: any, lang: Lang) {
   const tm = toolModels(c);
   const toolsOf = new Map<string, Set<string>>();
-  for (const [tool, mm] of tm) for (const m of mm.keys()) if (m) { const set = toolsOf.get(m) ?? new Set(); set.add(tool); toolsOf.set(m, set); }
+  for (const [tool, mm] of tm)
+    for (const m of mm.keys())
+      if (m) {
+        const set = toolsOf.get(m) ?? new Set();
+        set.add(tool);
+        toolsOf.set(m, set);
+      }
   const shade = new Map<string, number>();
-  for (const [tool, mm] of tm) [...mm.entries()].filter(([m]) => m).sort((a, b) => b[1] - a[1]).forEach(([m], i) => shade.set(`${tool}/${m}`, i));
+  for (const [tool, mm] of tm)
+    [...mm.entries()]
+      .filter(([m]) => m)
+      .sort((a, b) => b[1] - a[1])
+      .forEach(([m], i) => {
+        shade.set(`${tool}/${m}`, i);
+      });
   for (const [k, i] of shade) SHADES.set(k, i);
   const keyOf = (id: string): string | null => {
     const a = agentOf(c, id);
@@ -218,7 +275,8 @@ export function modelGroups(c: any, lang: Lang) {
       const named = [...(tm.get(key)?.keys() ?? [])].some((m) => m);
       return nameOf(key, lang) + (named ? (lang === 'zh' ? '（未记录模型）' : ' (model not recorded)') : '');
     }
-    const tool = key.slice(0, i), m = key.slice(i + 1);
+    const tool = key.slice(0, i),
+      m = key.slice(i + 1);
     return modelName(m) + ((toolsOf.get(m)?.size ?? 0) > 1 ? ` · ${nameOf(tool, lang)}` : '');
   };
   return { keyOf, name, shade: (key: string) => shade.get(key) ?? 0 };
@@ -243,12 +301,18 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const groupOf = (id: string): { key: string; kind: 'agent' | 'bot' | 'human' | 'unknown'; name?: string } => {
     const x = byId.get(id);
     if (id === 'unattributed' || x?.kind === 'unattributed') return { key: 'unattributed', kind: 'unknown' };
-    if (x?.harness) return { key: mg?.keyOf(id) ?? x.harness, kind: BOTS.has(x.harness) || x.kind === 'bot' ? 'bot' : 'agent' };
-    if (id.startsWith('a:')) { const h = id.slice(2).split('/')[0]; return { key: mg?.keyOf(id) ?? h, kind: BOTS.has(h) ? 'bot' : 'agent' }; }
+    if (x?.harness)
+      return { key: mg?.keyOf(id) ?? x.harness, kind: BOTS.has(x.harness) || x.kind === 'bot' ? 'bot' : 'agent' };
+    if (id.startsWith('a:')) {
+      const h = id.slice(2).split('/')[0];
+      return { key: mg?.keyOf(id) ?? h, kind: BOTS.has(h) ? 'bot' : 'agent' };
+    }
     // 贡献者按名字归并（同一个人用了几个邮箱只出一行）；档案里没有名字、或者选了不写名字，合成「其他贡献者」
     if (o.separateAuthors) return { key: 'noai', kind: 'human', name: nameOf('noai', lang) };
     const name = o.named ? x?.name : undefined;
-    return name ? { key: `h:${name.toLowerCase().trim()}`, kind: 'human', name } : { key: 'people', kind: 'human', name: nameOf('people', lang) };
+    return name
+      ? { key: `h:${name.toLowerCase().trim()}`, kind: 'human', name }
+      : { key: 'people', kind: 'human', name: nameOf('people', lang) };
   };
 
   const agentsBy = new Map<string, Agent>();
@@ -258,21 +322,50 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   let verifiedAll = 0;
   for (const b of c.breakdown ?? []) {
     const gr = groupOf(b.contributor);
-    const lines = n(b.linesAdded), surv = n(b.linesSurviving);
+    const lines = n(b.linesAdded),
+      surv = n(b.linesSurviving);
     const ver = n(b.byEvidence?.verified?.linesAdded);
     verifiedAll += ver;
     if (gr.kind === 'human') {
       const p = peopleBy.get(gr.key) ?? { key: gr.key, name: gr.name ?? '', lines: 0, pct: 0, surviving: 0 };
-      p.lines += lines; p.surviving += surv;
+      p.lines += lines;
+      p.surviving += surv;
       peopleBy.set(gr.key, p);
       continue;
     }
-    const tool = toolOfKey(gr.key), isModel = gr.key.includes('/');
-    const a = agentsBy.get(gr.key) ?? { key: gr.key, name: mg ? mg.name(gr.key) : nameOf(gr.key, lang), tool, toolName: nameOf(tool, lang), model: isModel ? gr.key.slice(tool.length + 1) : undefined, shade: mg ? mg.shade(gr.key) : 0, kind: gr.kind === 'unknown' ? 'unknown' : gr.kind, lines: 0, pct: 0, surviving: 0, survival: 0, verified: 0, models: [], providers: [], sessions: 0, tokens: 0, first: '', last: '', rank: 0 } as Agent;
-    a.lines += lines; a.surviving += surv;
+    const tool = toolOfKey(gr.key),
+      isModel = gr.key.includes('/');
+    const a =
+      agentsBy.get(gr.key) ??
+      ({
+        key: gr.key,
+        name: mg ? mg.name(gr.key) : nameOf(gr.key, lang),
+        tool,
+        toolName: nameOf(tool, lang),
+        model: isModel ? gr.key.slice(tool.length + 1) : undefined,
+        shade: mg ? mg.shade(gr.key) : 0,
+        kind: gr.kind === 'unknown' ? 'unknown' : gr.kind,
+        lines: 0,
+        pct: 0,
+        surviving: 0,
+        survival: 0,
+        verified: 0,
+        models: [],
+        providers: [],
+        sessions: 0,
+        tokens: 0,
+        first: '',
+        last: '',
+        rank: 0,
+      } as Agent);
+    a.lines += lines;
+    a.surviving += surv;
     verifiedBy.set(gr.key, (verifiedBy.get(gr.key) ?? 0) + ver);
-    const pf = (a.proof ??= { verified: 0, declared: 0, inferred: 0 });
-    pf.verified += ver; pf.declared += n(b.byEvidence?.declared?.linesAdded); pf.inferred += n(b.byEvidence?.inferred?.linesAdded);
+    a.proof ??= { verified: 0, declared: 0, inferred: 0 };
+    const pf = a.proof;
+    pf.verified += ver;
+    pf.declared += n(b.byEvidence?.declared?.linesAdded);
+    pf.inferred += n(b.byEvidence?.inferred?.linesAdded);
     agentsBy.set(gr.key, a);
     const model = byId.get(b.contributor)?.model;
     if (gr.kind === 'agent' && model) {
@@ -288,12 +381,21 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const pctOf = (x: number) => (total ? (x / total) * 100 : 0);
 
   // 会话：次数、token、首末日期
-  const timeline = (c.sessions ?? []).map((s: any) => ({ key: groupOf(s.contributor).key, start: n(s.start), end: n(s.end), tokens: n(s.tokens), review: !!s.review, prompts: n(s.prompts) }));
+  const timeline = (c.sessions ?? []).map((s: any) => ({
+    key: groupOf(s.contributor).key,
+    start: n(s.start),
+    end: n(s.end),
+    tokens: n(s.tokens),
+    review: !!s.review,
+    prompts: n(s.prompts),
+  }));
   for (const s of timeline) {
     const a = agentsBy.get(s.key);
     if (!a || s.review) continue;
-    a.sessions++; a.tokens += s.tokens;
-    const d0 = dayAt(s.start, tzOf(c)), d1 = dayAt(s.end, tzOf(c));
+    a.sessions++;
+    a.tokens += s.tokens;
+    const d0 = dayAt(s.start, tzOf(c)),
+      d1 = dayAt(s.end, tzOf(c));
     if (!a.first || d0 < a.first) a.first = d0;
     if (!a.last || d1 > a.last) a.last = d1;
   }
@@ -309,14 +411,37 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   for (const p of peopleBy.values()) p.pct = pctOf(p.lines);
 
   const unknown = agentsBy.get('unattributed') ?? null;
-  if (unknown) { unknown.name = nameOf('unattributed', lang); unknown.rank = 99; }
-  const agents = [...agentsBy.values()].filter((x) => x.kind === 'agent' || x.kind === 'bot').sort((a, b) => b.lines - a.lines);
-  agents.forEach((a, i) => (a.rank = i));
+  if (unknown) {
+    unknown.name = nameOf('unattributed', lang);
+    unknown.rank = 99;
+  }
+  const agents = [...agentsBy.values()]
+    .filter((x) => x.kind === 'agent' || x.kind === 'bot')
+    .sort((a, b) => b.lines - a.lines);
+  agents.forEach((a, i) => {
+    a.rank = i;
+  });
   const people = [...peopleBy.values()].sort((a, b) => b.lines - a.lines);
   // 贡献者也是排名里的一行：颜色用风格给「人」的那个色，几位贡献者按 shade 分深浅
   const persons: Agent[] = people.map((p, i) => ({
-    key: p.key, name: p.name, tool: p.key, toolName: p.name, shade: i, kind: p.key === 'people' || p.key === 'noai' ? 'people' : 'person', lines: p.lines, pct: p.pct, surviving: p.surviving,
-    survival: p.lines ? Math.min(1, p.surviving / p.lines) : 0, verified: 0, models: [], providers: [], sessions: 0, tokens: 0, first: '', last: '', rank: i,
+    key: p.key,
+    name: p.name,
+    tool: p.key,
+    toolName: p.name,
+    shade: i,
+    kind: p.key === 'people' || p.key === 'noai' ? 'people' : 'person',
+    lines: p.lines,
+    pct: p.pct,
+    surviving: p.surviving,
+    survival: p.lines ? Math.min(1, p.surviving / p.lines) : 0,
+    verified: 0,
+    models: [],
+    providers: [],
+    sessions: 0,
+    tokens: 0,
+    first: '',
+    last: '',
+    rank: i,
   }));
   const all = [...agents, ...persons].sort((a, b) => b.lines - a.lines);
   // 具名项按行数排；版面放不下的折叠，折叠行带上全部成员
@@ -328,23 +453,55 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     const lines = xs.reduce((s, x) => s + x.lines, 0);
     const sum = (k: 'verified' | 'declared' | 'inferred') => xs.reduce((s, x) => s + (x.proof?.[k] ?? 0), 0);
     return {
-      key, name: nameOf(key, lang), tool: key, toolName: nameOf(key, lang), shade: 0, kind: key, lines, pct: pctOf(lines), surviving: xs.reduce((s, x) => s + x.surviving, 0), survival: 0, verified: 0,
-      proof: key === 'other' ? { verified: sum('verified'), declared: sum('declared'), inferred: sum('inferred') } : undefined, models: [], providers: [], sessions: xs.reduce((s, x) => s + x.sessions, 0), tokens: 0, first: '', last: '', rank: rows.length, members: xs,
+      key,
+      name: nameOf(key, lang),
+      tool: key,
+      toolName: nameOf(key, lang),
+      shade: 0,
+      kind: key,
+      lines,
+      pct: pctOf(lines),
+      surviving: xs.reduce((s, x) => s + x.surviving, 0),
+      survival: 0,
+      verified: 0,
+      proof:
+        key === 'other'
+          ? { verified: sum('verified'), declared: sum('declared'), inferred: sum('inferred') }
+          : undefined,
+      models: [],
+      providers: [],
+      sessions: xs.reduce((s, x) => s + x.sessions, 0),
+      tokens: 0,
+      first: '',
+      last: '',
+      rank: rows.length,
+      members: xs,
     };
   };
-  const restA = agents.filter((x) => !shown.includes(x)), restP = persons.filter((x) => !shown.includes(x));
+  const restA = agents.filter((x) => !shown.includes(x)),
+    restP = persons.filter((x) => !shown.includes(x));
   if (restA.length) rows.push(fold('other', restA));
   if (restP.length) rows.push(fold('people', restP));
   if (unknown && unknown.lines) rows.push(unknown);
   // 分组 key → 排名里那一行的 key：折叠掉的工具、贡献者在图表里也算进折叠行
   const rowKey = new Map<string, string>();
   for (const r of rows) for (const x of r.members ?? [r]) rowKey.set(x.key, r.key);
-  const keyOf = (id: string) => { const k = groupOf(id).key; return rowKey.get(k) ?? k; };
+  const keyOf = (id: string) => {
+    const k = groupOf(id).key;
+    return rowKey.get(k) ?? k;
+  };
   const hu = c.human ?? {};
   const t = c.totals ?? {};
   const hand: Hand = {
-    prompts: n(hu.prompts), reviews: n(hu.reviews), handLines: people.reduce((s, p) => s + p.lines, 0), tabLines: n(hu.tabAssistedLines), plans: n(hu.plans),
-    written: n(t.linesWritten), committed: n(t.linesAdded), surviving: n(t.linesSurviving), sessions: n(t.sessions),
+    prompts: n(hu.prompts),
+    reviews: n(hu.reviews),
+    handLines: people.reduce((s, p) => s + p.lines, 0),
+    tabLines: n(hu.tabAssistedLines),
+    plans: n(hu.plans),
+    written: n(t.linesWritten),
+    committed: n(t.linesAdded),
+    surviving: n(t.linesSurviving),
+    sessions: n(t.sessions),
   };
 
   // 按贡献者看：只说是谁提交的。他本人那份是「没有 AI 记录」，不说是他手写的
@@ -352,13 +509,30 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   for (const a of c.authors ?? []) {
     const named = o.named && typeof a.name === 'string' && a.name ? a.name : '';
     const key = a.me ? 'me' : named ? `h:${named.toLowerCase().trim()}` : 'people';
-    const au: Author = authorsBy.get(key) ?? { key, name: named || nameOf(a.me ? 'me' : 'people', lang), me: !!a.me, lines: 0, pct: 0, parts: [] };
+    const au: Author = authorsBy.get(key) ?? {
+      key,
+      name: named || nameOf(a.me ? 'me' : 'people', lang),
+      me: !!a.me,
+      lines: 0,
+      pct: 0,
+      parts: [],
+    };
     for (const [id, v] of Object.entries(a.by ?? {})) {
       const gr = groupOf(id);
       const pk = gr.kind === 'human' ? 'noai' : gr.key;
       let part = au.parts.find((p) => p.key === pk);
-      if (!part) au.parts.push((part = { key: pk, name: pk === 'noai' || pk === 'unattributed' ? nameOf(pk, lang) : agentsBy.get(pk)?.name ?? nameOf(pk, lang), lines: 0, pct: 0 }));
-      part.lines += n(v); au.lines += n(v);
+      if (!part) {
+        part = {
+          key: pk,
+          name:
+            pk === 'noai' || pk === 'unattributed' ? nameOf(pk, lang) : (agentsBy.get(pk)?.name ?? nameOf(pk, lang)),
+          lines: 0,
+          pct: 0,
+        };
+        au.parts.push(part);
+      }
+      part.lines += n(v);
+      au.lines += n(v);
     }
     authorsBy.set(key, au);
   }
@@ -382,20 +556,32 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   };
   const regroup = (by: Record<string, number>) => {
     const out: Record<string, number> = {};
-    for (const [id, v] of Object.entries(by ?? {})) { const k = rowOf(id); out[k] = (out[k] ?? 0) + n(v); }
+    for (const [id, v] of Object.entries(by ?? {})) {
+      const k = rowOf(id);
+      out[k] = (out[k] ?? 0) + n(v);
+    }
     return out;
   };
   const weeks = (c.timeline ?? []).map((w: any) => ({ week: w.week, by: regroup(w.byContributor) }));
   const days = (c.days ?? []).map((d: any) => ({ date: d.date, by: regroup(d.by) }));
   const files = (c.files ?? []).map((f: any) => ({
-    path: f.path ?? '', lines: n(f.lines), by: regroup(f.by),
-    runs: Array.isArray(f.runs) ? f.runs.filter((x: any) => Array.isArray(x)).map(([k, v]: [string, number]) => [rowOf(String(k)), n(v)] as [string, number]) : undefined,
+    path: f.path ?? '',
+    lines: n(f.lines),
+    by: regroup(f.by),
+    runs: Array.isArray(f.runs)
+      ? f.runs
+          .filter((x: any) => Array.isArray(x))
+          .map(([k, v]: [string, number]) => [rowOf(String(k)), n(v)] as [string, number])
+      : undefined,
   }));
 
   const areas: Record<string, Record<string, number>> = {};
   for (const b of c.breakdown ?? []) {
     const k = keyOf(b.contributor);
-    for (const [ar, v] of Object.entries(b.byArea ?? {})) { (areas[ar] ??= {})[k] = (areas[ar][k] ?? 0) + n(v); }
+    for (const [ar, v] of Object.entries(b.byArea ?? {})) {
+      areas[ar] ??= {};
+      areas[ar][k] = (areas[ar][k] ?? 0) + n(v);
+    }
   }
   const range = c.project?.range ?? {};
   const span = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000) + 1 : 0;
@@ -406,12 +592,42 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const sign = o.sign || '';
   const tools = group === 'model' ? buildModel(c, { ...o, group: 'tool' }).rows : rows;
   return {
-    project: c.project?.name ?? '', lang, group, groupAuto: (o.group ?? 'auto') === 'auto', tools, keyOf,
-    range: { from: range.from ?? '', to: range.to ?? '' }, spanDays: span, activeDays: n(t.days),
-    agents, all: unknown?.lines ? [...all, unknown] : all, rows, unknown, people, authors, named: o.named, sign, hand, showHand: false,
-    commits: n(t.commits), linesAdded: n(t.linesAdded) || total, linesSurviving: n(t.linesSurviving), tokens: n(t.tokens), sessions: n(t.sessions),
+    project: c.project?.name ?? '',
+    lang,
+    group,
+    groupAuto: (o.group ?? 'auto') === 'auto',
+    tools,
+    keyOf,
+    range: { from: range.from ?? '', to: range.to ?? '' },
+    spanDays: span,
+    activeDays: n(t.days),
+    agents,
+    all: unknown?.lines ? [...all, unknown] : all,
+    rows,
+    unknown,
+    people,
+    authors,
+    named: o.named,
+    sign,
+    hand,
+    showHand: false,
+    commits: n(t.commits),
+    linesAdded: n(t.linesAdded) || total,
+    linesSurviving: n(t.linesSurviving),
+    tokens: n(t.tokens),
+    sessions: n(t.sessions),
     verifiedShare: total ? verifiedAll / total : 0,
-    versions, history, weeks, days, clock: Array.isArray(c.clock) ? c.clock : [], files, areas, timeline, units: c.units ?? [], reviewers, raw: c,
+    versions,
+    history,
+    weeks,
+    days,
+    clock: Array.isArray(c.clock) ? c.clock : [],
+    files,
+    areas,
+    timeline,
+    units: c.units ?? [],
+    reviewers,
+    raw: c,
   };
 }
 
@@ -421,10 +637,30 @@ const separateShares = new WeakMap<Model, { ownership: Model; tools: Model }>();
 export function separateAuthorShares(m: Model, toolRanking: boolean): Model {
   let shares = separateShares.get(m);
   if (!shares) {
-    const grouped = buildModel(m.raw, { lang: m.lang, named: m.named, sign: m.sign, group: m.group, separateAuthors: true });
-    const ownership = { ...grouped, people: m.people, authors: m.authors, showHand: m.showHand, groupAuto: m.groupAuto };
+    const grouped = buildModel(m.raw, {
+      lang: m.lang,
+      named: m.named,
+      sign: m.sign,
+      group: m.group,
+      separateAuthors: true,
+    });
+    const ownership = {
+      ...grouped,
+      people: m.people,
+      authors: m.authors,
+      showHand: m.showHand,
+      groupAuto: m.groupAuto,
+    };
     const withAI = (a: Agent) => a.key !== 'noai';
-    shares = { ownership, tools: { ...ownership, rows: grouped.rows.filter(withAI), all: grouped.all.filter(withAI), tools: grouped.tools.filter(withAI) } };
+    shares = {
+      ownership,
+      tools: {
+        ...ownership,
+        rows: grouped.rows.filter(withAI),
+        all: grouped.all.filter(withAI),
+        tools: grouped.tools.filter(withAI),
+      },
+    };
     separateShares.set(m, shares);
   }
   return toolRanking ? shares.tools : shares.ownership;
@@ -438,11 +674,21 @@ export const fmt = (x: number) => Math.round(x).toLocaleString('en-US');
 export function handFacts(m: Model): { v: string; k: string; text: string }[] {
   // 署名只写 AI：人这一侧的数字不进作品
   if (!m.showHand) return [];
-  const T = (z: string, e: string) => m.lang === 'zh' ? z : e;
+  const T = (z: string, e: string) => (m.lang === 'zh' ? z : e);
   const h = m.hand;
   const out: { v: string; k: string; text: string }[] = [];
-  if (h.prompts) out.push({ v: fmt(h.prompts), k: T('条提示词', 'prompts'), text: T(`${fmt(h.prompts)} 条提示词`, `${fmt(h.prompts)} prompts`) });
-  if (h.reviews) out.push({ v: fmt(h.reviews), k: T('次审阅', 'reviews'), text: T(`审阅 ${fmt(h.reviews)} 次`, `${fmt(h.reviews)} reviews`) });
+  if (h.prompts)
+    out.push({
+      v: fmt(h.prompts),
+      k: T('条提示词', 'prompts'),
+      text: T(`${fmt(h.prompts)} 条提示词`, `${fmt(h.prompts)} prompts`),
+    });
+  if (h.reviews)
+    out.push({
+      v: fmt(h.reviews),
+      k: T('次审阅', 'reviews'),
+      text: T(`审阅 ${fmt(h.reviews)} 次`, `${fmt(h.reviews)} reviews`),
+    });
   return out;
 }
 
@@ -460,34 +706,86 @@ export function hanzi(x: number): string {
   let v = Math.round(x);
   if (v === 0) return D[0];
   const units = ['', '十', '百', '千'];
-  if (v >= 10000) return String(v).split('').map((d) => D[+d] ?? d).join('');
+  if (v >= 10000)
+    return String(v)
+      .split('')
+      .map((d) => D[+d] ?? d)
+      .join('');
   const ds = String(v).split('').map(Number);
-  let out = '', zero = false;
+  let out = '',
+    zero = false;
   ds.forEach((d, i) => {
     const u = units[ds.length - 1 - i];
-    if (d === 0) { zero = out !== ''; return; }
-    if (zero) { out += D[0]; zero = false; }
+    if (d === 0) {
+      zero = out !== '';
+      return;
+    }
+    if (zero) {
+      out += D[0];
+      zero = false;
+    }
     out += (d === 1 && u === '十' && out === '' ? '' : D[d]) + u;
   });
   return out;
 }
 /** 年份、编号这类逐字读的数字 */
-export const hanziDigits = (x: number | string) => String(x).split('').map((d) => '〇一二三四五六七八九'[+d] ?? d).join('');
+export const hanziDigits = (x: number | string) =>
+  String(x)
+    .split('')
+    .map((d) => '〇一二三四五六七八九'[+d] ?? d)
+    .join('');
 
 /** 悬停提示的内容：每个贡献方一份 */
 export function tipOf(m: Model, a: Agent): { k: string; t: string; d: string[]; summary: string } {
   const zh = m.lang === 'zh';
   const head = zh ? `${fmt(a.lines)} 行 · ${pct(a.pct)}` : `${fmt(a.lines)} lines · ${pct(a.pct)}`;
-  if (a.kind === 'unknown') return { summary: head, k: a.key, t: a.name, d: [head, zh ? '找不到证据，不算到任何人头上' : 'No evidence for anyone, so not credited'] };
-  if (a.kind === 'person') return { summary: head, k: a.key, t: a.name, d: [head, zh ? '这位贡献者的提交里没有 AI 线索（不说明没用 AI）' : 'No AI trace in their commits (which doesn\'t mean no AI was used)'] };
+  if (a.kind === 'unknown')
+    return {
+      summary: head,
+      k: a.key,
+      t: a.name,
+      d: [head, zh ? '找不到证据，不算到任何人头上' : 'No evidence for anyone, so not credited'],
+    };
+  if (a.kind === 'person')
+    return {
+      summary: head,
+      k: a.key,
+      t: a.name,
+      d: [
+        head,
+        zh
+          ? '这位贡献者的提交里没有 AI 线索（不说明没用 AI）'
+          : "No AI trace in their commits (which doesn't mean no AI was used)",
+      ],
+    };
   // 折叠行：列出全部成员
-  if (a.members) return { summary: head, k: a.key, t: a.name, d: [head, ...a.members.map((x) => `${x.name} ${pct(x.pct)}`)] };
+  if (a.members)
+    return { summary: head, k: a.key, t: a.name, d: [head, ...a.members.map((x) => `${x.name} ${pct(x.pct)}`)] };
   const d = [head];
-  if (a.models.length) d.push(a.models.slice(0, 3).map((x) => `${x.name} ${Math.round(x.share * 100)}%`).join(' · '));
+  if (a.models.length)
+    d.push(
+      a.models
+        .slice(0, 3)
+        .map((x) => `${x.name} ${Math.round(x.share * 100)}%`)
+        .join(' · '),
+    );
   if (a.model) d.push(zh ? `用 ${a.toolName}` : `via ${a.toolName}`);
-  if (a.surviving) d.push(zh ? `现在还在 ${fmt(a.surviving)} 行（${Math.round(a.survival * 100)}%）` : `${fmt(a.surviving)} still in the code (${Math.round(a.survival * 100)}%)`);
-  if (a.sessions) d.push(zh ? `${a.sessions} 个会话${a.tokens ? ` · ${compact(a.tokens)} token` : ''}` : `${a.sessions} sessions${a.tokens ? ` · ${compact(a.tokens)} tokens` : ''}`);
-  if (a.verified) d.push(zh ? `${Math.round(a.verified * 100)}% 能在日志里对上` : `${Math.round(a.verified * 100)}% line-level evidence`);
+  if (a.surviving)
+    d.push(
+      zh
+        ? `现在还在 ${fmt(a.surviving)} 行（${Math.round(a.survival * 100)}%）`
+        : `${fmt(a.surviving)} still in the code (${Math.round(a.survival * 100)}%)`,
+    );
+  if (a.sessions)
+    d.push(
+      zh
+        ? `${a.sessions} 个会话${a.tokens ? ` · ${compact(a.tokens)} token` : ''}`
+        : `${a.sessions} sessions${a.tokens ? ` · ${compact(a.tokens)} tokens` : ''}`,
+    );
+  if (a.verified)
+    d.push(
+      zh ? `${Math.round(a.verified * 100)}% 能在日志里对上` : `${Math.round(a.verified * 100)}% line-level evidence`,
+    );
   if (a.providers.length) d.push((zh ? '通过 ' : 'via ') + a.providers.join(' · '));
   return { summary: head, k: a.key, t: a.name, d };
 }

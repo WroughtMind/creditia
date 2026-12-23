@@ -1,7 +1,10 @@
 // Official source files stay intact; hero-icons.ts adapts their geometry to one ink.
 // Mask modes preserve light-on-dark raster marks and transparent silhouettes.
 // Provenance and each display adjustment: assets/agents/SOURCES.md.
-export const SITE_AGENT_ICONS: Record<string, { file: string; mask?: 'alpha' | 'light' | 'dark' | 'white'; viewBox?: string }> = {
+export const SITE_AGENT_ICONS: Record<
+  string,
+  { file: string; mask?: 'alpha' | 'light' | 'dark' | 'white'; viewBox?: string }
+> = {
   warp: { file: 'warp.svg' },
   augment: { file: 'augment.svg', viewBox: '0 0 512 512' },
   droid: { file: 'droid-mono.svg' },

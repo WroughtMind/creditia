@@ -5,22 +5,33 @@ export class RoamViewport {
   private frame = 0;
   private plane: HTMLElement;
 
-  constructor(root: HTMLElement, private changed: (x: number, y: number) => void) {
+  constructor(
+    root: HTMLElement,
+    private changed: (x: number, y: number) => void,
+  ) {
     this.plane = root.querySelector('.plane')!;
   }
 
-  position(): [number, number] { return [this.x, this.y]; }
+  position(): [number, number] {
+    return [this.x, this.y];
+  }
 
   private place(x: number, y: number) {
-    this.x = x; this.y = y;
+    this.x = x;
+    this.y = y;
     this.plane.style.transform = `translate3d(${-x}px, ${-y}px, 0)`;
     this.changed(x, y);
   }
 
   moveTo(x: number, y: number, behavior: ScrollBehavior = 'instant') {
     this.stop();
-    if (behavior === 'instant') { this.place(x, y); return; }
-    const x0 = this.x, y0 = this.y, start = performance.now();
+    if (behavior === 'instant') {
+      this.place(x, y);
+      return;
+    }
+    const x0 = this.x,
+      y0 = this.y,
+      start = performance.now();
     const step = (now: number) => {
       const progress = Math.min(1, (now - start) / 520);
       const ease = 1 - Math.pow(1 - progress, 3);
@@ -30,5 +41,8 @@ export class RoamViewport {
     this.frame = requestAnimationFrame(step);
   }
 
-  stop() { cancelAnimationFrame(this.frame); this.frame = 0; }
+  stop() {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+  }
 }

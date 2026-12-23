@@ -60,7 +60,7 @@ const classicVariantNames = { ...variantNames, ...value(classicCatalog, 'VARIANT
 const pieceInfo = value(classicCatalog, 'PIECE_INFO');
 
 function entries(file) {
-  return [...read(file).matchAll(/^  (\w+): \{ (.*)$/gm)].filter(m => /render:/.test(m[2]));
+  return [...read(file).matchAll(/^  (\w+): \{([^\n]*|\n[\s\S]*?\n  )\},?$/gm)].filter(m => /render:/.test(m[2]));
 }
 const v2Pieces = entries(registry).map(m => {
   const variants = /variants: (\w+)/.exec(m[2]);
@@ -86,7 +86,7 @@ const classicPieces = uniq([...formEntries.map(m => m[1]), 'badge', ...bridged])
 });
 
 const themeSource = read('packages/render/src/classic/themes.ts');
-const themeFamilies = new Map([...themeSource.matchAll(/id: '([^']+)'[^\n]*family: '([^']+)'/g)].map(m => [m[1], m[2]]));
+const themeFamilies = new Map([...themeSource.matchAll(/id: '([^']+)',[\s\S]{0,120}?family: '([^']+)'/g)].map(m => [m[1], m[2]]));
 themeFamilies.set('minimal-dark', 'minimal'); // source inherits minimalLight
 const styleDefinitions = new Map();
 for (const name of ['base', 'east', 'west', 'story', 'pop', 'cyber', 'capsule', 'collectibles']) {
@@ -112,8 +112,8 @@ const allStyles = [...styles.map(s=>({...s, desktop:true})), ...styleOrder.filte
 
 const formats = value(exportFile, 'FORMATS').map(f => ({id:f.id, name:f.name, desktop:f.id !== 'embed', dragDock:!['gif','md','embed'].includes(f.id), condition:f.id === 'gif' ? 'animated artwork only' : f.id === 'md' ? 'clipboard with file fallback' : f.id === 'embed' ? 'shared declaration; hidden in desktop/CLI list' : null, source:at(exportFile,`{ id: '${f.id}'`)}));
 const sizes = value(exportFile,'SIZES').map(s => ({...s,desktop:s.id !== 'a4', source:at(exportFile,`{ id: '${s.id}'`)}));
-const fontFamilies = uniq([...read('packages/render/src/fonts.ts').matchAll(/\.\.\.F\('([^']+)'/g)].map(m => m[1]));
-const classicFontFamilies = uniq([...read('packages/render/src/classic/fonts.ts').matchAll(/\.\.\.F\('([^']+)'/g)].map(m => m[1]));
+const fontFamilies = uniq([...read('packages/render/src/fonts.ts').matchAll(/\.\.\.F\(\s*'([^']+)'/g)].map(m => m[1]));
+const classicFontFamilies = uniq([...read('packages/render/src/classic/fonts.ts').matchAll(/\.\.\.F\(\s*'([^']+)'/g)].map(m => m[1]));
 const rows = [];
 for (const style of allStyles) {
   const pieces = style.renderer === 'classic' ? classicPieces : v2Pieces;

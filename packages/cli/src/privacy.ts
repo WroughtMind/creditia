@@ -4,7 +4,11 @@
 export type Cat = 'titles' | 'paths' | 'people' | 'hours' | 'repos';
 export const CATS: Cat[] = ['titles', 'paths', 'people', 'hours', 'repos'];
 
-export interface Risk { cat: Cat; kind: string; text: string }
+export interface Risk {
+  cat: Cat;
+  kind: string;
+  text: string;
+}
 export interface Report {
   project: string;
   /** 每类有几条、前几条样例 */
@@ -13,12 +17,18 @@ export interface Report {
 }
 
 const PATTERNS: [string, RegExp][] = [
-  ['key', /\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,})/],
+  [
+    'key',
+    /\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,})/,
+  ],
   ['key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['credential', /[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i],
   ['email', /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/],
   ['local-path', /(?:^|[\s"'(])(?:\/Users\/|\/home\/|\/root\/|[A-Za-z]:\\Users\\)[^\s"')]+/],
-  ['internal-host', /\b(?:localhost|[a-z0-9-]+\.(?:local|internal|corp|lan|intranet))\b|\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/i],
+  [
+    'internal-host',
+    /\b(?:localhost|[a-z0-9-]+\.(?:local|internal|corp|lan|intranet))\b|\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/i,
+  ],
 ];
 
 /** 隐藏标题时的写法：和核心 hide_titles 一致 */
@@ -27,7 +37,17 @@ const isPlaceholder = (u: any) => /^PR #\d+$/.test(u.title ?? '') || /^[0-9a-f]{
 export function check(raw: any): Report {
   const titles = (raw.units ?? []).filter((u: any) => u.title && !isPlaceholder(u)).map((u: any) => String(u.title));
   const paths = (raw.files ?? []).filter((f: any) => f.path).map((f: any) => String(f.path));
-  const people = [...new Set([...(raw.contributors ?? []).filter((c: any) => c.kind === 'human'), ...(raw.authors ?? []), ...(raw.directors ?? [])].filter((c: any) => c.name).map((c: any) => String(c.name)))] as string[];
+  const people = [
+    ...new Set(
+      [
+        ...(raw.contributors ?? []).filter((c: any) => c.kind === 'human'),
+        ...(raw.authors ?? []),
+        ...(raw.directors ?? []),
+      ]
+        .filter((c: any) => c.name)
+        .map((c: any) => String(c.name)),
+    ),
+  ] as string[];
   const hours = (raw.sessions ?? []).length + ((raw.clock ?? []).flat().some((x: number) => x > 0) ? 1 : 0);
   const repos = (raw.project?.repos ?? []).map(String);
   const cats: Report['cats'] = {
@@ -39,14 +59,22 @@ export function check(raw: any): Report {
   };
   const risks: Risk[] = [];
   const scan = (cat: Cat, list: string[]) => {
-    for (const text of list) for (const [kind, re] of PATTERNS) if (re.test(text)) {
-      // 密钥、密码不原样印出来
-      const shown = kind === 'key' || kind === 'credential' ? text.replace(new RegExp(re.source, re.flags.replace('g', '') + 'g'), (x) => x.slice(0, 6) + '…') : text;
-      risks.push({ cat, kind, text: shown.length > 120 ? shown.slice(0, 117) + '…' : shown });
-      break;
-    }
+    for (const text of list)
+      for (const [kind, re] of PATTERNS)
+        if (re.test(text)) {
+          // 密钥、密码不原样印出来
+          const shown =
+            kind === 'key' || kind === 'credential'
+              ? text.replace(new RegExp(re.source, re.flags.replace('g', '') + 'g'), (x) => x.slice(0, 6) + '…')
+              : text;
+          risks.push({ cat, kind, text: shown.length > 120 ? shown.slice(0, 117) + '…' : shown });
+          break;
+        }
   };
-  scan('titles', titles); scan('paths', paths); scan('people', people); scan('repos', repos);
+  scan('titles', titles);
+  scan('paths', paths);
+  scan('people', people);
+  scan('repos', repos);
   scan('titles', [String(raw.project?.name ?? '')]);
   return { project: String(raw.project?.name ?? ''), cats, risks };
 }
@@ -54,16 +82,24 @@ export function check(raw: any): Report {
 /** 要公开的那一份：按类别隐藏。仓库地址里的账号密码总是去掉 */
 export function redact(raw: any, hide: Set<Cat>): any {
   const out = structuredClone(raw);
-  if (hide.has('titles')) for (const u of out.units ?? []) u.title = String(u.id ?? '').startsWith('pr:') ? `PR #${String(u.id).slice(3)}` : String(u.commits?.[0] ?? '').slice(0, 7);
+  if (hide.has('titles'))
+    for (const u of out.units ?? [])
+      u.title = String(u.id ?? '').startsWith('pr:')
+        ? `PR #${String(u.id).slice(3)}`
+        : String(u.commits?.[0] ?? '').slice(0, 7);
   if (hide.has('paths')) for (const f of out.files ?? []) delete f.path;
   if (hide.has('people')) {
     for (const c of out.contributors ?? []) if (c.kind === 'human') delete c.name;
     for (const a of [...(out.authors ?? []), ...(out.directors ?? [])]) delete a.name;
   }
-  if (hide.has('hours')) { delete out.sessions; delete out.clock; }
+  if (hide.has('hours')) {
+    delete out.sessions;
+    delete out.clock;
+  }
   if (out.project) {
     if (hide.has('repos')) delete out.project.repos;
-    else if (Array.isArray(out.project.repos)) out.project.repos = out.project.repos.map((r: string) => String(r).replace(/(\/\/)[^/@\s]+@/, '$1'));
+    else if (Array.isArray(out.project.repos))
+      out.project.repos = out.project.repos.map((r: string) => String(r).replace(/(\/\/)[^/@\s]+@/, '$1'));
   }
   return out;
 }

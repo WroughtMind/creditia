@@ -14,7 +14,12 @@ test('every catalogue entry reaches both renderers under its canonical tool iden
   for (const agent of catalogue.agents) {
     assert.ok(agent.tier === 'tier1' || agent.tier === 'tier2', agent.id);
     const key = agent.harness;
-    const raw = { project: { name: 'Agent rendering fixture' }, contributors: [{ id: `a:${key}`, kind: 'agent', harness: key, roles: ['author'] }], breakdown: [{ contributor: `a:${key}`, linesAdded: 20, linesSurviving: 20 }], totals: { linesAdded: 20, linesSurviving: 20 } };
+    const raw = {
+      project: { name: 'Agent rendering fixture' },
+      contributors: [{ id: `a:${key}`, kind: 'agent', harness: key, roles: ['author'] }],
+      breakdown: [{ contributor: `a:${key}`, linesAdded: 20, linesSurviving: 20 }],
+      totals: { linesAdded: 20, linesSurviving: 20 },
+    };
     const modern = buildModel(raw, { group: 'tool' });
     const old = classic.buildModel(raw, { director: false, lang: 'zh', group: 'tool' });
     assert.equal(modern.rows[0].name, TOOL_NAMES[key], agent.id);
@@ -27,10 +32,16 @@ test('every catalogue entry reaches both renderers under its canonical tool iden
     // Credits must include authors even when no sourced logo is available.
     for (const variant of ['classic', 'opening', 'production', 'slate', 'crew']) {
       const output = classic.FORMS.roll.render(old, classic.themeById('cinema')!, { lang: 'zh', variant });
+      assert.ok(output, `${agent.id}/${variant} rendered`);
       assert.ok(JSON.stringify(output.tree).includes(TOOL_NAMES[key]), `${agent.id}/${variant} omitted its author`);
     }
     if (!LOGO_OF[key]) {
-      const initials = TOOL_NAMES[key].split(/[\s-]+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+      const initials = TOOL_NAMES[key]
+        .split(/[\s-]+/)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
       assert.ok(JSON.stringify(mark(key, classic.themeById('minimal-light')!, 24)).includes(initials), agent.id);
     }
   }

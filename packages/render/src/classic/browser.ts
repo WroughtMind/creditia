@@ -19,13 +19,21 @@ export function prepare(list: { family: string; weight: number; url: string }[])
 }
 
 function fontsOf(t: Theme) {
-  return Promise.all(fontsFor(t).map((f) => {
-    const k = `${f.family}@${f.weight}`;
-    const file = files.find((x) => x.family === f.family && x.weight === f.weight);
-    if (!file) return null;
-    if (!loaded.has(k)) loaded.set(k, fetch(file.url).then((r) => r.arrayBuffer()).then((data) => ({ name: f.family, weight: f.weight, data })));
-    return loaded.get(k)!;
-  })).then((xs) => xs.filter(Boolean));
+  return Promise.all(
+    fontsFor(t).map((f) => {
+      const k = `${f.family}@${f.weight}`;
+      const file = files.find((x) => x.family === f.family && x.weight === f.weight);
+      if (!file) return null;
+      if (!loaded.has(k))
+        loaded.set(
+          k,
+          fetch(file.url)
+            .then((r) => r.arrayBuffer())
+            .then((data) => ({ name: f.family, weight: f.weight, data })),
+        );
+      return loaded.get(k)!;
+    }),
+  ).then((xs) => xs.filter(Boolean));
 }
 
 /** 先把这个主题的字体取回来，第一张作品不用再等 */

@@ -9,16 +9,23 @@ import type { Look } from './graphics.ts';
 
 declare const CREDITIA_BUNDLED_PACK: string;
 function template() {
-  const root = typeof CREDITIA_BUNDLED_PACK === 'string' ? path.join(import.meta.dirname, CREDITIA_BUNDLED_PACK)
-    : path.resolve(import.meta.dirname, '../../../site/app/src/pack');
+  const root =
+    typeof CREDITIA_BUNDLED_PACK === 'string'
+      ? path.join(import.meta.dirname, CREDITIA_BUNDLED_PACK)
+      : path.resolve(import.meta.dirname, '../../../site/app/src/pack');
   const read = (name: string) => readFileSync(path.join(root, name), 'utf8');
   const lib = path.resolve(path.dirname(createRequire(import.meta.url).resolve('fflate')), '..');
-  const zip = '/*' + readFileSync(path.join(lib, 'LICENSE'), 'utf8') + '*/\n' + readFileSync(path.join(lib, 'umd/index.js'), 'utf8');
+  const zip =
+    '/*' +
+    readFileSync(path.join(lib, 'LICENSE'), 'utf8') +
+    '*/\n' +
+    readFileSync(path.join(lib, 'umd/index.js'), 'utf8');
   return { html: read('studio.html'), css: read('studio.css'), script: read('studio.js'), zip };
 }
 
 export function writePack(m: Model, look: Look, destination: string) {
-  const dir = path.resolve(destination), pack = collectorPack(m, look.kind === 'v2' ? look.s : bridgeStyle(look.t));
+  const dir = path.resolve(destination),
+    pack = collectorPack(m, look.kind === 'v2' ? look.s : bridgeStyle(look.t));
   if (/\.html$/i.test(dir)) {
     for (const item of [...pack.cards, ...pack.stickers]) item.svg = raster.flat(item.svg);
     const html = packDocument(pack, template());
@@ -31,7 +38,8 @@ export function writePack(m: Model, look: Look, destination: string) {
     files.set(item.id + '.svg', raster.flat(item.svg));
     files.set(item.id + '.png', raster.png(item.svg, item.w * 2));
   }
-  for (const item of pack.stickers) files.set(path.join('stickers', item.id + '.png'), raster.png(item.svg, item.w * 2));
+  for (const item of pack.stickers)
+    files.set(path.join('stickers', item.id + '.png'), raster.png(item.svg, item.w * 2));
   mkdirSync(path.join(dir, 'stickers'), { recursive: true });
   for (const [name, bytes] of files) writeFileSync(path.join(dir, name), bytes);
   return { path: dir, files: files.size };

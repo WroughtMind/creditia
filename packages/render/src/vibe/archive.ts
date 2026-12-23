@@ -7,12 +7,24 @@ export type Lang = 'zh' | 'en';
 export type Day = { date: string; lines: number | null };
 type Archive = Credits & { directors?: { id: string; name?: string }[] };
 export interface RollEntry {
-  key: string; tool: string; model: string; family: string; lines: number | null; sessions: number | null;
+  key: string;
+  tool: string;
+  model: string;
+  family: string;
+  lines: number | null;
+  sessions: number | null;
 }
-export interface Appearance { index: number; lines: number | null; sessions: number | null }
-export interface Period { date: string; rows: Appearance[] }
+export interface Appearance {
+  index: number;
+  lines: number | null;
+  sessions: number | null;
+}
+export interface Period {
+  date: string;
+  rows: Appearance[];
+}
 const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
-const count = (n: unknown) => validCount(n) ? n : 0;
+const count = (n: unknown) => (validCount(n) ? n : 0);
 const sum = (by: Record<string, number>) => Object.values(by).reduce((a, b) => a + count(b), 0);
 const dayMs = 86400000;
 const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
@@ -38,30 +50,41 @@ function dailyActivity(raw: Archive): Day[] {
   return [...daily].sort(([a], [b]) => a.localeCompare(b)).map(([date, lines]) => ({ date, lines }));
 }
 function longestStreak(days: Day[]) {
-  let start = 0, best = 0, length = 0;
+  let start = 0,
+    best = 0,
+    length = 0;
   for (let i = 0; i < days.length; i++) {
     if (i && Date.parse(days[i].date) - Date.parse(days[i - 1].date) !== dayMs) start = i;
-    if (i - start + 1 > length) { best = start; length = i - start + 1; }
+    if (i - start + 1 > length) {
+      best = start;
+      length = i - start + 1;
+    }
   }
   return days.slice(best, best + length);
 }
 
 function modelRoll(raw: Archive, from: string, to: string) {
-  const offset = tzOf(raw), byId = new Map((raw.contributors ?? []).map(c => [c.id, c]));
-  const tools = new Set([...byId.values()].filter(c => c.kind === 'agent').map(c => c.harness));
-  const entries: RollEntry[] = [], index = new Map<string, number>();
+  const offset = tzOf(raw),
+    byId = new Map((raw.contributors ?? []).map((c) => [c.id, c]));
+  const tools = new Set([...byId.values()].filter((c) => c.kind === 'agent').map((c) => c.harness));
+  const entries: RollEntry[] = [],
+    index = new Map<string, number>();
   const periods = new Map<string, Map<number, Appearance>>();
   // Older archives keep tool-level days but model-level weeks. Preserve that exact resolution.
-  const detailedWeeks = (raw.timeline ?? []).filter(w => /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(w.week));
-  const useWeekTotals = detailedWeeks.some(w => Object.keys(w.byContributor ?? {}).some(id => id.startsWith('a:') || byId.get(id)?.model))
-    && (!(raw.days ?? []).length || (raw.days ?? []).some(d => Object.keys(d.by ?? {}).some(id => tools.has(id))));
-  const weekly = useWeekTotals || !!from && !!to && Date.parse(to) - Date.parse(from) <= 42 * dayMs;
+  const detailedWeeks = (raw.timeline ?? []).filter((w) => /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(w.week));
+  const useWeekTotals =
+    detailedWeeks.some((w) =>
+      Object.keys(w.byContributor ?? {}).some((id) => id.startsWith('a:') || byId.get(id)?.model),
+    ) &&
+    (!(raw.days ?? []).length || (raw.days ?? []).some((d) => Object.keys(d.by ?? {}).some((id) => tools.has(id))));
+  const weekly = useWeekTotals || (!!from && !!to && Date.parse(to) - Date.parse(from) <= 42 * dayMs);
   function resolve(id: string, bare = false): number | null {
     const c = byId.get(id);
-    if (c && (c.kind !== 'agent' || c.roles?.length && !c.roles.includes('author'))) return null;
+    if (c && (c.kind !== 'agent' || (c.roles?.length && !c.roles.includes('author')))) return null;
     if (!c && !id.startsWith('a:') && !(bare && tools.has(id))) return null;
     const [harness, ...tail] = id.replace(/^a:/, '').split('/');
-    const tool = c?.harness || harness, model = c?.model || tail.join('/');
+    const tool = c?.harness || harness,
+      model = c?.model || tail.join('/');
     if (/^(github-actions|dependabot|renovate)$/.test(tool)) return null;
     const key = JSON.stringify([tool, model]);
     if (!index.has(key)) {
@@ -81,18 +104,23 @@ function modelRoll(raw: Archive, from: string, to: string) {
     const i = resolve(b.contributor);
     if (i !== null && validCount(b.linesAdded)) entries[i].lines = (entries[i].lines ?? 0) + b.linesAdded;
   }
-  const weekBuckets = useWeekTotals ? detailedWeeks.map(w => {
-    const [year, week] = w.week.split('-W');
-    const firstMonday = Date.parse(monday(year + '-01-04'));
-    return { date: iso(firstMonday + (Number(week) - 1) * 7 * dayMs), by: w.byContributor };
-  }) : [];
-  const recordedWeeks = new Set(weekBuckets.map(w => w.date));
-  const buckets = [...weekBuckets, ...(raw.days ?? []).filter(d => day(d.date) && !recordedWeeks.has(monday(d.date)))];
+  const weekBuckets = useWeekTotals
+    ? detailedWeeks.map((w) => {
+        const [year, week] = w.week.split('-W');
+        const firstMonday = Date.parse(monday(year + '-01-04'));
+        return { date: iso(firstMonday + (Number(week) - 1) * 7 * dayMs), by: w.byContributor };
+      })
+    : [];
+  const recordedWeeks = new Set(weekBuckets.map((w) => w.date));
+  const buckets = [
+    ...weekBuckets,
+    ...(raw.days ?? []).filter((d) => day(d.date) && !recordedWeeks.has(monday(d.date))),
+  ];
   for (const d of buckets) {
     if (!day(d.date)) continue;
     for (const [id, lines] of Object.entries(d.by ?? {})) {
       // Some archives only know the tool for a day. Never distribute those lines among its models.
-      if (!byId.has(id) && tools.has(id) && entries.some(e => e.tool === id && e.model)) continue;
+      if (!byId.has(id) && tools.has(id) && entries.some((e) => e.tool === id && e.model)) continue;
       const i = resolve(id, true);
       if (i !== null && lines > 0) {
         const row = appear(d.date, i);
@@ -118,18 +146,23 @@ function modelRoll(raw: Archive, from: string, to: string) {
       }
     }
     if (s.end > 0 && validCount(s.end)) {
-      const at = new Date((s.end + offset) * 1000), minute = at.getUTCHours() * 60 + at.getUTCMinutes();
-      if (Number.isFinite(minute) && (lastStop === null || shiftMinute(minute) > shiftMinute(lastStop))) lastStop = minute;
+      const at = new Date((s.end + offset) * 1000),
+        minute = at.getUTCHours() * 60 + at.getUTCMinutes();
+      if (Number.isFinite(minute) && (lastStop === null || shiftMinute(minute) > shiftMinute(lastStop)))
+        lastStop = minute;
     }
   }
   for (const c of byId.values()) if (c.roles?.includes('author')) resolve(c.id);
-  const groups: Period[] = [...periods].sort(([a], [b]) => a.localeCompare(b)).map(([date, rs]) => ({
-    date, rows: [...rs.values()].sort((a, b) => (b.lines ?? 0) - (a.lines ?? 0) || (b.sessions ?? 0) - (a.sessions ?? 0)),
-  }));
-  const dated = new Set(groups.flatMap(p => p.rows.map(r => r.index)));
-  const undated = entries.flatMap((_, i) => dated.has(i) ? [] : [{ index: i, lines: null, sessions: null }]);
+  const groups: Period[] = [...periods]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, rs]) => ({
+      date,
+      rows: [...rs.values()].sort((a, b) => (b.lines ?? 0) - (a.lines ?? 0) || (b.sessions ?? 0) - (a.sessions ?? 0)),
+    }));
+  const dated = new Set(groups.flatMap((p) => p.rows.map((r) => r.index)));
+  const undated = entries.flatMap((_, i) => (dated.has(i) ? [] : [{ index: i, lines: null, sessions: null }]));
   if (undated.length) groups.push({ date: '', rows: undated });
-  const partners = starts.map(hour => {
+  const partners = starts.map((hour) => {
     const first = [...hour].sort((a, b) => b[1] - a[1])[0];
     return first ? { index: first[0], starts: first[1] } : null;
   });
@@ -137,7 +170,7 @@ function modelRoll(raw: Archive, from: string, to: string) {
 }
 
 function sharedFile(raw: Archive) {
-  const contributors = new Map((raw.contributors ?? []).map(c => [c.id, c]));
+  const contributors = new Map((raw.contributors ?? []).map((c) => [c.id, c]));
   let best: { path: string; models: string[]; lines: number } | null = null;
   for (const f of raw.files ?? []) {
     const models = new Set<string>();
@@ -146,67 +179,138 @@ function sharedFile(raw: Archive) {
       const model = c?.kind === 'agent' ? c.model : !c && id.startsWith('a:') ? id.split('/').slice(1).join('/') : '';
       if (value > 0 && model) models.add(splitModel(model).name);
     }
-    if (models.size > 1 && (!best || f.lines > best.lines)) best = { path: f.path ?? '', models: [...models].sort(), lines: f.lines };
+    if (models.size > 1 && (!best || f.lines > best.lines))
+      best = { path: f.path ?? '', models: [...models].sort(), lines: f.lines };
   }
   return best;
 }
 
 export function buildReplay(input: unknown, named = true) {
   const raw = input as Archive;
-  if (!raw || typeof raw !== 'object' || typeof raw.project?.name !== 'string' ||
-    raw.schemaVersion !== undefined && raw.schemaVersion !== 0) throw new Error('Invalid Creditia archive');
-  for (const key of ['contributors', 'breakdown', 'units', 'days', 'files', 'clock', 'authors', 'sessions', 'directors'] as const) {
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    typeof raw.project?.name !== 'string' ||
+    (raw.schemaVersion !== undefined && raw.schemaVersion !== 0)
+  )
+    throw new Error('Invalid Creditia archive');
+  for (const key of [
+    'contributors',
+    'breakdown',
+    'units',
+    'days',
+    'files',
+    'clock',
+    'authors',
+    'sessions',
+    'directors',
+  ] as const) {
     if (raw[key] != null && !Array.isArray(raw[key])) throw new Error('Invalid Creditia archive');
   }
-  const contributors = new Map((raw.contributors ?? []).map(c => [c.id, c]));
+  const contributors = new Map((raw.contributors ?? []).map((c) => [c.id, c]));
   const toolLines = new Map<string, number>();
-  let attributed = 0, humanLines = 0, unknownLines = 0, botLines = 0;
+  let attributed = 0,
+    humanLines = 0,
+    unknownLines = 0,
+    botLines = 0;
   for (const b of raw.breakdown ?? []) {
-    const c = contributors.get(b.contributor), n = count(b.linesAdded);
+    const c = contributors.get(b.contributor),
+      n = count(b.linesAdded);
     attributed += n;
-    if (c?.kind === 'human' || b.contributor.startsWith('h:')) { humanLines += n; continue; }
-    if (c?.kind === 'unattributed' || b.contributor === 'unattributed') { unknownLines += n; continue; }
+    if (c?.kind === 'human' || b.contributor.startsWith('h:')) {
+      humanLines += n;
+      continue;
+    }
+    if (c?.kind === 'unattributed' || b.contributor === 'unattributed') {
+      unknownLines += n;
+      continue;
+    }
     const tool = c?.harness || (b.contributor.startsWith('a:') ? b.contributor.slice(2).split('/')[0] : '');
-    if (/^(github-actions|dependabot|renovate)$/.test(tool) || String(c?.kind) === 'bot') { botLines += n; continue; }
+    if (/^(github-actions|dependabot|renovate)$/.test(tool) || String(c?.kind) === 'bot') {
+      botLines += n;
+      continue;
+    }
     if (tool) toolLines.set(tool, (toolLines.get(tool) ?? 0) + n);
     else unknownLines += n;
   }
   const lines = validCount(raw.totals?.linesAdded) ? raw.totals.linesAdded : raw.breakdown?.length ? attributed : null;
-  const days = dailyActivity(raw), streak = longestStreak(days);
-  const from = day(raw.project.range?.from) || days.at(0)?.date || '', to = day(raw.project.range?.to) || days.at(-1)?.date || '';
+  const days = dailyActivity(raw),
+    streak = longestStreak(days);
+  const from = day(raw.project.range?.from) || days.at(0)?.date || '',
+    to = day(raw.project.range?.to) || days.at(-1)?.date || '';
   const roll = modelRoll(raw, from, to);
-  const quiet = days.reduce<Day | null>((best, d) => d.lines !== null && (best?.lines == null || best.lines > d.lines) ? d : best, null);
-  const agents = [...toolLines].filter(([, n]) => n > 0).sort((a,b) => b[1]-a[1]).map(([tool,n]) =>
-    ({ tool, name: toolName(tool), lines: n, pct: lines ? n * 100 / lines : 0 }));
+  const quiet = days.reduce<Day | null>(
+    (best, d) => (d.lines !== null && (best?.lines == null || best.lines > d.lines) ? d : best),
+    null,
+  );
+  const agents = [...toolLines]
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([tool, n]) => ({ tool, name: toolName(tool), lines: n, pct: lines ? (n * 100) / lines : 0 }));
   const agentLines = agents.reduce((n, a) => n + a.lines, 0);
   const directors = new Set<string>();
   if (named) {
-    const authors = new Map((raw.authors ?? []).map(a => [a.id,a]));
+    const authors = new Map((raw.authors ?? []).map((a) => [a.id, a]));
     for (const d of raw.directors ?? []) {
       const person = authors.get(d.id) ?? contributors.get(d.id) ?? d;
       if (person.name) directors.add(person.name);
     }
     for (const a of authors.values()) if (a.me && a.name) directors.add(a.name);
   }
-  const humans = named ? [...new Set([...(raw.authors ?? []), ...(raw.contributors ?? []).filter((c: Contributor) => c.kind === 'human')].map(c => c.name).filter((n): n is string => !!n && !directors.has(n)))] : [];
-  const hours = Array.from({ length: 24 }, (_, h) => (raw.clock ?? []).reduce((n, weekday) => n + count(weekday?.[h]), 0));
+  const humans = named
+    ? [
+        ...new Set(
+          [...(raw.authors ?? []), ...(raw.contributors ?? []).filter((c: Contributor) => c.kind === 'human')]
+            .map((c) => c.name)
+            .filter((n): n is string => !!n && !directors.has(n)),
+        ),
+      ]
+    : [];
+  const hours = Array.from({ length: 24 }, (_, h) =>
+    (raw.clock ?? []).reduce((n, weekday) => n + count(weekday?.[h]), 0),
+  );
   const peak = hours.some(Boolean) ? hours.indexOf(Math.max(...hours)) : null;
   const titleOf = (title: string) => title?.split(/\s+Creditia-(?:Harness|Model|Lines):/i)[0]?.trim() ?? '';
-  const units = (raw.units ?? []).filter(u => titleOf(u.title));
-  const work = units.reduce<typeof units[number] | null>((a, b) => !a || count(b.lines) > count(a.lines) ? b : a, null);
-  const namedModels = roll.entries.filter(e => e.model);
+  const units = (raw.units ?? []).filter((u) => titleOf(u.title));
+  const work = units.reduce<(typeof units)[number] | null>(
+    (a, b) => (!a || count(b.lines) > count(a.lines) ? b : a),
+    null,
+  );
+  const namedModels = roll.entries.filter((e) => e.model);
   const tokens = validCount(raw.totals?.tokens) ? raw.totals.tokens : null;
   return {
-    name: raw.project.name, from, to, commits: validCount(raw.totals?.commits) ? raw.totals.commits : null,
+    name: raw.project.name,
+    from,
+    to,
+    commits: validCount(raw.totals?.commits) ? raw.totals.commits : null,
     activeDays: validCount(raw.totals?.days) ? raw.totals.days : days.length || null,
-    lines, surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
-    tokens, prompts: count(raw.human?.prompts), agents, agentLines, directors: [...directors], humans,
-    humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak,
-    modelCount: new Set(namedModels.map(e => splitModel(e.model, e.family).name)).size,
-    brandCount: new Set(namedModels.map(e => splitModel(e.model, e.family).brand).filter(b => b !== 'unknown')).size,
-    shared: sharedFile(raw), work: work ? { title: titleOf(work.title), date: day(work.date), lines: validCount(work.lines) ? work.lines : null } : null,
+    lines,
+    surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
+    tokens,
+    prompts: count(raw.human?.prompts),
+    agents,
+    agentLines,
+    directors: [...directors],
+    humans,
+    humanLines,
+    unknownLines,
+    botLines,
+    roll,
+    days,
+    streak,
+    quiet,
+    hours,
+    peak,
+    modelCount: new Set(namedModels.map((e) => splitModel(e.model, e.family).name)).size,
+    brandCount: new Set(namedModels.map((e) => splitModel(e.model, e.family).brand).filter((b) => b !== 'unknown'))
+      .size,
+    shared: sharedFile(raw),
+    work: work
+      ? { title: titleOf(work.title), date: day(work.date), lines: validCount(work.lines) ? work.lines : null }
+      : null,
   };
 }
 export type Replay = ReturnType<typeof buildReplay>;
-export const toolName = (tool: string) => Object.hasOwn(TOOL_NAMES, tool) ? TOOL_NAMES[tool] : tool;
-export const entryName = (entry: RollEntry) => entry.model ? splitModel(entry.model, entry.family).name : toolName(entry.tool);
+export const toolName = (tool: string) => (Object.hasOwn(TOOL_NAMES, tool) ? TOOL_NAMES[tool] : tool);
+export const entryName = (entry: RollEntry) =>
+  entry.model ? splitModel(entry.model, entry.family).name : toolName(entry.tool);
