@@ -2543,3 +2543,21 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[test]
+fn init_on_dash_prefixed_branch_does_not_inject_git_flags() {
+    let env = setup();
+    fs::write(env.repo.join("README.md"), "# dash branch fixture\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-10-01T12:00:00+0800");
+    let canary = env.root.join("canary-rust-init");
+    let branch = format!("--output={}", canary.display());
+    git(&env.repo, &["update-ref", &format!("refs/heads/{branch}"), "HEAD"]);
+    git(&env.repo, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]);
+    let rs = env.repo.to_str().unwrap();
+    let (ok, v) = run(&env, &["init", "--repo", rs]);
+    assert!(ok, "{v}");
+    assert!(!canary.exists(), "git log must not treat dash-prefixed branch as --output flag");
+    assert_eq!(v["config"]["branch"], branch);
+    fs::remove_dir_all(env.root).unwrap();
+}
+
