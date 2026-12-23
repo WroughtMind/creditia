@@ -20,11 +20,11 @@ jobs:
   command-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 24 }
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: { cache-on-failure: true }
       - name: Verify helper jobs stop on completion, timeout and core cancellation
         id: tests
@@ -40,7 +40,7 @@ jobs:
         run: |
           node -e 'require("node:fs").writeFileSync("evidence/test-logs/provenance.json", JSON.stringify({candidate_sha:process.env.GITHUB_SHA,sources:[{file:"core.log",run_id:process.env.GITHUB_RUN_ID,job_name:process.env.GITHUB_JOB,platform:process.platform+"-"+process.arch}]}))'
           node packaging/gpui-acceptance/feature-evidence.mjs --logs evidence/test-logs --bindings packaging/gpui-acceptance/feature-bindings.json --candidate-sha "$GITHUB_SHA" --output evidence/feature-checks
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: creditia-features-windows-service
@@ -51,12 +51,72 @@ jobs:
   core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify GitHub Actions SHA pinning
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          pinned_re = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}$')
+          uses_re = re.compile(r'^\s*(?:-\s*)?uses:\s*(.+?)\s*$')
+          block_re = re.compile(r'^(\s*).*:\s*[|>][+-]?\d*\s*(?:#.*)?$')
+
+          files = sorted(pathlib.Path('.github/workflows').glob('*.yml'))
+          files += sorted(pathlib.Path('.github/workflows').glob('*.yaml'))
+          if pathlib.Path('action.yml').is_file():
+              files.append(pathlib.Path('action.yml'))
+
+          violations = []
+          checked = 0
+          for path in files:
+              block_indent = None
+              for lineno, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                  stripped = raw.strip()
+                  if block_indent is not None:
+                      if not stripped or (len(raw) - len(raw.lstrip(' '))) > block_indent:
+                          continue
+                      block_indent = None
+                  if not stripped or stripped.startswith('#'):
+                      continue
+                  bm = block_re.match(raw)
+                  if bm:
+                      block_indent = len(bm.group(1))
+                      continue
+                  m = uses_re.match(raw)
+                  if not m:
+                      continue
+                  val = m.group(1)
+                  if val.startswith(("'", '"')):
+                      q = val[0]
+                      end = val.find(q, 1)
+                      val = val[1:end] if end != -1 else val.strip(q)
+                  else:
+                      val = val.split('#', 1)[0].strip()
+                  if val.startswith('./'):
+                      continue
+                  checked += 1
+                  if not pinned_re.match(val):
+                      violations.append(f'{path}:{lineno}: uses: {val}')
+
+          if violations:
+              print('Unpinned external GitHub Actions references found:', file=sys.stderr)
+              for v in violations:
+                  print(f'  - {v}', file=sys.stderr)
+              print(
+                  '\nPin every external `uses:` reference to a full 40-character lowercase commit SHA '
+                  'with a trailing version comment, e.g.:\n'
+                  '  uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4',
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(f'Verified {checked} external GitHub Actions references across {len(files)} files are SHA-pinned.')
+          PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 24 }
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { components: clippy }
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: { cache-on-failure: true }
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Exercise core and shared desktop behavior
@@ -72,7 +132,7 @@ jobs:
         run: |
           node -e 'require("node:fs").writeFileSync("evidence/test-logs/provenance.json", JSON.stringify({candidate_sha:process.env.GITHUB_SHA,sources:[{file:"core.log",run_id:process.env.GITHUB_RUN_ID,job_name:process.env.GITHUB_JOB,platform:process.platform+"-"+process.arch}]}))'
           node packaging/gpui-acceptance/feature-evidence.mjs --logs evidence/test-logs --bindings packaging/gpui-acceptance/feature-bindings.json --candidate-sha "$GITHUB_SHA" --output evidence/feature-checks
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: creditia-features-core
@@ -83,8 +143,8 @@ jobs:
   render:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -117,7 +177,7 @@ jobs:
         run: |
           node -e 'require("node:fs").writeFileSync("evidence/test-logs/provenance.json", JSON.stringify({candidate_sha:process.env.GITHUB_SHA,sources:[{file:"render.log",run_id:process.env.GITHUB_RUN_ID,job_name:process.env.GITHUB_JOB,platform:process.platform+"-"+process.arch}]}))'
           node packaging/gpui-acceptance/feature-evidence.mjs --logs evidence/test-logs --bindings packaging/gpui-acceptance/feature-bindings.json --candidate-sha "$GITHUB_SHA" --output evidence/feature-checks
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: creditia-features-render
@@ -140,8 +200,8 @@ jobs:
   web-renderer:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -168,7 +228,7 @@ jobs:
           --candidate-sha "$GITHUB_SHA" --output evidence/browser-catalog
       - name: Retain the web rendering build for browser acceptance
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: creditia-web-renderer
           path: |
@@ -194,7 +254,7 @@ jobs:
                   for browser in browsers: archive.add(browser,arcname=browser.name)
           PYTHON
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: creditia-render-debug-runtime
@@ -209,14 +269,14 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { components: clippy }
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             apps/gpui -> target
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
