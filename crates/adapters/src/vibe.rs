@@ -2,7 +2,7 @@
 //! PersistedToolResult is emitted only for a successful response (agent_loop_hooks.py).
 //! Historical messages have no model or timestamp: never relabel all edits with
 //! metadata.config.active_model, which is overwritten on every save.
-use crate::{any_ts, Activity, Health, Stats};
+use crate::{any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -191,7 +191,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, _st: &mut Stats) {
     }
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for p in files() {
         let (m, _) = parts(&p);
         let cwd = cwd(&m);
@@ -201,17 +201,9 @@ pub fn discover() -> Vec<Activity> {
         let last = any_ts(&m["end_time"])
             .or_else(|| any_ts(&m["start_time"]))
             .unwrap_or(0);
-        let e = out.entry(cwd.into()).or_insert(Activity {
-            src: Src::Vibe,
-            cwd: cwd.into(),
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        e.sessions += 1;
-        e.last = e.last.max(last);
+        out.record(Src::Vibe, cwd, last);
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     Health{source:"mistral-vibe".into(),path:root().display().to_string(),readable:root().is_dir(),format:"meta.json + messages.jsonl; legacy session_*.json".into(),records:discover().iter().map(|a|a.sessions).sum(),note:creditia_core::tr!("成功编辑取持久化工具结果；旧日志没有逐调用模型与时间，编辑模型留空，会话模型仅为末次配置。尚未真实运行验收。", "Successful edits come from persisted tool results. Historical logs lack per-call model and time: edit models remain unknown; the session model is the final configuration. Runtime validation remains pending."),..Default::default()}

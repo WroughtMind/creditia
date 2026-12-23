@@ -4,7 +4,7 @@
 //! Approval/intent alone is NOT a write. Require the matching completed task or
 //! tool result outcome=success. Older encrypted model arguments cannot supply
 //! lines unless raw_args was retained in approval; never infer them by readback.
-use crate::{Activity, Health, Stats};
+use crate::{Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -245,7 +245,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     }
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     let mut seen = HashSet::new();
     for p in files() {
         let rs = rows(&p);
@@ -255,19 +255,10 @@ pub fn discover() -> Vec<Activity> {
         if !seen.insert(id.to_string()) {
             continue;
         }
-        let e = out.entry(cwd.into()).or_insert(Activity {
-            src: Src::Muse,
-            cwd: cwd.into(),
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        e.sessions += 1;
-        e.last = e
-            .last
-            .max(rs.iter().map(|r| ts(&r["recorded_at"])).max().unwrap_or(0));
+        let last = rs.iter().map(|r| ts(&r["recorded_at"])).max().unwrap_or(0);
+        out.record(Src::Muse, cwd, last);
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     Health{source:Src::Muse.harness().into(),path:root().display().to_string(),readable:root().is_dir(),format:"native session.jsonl + official trajectory JSON v1".into(),records:discover().iter().map(|a|a.sessions).sum(),note:creditia_core::tr!("可读会话与已保留old/new参数且确认完成的edit差分；write_file无before或新建证明，故排除整份覆盖。成功 shell 取零退出结果。旧日志加密响应中的参数、未核实模型字段不猜测；模型留空。MSP/T3 中的可读编辑由对应读取器处理。未做 Muse 本机真实运行验收。", "Reads sessions and completed edit deltas with retained old/new arguments. Full write_file overwrites lack before/create proof and are excluded; shell evidence requires zero exit. Encrypted historical arguments and unverified model fields remain unknown. MSP/T3 readable edits use their respective readers. Muse runtime validation remains pending."),..Default::default()}

@@ -6,11 +6,10 @@
 //! is_error 的不算。terminal 的命令原文作为命令里提到的文件的候选证据。
 //! 模型取线程的 model（provider + model）；线程里没有逐条时间，证据时间取线程的创建时间。
 
-use crate::{added_lines, open_ro, Activity, Health, Stats};
+use crate::{added_lines, open_ro, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::{date_local, parse_iso};
 use serde_json::Value;
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub fn data_dir() -> PathBuf {
@@ -222,15 +221,13 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 
 pub fn discover() -> Vec<Activity> {
     let Ok(c) = open_ro(&db_path()) else { return vec![] };
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for r in rows(&c) {
         for f in &r.folders {
-            let e = m.entry(f.clone()).or_insert(Activity { src: Src::Zed, cwd: f.clone(), remote: None, sessions: 0, last: 0 });
-            e.sessions += 1;
-            e.last = e.last.max(r.updated);
+            m.record(Src::Zed, f.clone(), r.updated);
         }
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {

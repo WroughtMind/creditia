@@ -7,7 +7,7 @@
 //! TRAE IDE（VS Code 分支）的对话存在 state.vscdb 里，格式没有公开，不读。
 
 use crate::codex::{call_failed, shell_call};
-use crate::{any_ts, apply_patch_files, read_maybe_zst, source_dir, Activity, Health, Stats};
+use crate::{any_ts, apply_patch_files, read_maybe_zst, source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -172,14 +172,12 @@ fn mtime(p: &Path) -> i64 {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for f in rollouts() {
         let Some(cwd) = head_cwd(&f) else { continue };
-        let e = m.entry(cwd.clone()).or_insert(Activity { src: Src::Trae, cwd, remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(mtime(&f));
+        m.record(Src::Trae, cwd, mtime(&f));
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {

@@ -8,11 +8,11 @@
 //! text under providerOptions.cursor.highLevelToolCallResult.output.success.
 //! Only these persisted successful receipts produce evidence, once per toolCallId.
 
-use crate::{added_lines, any_ts, open_ro, Activity, Health, Stats};
+use crate::{added_lines, any_ts, open_ro, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 fn roots() -> Vec<PathBuf> {
@@ -209,24 +209,16 @@ fn repo_of(path: &str) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for db in dbs() {
         if let Ok(p) = read_db(&db) {
             let repos: HashSet<String> = p.edits.iter().filter_map(|e| repo_of(&e.0)).collect();
             for cwd in repos {
-                let e = out.entry(cwd.clone()).or_insert(Activity {
-                    src: Src::Cursor,
-                    cwd,
-                    remote: None,
-                    sessions: 0,
-                    last: 0,
-                });
-                e.sessions += 1;
-                e.last = e.last.max(p.start);
+                out.record(Src::Cursor, cwd, p.start);
             }
         }
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     let files = dbs();

@@ -1,7 +1,7 @@
 //! Kimi（kimi-code）：`~/.kimi-code/sessions/<wd>/session_<uuid>/`，state.json 有 cwd，agents/*/wire.jsonl 有 Edit/Write 和逐请求 token。
 //! 旧版 `~/.kimi/sessions/<md5>/<uuid>/wire.jsonl` 同样扫一遍。
 
-use crate::{any_ts, home, source_dir, Activity, Health, Stats};
+use crate::{any_ts, home, source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -143,17 +143,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for s in sessions() {
         if s.cwd.is_empty() {
             continue;
         }
         let last = s.wires.iter().filter_map(|w| std::fs::metadata(w).ok()).filter_map(|x| x.modified().ok()).filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).max().unwrap_or(0);
-        let e = m.entry(s.cwd.clone()).or_insert(Activity { src: Src::Kimi, cwd: s.cwd, remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(last);
+        m.record(Src::Kimi, s.cwd, last);
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {

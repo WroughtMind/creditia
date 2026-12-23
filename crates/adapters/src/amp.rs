@@ -4,7 +4,7 @@
 //! 模型取 assistant 消息的 `usage.model`，没有就取 `env.initial.tags` 里的 `model:…`。
 //! 2026 年 3 月以后的 Amp 把线程存在服务器上、本地不再有这些文件：那之后的线程读不到，doctor 会说明。
 
-use crate::{added_lines, any_ts, apply_patch_files, file_uri_path, source_dir, Activity, Health, Stats};
+use crate::{added_lines, any_ts, apply_patch_files, file_uri_path, source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -119,7 +119,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for f in threads() {
         let Some(v) = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
         let cwd = cwd_of(&v);
@@ -128,11 +128,12 @@ pub fn discover() -> Vec<Activity> {
         }
         let remote = v["env"]["initial"]["trees"][0]["repository"]["url"].as_str().map(String::from);
         let last = v["messages"].as_array().into_iter().flatten().filter_map(|m| any_ts(&m["meta"]["sentAt"]).or(any_ts(&m["usage"]["timestamp"]))).max().or(any_ts(&v["created"])).unwrap_or(0);
-        let e = m.entry(cwd.clone()).or_insert(Activity { src: Src::Amp, cwd, remote, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(last);
+        let e = m.record(Src::Amp, cwd, last);
+        if e.sessions == 1 {
+            e.remote = remote;
+        }
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {
