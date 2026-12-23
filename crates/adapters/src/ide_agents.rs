@@ -6,10 +6,10 @@
 //! Q IDE records fsWrite/fileText and fsReplace/diffs oldStr/newStr. A tab's
 //! current modelId is mutable, so it is deliberately not assigned to old calls.
 
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 fn read(path: &Path) -> Result<Value, String> {
@@ -359,27 +359,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for task in costrict_tasks() {
         if let Ok(v) = read(&task.join("api_conversation_history.json")) {
             let p = parse_costrict(&v, "");
             if p.cwd.is_empty() {
                 continue;
             }
-            let e = out.entry(p.cwd.clone()).or_insert(Activity {
-                src: Src::Costrict,
-                cwd: p.cwd,
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            e.sessions += 1;
-            e.last = e.last.max(p.end);
+            out.record(Src::Costrict, p.cwd, p.end);
         }
     }
     // Q's native history filenames hash workspace identities; it does not
     // persist plaintext workspace paths. Don't invent a project from a filename.
-    out.into_values().collect()
+    out.into_vec()
 }
 
 pub fn doctor() -> Vec<Health> {

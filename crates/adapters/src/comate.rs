@@ -5,12 +5,12 @@
 //! Rejected approvals also return normally: state=rejected/accepted=false is not
 //! success. Selected payload.model can change on retries, so remains unknown.
 
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -166,10 +166,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     }
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out:HashMap<String,Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for p in files().iter().filter_map(|f|load(f).ok().flatten()).filter(|p|!p.cwd.is_empty()) {
-        let a = out.entry(p.cwd.clone()).or_insert(Activity{src:Src::Comate,cwd:p.cwd,remote:None,sessions:0,last:0}); a.sessions+=1;a.last=a.last.max(p.end);
-    } out.into_values().collect()
+        out.record(Src::Comate, p.cwd, p.end);
+    } out.into_vec()
 }
 pub fn doctor() -> Health {
     let all=files();let parsed:Vec<_>=all.iter().filter_map(|f|load(f).ok().flatten()).collect();

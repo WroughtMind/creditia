@@ -8,7 +8,7 @@
 //! 日志里不记模型 id：USER_INPUT 里的「`Model Selection` from … to Gemini 3.1 Pro (Low)」是界面上的名字，转成小写连字符。
 //! 工作目录取 conversation_summaries.db、cache/conversation_metadata.json、cache/last_conversations.json、history.jsonl。
 
-use crate::{added_lines, any_ts, file_uri_path, open_ro, Activity, Health, Stats};
+use crate::{added_lines, any_ts, file_uri_path, open_ro, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -227,14 +227,12 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 pub fn discover() -> Vec<Activity> {
     let root = root();
     let ws = workspaces(&root);
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for (id, f) in transcripts(&root) {
         let Some(cwd) = ws.get(&id).filter(|c| !c.is_empty()) else { continue };
-        let e = m.entry(cwd.clone()).or_insert(Activity { src: Src::Antigravity, cwd: cwd.clone(), remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(fingerprint(&f).0 as i64);
+        m.record(Src::Antigravity, cwd.clone(), fingerprint(&f).0 as i64);
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {

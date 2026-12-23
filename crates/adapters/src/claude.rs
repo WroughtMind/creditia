@@ -1,6 +1,6 @@
 //! Claude Code：`projects/*/*.jsonl`。目录名是编码过的 cwd（中文会变成 ---），所以不靠目录名，读每条记录里的 cwd。
 
-use crate::{source_dir, Activity, Health, Stats};
+use crate::{source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::{date_local, parse_iso};
 use serde_json::Value;
@@ -225,17 +225,15 @@ fn head_info(p: &Path) -> Option<(String, i64)> {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for p in session_files() {
         if p.to_string_lossy().contains("claude-mem-observer") {
             continue;
         }
         let Some((cwd, last)) = head_info(&p) else { continue };
-        let e = m.entry(cwd.clone()).or_insert(Activity { src: Src::Claude, cwd, remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(last);
+        m.record(Src::Claude, cwd, last);
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {

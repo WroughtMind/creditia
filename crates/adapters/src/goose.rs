@@ -6,7 +6,7 @@
 //! 名字可能带扩展前缀（`developer__write`）。shell 命令的原文作为命令里提到的文件的候选证据。
 //! 模型优先取 usage_ledger 里那次调用之前最近的一条，没有就取会话的 model_config_json。
 
-use crate::{added_lines, open_ro, Activity, Health, Stats};
+use crate::{added_lines, open_ro, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use rusqlite::types::Value as Sql;
@@ -222,13 +222,11 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 
 pub fn discover() -> Vec<Activity> {
     let Ok(c) = open_ro(&db_path()) else { return vec![] };
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for s in sessions(&c).into_iter().filter(|s| !s.dir.is_empty()) {
-        let e = m.entry(s.dir.clone()).or_insert(Activity { src: Src::Goose, cwd: s.dir.clone(), remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(s.updated);
+        m.record(Src::Goose, s.dir, s.updated);
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {

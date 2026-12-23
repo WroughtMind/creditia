@@ -1,7 +1,7 @@
 //! Cursor：行级记录 `ai-tracking/ai-code-tracking.db`（逐行哈希 → 模型、对话、来源）。
 //! 只读记录自己的模型快照：default 为 Auto，缺失为未知，不以可变的当前对话选择回填。
 
-use crate::{open_ro, source_dir, Activity, Health, Stats};
+use crate::{open_ro, source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, Ev, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use std::collections::HashMap;
@@ -88,7 +88,7 @@ pub fn discover() -> Vec<Activity> {
     let Ok(all) = rows() else { return vec![] };
     let mut repo_of: HashMap<String, Option<String>> = HashMap::new();
     let mut convs: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for r in all {
         if !is_ai_source(&r.source) { continue; }
         let Some(dir) = std::path::Path::new(&r.file).parent() else { continue };
@@ -108,13 +108,13 @@ pub fn discover() -> Vec<Activity> {
             .clone();
         let Some(root) = root else { continue };
         convs.entry(root.clone()).or_default().insert(r.conv.clone());
-        let e = m.entry(root.clone()).or_insert(Activity { src: Src::Cursor, cwd: root, remote: None, sessions: 0, last: 0 });
-        e.last = e.last.max(r.ts_ms / 1000);
+        m.record_sessions(Src::Cursor, root, 0, r.ts_ms / 1000);
     }
-    for (k, a) in m.iter_mut() {
-        a.sessions = convs.get(k).map(|s| s.len() as u64).unwrap_or(1);
+    let mut out = m.into_vec();
+    for a in &mut out {
+        a.sessions = convs.get(&a.cwd).map(|s| s.len() as u64).unwrap_or(1);
     }
-    m.into_values().collect()
+    out
 }
 
 pub fn doctor() -> Health {

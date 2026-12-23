@@ -3,7 +3,7 @@
 //! status and code-contribution telemetry are deliberately not edit receipts.
 #[path = "trae_codec.rs"]
 mod codec;
-use crate::{Activity, Health, Stats};
+use crate::{Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use rusqlite::{types::ValueRef, Connection};
@@ -613,7 +613,7 @@ fn build_group(parsed: Vec<Parsed>, pm: &PathMap, known_ids: &HashSet<String>) -
     g
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     let parsed: Vec<_> = paths()
         .iter()
         .filter(|p| p.is_file())
@@ -625,17 +625,9 @@ pub fn discover() -> Vec<Activity> {
         .filter_map(|copies| session_metadata(&copies))
         .collect();
     for p in merged.into_iter().filter(|p| !p.cwd.is_empty()) {
-        let a = out.entry(p.cwd.clone()).or_insert(Activity {
-            src: Src::TraeIde,
-            cwd: p.cwd,
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        a.sessions += 1;
-        a.last = a.last.max(p.end);
+        out.record(Src::TraeIde, p.cwd, p.end);
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     let paths = paths();
