@@ -1,14 +1,16 @@
 // App 字体：npm run fonts 生成的子集。展示用 @font-face（浏览器按需加载），导出用 resvg-wasm（按风格取字节）。
-import manifest from './fonts/manifest.json';
 import { familiesIn } from '../../../packages/render/src/fonts.ts';
 import type { Style } from '../../../packages/render/src/style.ts';
 
+type FontEntry = { family: string; weight: number; italic: boolean; file: string };
+const manifests = import.meta.glob('./fonts/manifest.json', { import: 'default', eager: true }) as Record<string, FontEntry[]>;
+const manifest: FontEntry[] = manifests['./fonts/manifest.json'] ?? [];
 const urls = import.meta.glob('./fonts/*.ttf', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const urlOf = (file: string) => urls[`./fonts/${file}`];
 
 /** 注册全部 @font-face；浏览器只在用到时下载 */
 export function registerFonts() {
-  const css = (manifest as any[]).map((f) => `@font-face{font-family:"${f.family}";font-weight:${f.weight};font-style:${f.italic ? 'italic' : 'normal'};font-display:swap;src:url("${urlOf(f.file)}") format("truetype")}`).join('\n');
+  const css = manifest.map((f) => `@font-face{font-family:"${f.family}";font-weight:${f.weight};font-style:${f.italic ? 'italic' : 'normal'};font-display:swap;src:url("${urlOf(f.file)}") format("truetype")}`).join('\n');
   const el = document.createElement('style');
   el.textContent = css;
   document.head.appendChild(el);
