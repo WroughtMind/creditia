@@ -1,7 +1,7 @@
 //! 作品库：本机所有项目、证据库、快照。SQLite，位置按平台惯例，`CREDITIA_HOME` 可覆盖。
 //! 证据库只存「项目、相对路径、行哈希、工具、模型、会话、时间、是否 tab」，不存代码和 prompt。
 
-use creditia_core::model::{Ev, Session, Src, Store};
+use creditia_core::model::{Ev, Session, SessionRole, Src, Store, TokenBreakdown};
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -96,8 +96,26 @@ impl Library {
                primary key(project, head));",
         )
         .map_err(|e| e.to_string())?;
-        // 旧库补列：会话的渠道
+        // 旧库补列：会话的渠道与增量遥测字段
         let _ = conn.execute("alter table sessions add column provider text", []);
+        for col in [
+            "input_tokens integer",
+            "output_tokens integer",
+            "cache_read_tokens integer",
+            "cache_write_tokens integer",
+            "reasoning_tokens integer",
+            "tool_tokens integer",
+            "cost_usd real",
+            "reasoning_effort text",
+            "thinking integer",
+            "context_window text",
+            "parent_session text",
+            "role text",
+            "compactions integer",
+            "mcp_servers text",
+        ] {
+            let _ = conn.execute(&format!("alter table sessions add column {col}"), []);
+        }
         // 证据的下一行
         let _ = conn.execute("alter table evidence add column next integer not null default 0", []);
         // The old key collapsed different model responses and repeated writes
@@ -195,7 +213,11 @@ impl Library {
             tx.execute("update or ignore evidence set src=?3 where project=?1 and src=?2 and session=?4", params![project, from.harness(), to.harness(), id]).map_err(|e| e.to_string())?;
             // Conflicting rows already exist with exactly the same full event key.
             tx.execute("delete from evidence where project=?1 and src=?2 and session=?3", params![project, from.harness(), id]).map_err(|e| e.to_string())?;
-            tx.execute("insert or replace into sessions(project,src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider) select project,?3,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1 and src=?2 and id=?4", params![project, from.harness(), to.harness(), id]).map_err(|e| e.to_string())?;
+            tx.execute(
+                "insert or replace into sessions(project,src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,tool_tokens,cost_usd,reasoning_effort,thinking,context_window,parent_session,role,compactions,mcp_servers) \
+                 select project,?3,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,tool_tokens,cost_usd,reasoning_effort,thinking,context_window,parent_session,role,compactions,mcp_servers from sessions where project=?1 and src=?2 and id=?4",
+                params![project, from.harness(), to.harness(), id],
+            ).map_err(|e| e.to_string())?;
             tx.execute("delete from sessions where project=?1 and src=?2 and id=?3", params![project, from.harness(), id]).map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())
@@ -264,7 +286,7 @@ impl Library {
                 .prepare("insert or ignore into evidence(project,rel,key,src,model,session,ts,tab,next,single_use,occurrence) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)")
                 .map_err(|e| e.to_string())?;
             let mut ses = tx
-                .prepare("insert or replace into sessions(project,src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
+                .prepare("insert or replace into sessions(project,src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,tool_tokens,cost_usd,reasoning_effort,thinking,context_window,parent_session,role,compactions,mcp_servers) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26)")
                 .map_err(|e| e.to_string())?;
             for g in store.groups.values() {
                 for e in &g.evs {
@@ -276,7 +298,36 @@ impl Library {
                     *ordinal += 1;
                 }
                 for s in &g.sessions {
-                    ses.execute(params![project, s.src.harness(), s.id, s.model, s.start, s.end, s.tokens, s.branch, s.prompts, s.reviewer as i64, s.has_content as i64, s.provider]).map_err(|x| x.to_string())?;
+                    let tb = s.token_breakdown.filter(|b| !b.is_empty());
+                    let mcp = (!s.mcp_servers.is_empty()).then(|| serde_json::to_string(&s.mcp_servers).unwrap_or_default());
+                    ses.execute(params![
+                        project,
+                        s.src.harness(),
+                        s.id,
+                        s.model,
+                        s.start,
+                        s.end,
+                        s.tokens,
+                        s.branch,
+                        s.prompts,
+                        s.reviewer as i64,
+                        s.has_content as i64,
+                        s.provider,
+                        tb.map(|b| b.input),
+                        tb.map(|b| b.output),
+                        tb.map(|b| b.cache_read),
+                        tb.map(|b| b.cache_write),
+                        tb.map(|b| b.reasoning),
+                        tb.map(|b| b.tool),
+                        s.cost_usd,
+                        s.reasoning_effort,
+                        s.thinking.map(|b| b as i64),
+                        s.context_window,
+                        s.parent_session,
+                        s.role.map(SessionRole::as_str),
+                        s.compactions,
+                        mcp,
+                    ]).map_err(|x| x.to_string())?;
                 }
             }
         }
@@ -348,16 +399,70 @@ impl Library {
             .collect::<Vec<_>>();
         let (mut evs, mut legacy) = (vec![], vec![]);
         for (e, old) in rows { if old { legacy.push(e); } else { evs.push(e); } }
-        let mut st2 = self.conn.prepare("select src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1").map_err(|e| e.to_string())?;
+        let mut st2 = self.conn.prepare(
+            "select src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider,\
+             input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,tool_tokens,\
+             cost_usd,reasoning_effort,thinking,context_window,parent_session,role,compactions,mcp_servers \
+             from sessions where project=?1",
+        ).map_err(|e| e.to_string())?;
         let sessions = st2
             .query_map([project], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, i64>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?, (r.get::<_, i64>(9)?, r.get::<_, Option<String>>(10)?)))
+                let src_str: String = r.get(0)?;
+                let Some(src) = src_of(&src_str) else {
+                    return Ok(None);
+                };
+                let tb = [
+                    r.get::<_, Option<i64>>(11)?,
+                    r.get::<_, Option<i64>>(12)?,
+                    r.get::<_, Option<i64>>(13)?,
+                    r.get::<_, Option<i64>>(14)?,
+                    r.get::<_, Option<i64>>(15)?,
+                    r.get::<_, Option<i64>>(16)?,
+                ];
+                let token_breakdown = if tb.iter().any(Option::is_some) {
+                    TokenBreakdown {
+                        input: tb[0].unwrap_or(0),
+                        output: tb[1].unwrap_or(0),
+                        cache_read: tb[2].unwrap_or(0),
+                        cache_write: tb[3].unwrap_or(0),
+                        reasoning: tb[4].unwrap_or(0),
+                        tool: tb[5].unwrap_or(0),
+                    }
+                    .into_option()
+                } else {
+                    None
+                };
+                let role = r.get::<_, Option<String>>(22)?.as_deref().and_then(SessionRole::from_str_opt);
+                let mcp_servers: Vec<String> = r
+                    .get::<_, Option<String>>(24)?
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_default();
+                Ok(Some(Session {
+                    src,
+                    id: r.get(1)?,
+                    model: r.get(2)?,
+                    start: r.get(3)?,
+                    end: r.get(4)?,
+                    tokens: r.get(5)?,
+                    branch: r.get(6)?,
+                    prompts: r.get(7)?,
+                    reviewer: r.get::<_, i64>(8)? != 0,
+                    has_content: r.get::<_, i64>(9)? != 0,
+                    provider: r.get(10)?,
+                    token_breakdown,
+                    cost_usd: r.get(17)?,
+                    reasoning_effort: r.get(18)?,
+                    thinking: r.get::<_, Option<i64>>(19)?.map(|v| v != 0),
+                    context_window: r.get(20)?,
+                    parent_session: r.get(21)?,
+                    role,
+                    compactions: r.get(23)?,
+                    mcp_servers,
+                }))
             })
             .map_err(|e| e.to_string())?
             .flatten()
-            .filter_map(|(src, id, model, start, end, tokens, branch, prompts, reviewer, (has_content, provider))| {
-                src_of(&src).map(|src| Session { src, id, model, start, end, tokens, branch, prompts, reviewer: reviewer != 0, has_content: has_content != 0, provider })
-            })
+            .flatten()
             .collect();
         Ok(LoadedEvidence { events: evs, sessions, legacy_claude: legacy })
     }
@@ -470,7 +575,7 @@ mod tests {
     }
 
     fn session(id: &str, provider: Option<&str>) -> Session {
-        Session { src: Src::Claude, id: id.into(), model: "claude-test".into(), start: 10, end: 20, tokens: 30, branch: Some("main".into()), prompts: 2, reviewer: false, has_content: true, provider: provider.map(String::from) }
+        Session::basic(Src::Claude, id.into(), "claude-test".into(), 10, 20, 30, Some("main".into()), 2, false, true, provider.map(String::from))
     }
 
     #[test]
@@ -758,5 +863,58 @@ mod tests {
         std::fs::write(&p, "not json").unwrap();
         let bad: Vec<i32> = load_json(&p);
         assert!(bad.is_empty());
+    }
+
+    #[test]
+    fn session_telemetry_migrates_and_round_trips() {
+        let dir = std::env::temp_dir().join(format!("creditia-store-telemetry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Simulate a legacy library.sqlite without the new telemetry columns.
+        {
+            let conn = Connection::open(dir.join("library.sqlite")).unwrap();
+            conn.execute_batch(
+                "create table sessions(
+                   project text not null, src text not null, id text not null, model text not null,
+                   start integer not null, end integer not null, tokens integer not null, branch text,
+                   prompts integer not null, reviewer integer not null, has_content integer not null, provider text,
+                   primary key(project, src, id));
+                 insert into sessions values('p-tel','claude-code','legacy','claude-sonnet-4-5',1,2,100,null,1,0,1,'anthropic');",
+            ).unwrap();
+        }
+        let mut l = Library::open_in(dir.clone()).unwrap();
+        let (_, legacy) = l.load_evidence("p-tel").unwrap();
+        assert_eq!(legacy.len(), 1);
+        assert_eq!(legacy[0].id, "legacy");
+        assert_eq!(legacy[0].token_breakdown, None);
+        assert_eq!(legacy[0].cost_usd, None);
+
+        let mut rich = session("child-1", Some("anthropic"));
+        rich.tokens = 430;
+        rich.token_breakdown = Some(TokenBreakdown { input: 100, output: 50, cache_read: 200, cache_write: 30, reasoning: 40, tool: 10 });
+        rich.cost_usd = Some(0.125);
+        rich.reasoning_effort = Some("high".into());
+        rich.thinking = Some(true);
+        rich.context_window = Some("1m".into());
+        rich.parent_session = Some("legacy".into());
+        rich.role = Some(SessionRole::Subagent);
+        rich.compactions = Some(2);
+        rich.mcp_servers = vec!["github".into(), "postgres".into()];
+
+        let mut st = Store::default();
+        st.groups.insert("g".into(), FileGroup { sessions: vec![rich.clone()], ..Default::default() });
+        l.save_evidence("p-tel", &st).unwrap();
+        let (_, loaded) = l.load_evidence("p-tel").unwrap();
+        let got = loaded.iter().find(|s| s.id == "child-1").unwrap();
+        assert_eq!(got.token_breakdown, rich.token_breakdown);
+        assert_eq!(got.cost_usd, Some(0.125));
+        assert_eq!(got.reasoning_effort.as_deref(), Some("high"));
+        assert_eq!(got.thinking, Some(true));
+        assert_eq!(got.context_window.as_deref(), Some("1m"));
+        assert_eq!(got.parent_session.as_deref(), Some("legacy"));
+        assert_eq!(got.role, Some(SessionRole::Subagent));
+        assert_eq!(got.compactions, Some(2));
+        assert_eq!(got.mcp_servers, vec!["github", "postgres"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

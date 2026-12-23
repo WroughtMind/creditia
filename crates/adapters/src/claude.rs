@@ -1,7 +1,7 @@
 //! Claude Code：`projects/*/*.jsonl`。目录名是编码过的 cwd（中文会变成 ---），所以不靠目录名，读每条记录里的 cwd。
 
 use crate::{source_dir, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, SessionRole, Src, Store, TokenBreakdown};
 use creditia_core::util::{date_local, parse_iso};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -59,6 +59,8 @@ pub fn legacy_sessions(store: &Store) -> Vec<(String, String)> {
 fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     let mut in_project = false;
     let (sid, mut start, mut end, mut prompts, mut tokens) = (session.to_string(), i64::MAX, 0i64, 0i64, 0i64);
+    let mut breakdown = TokenBreakdown::default();
+    let mut compactions = 0i64;
     let mut complete = true;
     let mut models: HashMap<String, usize> = HashMap::new();
     let mut seen_msg: HashSet<String> = HashSet::new();
@@ -113,6 +115,10 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                 prompts += 1;
             }
         }
+        if o["type"] == "system" && o["subtype"] == "compact_boundary" {
+            compactions += 1;
+            continue;
+        }
         if o["type"] != "assistant" {
             continue;
         }
@@ -126,7 +132,16 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
             }
             if seen_msg.insert(id.to_string()) {
                 let u = &m["usage"];
-                tokens += ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                let tb = TokenBreakdown {
+                    input: u["input_tokens"].as_i64().unwrap_or(0),
+                    output: u["output_tokens"].as_i64().unwrap_or(0),
+                    cache_read: u["cache_read_input_tokens"].as_i64().unwrap_or(0),
+                    cache_write: u["cache_creation_input_tokens"].as_i64().unwrap_or(0),
+                    reasoning: 0,
+                    tool: 0,
+                };
+                breakdown.add(&tb);
+                tokens += tb.total();
             }
         }
         *models.entry(model.to_string()).or_default() += 1;
@@ -179,7 +194,14 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     let model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or_default();
     if start <= end {
         let provider = providers.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p);
-        g.sessions.push(Session { src: Src::Claude, id: sid, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: complete, provider });
+        let parent_session = sid.rsplit_once(":agent-").map(|(parent, _)| parent.to_string());
+        let role = parent_session.as_ref().map(|_| SessionRole::Subagent);
+        let mut sess = Session::basic(Src::Claude, sid, model, start, end, tokens, None, prompts, false, complete, provider);
+        sess.token_breakdown = breakdown.into_option();
+        sess.parent_session = parent_session;
+        sess.role = role;
+        sess.compactions = (compactions > 0).then_some(compactions);
+        g.sessions.push(sess);
     }
 }
 

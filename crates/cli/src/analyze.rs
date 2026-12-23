@@ -789,18 +789,142 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         .collect();
     authors_json.sort_by(|a, b| b.0.cmp(&a.0).then(a.1["id"].as_str().cmp(&b.1["id"].as_str())));
     let timeline: Vec<Value> = by_week.iter().map(|(w, m)| json!({ "week": w, "byContributor": m })).collect();
+    let breakdown_json = |b: &creditia_core::model::TokenBreakdown| -> Value {
+        let mut m = serde_json::Map::new();
+        if b.input > 0 {
+            m.insert("input".into(), json!(b.input));
+        }
+        if b.output > 0 {
+            m.insert("output".into(), json!(b.output));
+        }
+        if b.cache_read > 0 {
+            m.insert("cacheRead".into(), json!(b.cache_read));
+        }
+        if b.cache_write > 0 {
+            m.insert("cacheWrite".into(), json!(b.cache_write));
+        }
+        if b.reasoning > 0 {
+            m.insert("reasoning".into(), json!(b.reasoning));
+        }
+        if b.tool > 0 {
+            m.insert("tool".into(), json!(b.tool));
+        }
+        Value::Object(m)
+    };
+    let parent_ids: HashSet<&str> = sessions
+        .iter()
+        .filter_map(|s| s.parent_session.as_deref())
+        .filter(|id| !id.is_empty())
+        .collect();
     let sess_json: Vec<Value> = {
         let mut v: Vec<&Session> = sessions.iter().collect();
         v.sort_by_key(|s| s.start);
         v.iter()
             .map(|s| {
-                let id = if s.model.is_empty() { format!("a:{}", s.src.harness()) } else { format!("a:{}/{}", s.src.harness(), creditia_core::model::normalize_model(&s.model)) };
-                json!({ "contributor": id, "start": s.start, "end": s.end, "tokens": s.tokens, "review": s.reviewer, "prompts": s.prompts })
+                let id = if s.model.is_empty() {
+                    format!("a:{}", s.src.harness())
+                } else {
+                    format!(
+                        "a:{}/{}",
+                        s.src.harness(),
+                        creditia_core::model::normalize_model(&s.model)
+                    )
+                };
+                let mut obj = json!({
+                    "contributor": id,
+                    "start": s.start,
+                    "end": s.end,
+                    "tokens": s.tokens,
+                    "review": s.reviewer,
+                    "prompts": s.prompts
+                });
+                let map = obj.as_object_mut().unwrap();
+                if !s.id.is_empty()
+                    && (s.parent_session.is_some()
+                        || s.role.is_some()
+                        || parent_ids.contains(s.id.as_str()))
+                {
+                    map.insert("id".into(), json!(s.id));
+                }
+                if let Some(tb) = s
+                    .token_breakdown
+                    .as_ref()
+                    .filter(|b| !b.is_empty() && b.total() == s.tokens)
+                {
+                    map.insert("tokenBreakdown".into(), breakdown_json(tb));
+                }
+                if let Some(cost) = s.cost_usd.filter(|c| c.is_finite() && *c > 0.0) {
+                    let rounded = (cost * 1_000_000.0).round() / 1_000_000.0;
+                    map.insert("costUsd".into(), json!(rounded));
+                }
+                let q = creditia_core::model::extract_model_qualifiers(&s.model);
+                if let Some(eff) = s
+                    .reasoning_effort
+                    .as_deref()
+                    .or(q.reasoning_effort.as_deref())
+                {
+                    map.insert("reasoningEffort".into(), json!(eff));
+                }
+                if let Some(th) = s.thinking.or(q.thinking.then_some(true)) {
+                    map.insert("thinking".into(), json!(th));
+                }
+                if let Some(cw) = s.context_window.as_deref().or(q.context_window.as_deref()) {
+                    map.insert("contextWindow".into(), json!(cw));
+                }
+                if let Some(parent) = s.parent_session.as_deref().filter(|p| !p.is_empty()) {
+                    map.insert("parentSession".into(), json!(parent));
+                }
+                if let Some(role) = s.role {
+                    map.insert("role".into(), json!(role.as_str()));
+                }
+                if let Some(c) = s.compactions.filter(|&c| c > 0) {
+                    map.insert("compactions".into(), json!(c));
+                }
+                if !s.mcp_servers.is_empty() {
+                    let mut clean: Vec<String> = s
+                        .mcp_servers
+                        .iter()
+                        .filter_map(|name| creditia_core::model::sanitize_mcp_server_name(name))
+                        .collect();
+                    clean.sort();
+                    clean.dedup();
+                    if !clean.is_empty() {
+                        map.insert("mcpServers".into(), json!(clean));
+                    }
+                }
+                obj
             })
             .collect()
     };
     let total_lines: usize = by_who.values().flat_map(|m| m.values()).sum();
     let tokens: i64 = sessions.iter().map(|s| s.tokens).sum();
+    let mut total_breakdown = creditia_core::model::TokenBreakdown::default();
+    let mut total_cost_usd = 0.0_f64;
+    let mut total_compactions: i64 = 0;
+    let mut total_subagents: usize = 0;
+    for s in &sessions {
+        if let Some(tb) = s
+            .token_breakdown
+            .as_ref()
+            .filter(|b| !b.is_empty() && b.total() == s.tokens)
+        {
+            total_breakdown.input += tb.input;
+            total_breakdown.output += tb.output;
+            total_breakdown.cache_read += tb.cache_read;
+            total_breakdown.cache_write += tb.cache_write;
+            total_breakdown.reasoning += tb.reasoning;
+            total_breakdown.tool += tb.tool;
+        }
+        if let Some(cost) = s.cost_usd.filter(|c| c.is_finite() && *c > 0.0) {
+            total_cost_usd += cost;
+        }
+        if let Some(c) = s.compactions.filter(|&c| c > 0) {
+            total_compactions += c;
+        }
+        if s.role == Some(creditia_core::model::SessionRole::Subagent) {
+            total_subagents += 1;
+        }
+    }
     let days: HashSet<String> = cc.commits.iter().map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz))).collect();
     let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
     let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
@@ -820,6 +944,33 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             json!({ "name": n, "from": s.from, "to": s.to, "best": best, "verifiedShare": if s.long == 0 { 0.0 } else { (s.verified as f64 / s.long as f64 * 1000.0).round() / 1000.0 } })
         })
         .collect();
+    let mut totals_json = json!({
+        "commits": cc.commits.len(),
+        "units": unit_json.len(),
+        "linesAdded": total_lines,
+        "linesSurviving": surv.len(),
+        "linesWritten": lines_written,
+        "tokens": tokens,
+        "sessions": sessions.iter().filter(|s| !s.reviewer).count(),
+        "days": days.len(),
+        "binaryFiles": binary_files.values().sum::<usize>()
+    });
+    {
+        let tm = totals_json.as_object_mut().unwrap();
+        if !total_breakdown.is_empty() {
+            tm.insert("tokenBreakdown".into(), breakdown_json(&total_breakdown));
+        }
+        if total_cost_usd > 0.0 {
+            let rounded = (total_cost_usd * 1_000_000.0).round() / 1_000_000.0;
+            tm.insert("costUsd".into(), json!(rounded));
+        }
+        if total_compactions > 0 {
+            tm.insert("compactions".into(), json!(total_compactions));
+        }
+        if total_subagents > 0 {
+            tm.insert("subagents".into(), json!(total_subagents));
+        }
+    }
     let generated_at = now_iso();
     let credits = json!({
         "$schema": "https://creditia.dev/schema/v0.json",
@@ -833,7 +984,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         "versions": tags.iter().map(|(t, ts)| json!({ "tag": t, "date": date_local(*ts) })).collect::<Vec<_>>(),
         "coverage": coverage,
         "contributors": contributors,
-        "totals": { "commits": cc.commits.len(), "units": unit_json.len(), "linesAdded": total_lines, "linesSurviving": surv.len(), "linesWritten": lines_written, "tokens": tokens, "sessions": sessions.iter().filter(|s| !s.reviewer).count(), "days": days.len(), "binaryFiles": binary_files.values().sum::<usize>() },
+        "totals": totals_json,
         "breakdown": breakdown,
         "authors": authors_json.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
         "human": { "prompts": prompts, "plans": doc_lines_director, "reviews": human_reviews, "tabAssistedLines": tab_total, "agentReviews": reviews + bot_reviews },

@@ -3,7 +3,7 @@
 //! Historical messages have no model or timestamp: never relabel all edits with
 //! metadata.config.active_model, which is overwritten on every save.
 use crate::{any_ts, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -144,25 +144,31 @@ fn parse(meta: &Value, rows: &[Value], pm: &PathMap) -> FileGroup {
     if assistant {
         let (model, provider) = model(meta);
         let stats = &meta["stats"];
-        let tokens = stats["session_total_llm_tokens"]
-            .as_i64()
-            .unwrap_or_else(|| {
-                stats["session_prompt_tokens"].as_i64().unwrap_or(0)
-                    + stats["session_completion_tokens"].as_i64().unwrap_or(0)
-            });
-        g.sessions.push(Session {
-            src: Src::Vibe,
-            id: id.into(),
+        let tb = TokenBreakdown {
+            input: stats["session_prompt_tokens"].as_i64().unwrap_or(0),
+            output: stats["session_completion_tokens"].as_i64().unwrap_or(0),
+            ..Default::default()
+        };
+        let tokens = if !tb.is_empty() {
+            tb.total()
+        } else {
+            stats["session_total_llm_tokens"].as_i64().unwrap_or(0)
+        };
+        let mut sess = Session::basic(
+            Src::Vibe,
+            id.into(),
             model,
             start,
             end,
             tokens,
-            branch: meta["git_branch"].as_str().map(str::to_string),
+            meta["git_branch"].as_str().map(str::to_string),
             prompts,
-            reviewer: false,
-            has_content: true,
+            false,
+            true,
             provider,
-        });
+        );
+        sess.token_breakdown = tb.into_option();
+        g.sessions.push(sess);
     }
     g
 }

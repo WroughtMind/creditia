@@ -141,7 +141,7 @@ fn parse(text: &str, fallback_id: &str, pm: &PathMap, g: &mut FileGroup) {
     }
     let model = models.into_iter().max_by_key(|(m, n)| (*n, m.clone())).map(|(m, _)| m).unwrap_or(model);
     if start > 0 {
-        g.sessions.push(Session { src: Src::Trae, id, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: true, provider });
+        g.sessions.push(Session::basic(Src::Trae, id, model, start, end, tokens, None, prompts, false, true, provider));
     }
 }
 

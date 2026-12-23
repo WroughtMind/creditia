@@ -342,23 +342,23 @@ fn parse(c: &Connection, i: &Info, pm: &PathMap) -> Result<FileGroup, String> {
             if completed > 0 { completed } else { created },
         )?;
     }
-    g.sessions.push(Session {
-        src: Src::AntigravityIde,
-        id: i.id.clone(),
-        model: models
+    g.sessions.push(Session::basic(
+        Src::AntigravityIde,
+        i.id.clone(),
+        models
             .into_iter()
             .max_by_key(|(m, n)| (*n, std::cmp::Reverse(m.clone())))
             .map(|(m, _)| m)
             .unwrap_or_default(),
-        start: i.start,
+        i.start,
         end,
         tokens,
-        branch: None,
+        None,
         prompts,
-        reviewer: false,
-        has_content: true,
-        provider: None,
-    });
+        false,
+        true,
+        None,
+    ));
     Ok(g)
 }
 pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {

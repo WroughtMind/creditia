@@ -77,7 +77,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         g.evs.push(ev);
     }
     for (id, (start, end, model)) in conv {
-        g.sessions.push(Session { src: Src::Cursor, id, model, start, end, tokens: 0, branch: None, prompts: 0, reviewer: false, has_content: true, provider: None });
+        g.sessions.push(Session::basic(Src::Cursor, id, model, start, end, 0, None, 0, false, true, None));
     }
     st.notes.push(creditia_core::tr!("cursor: 行级记录 {total} 条，无法映射到仓库路径 {unmapped} 条", "cursor: {total} line records, {unmapped} not mapped to a repository path"));
     store.groups.insert(gk, g);

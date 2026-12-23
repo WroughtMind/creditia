@@ -321,19 +321,19 @@ fn parse(r: &Record, pm: &PathMap) -> FileGroup {
     if r.src == Src::Dirac {
         edits::dirac(r, pm, &mut g);
     }
-    g.sessions.push(Session {
-        src: r.src,
-        id: r.id.clone(),
-        model: r.model.clone(),
-        start: r.start,
-        end: r.end,
-        tokens: 0,
-        branch: None,
+    g.sessions.push(Session::basic(
+        r.src,
+        r.id.clone(),
+        r.model.clone(),
+        r.start,
+        r.end,
+        0,
+        None,
         prompts,
-        reviewer: false,
+        false,
         has_content,
-        provider: r.provider.clone(),
-    });
+        r.provider.clone(),
+    ));
     g
 }
 fn crow(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
@@ -371,19 +371,19 @@ fn crow(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
         }
         let (prompts,tokens,last):(i64,i64,Option<String>)=c.query_row("SELECT SUM(CASE WHEN role='user' THEN 1 ELSE 0 END),COALESCE(SUM(total_tokens),0),MAX(created_at) FROM messages WHERE agent_id=?1",[&id],|r|Ok((r.get::<_,Option<i64>>(0)?.unwrap_or(0),r.get(1)?,r.get(2)?))).unwrap_or_default();
         end = end.max(last.and_then(|s| any_ts(&json!(s))).unwrap_or(start));
-        g.sessions.push(Session {
-            src: Src::Crow,
+        g.sessions.push(Session::basic(
+            Src::Crow,
             id,
             model,
             start,
             end,
             tokens,
-            branch: None,
+            None,
             prompts,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        });
+            false,
+            true,
+            None,
+        ));
     }
     g
 }
@@ -440,19 +440,19 @@ fn stakpak(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
                 edits::openai(&r, pm, &mut g, &mut seen);
             }
         }
-        g.sessions.push(Session {
-            src: Src::Stakpak,
+        g.sessions.push(Session::basic(
+            Src::Stakpak,
             id,
             model,
-            start: any_ts(&json!(start)).unwrap_or(0),
-            end: any_ts(&json!(end)).unwrap_or(0),
-            tokens: 0,
-            branch: None,
+            any_ts(&json!(start)).unwrap_or(0),
+            any_ts(&json!(end)).unwrap_or(0),
+            0,
+            None,
             prompts,
-            reviewer: false,
+            false,
             has_content,
-            provider: None,
-        });
+            None,
+        ));
     }
     g
 }
@@ -523,23 +523,23 @@ fn bob(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
             pm,
             &mut g,
         );
-        g.sessions.push(Session {
-            src: Src::Bob,
+        g.sessions.push(Session::basic(
+            Src::Bob,
             id,
-            model: e["model"]
+            e["model"]
                 .as_str()
                 .or_else(|| e["model"]["id"].as_str())
                 .unwrap_or("")
                 .into(),
-            start: any_ts(&json!(start)).unwrap_or(0),
-            end: any_ts(&json!(end)).unwrap_or(0),
-            tokens: 0,
+            any_ts(&json!(start)).unwrap_or(0),
+            any_ts(&json!(end)).unwrap_or(0),
+            0,
             branch,
             prompts,
-            reviewer: false,
+            false,
             has_content,
-            provider: None,
-        });
+            None,
+        ));
     }
     g
 }

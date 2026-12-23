@@ -44,19 +44,19 @@ pub(crate) fn session(
     prompts: i64,
     has_content: bool,
 ) -> Session {
-    Session {
+    Session::basic(
         src,
-        id: id.into(),
-        model: model.into(),
+        id.into(),
+        model.into(),
         start,
         end,
-        tokens: 0,
-        branch: None,
+        0,
+        None,
         prompts,
-        reviewer: false,
+        false,
         has_content,
-        provider: None,
-    }
+        None,
+    )
 }
 
 pub(crate) fn scan_files(

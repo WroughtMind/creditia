@@ -200,8 +200,13 @@ fn parse(session: &Value, rows: &[Value], pm: &PathMap, g: &mut FileGroup) {
             prompts,
             g.evs.len() > before,
         );
-        s.tokens = session["input_tokens"].as_i64().unwrap_or(0)
-            + session["output_tokens"].as_i64().unwrap_or(0);
+        let tb = creditia_core::model::TokenBreakdown {
+            input: session["input_tokens"].as_i64().unwrap_or(0),
+            output: session["output_tokens"].as_i64().unwrap_or(0),
+            ..Default::default()
+        };
+        s.tokens = tb.total();
+        s.token_breakdown = tb.into_option();
         g.sessions.push(s);
     }
 }

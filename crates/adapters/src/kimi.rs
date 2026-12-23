@@ -2,7 +2,7 @@
 //! 旧版 `~/.kimi/sessions/<md5>/<uuid>/wire.jsonl` 同样扫一遍。
 
 use crate::{any_ts, home, source_dir, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -54,9 +54,10 @@ fn sessions() -> Vec<Sess> {
     out
 }
 
-/// 解析一组 wire.jsonl，返回（起、止、模型、token、prompt 数）
-fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64, String, i64, i64) {
+/// 解析一组 wire.jsonl，返回（起、止、模型、token、分桶、prompt 数）
+fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64, String, i64, TokenBreakdown, i64) {
     let (mut start, mut end, mut tokens, mut prompts) = (i64::MAX, 0i64, 0i64, 0i64);
+    let mut breakdown = TokenBreakdown::default();
     let mut models: HashMap<String, usize> = HashMap::new();
     let mut model = String::new();
     for w in &s.wires {
@@ -84,7 +85,16 @@ fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64
                 }
                 "usage.record" => {
                     let u = &p["usage"];
-                    tokens += ["inputOther", "output", "inputCacheRead", "inputCacheCreation", "input_tokens", "output_tokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                    let tb = TokenBreakdown {
+                        input: u["inputOther"].as_i64().unwrap_or(0) + u["input_tokens"].as_i64().unwrap_or(0),
+                        output: u["output"].as_i64().unwrap_or(0) + u["output_tokens"].as_i64().unwrap_or(0),
+                        cache_read: u["inputCacheRead"].as_i64().unwrap_or(0),
+                        cache_write: u["inputCacheCreation"].as_i64().unwrap_or(0),
+                        reasoning: 0,
+                        tool: 0,
+                    };
+                    breakdown.add(&tb);
+                    tokens += tb.total();
                     if let Some(m) = p["model"].as_str() {
                         if model.is_empty() {
                             model = m.to_string();
@@ -114,7 +124,7 @@ fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64
         }
     }
     let main_model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or(model);
-    (if start == i64::MAX { 0 } else { start }, end, main_model, tokens, prompts)
+    (if start == i64::MAX { 0 } else { start }, end, main_model, tokens, breakdown, prompts)
 }
 
 pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
@@ -131,9 +141,11 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         }
         let mut g = FileGroup { fp, ..Default::default() };
         let id = s.dir.file_name().map(|x| x.to_string_lossy().trim_start_matches("session_").to_string()).unwrap_or_default();
-        let (start, end, model, tokens, prompts) = parse_wires(&s, pm, &mut g, &id);
+        let (start, end, model, tokens, breakdown, prompts) = parse_wires(&s, pm, &mut g, &id);
         if end > 0 {
-            g.sessions.push(Session { src: Src::Kimi, id, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: !s.wires.is_empty(), provider: None });
+            let mut sess = Session::basic(Src::Kimi, id, model, start, end, tokens, None, prompts, false, !s.wires.is_empty(), None);
+            sess.token_breakdown = breakdown.into_option();
+            g.sessions.push(sess);
         }
         store.groups.insert(gk, g);
     }

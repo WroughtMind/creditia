@@ -184,19 +184,19 @@ fn parse_v2(c: &Connection, pm: &PathMap, native: &HashSet<(Src, String)>) -> Fi
                 }
             }
         }
-        g.sessions.push(Session {
-            src: executor,
-            id: id.into(),
-            model: model.into(),
+        g.sessions.push(Session::basic(
+            executor,
+            id.into(),
+            model.into(),
             start,
             end,
-            tokens: 0,
-            branch: t.and_then(|t| t["branch"].as_str()).map(str::to_string),
-            prompts: rs.len() as i64,
-            reviewer: false,
-            has_content: !rs.is_empty(),
-            provider: None,
-        });
+            0,
+            t.and_then(|t| t["branch"].as_str()).map(str::to_string),
+            rs.len() as i64,
+            false,
+            !rs.is_empty(),
+            None,
+        ));
     }
     g
 }
@@ -230,19 +230,19 @@ fn legacy(c: &Connection, pm: &PathMap, native: &HashSet<(Src, String)>) -> File
         }
         let parsed: Value = serde_json::from_str(&model).unwrap_or_default();
         let model = parsed["model"].as_str().unwrap_or(&model).into();
-        g.sessions.push(Session {
+        g.sessions.push(Session::basic(
             src,
             id,
             model,
-            start: any_ts(&Value::String(start)).unwrap_or(0),
-            end: any_ts(&Value::String(end)).unwrap_or(0),
-            tokens: 0,
+            any_ts(&Value::String(start)).unwrap_or(0),
+            any_ts(&Value::String(end)).unwrap_or(0),
+            0,
             branch,
-            prompts: 0,
-            reviewer: false,
-            has_content: false,
-            provider: None,
-        });
+            0,
+            false,
+            false,
+            None,
+        ));
     }
     g
 }

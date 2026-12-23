@@ -131,19 +131,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             .max_by_key(|(k, n)| (**n, std::cmp::Reverse((*k).clone())))
             .map(|(k, _)| k.clone())
             .unwrap_or_default();
-        g.sessions.push(Session {
-            src: Src::Kiro,
-            id: p.id,
+        g.sessions.push(Session::basic(
+            Src::Kiro,
+            p.id,
             model,
-            start: p.start,
-            end: p.end,
-            tokens: 0,
-            branch: None,
-            prompts: p.prompts,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        });
+            p.start,
+            p.end,
+            0,
+            None,
+            p.prompts,
+            false,
+            true,
+            None,
+        ));
         store.groups.insert(key, g);
     }
 }

@@ -6,7 +6,7 @@
 //! 逐个算哈希去对；新版本若在目录里写了 `.project_root`，直接读。只认 status 为 success 的写文件 / 替换调用。
 
 use crate::{any_ts, new_text, path_arg, source_dir, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -146,6 +146,7 @@ pub(crate) fn parse(src: Src, v: &Value, root: &str, pm: &PathMap, g: &mut FileG
     let start = any_ts(&v["startTime"]).unwrap_or(0);
     let mut end = any_ts(&v["lastUpdated"]).unwrap_or(start);
     let (mut tokens, mut prompts) = (0i64, 0i64);
+    let mut breakdown = TokenBreakdown::default();
     let mut models: HashMap<String, usize> = HashMap::new();
     for msg in v["messages"].as_array().into_iter().flatten() {
         let ts = any_ts(&msg["timestamp"]).unwrap_or(start);
@@ -157,7 +158,21 @@ pub(crate) fn parse(src: Src, v: &Value, root: &str, pm: &PathMap, g: &mut FileG
                 if !model.is_empty() {
                     *models.entry(model.clone()).or_default() += 1;
                 }
-                tokens += msg["tokens"]["total"].as_i64().unwrap_or_else(|| ["input", "output", "cached", "thoughts", "tool"].iter().map(|k| msg["tokens"][*k].as_i64().unwrap_or(0)).sum());
+                let t = &msg["tokens"];
+                let tb = TokenBreakdown {
+                    input: t["input"].as_i64().unwrap_or(0),
+                    output: t["output"].as_i64().unwrap_or(0),
+                    cache_read: t["cached"].as_i64().unwrap_or(0),
+                    cache_write: 0,
+                    reasoning: t["thoughts"].as_i64().unwrap_or(0),
+                    tool: t["tool"].as_i64().unwrap_or(0),
+                };
+                if !tb.is_empty() {
+                    breakdown.add(&tb);
+                    tokens += tb.total();
+                } else {
+                    tokens += t["total"].as_i64().unwrap_or(0);
+                }
                 for tc in msg["toolCalls"].as_array().into_iter().flatten() {
                     if src == Src::Tabnine && tc["status"] != "success" { continue; }
                     if tc["status"].as_str().map(|s| s != "success").unwrap_or(false) {
@@ -182,7 +197,11 @@ pub(crate) fn parse(src: Src, v: &Value, root: &str, pm: &PathMap, g: &mut FileG
     }
     let model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or_default();
     if start > 0 {
-        g.sessions.push(Session { src, id: sid, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: true, provider: None });
+        let mut sess = Session::basic(src, sid, model, start, end, tokens, None, prompts, false, true, None);
+        if !breakdown.is_empty() && breakdown.total() == tokens {
+            sess.token_breakdown = Some(breakdown);
+        }
+        g.sessions.push(sess);
     }
 }
 

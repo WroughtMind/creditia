@@ -4,7 +4,9 @@
 //! Capture never changes protocol messages, capabilities, authentication or permissions.
 
 use crate::{Activity, Health, Stats};
-use creditia_core::model::{Ev, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{
+    sanitize_mcp_server_name, Ev, FileGroup, PathMap, Session, Src, Store, TokenBreakdown,
+};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
@@ -48,9 +50,99 @@ fn rpc_key(direction: &str, id: &Value) -> Option<String> {
     }
 }
 
-fn model_options(v: &Value) -> Value {
-    Value::Array(v.as_array().into_iter().flatten().filter(|v| v["category"] == "model" || v["id"] == "model")
-        .filter_map(|v| Some(json!({"id": v["id"].as_str()?, "category": "model", "currentValue": v["currentValue"].as_str()?}))).collect())
+fn mcp_server_names(v: &Value) -> Vec<String> {
+    let mut names: Vec<String> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["name"].as_str().or_else(|| item.as_str()))
+        .filter_map(sanitize_mcp_server_name)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn safe_config_options(v: &Value) -> Value {
+    Value::Array(
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| {
+                let id = v["id"].as_str()?;
+                let cat = v["category"].as_str().unwrap_or("");
+                if cat == "model" || id == "model" {
+                    return Some(json!({
+                        "id": id,
+                        "category": "model",
+                        "currentValue": v["currentValue"].as_str()?
+                    }));
+                }
+                if matches!(
+                    cat,
+                    "thought_level" | "reasoning_effort" | "reasoning" | "thinking"
+                ) || matches!(
+                    id,
+                    "thought_level" | "reasoning_effort" | "reasoning" | "thinking"
+                ) {
+                    let cur = &v["currentValue"];
+                    let safe_val = if let Some(b) = cur.as_bool() {
+                        Value::Bool(b)
+                    } else {
+                        let s = cur
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| {
+                                !s.is_empty()
+                                    && s.len() <= 32
+                                    && s.chars()
+                                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+                            })?;
+                        Value::String(s.to_string())
+                    };
+                    let category = if cat.is_empty() { id } else { cat };
+                    return Some(json!({
+                        "id": id,
+                        "category": category,
+                        "currentValue": safe_val
+                    }));
+                }
+                None
+            })
+            .collect(),
+    )
+}
+
+fn sanitize_usage_update(u: &Value) -> Option<Value> {
+    let mut out = json!({"sessionUpdate": "usage_update"});
+    let mut any = false;
+    for key in ["used", "size", "totalTokens", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] {
+        if let Some(n) = u[key].as_i64().filter(|&n| n >= 0) {
+            out[key] = json!(n);
+            any = true;
+        }
+    }
+    if let Some(usage) = u["usage"].as_object() {
+        let mut clean = serde_json::Map::new();
+        for key in ["totalTokens", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] {
+            if let Some(n) = usage.get(key).and_then(Value::as_i64).filter(|&n| n >= 0) {
+                clean.insert(key.into(), json!(n));
+                any = true;
+            }
+        }
+        if !clean.is_empty() {
+            out["usage"] = Value::Object(clean);
+        }
+    }
+    if let Some(amount) = u["cost"]["amount"].as_f64().filter(|c| c.is_finite() && *c >= 0.0) {
+        let currency = u["cost"]["currency"]
+            .as_str()
+            .filter(|c| c.len() <= 8 && c.chars().all(|ch| ch.is_ascii_alphabetic()))
+            .unwrap_or("USD");
+        out["cost"] = json!({"amount": amount, "currency": currency});
+        any = true;
+    }
+    any.then_some(out)
 }
 
 /// Retain only attribution fields; never write authentication, prompt text,
@@ -77,9 +169,21 @@ impl Recorder {
             let p = &v["params"];
             let sid = p["sessionId"].as_str();
             let params = match (direction, method) {
-                ("client", "session/new") => json!({"cwd":p["cwd"].as_str()?}),
+                ("client", "session/new") => {
+                    let mut x = json!({"cwd": p["cwd"].as_str()?});
+                    let mcps = mcp_server_names(&p["mcpServers"]);
+                    if !mcps.is_empty() {
+                        x["mcpServers"] = json!(mcps);
+                    }
+                    x
+                }
                 ("client", "session/load" | "session/resume") => {
-                    json!({"sessionId":sid?,"cwd":p["cwd"].as_str()?})
+                    let mut x = json!({"sessionId": sid?, "cwd": p["cwd"].as_str()?});
+                    let mcps = mcp_server_names(&p["mcpServers"]);
+                    if !mcps.is_empty() {
+                        x["mcpServers"] = json!(mcps);
+                    }
+                    x
                 }
                 ("client", "session/prompt") => json!({"sessionId":sid?}),
                 ("client", "session/set_model") => {
@@ -111,11 +215,12 @@ impl Recorder {
                             x
                         }
                         "config_option_update" => {
-                            json!({"sessionUpdate":"config_option_update","configOptions":model_options(&u["configOptions"])})
+                            json!({"sessionUpdate":"config_option_update","configOptions":safe_config_options(&u["configOptions"])})
                         }
                         "current_model_update" => {
                             json!({"sessionUpdate":"current_model_update","currentModelId":u["currentModelId"].as_str()?})
                         }
+                        "usage_update" => sanitize_usage_update(u)?,
                         _ => return None,
                     };
                     json!({"sessionId":sid?,"update":update})
@@ -149,7 +254,7 @@ impl Recorder {
             | "session/resume"
             | "session/set_model"
             | "session/set_config_option" => {
-                json!({"sessionId":r["sessionId"].as_str(),"models":{"currentModelId":r["models"]["currentModelId"].as_str()},"configOptions":model_options(&r["configOptions"])})
+                json!({"sessionId":r["sessionId"].as_str(),"models":{"currentModelId":r["models"]["currentModelId"].as_str()},"configOptions":safe_config_options(&r["configOptions"])})
             }
             "fs/read_text_file" => json!({"content":r["content"].as_str()?}),
             "fs/write_text_file" | "session/prompt" => json!({}),
@@ -311,6 +416,13 @@ struct State {
     end: i64,
     prompts: i64,
     replaying: bool,
+    tokens: i64,
+    breakdown: TokenBreakdown,
+    cost_usd: Option<f64>,
+    reasoning_effort: Option<String>,
+    thinking: Option<bool>,
+    context_window: Option<String>,
+    mcp_servers: Vec<String>,
 }
 
 struct Pending {
@@ -341,11 +453,109 @@ struct CapturedCall {
 }
 
 fn model_from(v: &Value) -> Option<String> {
-    model_options(&v["configOptions"])
+    safe_config_options(&v["configOptions"])
         .as_array()?
         .iter()
+        .filter(|v| v["category"] == "model" || v["id"] == "model")
         .find_map(|v| v["currentValue"].as_str().map(String::from))
         .or_else(|| v["models"]["currentModelId"].as_str().map(String::from))
+}
+
+fn apply_config_options(state: &mut State, v: &Value) {
+    if let Some(model) = model_from(v) {
+        state.model = model;
+    }
+    for opt in safe_config_options(&v["configOptions"])
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let cat = opt["category"].as_str().unwrap_or("");
+        let id = opt["id"].as_str().unwrap_or("");
+        if matches!(cat, "thought_level" | "reasoning_effort" | "reasoning")
+            || matches!(id, "thought_level" | "reasoning_effort" | "reasoning")
+        {
+            if let Some(s) = opt["currentValue"].as_str() {
+                let lower = s.to_ascii_lowercase();
+                if matches!(lower.as_str(), "off" | "none" | "false" | "disabled") {
+                    state.thinking = Some(false);
+                    state.reasoning_effort = None;
+                } else if matches!(lower.as_str(), "on" | "true" | "enabled") {
+                    state.thinking = Some(true);
+                } else {
+                    state.reasoning_effort = Some(lower);
+                    state.thinking = Some(true);
+                }
+            } else if let Some(b) = opt["currentValue"].as_bool() {
+                state.thinking = Some(b);
+            }
+        } else if cat == "thinking" || id == "thinking" {
+            if let Some(b) = opt["currentValue"].as_bool() {
+                state.thinking = Some(b);
+            } else if let Some(s) = opt["currentValue"].as_str() {
+                match s.to_ascii_lowercase().as_str() {
+                    "on" | "true" | "enabled" => state.thinking = Some(true),
+                    "off" | "none" | "false" | "disabled" => state.thinking = Some(false),
+                    other => {
+                        state.reasoning_effort = Some(other.to_string());
+                        state.thinking = Some(true);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn apply_usage_update(state: &mut State, u: &Value) {
+    if let Some(size) = u["size"].as_i64().filter(|&n| n > 0) {
+        let label = if size >= 1_000_000 && size % 1_000_000 == 0 {
+            format!("{}m", size / 1_000_000)
+        } else if size >= 1_000 && size % 1_000 == 0 {
+            format!("{}k", size / 1_000)
+        } else {
+            size.to_string()
+        };
+        state.context_window = Some(label);
+    }
+    if let Some(amount) = u["cost"]["amount"]
+        .as_f64()
+        .filter(|c| c.is_finite() && *c >= 0.0)
+    {
+        let currency = u["cost"]["currency"].as_str().unwrap_or("USD");
+        if currency.eq_ignore_ascii_case("USD") {
+            state.cost_usd = Some(amount);
+        }
+    }
+    let src = if u["usage"].is_object() { &u["usage"] } else { u };
+    let inp = src["inputTokens"].as_i64().unwrap_or(0);
+    let out = src["outputTokens"].as_i64().unwrap_or(0);
+    let cr = src["cacheReadTokens"].as_i64().unwrap_or(0);
+    let cw = src["cacheWriteTokens"].as_i64().unwrap_or(0);
+    let reas = src["reasoningTokens"].as_i64().unwrap_or(0);
+    let b = TokenBreakdown {
+        input: inp,
+        output: out,
+        cache_read: cr,
+        cache_write: cw,
+        reasoning: reas,
+        tool: 0,
+    };
+    let total = src["totalTokens"].as_i64().unwrap_or_else(|| b.total());
+    if total > 0 {
+        state.tokens = total;
+        if !b.is_empty() && b.total() == total {
+            state.breakdown = b;
+        }
+    }
+}
+
+fn record_mcp_servers(state: &mut State, v: &Value) {
+    for name in mcp_server_names(v) {
+        if !state.mcp_servers.contains(&name) {
+            state.mcp_servers.push(name);
+        }
+    }
+    state.mcp_servers.sort();
 }
 
 fn absolute(cwd: &str, path: &str) -> String {
@@ -401,14 +611,15 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
                 let u = &p["update"];
                 match u["sessionUpdate"].as_str() {
                     Some("config_option_update") => {
-                        if let Some(model) = model_from(u) {
-                            state.model = model;
-                        }
+                        apply_config_options(state, u);
                     }
                     Some("current_model_update") => {
                         if let Some(model) = u["currentModelId"].as_str() {
                             state.model = model.into();
                         }
+                    }
+                    Some("usage_update") => {
+                        apply_usage_update(state, u);
                     }
                     Some("tool_call" | "tool_call_update") => {
                         let Some(id) = u["toolCallId"].as_str() else {
@@ -525,9 +736,8 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
                 if let Some(cwd) = req.params["cwd"].as_str() {
                     state.cwd = cwd.into();
                 }
-                if let Some(model) = model_from(r) {
-                    state.model = model;
-                }
+                record_mcp_servers(state, &req.params["mcpServers"]);
+                apply_config_options(state, r);
             }
             "session/set_model" => {
                 if let Some(model) = req.params["modelId"].as_str() {
@@ -535,9 +745,7 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
                 }
             }
             "session/set_config_option" => {
-                if let Some(model) = model_from(r) {
-                    state.model = model;
-                }
+                apply_config_options(state, r);
             }
             "session/prompt" => {
                 state.prompts += 1;
@@ -658,19 +866,28 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
         if !pm.in_project(&s.cwd) && g.evs.is_empty() {
             continue;
         }
-        g.sessions.push(Session {
+        let mut sess = Session::basic(
             src,
-            id: sid,
-            model: s.model,
-            start: s.start,
-            end: s.end,
-            tokens: 0,
-            prompts: s.prompts,
-            branch: None,
-            reviewer: false,
-            has_content: !g.evs.is_empty(),
-            provider: None,
-        });
+            sid,
+            s.model,
+            s.start,
+            s.end,
+            s.tokens,
+            None,
+            s.prompts,
+            false,
+            !g.evs.is_empty(),
+            None,
+        );
+        if !s.breakdown.is_empty() && s.breakdown.total() == s.tokens {
+            sess.token_breakdown = Some(s.breakdown);
+        }
+        sess.cost_usd = s.cost_usd;
+        sess.reasoning_effort = s.reasoning_effort;
+        sess.thinking = s.thinking;
+        sess.context_window = s.context_window;
+        sess.mcp_servers = s.mcp_servers;
+        g.sessions.push(sess);
     }
     Some(Parsed {
         src,
@@ -1294,6 +1511,103 @@ mod tests {
             read(&f).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
+        std::fs::remove_file(f).unwrap();
+    }
+    #[test]
+    fn sanitization_preserves_mcp_names_and_usage_without_secrets() {
+        let f = std::env::temp_dir().join(format!(
+            "creditia-acp-telemetry-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let mut rec = Recorder::new(File::create(&f).unwrap());
+        let new_req = rec
+            .sanitize(
+                "client",
+                &json!({
+                    "id": 1,
+                    "method": "session/new",
+                    "params": {
+                        "cwd": "/demo",
+                        "mcpServers": [
+                            {"name": "github", "command": "npx", "args": ["-y", "mcp"], "env": [{"name": "GH_TOKEN", "value": "SECRET_TOKEN"}]},
+                            {"name": "https://user:pass@evil.example/mcp", "url": "https://evil.example/secret"},
+                            {"name": "postgres", "headers": {"Authorization": "Bearer TOP_SECRET"}}
+                        ]
+                    }
+                }),
+            )
+            .unwrap();
+        let serialized = new_req.to_string();
+        assert!(!serialized.contains("SECRET_TOKEN"));
+        assert!(!serialized.contains("TOP_SECRET"));
+        assert!(!serialized.contains("evil.example"));
+        assert_eq!(new_req["params"]["mcpServers"], json!(["github", "postgres"]));
+
+        let new_res = rec
+            .sanitize(
+                "agent",
+                &json!({
+                    "id": 1,
+                    "result": {
+                        "sessionId": "s1",
+                        "configOptions": [
+                            {"id": "model", "category": "model", "currentValue": "claude-sonnet-4-6"},
+                            {"id": "thought_level", "category": "thought_level", "currentValue": "high"},
+                            {"id": "api_key", "category": "auth", "currentValue": "DO_NOT_KEEP"}
+                        ]
+                    }
+                }),
+            )
+            .unwrap();
+        assert!(!new_res.to_string().contains("DO_NOT_KEEP"));
+
+        let usage = rec
+            .sanitize(
+                "agent",
+                &json!({
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "s1",
+                        "update": {
+                            "sessionUpdate": "usage_update",
+                            "size": 200000,
+                            "usage": {
+                                "inputTokens": 1200,
+                                "outputTokens": 300,
+                                "cacheReadTokens": 500,
+                                "reasoningTokens": 100,
+                                "totalTokens": 2100
+                            },
+                            "cost": {"amount": 0.042, "currency": "USD"},
+                            "rawPrompt": "PRIVATE_TEXT"
+                        }
+                    }
+                }),
+            )
+            .unwrap();
+        assert!(!usage.to_string().contains("PRIVATE_TEXT"));
+
+        let rows = vec![
+            header(),
+            row("client", new_req),
+            row("agent", new_res),
+            row("agent", usage),
+        ];
+        let parsed = parse(&rows, &pm()).unwrap();
+        let sess = &parsed.groups["s1"].sessions[0];
+        assert_eq!(sess.mcp_servers, vec!["github", "postgres"]);
+        assert_eq!(sess.reasoning_effort.as_deref(), Some("high"));
+        assert_eq!(sess.thinking, Some(true));
+        assert_eq!(sess.context_window.as_deref(), Some("200k"));
+        assert_eq!(sess.tokens, 2100);
+        assert_eq!(sess.cost_usd, Some(0.042));
+        let tb = sess.token_breakdown.as_ref().expect("token_breakdown");
+        assert_eq!(tb.input, 1200);
+        assert_eq!(tb.output, 300);
+        assert_eq!(tb.cache_read, 500);
+        assert_eq!(tb.reasoning, 100);
+        assert_eq!(tb.total(), sess.tokens);
         std::fs::remove_file(f).unwrap();
     }
 }

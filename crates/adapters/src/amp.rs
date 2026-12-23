@@ -5,7 +5,7 @@
 //! 2026 年 3 月以后的 Amp 把线程存在服务器上、本地不再有这些文件：那之后的线程读不到，doctor 会说明。
 
 use crate::{added_lines, any_ts, apply_patch_files, file_uri_path, source_dir, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -49,6 +49,7 @@ fn parse(v: &Value, pm: &PathMap, g: &mut FileGroup) {
         }
     }
     let (mut start, mut end, mut tokens, mut prompts) = (created, created, 0i64, 0i64);
+    let mut breakdown = TokenBreakdown::default();
     let mut ts = created;
     let mut models: HashMap<String, i64> = HashMap::new();
     for m in &msgs {
@@ -61,7 +62,16 @@ fn parse(v: &Value, pm: &PathMap, g: &mut FileGroup) {
         if m["role"] == "user" && m["content"].as_array().map(|c| c.iter().any(|b| b["type"] == "text")).unwrap_or(false) {
             prompts += 1;
         }
-        tokens += ["inputTokens", "outputTokens", "cacheCreationInputTokens", "cacheReadInputTokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
+        let tb = TokenBreakdown {
+            input: u["inputTokens"].as_i64().unwrap_or(0),
+            output: u["outputTokens"].as_i64().unwrap_or(0),
+            cache_read: u["cacheReadInputTokens"].as_i64().unwrap_or(0),
+            cache_write: u["cacheCreationInputTokens"].as_i64().unwrap_or(0),
+            reasoning: 0,
+            tool: 0,
+        };
+        breakdown.add(&tb);
+        tokens += tb.total();
         let model = u["model"].as_str().map(String::from).unwrap_or_else(|| tag_model.clone());
         if m["role"] != "assistant" {
             continue;
@@ -92,7 +102,9 @@ fn parse(v: &Value, pm: &PathMap, g: &mut FileGroup) {
     }
     let model = models.into_iter().max_by_key(|(m, n)| (*n, m.clone())).map(|(m, _)| m).unwrap_or(tag_model);
     if start > 0 {
-        g.sessions.push(Session { src: Src::Amp, id, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: true, provider: None });
+        let mut sess = Session::basic(Src::Amp, id, model, start, end, tokens, None, prompts, false, true, None);
+        sess.token_breakdown = breakdown.into_option();
+        g.sessions.push(sess);
     }
 }
 

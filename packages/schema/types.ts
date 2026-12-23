@@ -1,6 +1,35 @@
 // credits.json v0 的 TypeScript 类型。与 credits.schema.json 同步维护。
 export type Evidence = 'verified' | 'manual' | 'declared' | 'inferred' | 'unattributed';
+export type SessionRole = 'main' | 'subagent' | 'fork' | 'reviewer';
 export type DateStr = `${number}-${number}-${number}`;
+
+export interface TokenBreakdown {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  reasoning?: number;
+  tool?: number;
+}
+
+export interface SessionRecord {
+  id?: string;
+  contributor: string;
+  start: number;
+  end: number;
+  tokens?: number;
+  tokenBreakdown?: TokenBreakdown;
+  costUsd?: number;
+  reasoningEffort?: string;
+  thinking?: boolean;
+  contextWindow?: string;
+  parentSession?: string;
+  role?: SessionRole;
+  compactions?: number;
+  mcpServers?: string[];
+  review?: boolean;
+  prompts?: number;
+}
 
 export interface Credits {
   $schema?: string;
@@ -23,7 +52,7 @@ export interface Credits {
   days?: { date: DateStr; by: Record<string, number> }[];
   clock?: number[][];
   files?: { path?: string; lines: number; by: Record<string, number>; /** 按行顺序的连续分段 [贡献方 id, 行数] */ runs?: [string, number][] }[];
-  sessions?: { contributor: string; start: number; end: number; tokens?: number; review?: boolean; prompts?: number }[];
+  sessions?: SessionRecord[];
   units: Unit[];
   conflictLines?: number;
 }
@@ -49,6 +78,10 @@ export interface Totals {
   linesSurviving: number;
   linesWritten: number;
   tokens: number;
+  tokenBreakdown?: TokenBreakdown;
+  costUsd?: number;
+  compactions?: number;
+  subagents?: number;
   sessions: number;
   days: number;
   binaryFiles: number;
