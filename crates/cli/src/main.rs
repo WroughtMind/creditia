@@ -7,7 +7,6 @@ mod agents;
 
 use creditia_adapters as ad;
 use creditia_core::config::{Config, Director, Integrations};
-use creditia_core::model::Src;
 use creditia_core::tr;
 use creditia_store::{Library, Project};
 use serde_json::{json, Value};
@@ -1162,10 +1161,6 @@ fn cmd_whoami(_a: &Args) -> R<(Value, Vec<String>)> {
         None => Ok((json!({ "agent": null, "summary": tr!("没有检测到 agent（可能是人在终端里直接运行）", "no agent detected (probably run directly in a terminal)") }), vec![])),
     }
 }
-
-#[allow(dead_code)]
-fn _src(_: Src) {}
-
 
 #[cfg(test)]
 mod hook_tests {

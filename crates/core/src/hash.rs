@@ -75,13 +75,6 @@ pub fn normalize_into(line: &str, ext: &str, out: &mut String) {
     }
 }
 
-/// Cursor 的 murmurhash3_32：按 UTF-16 码元取低 8 位参与计算
-pub fn murmur_js(s: &str) -> u32 {
-    let mut hash = Murmur::default();
-    hash.add(s);
-    hash.finish()
-}
-
 #[derive(Clone, Copy, Default)]
 struct Murmur {
     state: u32,
@@ -202,7 +195,9 @@ mod tests {
             serde_json::from_str(include_str!("../tests/vectors.json")).unwrap();
         assert!(v.len() > 10);
         for (input, hex) in v {
-            assert_eq!(format!("{:x}", murmur_js(&input)), hex, "input={input:?}");
+            let mut hash = Murmur::default();
+            hash.add(&input);
+            assert_eq!(format!("{:x}", hash.finish()), hex, "input={input:?}");
         }
     }
 

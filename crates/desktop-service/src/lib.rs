@@ -346,18 +346,6 @@ pub fn link_path(
     ])
 }
 
-pub fn embed_snippet(project_id: String, piece: String, theme: String) -> Res<String> {
-    let lib = Library::open()?;
-    let p = project(&lib, &project_id)?;
-    let rel = PathBuf::from(&p.path).join(".creditia/credits.json");
-    let src = if rel.exists() {
-        "/.creditia/credits.json"
-    } else {
-        "credits.json"
-    };
-    Ok(format!("<script type=\"module\" src=\"https://cdn.jsdelivr.net/npm/@creditia/embed@0/dist/creditia-card.js\"></script>\n<creditia-card src=\"{src}\" piece=\"{piece}\" theme=\"{theme}\"></creditia-card>\n"))
-}
-
 pub fn library_path() -> String {
     creditia_store::data_dir().display().to_string()
 }
@@ -448,13 +436,4 @@ pub fn add_project_with_cancel(
         .map(|p| p.id)
         .unwrap_or_default();
     Ok(json!({ "id": id, "result": result }))
-}
-
-pub fn reset_export_dir() -> Res<String> {
-    edit_app_settings(|v| {
-        if let Some(o) = v.as_object_mut() {
-            o.remove("exportDir");
-        }
-    })?;
-    Ok(default_export_dir()?.display().to_string())
 }
