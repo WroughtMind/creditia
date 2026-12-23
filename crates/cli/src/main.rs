@@ -78,7 +78,7 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   doctor                           检查各数据源
   capture   --harness H [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
-  blame     <路径>:<行号> [--repo P]  这一行是谁写的
+  blame     <路径>[:<行号>] [--repo P]  这一行或整个文件是谁写的
   stamp     --harness H [--model M] [--share S]   给下一次提交盖章
   hook      install|uninstall|status [--repo P]    提交盖章 hook：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
   release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
@@ -111,7 +111,7 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   doctor                           check every data source
   capture   --harness H [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
-  blame     <path>:<line> [--repo P]  which tool and model wrote this line
+  blame     <path>[:<line>] [--repo P]  which tool and model wrote this line or file
   stamp     --harness H [--model M] [--share S]   stamp the next commit
   hook      install|uninstall|status [--repo P]    commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
   release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
@@ -591,29 +591,67 @@ fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── blame ─────────────────────────
 
+fn parse_blame_target(q: &str) -> (String, Option<usize>) {
+    if let Some((f, l)) = q.rsplit_once(':') {
+        if !f.is_empty() {
+            if let Ok(line) = l.parse::<usize>() {
+                if line > 0 {
+                    return (f.to_string(), Some(line));
+                }
+            }
+        }
+    }
+    (q.to_string(), None)
+}
+
 fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>:<行号>", "usage: creditia-core blame <path>:<line>"))?;
-    let (file, line) = q.rsplit_once(':').map(|(f, l)| (f.to_string(), l.parse::<usize>().unwrap_or(1))).unwrap_or((q.clone(), 1));
+    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>[:<行号>]", "usage: creditia-core blame <path>[:<line>]"))?;
+    let (file, line) = parse_blame_target(q);
     // 路径允许是绝对路径或相对 cwd 的路径，统一成仓库内相对路径
     let abs = PathBuf::from(&file);
-    let rel = if abs.is_absolute() { abs.strip_prefix(&repo).map(|p| p.display().to_string()).unwrap_or(file.clone()) } else {
+    let rel = if abs.is_absolute() {
+        abs.canonicalize().unwrap_or(abs).strip_prefix(&repo).map(|p| p.display().to_string()).unwrap_or(file.clone())
+    } else {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         cwd.join(&file).canonicalize().ok().and_then(|p| p.strip_prefix(&repo).ok().map(|p| p.display().to_string())).unwrap_or(file.clone())
     };
+    let rel = rel.replace('\\', "/");
     let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
     let r = analyze::run(&repo, &opts)?;
-    let b = r.blame.ok_or_else(|| tr!("没找到 {rel}:{line}", "not found: {rel}:{line}"))?;
-    let who = b["harness"].as_str().map(|h| h.to_string()).or(b["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
-    let summary = tr!(
-        "{rel}:{line}\n作者  {who}{}\n提交  {} {}\n{}证据  {}",
-        "{rel}:{line}\nwritten by  {who}{}\ncommit      {} {}\n{}evidence    {}",
-        b["model"].as_str().map(|m| format!("  {m}")).unwrap_or_default(),
-        b["commit"].as_str().unwrap_or(""),
-        b["date"].as_str().unwrap_or(""),
-        b["unit"].as_str().map(|u| tr!("项    {u}  {}\n", "item        {u}  {}\n", b["unitTitle"].as_str().unwrap_or(""))).unwrap_or_default(),
-        b["evidence"].as_str().unwrap_or("")
-    );
+    let b = r.blame.ok_or_else(|| match line {
+        Some(ln) => tr!("没找到 {rel}:{ln}", "not found: {rel}:{ln}"),
+        None => tr!("没找到 {rel}", "not found: {rel}"),
+    })?;
+    let summary = match line {
+        Some(ln) => {
+            let who = b["harness"].as_str().map(|h| h.to_string()).or(b["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
+            tr!(
+                "{rel}:{ln}\n作者  {who}{}\n提交  {} {}\n{}证据  {}",
+                "{rel}:{ln}\nwritten by  {who}{}\ncommit      {} {}\n{}evidence    {}",
+                b["model"].as_str().map(|m| format!("  {m}")).unwrap_or_default(),
+                b["commit"].as_str().unwrap_or(""),
+                b["date"].as_str().unwrap_or(""),
+                b["unit"].as_str().map(|u| tr!("项    {u}  {}\n", "item        {u}  {}\n", b["unitTitle"].as_str().unwrap_or(""))).unwrap_or_default(),
+                b["evidence"].as_str().unwrap_or("")
+            )
+        }
+        None => {
+            let lines = b["lines"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let mut out = Vec::with_capacity(lines.len() + 1);
+            out.push(format!("{rel} ({})", b["head"].as_str().map(|h| &h[..10.min(h.len())]).unwrap_or("")));
+            for entry in lines {
+                let ln = entry["line"].as_u64().unwrap_or(0);
+                let who = entry["harness"].as_str().map(|h| h.to_string()).or(entry["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
+                let model = entry["model"].as_str().map(|m| format!(" {m}")).unwrap_or_default();
+                let ev = entry["evidence"].as_str().unwrap_or("");
+                let commit = entry["commit"].as_str().unwrap_or("");
+                let date = entry["date"].as_str().unwrap_or("");
+                out.push(format!("{ln:>5}  {who}{model}  [{ev}]  {commit}  {date}"));
+            }
+            out.join("\n")
+        }
+    };
     let mut v = b;
     v["summary"] = json!(summary);
     Ok((v, r.warnings))
@@ -1213,5 +1251,14 @@ mod hook_tests {
         assert!(!ends_with_trailers("fix: 模型名归一"));
         assert!(!ends_with_trailers("feat: x\n\n说明: 这是正文"));
         assert!(ends_with_trailers("feat: x\n\nSigned-off-by: a <a@b.c>\nCo-authored-by: b <b@c.d>"));
+    }
+
+    #[test]
+    fn blame_target_parses_line_and_whole_file() {
+        assert_eq!(super::parse_blame_target("src/main.rs:42"), ("src/main.rs".into(), Some(42)));
+        assert_eq!(super::parse_blame_target("src/main.rs"), ("src/main.rs".into(), None));
+        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs"), (r"C:\repo\src\main.rs".into(), None));
+        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs:12"), (r"C:\repo\src\main.rs".into(), Some(12)));
+        assert_eq!(super::parse_blame_target("src/main.rs:0"), ("src/main.rs:0".into(), None));
     }
 }

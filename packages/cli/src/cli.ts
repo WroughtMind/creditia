@@ -58,7 +58,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   run       --agent ID -- <命令>    在指定 agent 身份下启动命令
   doctor                            检查各数据源
   capture   --harness H -- <ACP agent 命令> [参数]   按需采集 ACP 成功编辑
-  blame     <路径>:<行号>           这一行是谁写的
+  blame     <路径>[:<行号>]         这一行或整个文件是谁写的
   paths | link <路径> | unlink <路径>   一个项目的多处路径
   whoami                            当前在哪个 agent 里运行
   stamp     --harness H [--model M] 给下一次提交盖章
@@ -106,7 +106,7 @@ Analysis (Rust core, all local, never calls a model)
   run       --agent ID -- <command> run with an explicit agent identity
   doctor                            check every data source
   capture   --harness H -- <ACP agent command> [args]   opt-in capture of completed ACP edits
-  blame     <path>:<line>           which tool and model wrote this line
+  blame     <path>[:<line>]         which tool and model wrote this line or file
   paths | link <path> | unlink <path>   one project in several places
   whoami                            which agent this is running in
   stamp     --harness H [--model M] stamp the next commit
