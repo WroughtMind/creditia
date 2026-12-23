@@ -74,7 +74,28 @@ runs:
     - uses: actions/setup-node@v4
       with:
         node-version: 24
+    - name: 计算渲染缓存键 · Compute render cache key
+      id: render-cache-key
+      if: inputs.badge != '' || inputs.asterisk != '' || inputs.site != ''
+      shell: bash
+      run: |
+        node -e '
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const lock = fs.readFileSync(process.argv[1]);
+          const hash = crypto.createHash("sha256").update(lock).digest("hex");
+          const major = process.versions.node.split(".")[0];
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `lock_hash=${hash}\nnode_major=${major}\n`);
+        ' "$GITHUB_ACTION_PATH/packages/render/package-lock.json"
+    - name: 缓存渲染依赖 · Cache render dependencies
+      id: render-cache
+      if: inputs.badge != '' || inputs.asterisk != '' || inputs.site != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ github.action_path }}/packages/render/node_modules
+        key: creditia-render-${{ runner.os }}-${{ runner.arch }}-node${{ steps.render-cache-key.outputs.node_major }}-${{ steps.render-cache-key.outputs.lock_hash }}
     - name: 安装渲染依赖 · Install render dependencies
+      if: (inputs.badge != '' || inputs.asterisk != '' || inputs.site != '') && steps.render-cache.outputs.cache-hit != 'true'
       shell: bash
       run: cd "$GITHUB_ACTION_PATH/packages/render" && npm ci --omit=dev --no-audit --no-fund
     - name: 生成 · Generate
@@ -90,9 +111,15 @@ runs:
         ASTERISK: ${{ inputs.asterisk }}
         DOC: ${{ inputs.doc }}
         SITE: ${{ inputs.site }}
+        NOTES: ${{ inputs.release-notes }}
+        PRC: ${{ inputs.pr-comment }}
       run: |
         set -e
         say() { if [ "$LANG_CT" = en ]; then echo "$2"; else echo "$1"; fi; }
+        if [ -z "$BADGE$ASTERISK$BADGE_JSON$DOC$SITE" ] && [ "$NOTES" != true ] && [ "$PRC" != true ]; then
+          say "::warning::creditia: 未配置任何输出。请至少设置 badge、asterisk、badge-json、doc、site、release-notes 或 pr-comment 之一。" "::warning::creditia: no outputs configured. Set at least one of badge, asterisk, badge-json, doc, site, release-notes, or pr-comment."
+          exit 0
+        fi
         if [ -n "$BADGE_JSON" ]; then $CT badge-json --credits "$CREDITS" --lang "$LANG_CT" --group "$GROUP" --out "$BADGE_JSON"; fi
         if [ ! -f "$CREDITS" ]; then
           # 只写 PR 评论、Release 说明时不需要 credits.json（读提交盖章）
@@ -111,6 +138,11 @@ runs:
         CREDITS: ${{ inputs.credits }}
         LANG_CT: ${{ inputs.lang }}
         GROUP: ${{ inputs.group }}
+        BADGE: ${{ inputs.badge }}
+        BADGE_JSON: ${{ inputs.badge-json }}
+        ASTERISK: ${{ inputs.asterisk }}
+        DOC: ${{ inputs.doc }}
+        SITE: ${{ inputs.site }}
         NOTES: ${{ inputs.release-notes }}
         PRC: ${{ inputs.pr-comment }}
         GH_TOKEN: ${{ inputs.token }}
@@ -124,26 +156,45 @@ runs:
         set -e
         say() { if [ "$LANG_CT" = en ]; then echo "$2"; else echo "$1"; fi; }
         O=(--credits "$CREDITS" --lang "$LANG_CT" --group "$GROUP")
+        matched=0
         if [ "$EVENT" = release ] && [ "$NOTES" = true ] && [ -n "$TAG" ]; then
+          matched=1
           gh release view "$TAG" --repo "$REPO" --json body -q .body > "$RUNNER_TEMP/notes.md"
           # credits.json 里有这个 tag 就用它；发版前 publish 的档案里这一版还叫 unreleased
-          if $CT release-notes "$TAG" "${O[@]}" --into "$RUNNER_TEMP/notes.md" --out "$RUNNER_TEMP/new.md" 2>/dev/null \
-            || $CT release-notes unreleased "${O[@]}" --into "$RUNNER_TEMP/notes.md" --out "$RUNNER_TEMP/new.md" 2>/dev/null; then
+          rc=0
+          $CT release-notes "$TAG" "${O[@]}" --into "$RUNNER_TEMP/notes.md" --out "$RUNNER_TEMP/new.md" || rc=$?
+          if [ "$rc" -eq 2 ]; then
+            rc=0
+            $CT release-notes unreleased "${O[@]}" --into "$RUNNER_TEMP/notes.md" --out "$RUNNER_TEMP/new.md" || rc=$?
+          fi
+          if [ "$rc" -eq 0 ]; then
             gh release edit "$TAG" --repo "$REPO" --notes-file "$RUNNER_TEMP/new.md" >/dev/null || say "::warning::creditia: 没能写入 Release 说明（token 需要 contents: write）" "::warning::creditia: couldn't update the release notes (the token needs contents: write)"
-          else
+          elif [ "$rc" -eq 2 ]; then
             say "::notice::creditia: credits.json 里没有 $TAG 的署名，这一版的提交上也没有盖章。在本机打开提交盖章（creditia hook install），或者发版前 creditia publish 并提交。" "::notice::creditia: neither credits.json nor commit stamps say anything about $TAG. Turn on commit stamps locally (creditia hook install), or run creditia publish and commit before releasing."
+          else
+            say "::error::creditia: 生成 $TAG 的 Release 说明失败（退出码 $rc）" "::error::creditia: failed to generate release notes for $TAG (exit code $rc)"
+            exit "$rc"
           fi
         fi
         if [ "$EVENT" = pull_request ] && [ "$PRC" = true ] && [ -n "$PR" ]; then
+          matched=1
           shas=$(git log --format=%H "$BASE..$HEAD_SHA" 2>/dev/null | tr '\n' ',')
           [ -n "$shas" ] || { say "::notice::creditia: 拿不到 PR 的提交（actions/checkout 需要 fetch-depth: 0）" "::notice::creditia: couldn't list the PR's commits (actions/checkout needs fetch-depth: 0)"; exit 0; }
-          if $CT pr-comment --commits "$shas" "${O[@]}" --out "$RUNNER_TEMP/pr.md" 2>/dev/null; then
+          rc=0
+          $CT pr-comment --commits "$shas" "${O[@]}" --out "$RUNNER_TEMP/pr.md" || rc=$?
+          if [ "$rc" -eq 0 ]; then
             body="<!-- creditia:pr -->
         $(cat "$RUNNER_TEMP/pr.md")"
             id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate -q '.[] | select(.body | startswith("<!-- creditia:pr -->")) | .id' | head -1)
             if [ -n "$id" ]; then gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" >/dev/null; else gh pr comment "$PR" --repo "$REPO" --body "$body" >/dev/null; fi \
               || say "::warning::creditia: 没能发 PR 评论（token 需要 pull-requests: write；来自 fork 的 PR 拿不到写权限）" "::warning::creditia: couldn't comment on the PR (the token needs pull-requests: write; PRs from forks don't get it)"
-          else
+          elif [ "$rc" -eq 2 ]; then
             say "::notice::creditia: 这个 PR 的提交既不在 credits.json 里，也没有盖章。在本机打开提交盖章（creditia hook install）后提交的会自动带上。" "::notice::creditia: this PR's commits are neither in credits.json nor stamped. Turn on commit stamps locally (creditia hook install) and new commits carry them automatically."
+          else
+            say "::error::creditia: 生成 PR #$PR 的署名评论失败（退出码 $rc）" "::error::creditia: failed to generate credits comment for PR #$PR (exit code $rc)"
+            exit "$rc"
           fi
+        fi
+        if [ "$matched" -eq 0 ] && [ -z "$BADGE$ASTERISK$BADGE_JSON$DOC$SITE" ]; then
+          say "::warning::creditia: 当前事件（$EVENT）与已启用的操作不匹配，且未设置静态输出，未执行任何操作。release-notes 需要 release 事件，pr-comment 需要 pull_request 事件。" "::warning::creditia: current event ($EVENT) does not match any enabled action and no static outputs are set; nothing ran. release-notes requires a release event and pr-comment requires a pull_request event."
         fi

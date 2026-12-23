@@ -49,10 +49,34 @@ test('CI 里没有 credits.json：PR 评论读这些提交的盖章，Release �
     const rel = run('release-notes', 'v0.2.0', '--into', notes);
     assert.equal(rel.status, 0, rel.stderr);
     assert.ok(rel.stdout.startsWith('Fixes.\n\n<!-- creditia:release -->\n**creditia** · Codex (GPT-5.6 Sol) 80%'), rel.stdout);
-    // 上一版没有盖章：说清楚，不出空段
+    // 上一版没有盖章：说清楚，不出空段，返回退出码 2
     const old = run('release-notes', 'v0.1.0', '--into', notes);
-    assert.notEqual(old.status, 0);
+    assert.equal(old.status, 2, old.stderr);
+    const base = git(dir, 'rev-parse', 'v0.1.0');
+    const unstampedPr = run('pr-comment', '--commits', base);
+    assert.equal(unstampedPr.status, 2, unstampedPr.stderr);
     void readFileSync;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('格式错误的 credits.json 返回退出码 1（不与缺失盖章的退出码 2 混淆）', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-malformed-'));
+  try {
+    git(dir, 'init', '-q', '-b', 'main');
+    writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'base');
+    const head = git(dir, 'rev-parse', 'HEAD');
+    git(dir, 'tag', 'v0.1.0');
+    writeFileSync(path.join(dir, 'credits.json'), '{not valid json');
+    const notes = path.join(dir, 'notes.md');
+    writeFileSync(notes, 'Notes.');
+    const run = (...a: string[]) => spawnSync(process.execPath, [bin, ...a, '--repo', dir, '--lang', 'en'], { encoding: 'utf8', env: { ...process.env, CREDITIA_CORE: '/nonexistent' } });
+    const rel = run('release-notes', 'v0.1.0', '--into', notes);
+    assert.equal(rel.status, 1, rel.stderr);
+    assert.match(rel.stderr, /error:/i);
+    const pr = run('pr-comment', '--commits', head);
+    assert.equal(pr.status, 1, pr.stderr);
+    assert.match(pr.stderr, /error:/i);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
