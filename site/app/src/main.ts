@@ -1,6 +1,7 @@
 // creditia App：一面展墙。顶部切换项目，左下角圆点切换风格，所有作品直接摆出来；
 // 悬停看细节、换版式、选格式导出；拖起作品时下面浮出导出坞，松手就导出。
 import { openVibe } from './vibe/open.ts';
+import { redact, type Cat } from '../../../packages/render/src/privacy.ts';
 import { buildModel, type Model } from '../../../packages/render/src/classic/data.ts';
 import { nameOf, resolveGroup, buildModel as buildText } from '../../../packages/render/src/data.ts';
 import { MODEL_VARIANTS } from '../../../packages/render/src/registry.ts';
@@ -89,7 +90,7 @@ const store = {
   },
 };
 const state = {
-  projects: [] as any[], current: null as any, raw: null as any, model: null as Model | null,
+  projects: [] as any[], current: null as any, raw: null as any, viewRaw: null as any, model: null as Model | null,
   style: kitById(store.get('theme') ?? '') ?? KITS[0],
   lang: (store.get('lang') as 'zh' | 'en') ?? 'zh',
   /** 切项目的序号：慢的旧请求回来时如果已经切走，就丢弃 */
@@ -304,7 +305,7 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
+  state.raw = null; state.viewRaw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -360,7 +361,8 @@ function rebuildModel() {
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
     state.raw = { ...state.raw, project: { ...state.raw.project, name } };
   }
-  state.model = buildModel(state.raw, { director: false, lang: state.lang, group: groupPref(), named: namesOn() });
+  state.viewRaw = typeof effectiveRaw === 'function' ? effectiveRaw(state.raw) : state.raw;
+  state.model = buildModel(state.viewRaw, { director: false, lang: state.lang, group: groupPref(), named: namesOn() });
   const m = state.model;
   $('#pname').textContent = m.project || state.current?.name;
   const petals = petalsOf(m);
@@ -413,8 +415,40 @@ async function setPlug(k: 'hook' | 'release', on: boolean, quiet = false) {
 // ───────────────────────── 分组：按工具 / 按模型 ─────────────────────────
 // 没点过就按工具；点了就钉住这个项目的选择。档案里一个模型都没记下就不显示。
 type GroupPref = 'auto' | 'tool' | 'model';
-/** 写不写其他贡献者的名字：设置里的开关，默认写 */
+const APP_REDACT_CATS: Cat[] = ['people', 'titles', 'paths', 'hours', 'project'];
+const APP_REDACT_LABELS: Record<Cat, [string, string]> = {
+  people: ['隐藏贡献者姓名', 'Hide contributor names'],
+  titles: ['隐藏 PR / 提交标题', 'Hide PR / commit titles'],
+  paths: ['隐藏文件路径', 'Hide file paths'],
+  hours: ['隐藏工作时段', 'Hide working hours'],
+  project: ['隐藏项目名', 'Hide project name'],
+  repos: ['隐藏仓库地址', 'Hide repository URLs'],
+};
+/** 写不写其他贡献者的名字：设置里的开关，默认写（向后兼容 store.get('names')） */
 const namesOn = () => store.get('names') !== 'off';
+const hideCat = (cat: Cat) => (cat === 'people' ? !namesOn() : store.get('redact.' + cat) === 'on');
+const setHideCat = (cat: Cat, on: boolean) => {
+  if (cat === 'people') { store.set('names', on ? 'off' : 'on'); setNamed(!on); }
+  else store.set('redact.' + cat, on ? 'on' : 'off');
+};
+const projectAlias = () => (store.get('redact.alias') ?? '').trim();
+const activeHide = (): Set<Cat> => {
+  const hide = new Set<Cat>();
+  for (const c of APP_REDACT_CATS) if (hideCat(c)) hide.add(c);
+  return hide;
+};
+const safeShareOn = () => APP_REDACT_CATS.every(hideCat);
+const redactKey = () => `${[...activeHide()].join(',')}|${projectAlias()}`;
+function effectiveRaw(raw = state.raw): any {
+  if (!raw) return raw;
+  const hide = activeHide(), alias = projectAlias();
+  if (!hide.size && !alias) return raw;
+  return redact(raw, hide, { projectName: alias || undefined, lang: state.lang });
+}
+async function applyRedactionChange() {
+  state.arts.clear(); roamReset();
+  if (state.raw) { rebuildModel(); await paint(); }
+}
 const groupPref = (): GroupPref => { const g = state.current ? store.get('group.' + state.current.id) : null; return g === 'tool' || g === 'model' ? g : 'auto'; };
 function renderGroup() {
   const el = $('#group');
@@ -445,11 +479,12 @@ const cacheLen = new Map<string, number>();
 let cacheRaw: any = null, cacheTotal = 0;
 const CACHE_MAX = 32e6; // SVG 字符数
 function drawArt(id: string, variant?: string, kit = state.style): Promise<Art | null> {
-  if (cacheRaw !== state.raw) { cache.clear(); cacheLen.clear(); cacheTotal = 0; cacheRaw = state.raw; }
-  const key = `${kit.id}|${state.lang}|${groupPref()}|${namesOn()}|${id}|${variant ?? ''}`;
+  const raw = state.viewRaw ?? state.raw;
+  if (cacheRaw !== raw) { cache.clear(); cacheLen.clear(); cacheTotal = 0; cacheRaw = raw; }
+  const key = `${kit.id}|${state.lang}|${groupPref()}|${namesOn()}|${redactKey()}|${id}|${variant ?? ''}`;
   let hit = cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); return hit; } // 挪到最近用过
-  hit = kit.render(state.raw, state.lang, id, variant);
+  hit = kit.render(raw, state.lang, id, variant);
   cache.set(key, hit);
   hit.then((a) => {
     if (cache.get(key) !== hit) return;
@@ -600,7 +635,7 @@ function styleDone() {
 /** 标签：作品名 · 版式名（和漫游一致），悬停时下面多一行这件作品适合放在哪 */
 function labelHtml(id: string, vs: string[], cur?: string, kit = state.style) {
   const q = kit.pieceQ(id, state.lang);
-  return `${esc(kit.pieceName(id, state.lang, state.raw))}${vs.length > 1 && cur ? `<span class="vn">${esc(kit.variantName(cur, state.lang))}</span>` : ''}${q ? `<span class="q">${esc(q)}</span>` : ''}`;
+  return `${esc(kit.pieceName(id, state.lang, state.viewRaw ?? state.raw))}${vs.length > 1 && cur ? `<span class="vn">${esc(kit.variantName(cur, state.lang))}</span>` : ''}${q ? `<span class="q">${esc(q)}</span>` : ''}`;
 }
 function tileHtml(id: string, vs: string[], cur?: string) {
   return `<div class="name">${labelHtml(id, vs, cur)}</div>
@@ -682,7 +717,7 @@ function tileA11y(tile: HTMLElement, id: string) {
   const art = tile.querySelector<HTMLElement>('.art')!;
   art.tabIndex = 0;
   art.setAttribute('role', 'button');
-  art.setAttribute('aria-label', `${state.style.pieceName(id, state.lang, state.raw)} · ${L('回车放大', 'press Enter to enlarge')}`);
+  art.setAttribute('aria-label', `${state.style.pieceName(id, state.lang, state.viewRaw ?? state.raw)} · ${L('回车放大', 'press Enter to enlarge')}`);
 }
 function applyVariant(id: string, k: string, variant: string) {
   if (!selectWallVariant(state.style, state.variants, k, variant).length) return;
@@ -698,8 +733,8 @@ const requestedVariant = (k: string) => {
 };
 /** 先确认目标版式能生成；失败时保留原图和原选择，连续点击仍按最后一次意图走。 */
 async function changeVariant(id: string, k: string, variant: string) {
-  const kit = state.style, raw = state.raw, lang = state.lang, project = state.openSeq, group = groupPref();
-  const request = { variant, valid: () => state.style === kit && state.raw === raw && state.lang === lang && state.openSeq === project && groupPref() === group };
+  const kit = state.style, raw = state.viewRaw ?? state.raw, lang = state.lang, project = state.openSeq, group = groupPref();
+  const request = { variant, valid: () => state.style === kit && (state.viewRaw ?? state.raw) === raw && state.lang === lang && state.openSeq === project && groupPref() === group };
   variantRequests.set(k, request);
   const current = () => variantRequests.get(k) === request && request.valid();
   try {
@@ -814,7 +849,7 @@ async function doExport(fmtId: string, id: string, k: string, o: { kit?: Kit; ar
   if (!o.kit && view() === 'wall' && $('#board').inert) return;
   const kit = o.kit ?? state.style;
   const m = state.model!;
-  const raw = state.raw, lang = state.lang, size = state.size;
+  const raw = state.viewRaw ?? state.raw, lang = state.lang, size = state.size;
   const preferences = { group: groupPref(), named: namesOn() };
   const variant = o.kit ? o.variant : curVariant(k);
   const base = `${m.project || 'credits'}-${id}${variant && variant !== 'original' ? '-' + variant : ''}-${kit.id}`;
@@ -970,7 +1005,7 @@ function openFocus(id: string, k: string) {
     const vs = kit.variants(id), v = variantNow(), all = keyList(), at = all.indexOf(k);
     const multiModel = !!state.raw && resolveGroup(state.raw, 'auto') === 'model';
     el.innerHTML = `${closeBtn()}
-      <div class="fhead"><b>${esc(kit.pieceName(id, state.lang, state.raw))}</b></div>
+      <div class="fhead"><b>${esc(kit.pieceName(id, state.lang, state.viewRaw ?? state.raw))}</b></div>
       <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (↑)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
       <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (↓)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
       <div class="big"><div class="art"></div></div>
@@ -1014,7 +1049,7 @@ function openFocus(id: string, k: string) {
       exportReady = true;
       el.querySelector<HTMLButtonElement>('.xp')!.disabled = false;
       if (k0.animated(id) || a.motion) {
-        const raw = state.raw, lang = state.lang;
+        const raw = state.viewRaw ?? state.raw, lang = state.lang;
         cancelMotion = playFocusMotion(artEl, a, p, (signal) => k0.motion(raw, lang, id, v, signal), motionDuration(id, v, k0.id), place, (error) => {
           if (my !== seq || !open) return;
           console.error('Artwork animation failed', { id, variant: v, style: k0.id }, error);
@@ -1425,7 +1460,7 @@ function applyLang() {
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
 }
 function wireTop() {
-  $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
+  $('#vibe-open').onclick = () => { if (state.raw) openVibe(effectiveRaw(), state.lang, namesOn()); };
   const pill = $('#project');
   pill.onclick = () => toggleMenu();
   pill.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMenu(); } };
@@ -1438,7 +1473,10 @@ function wireTop() {
   t.onmouseleave = () => { if (toastMs > 0) toastTimer = setTimeout(() => (t.hidden = true), 1500); };
   $('#booster-pack').onclick = () => {
     if (!state.raw || !state.current) return toast(L('请先打开项目档案', 'Open a project archive first'));
+    const hide = activeHide(), alias = projectAlias();
     const params = new URLSearchParams({ project: state.current.id, style: state.style.id, lang: state.lang, group: groupPref(), named: String(namesOn()) });
+    if (hide.size) params.set('hide', [...hide].join(','));
+    if (alias) params.set('alias', alias);
     if (state.current.all) for (const p of state.projects) params.append('member', p.id);
     location.assign('./pack.html?' + params);
   };
@@ -1649,7 +1687,7 @@ async function removeProject(p: any) {
   if (state.current?.id === p.id || state.current?.all) {
     const next = state.projects[0];
     if (next) await openProject(next);
-    else { state.current = null; state.raw = null; state.model = null; $('#board').innerHTML = ''; $('#pname').textContent = 'creditia'; welcome(); }
+    else { state.current = null; state.raw = null; state.viewRaw = null; state.model = null; $('#board').innerHTML = ''; $('#pname').textContent = 'creditia'; welcome(); }
   }
 }
 
@@ -1950,18 +1988,53 @@ async function settings(tab: Tab = settingsTab) {
       }
     };
   } else if (tab === 'export') {
+    const syncExportSwitches = () => {
+      const safe = safeShareOn();
+      const preset = sec.querySelector<HTMLElement>('[data-x="safe-share"]');
+      if (preset) {
+        preset.setAttribute('aria-checked', String(safe));
+        preset.closest('.sw')?.classList.toggle('on', safe);
+      }
+      for (const cat of APP_REDACT_CATS) {
+        sec.querySelector<HTMLElement>(`[data-x="redact-cat"][data-cat="${cat}"]`)?.setAttribute('aria-checked', String(hideCat(cat)));
+      }
+    };
     sec.innerHTML = `<h3>${L('导出', 'Export')}</h3><div class="row kv"><span class="k">${L('保存到', 'Save to')}</span><span class="v grow">${L('浏览器的下载文件夹', "The browser's downloads")}</span></div>
-      <div class="row kv"><span class="k">${L('写其他贡献者的名字', 'Show contributor names')}</span><span class="v grow"></span><button class="switch" role="switch" aria-checked="${namesOn()}" aria-label="${L('写其他贡献者的名字', 'Show contributor names')}" data-x="names"><i></i></button></div>
+      <h3>${L('分享脱敏', 'Privacy & redaction')}</h3>
+      <div class="sw${safeShareOn() ? ' on' : ''}"><span class="t"><b>${L('安全分享模式', 'Safe share preset')}</b><small>${L('一键隐藏人名、标题、路径、工作时段和项目名，仅影响预览与导出，不修改本地档案。', 'Hide names, titles, paths, working hours and project name in one click. Only affects previews and exports; local archives stay untouched.')}</small></span><button role="switch" aria-checked="${safeShareOn()}" aria-label="${L('安全分享模式', 'Safe share preset')}" data-x="safe-share"><i></i></button></div>
+      ${APP_REDACT_CATS.map((cat) => `<div class="row kv"><span class="k">${esc(L(...APP_REDACT_LABELS[cat]))}</span><span class="v grow"></span><button class="switch" role="switch" aria-checked="${hideCat(cat)}" aria-label="${esc(L(...APP_REDACT_LABELS[cat]))}" data-x="redact-cat" data-cat="${cat}"><i></i></button></div>`).join('')}
+      <div class="row kv"><span class="k">${L('项目显示别名', 'Project display alias')}</span><input class="field" type="text" data-x="project-alias" value="${esc(projectAlias())}" placeholder="${esc(L('留空则保留原名或占位符', 'Leave blank to keep original or placeholder'))}" aria-label="${esc(L('项目显示别名', 'Project display alias'))}"></div>
       <p class="note">${L('格式和尺寸在每张作品的「导出」里挑，App 会记住上次用的。也可以把作品拖到下面的导出坞上。', 'Pick format and size from each card’s Export menu; the app remembers your last choice. You can also drag a card onto the export dock.')}</p>`;
+    let aliasTimer = 0;
+    const commitAlias = async (value: string) => {
+      clearTimeout(aliasTimer); aliasTimer = 0;
+      store.set('redact.alias', value.trim());
+      try { await applyRedactionChange(); } catch (err) { toast(errText(err), 5000); }
+    };
+    const aliasInput = sec.querySelector<HTMLInputElement>('[data-x="project-alias"]');
+    if (aliasInput) {
+      aliasInput.oninput = () => {
+        store.set('redact.alias', aliasInput.value.trim());
+        clearTimeout(aliasTimer);
+        aliasTimer = window.setTimeout(() => { void applyRedactionChange().catch((err) => toast(errText(err), 5000)); }, 180);
+      };
+      aliasInput.onchange = () => void commitAlias(aliasInput.value);
+    }
     sec.onclick = async (e) => {
-      const x = (e.target as HTMLElement).closest<HTMLElement>('[data-x]')?.dataset.x;
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-x]');
+      const x = btn?.dataset.x;
       try {
-        if (x === 'names') {
-          store.set('names', namesOn() ? 'off' : 'on');
-          setNamed(namesOn());
-          sec.querySelector('[data-x="names"]')?.setAttribute('aria-checked', String(namesOn()));
-          state.arts.clear(); roamReset();
-          if (state.raw) { rebuildModel(); await paint(); }
+        if (x === 'safe-share') {
+          const next = !safeShareOn();
+          for (const cat of APP_REDACT_CATS) setHideCat(cat, next);
+          syncExportSwitches();
+          await applyRedactionChange();
+        } else if (x === 'redact-cat') {
+          const cat = btn?.dataset.cat as Cat | undefined;
+          if (!cat || !APP_REDACT_CATS.includes(cat)) return;
+          setHideCat(cat, !hideCat(cat));
+          syncExportSwitches();
+          await applyRedactionChange();
         }
       } catch (err) { toast(errText(err), 5000); }
     };

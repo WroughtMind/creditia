@@ -8,7 +8,7 @@ import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
-import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
+import { check, redact, CATS, CAT_NAMES, RISK_NAMES, DEFAULT_PROJECT_NAME, type Cat } from '../../render/src/privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
@@ -16,7 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion']);
+const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'safe-share']);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
 const pos: string[] = [];
@@ -77,13 +77,18 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
+                 [--hide CATS] [--project-name ALIAS] [--safe-share]
   export         --list                                 全部卡片、版式、风格、格式
-  vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
-  pack           --credits FILE --out 目录或卡包.html   四张纪念卡与七枚透明贴纸，或离线拆包页面
-  board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
+  vibe           --credits FILE --out HTML|PNG|SVG|目录 [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        八页项目回顾与三张分享海报
+  pack           --credits FILE --out 目录或卡包.html [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        四张纪念卡与七枚透明贴纸，或离线拆包页面
+  board          [--style S] [--out credits.html] [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        全部卡片放进一个可交互的 HTML 页面
   fetch                                                 终端名片
-  site           [--out 目录] [--style S]               一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
-  publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
+  site           [--out 目录] [--style S] [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
+  publish        [--out credits.json] [--check] [--hide project,titles,paths,people,hours,repos] [--project-name ALIAS] [--safe-share] [--yes]
                  把档案放到仓库根目录，准备公开。先做隐私检查：列出将公开的内容，在终端里逐类问；
                  --check 只检查不写；看起来像密钥、邮箱、本机路径的内容要 --yes 才写
 
@@ -125,13 +130,18 @@ Credits and pieces
   export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
+                 [--hide CATS] [--project-name ALIAS] [--safe-share]
   export         --list                                 every piece, layout, style and format
-  vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
-  pack           --credits FILE --out DIR|pack.html     four collectible cards and seven stickers, or an offline pack page
-  board          [--style S] [--out credits.html]       every piece on one interactive HTML page
+  vibe           --credits FILE --out HTML|PNG|SVG|DIR [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        project replay and three share posters
+  pack           --credits FILE --out DIR|pack.html [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        four collectible cards and seven stickers, or an offline pack page
+  board          [--style S] [--out credits.html] [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        every piece on one interactive HTML page
   fetch                                                 terminal card
-  site           [--out DIR] [--style S]                a small site: all pieces on the home page, one page per style (for GitHub Pages)
-  publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
+  site           [--out DIR] [--style S] [--hide CATS] [--project-name ALIAS] [--safe-share]
+                                                        a small site: all pieces on the home page, one page per style (for GitHub Pages)
+  publish        [--out credits.json] [--check] [--hide project,titles,paths,people,hours,repos] [--project-name ALIAS] [--safe-share] [--yes]
                  put the credits file at the repository root for publishing. Runs a privacy check first: lists what
                  becomes public and asks per category in a terminal; --check only checks; anything that looks like a
                  secret, email or local path needs --yes
@@ -270,9 +280,28 @@ const lookName = ({ themeName }: Graphics, l: Look, lang: 'zh' | 'en') => (l.kin
 const lookBg = (l: Look) => (l.kind === 'classic' ? l.t.bg : l.s.c.bg);
 const lookDark = (l: Look) => (l.kind === 'classic' ? l.t.dark : !!l.s.dark);
 const lookDot = ({ themeDot }: Graphics, l: Look) => (l.kind === 'classic' ? themeDot(l.t) : l.s.dot());
-const modelOptions = () => ({ lang: LANG(), named: !on.has('no-names'), group: GROUP() });
+const parseHide = (): Set<Cat> => {
+  const hide = new Set<Cat>();
+  if (on.has('safe-share')) for (const c of CATS) hide.add(c);
+  for (const x of (flags.hide ?? '').split(/[\s,]+/)) if ((CATS as string[]).includes(x)) hide.add(x as Cat);
+  if (on.has('no-names')) hide.add('people');
+  return hide;
+};
+const projectAlias = (): string | undefined => flags['project-name']?.trim() || undefined;
+const warnRisks = (raw: any) => {
+  for (const r of check(raw).risks) {
+    console.error(L(`注意：${CAT_NAMES[r.cat][0]}里有${RISK_NAMES[r.kind][0]}：${r.text}`, `note: ${CAT_NAMES[r.cat][1]} contain a ${RISK_NAMES[r.kind][1]}: ${r.text}`));
+  }
+};
+const redactShare = (full: any): { raw: any; hide: Set<Cat> } => {
+  const hide = parseHide();
+  const raw = redact(full, hide, { projectName: projectAlias(), lang: LANG() });
+  warnRisks(raw);
+  return { raw, hide };
+};
+const modelOptions = (hide?: Set<Cat>) => ({ lang: LANG(), named: !on.has('no-names') && !hide?.has('people'), group: GROUP() });
 /** 文字类输出（CREDITS.md、发版说明、PR 评论、终端名片）用新模型：带模型名、好读的模型名 */
-const textModel = (raw: any) => buildTextModel(raw, { ...modelOptions(), sign: '' });
+const textModel = (raw: any, hide?: Set<Cat>) => buildTextModel(raw, { ...modelOptions(hide), sign: '' });
 function modelOf(repo: string, refresh = false): { m: Model; raw: any } {
   const raw = loadCredits(repo, refresh);
   const m = buildModel(raw, { director: false, ...modelOptions() });
@@ -302,9 +331,10 @@ async function main() {
   if (PASS.has(cmd)) process.exit(core(argv).code);
   switch (cmd) {
     case 'vibe': {
-      const raw = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
+      const full = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
+      const { raw, hide } = redactShare(full);
       const { exportVibe } = await import('./vibe.ts');
-      const files = await exportVibe(raw, flags.out ?? 'vibe.html', LANG(), !on.has('no-names'));
+      const files = await exportVibe(raw, flags.out ?? 'vibe.html', LANG(), !hide.has('people'));
       console.log(json ? JSON.stringify({ files }) : files.join('\n'));
       return;
     }
@@ -365,8 +395,9 @@ async function main() {
     case 'pack': {
       const graphics = await import('./graphics.ts');
       const { writePack } = await import('./pack.ts');
-      const raw = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
-      const result = writePack(textModel(raw), lookOf(graphics, flags.style), flags.out ?? 'pack.html');
+      const full = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
+      const { raw, hide } = redactShare(full);
+      const result = writePack(textModel(raw, hide), lookOf(graphics, flags.style), flags.out ?? 'pack.html');
       console.log(json ? JSON.stringify(result) : L('已写入 ', 'Wrote ') + result.path);
       return;
     }
@@ -406,12 +437,13 @@ async function exportCmd() {
   const repo = repoOf(), piece = flags.piece ?? flags.form ?? 'tier';
   const look = lookOf(graphics, flags.style ?? flags.theme);
   const format = flags.format ?? (flags.out ? path.extname(flags.out).slice(1) : 'svg');
-  const { raw } = modelOf(repo, on.has('refresh'));
+  const full = loadCredits(repo, on.has('refresh'));
+  const { raw, hide } = redactShare(full);
   if (!['json', 'md', 'txt', 'embed'].includes(format) && !graphics.piecesOf(look).includes(piece)) die(L(`该风格不支持卡片 ${piece}；可通过 creditia export --list 查看`, `this style has no card ${piece}; see creditia export --list`));
-  const by = ['md', 'txt'].includes(format) ? VIEW(textModel(raw)) : undefined;
+  const by = ['md', 'txt'].includes(format) ? VIEW(textModel(raw, hide)) : undefined;
   const response = await graphics.renderRequest({
     version: 1, id: 'cli-export', op: 'export', raw, style: lookId(look), renderer: look.kind === 'v2' ? 'svg' : 'classic',
-    piece, ...(flags.variant ? { variant: flags.variant } : {}), lang: LANG(), group: GROUP(), named: !on.has('no-names'),
+    piece, ...(flags.variant ? { variant: flags.variant } : {}), lang: LANG(), group: GROUP(), named: !hide.has('people'),
     format, size: flags.size ?? 'native', fontMode: flags['font-mode'] ?? 'outline', transparent: on.has('transparent'), reducedMotion: on.has('reduced-motion'),
     ...(flags.frames !== undefined ? { frameCount: Number(flags.frames) } : {}),
     ...(flags.scale !== undefined ? { scale: Number(flags.scale) } : {}),
@@ -430,8 +462,11 @@ async function boardCmd() {
   const graphics = await import('./graphics.ts');
   const repo = repoOf();
   const look = lookOf(graphics, flags.style);
-  const { m, raw } = modelOf(repo, on.has('refresh'));
-  const arts = await graphics.artsOf((flags.pieces ?? boardIds(look).join(',')).split(','), raw, look, modelOptions());
+  const full = loadCredits(repo, on.has('refresh'));
+  const { raw, hide } = redactShare(full);
+  const opts = modelOptions(hide);
+  const m = buildModel(raw, { director: false, ...opts });
+  const arts = await graphics.artsOf((flags.pieces ?? boardIds(look).join(',')).split(','), raw, look, opts);
   write(flags.out ?? path.join(repo, 'credits.html'), graphics.exOf(look).html(arts, { title: `${m.project} · credits`, lang: LANG(), bg: lookBg(look), note: m.project }));
 }
 
@@ -442,16 +477,35 @@ async function publishCmd() {
   const out = flags.out ?? path.join(repo, 'credits.json');
   const lang = LANG();
   const name = (c: Cat) => CAT_NAMES[c][lang === 'zh' ? 0 : 1];
-  const hide = new Set<Cat>((flags.hide ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x)));
+  const hide = parseHide();
+  const alias = projectAlias();
   const rep = check(raw);
+  const effectiveHide = () => {
+    const s = new Set(hide);
+    if (alias) s.add('project');
+    return s;
+  };
+  const activeRisks = () => {
+    const eff = effectiveHide();
+    const list = rep.risks.filter((r) => !eff.has(r.cat));
+    if (alias) list.push(...check({ project: { name: alias } }).risks);
+    return list;
+  };
+  const shownProject = () => alias || (hide.has('project') ? DEFAULT_PROJECT_NAME[lang] : m.project);
   const risky = (c: Cat) => rep.risks.some((r) => r.cat === c);
   const note = L('只含行数、工具、模型、时间与上面这些字段；不含代码、prompt、邮箱、本机路径', 'Only line counts, tools, models, times and the fields above; no code, prompts, emails or local paths');
-  const lines = () => [
-    L(`将公开：项目名「${m.project}」`, `This makes public: the project name "${m.project}"`),
-    ...CATS.filter((c) => rep.cats[c].n > 0).map((c) => `  ${hide.has(c) ? '✕' : '·'} ${name(c)}${c === 'hours' ? '' : ` ${rep.cats[c].n}`}${rep.cats[c].samples.length ? L(`，例如：${rep.cats[c].samples.join('、')}`, `, e.g. ${rep.cats[c].samples.join(', ')}`) : ''}${hide.has(c) ? L('（隐藏）', ' (hidden)') : ''}`),
-    ...(rep.risks.some((r) => !hide.has(r.cat)) ? [L('看起来不该公开的：', 'Looks like it should stay private:'), ...rep.risks.filter((r) => !hide.has(r.cat)).map((r) => `  ! ${name(r.cat)} · ${RISK_NAMES[r.kind][lang === 'zh' ? 0 : 1]}${L('：', ': ')}${r.text}`)] : []),
-  ];
-  const report = () => ({ path: out, project: m.project, write: !on.has('check'), categories: Object.fromEntries(CATS.map((c) => [c, { ...rep.cats[c], hidden: hide.has(c) }])), risks: rep.risks.filter((r) => !hide.has(r.cat)), hidden: [...hide], note });
+  const lines = () => {
+    const eff = effectiveHide(), risks = activeRisks();
+    return [
+      L(`将公开：项目名「${shownProject()}」`, `This makes public: the project name "${shownProject()}"`),
+      ...CATS.filter((c) => rep.cats[c].n > 0).map((c) => `  ${eff.has(c) ? '✕' : '·'} ${name(c)}${c === 'hours' ? '' : ` ${rep.cats[c].n}`}${rep.cats[c].samples.length ? L(`，例如：${rep.cats[c].samples.join('、')}`, `, e.g. ${rep.cats[c].samples.join(', ')}`) : ''}${eff.has(c) ? L('（隐藏）', ' (hidden)') : ''}`),
+      ...(risks.length ? [L('看起来不该公开的：', 'Looks like it should stay private:'), ...risks.map((r) => `  ! ${name(r.cat)} · ${RISK_NAMES[r.kind][lang === 'zh' ? 0 : 1]}${L('：', ': ')}${r.text}`)] : []),
+    ];
+  };
+  const report = () => {
+    const eff = effectiveHide();
+    return { path: out, project: shownProject(), write: !on.has('check'), categories: Object.fromEntries(CATS.map((c) => [c, { ...rep.cats[c], hidden: eff.has(c) }])), risks: activeRisks(), hidden: [...eff], note };
+  };
   // 只检查
   if (on.has('check')) {
     if (json) return console.log(JSON.stringify(report()));
@@ -468,7 +522,7 @@ async function publishCmd() {
       console.error(lines().join('\n'));
       console.error(L('\n公开前逐项确认（直接回车用括号里大写的那个）：', '\nConfirm each before publishing (Enter picks the capital letter):'));
       for (const c of CATS) {
-        if (rep.cats[c].n === 0 || hide.has(c)) continue;
+        if (rep.cats[c].n === 0 || effectiveHide().has(c)) continue;
         const def = risky(c) ? 'n' : 'y';
         const a = (await ask(L(`  公开「${name(c)}」？[${def === 'y' ? 'Y/n' : 'y/N'}] `, `  Publish ${name(c)}? [${def === 'y' ? 'Y/n' : 'y/N'}] `))).trim().toLowerCase() || def;
         if (!a.startsWith('y')) hide.add(c);
@@ -476,12 +530,12 @@ async function publishCmd() {
       const go = (await ask(L(`写入 ${out}？[Y/n] `, `Write ${out}? [Y/n] `))).trim().toLowerCase();
       if (go && !go.startsWith('y')) return console.error(L('没有写入', 'Nothing written'));
     } finally { rl.close(); }
-  } else if (rep.risks.some((r) => !hide.has(r.cat)) && !on.has('yes')) {
+  } else if (activeRisks().length && !on.has('yes')) {
     // 不能问的时候：有可疑内容就不写，列出来，让人决定（--hide 隐藏那一类，或 --yes 确认）
     if (json) { console.log(JSON.stringify({ ...report(), write: false })); process.exit(1); }
     die([...lines(), L('有看起来不该公开的内容，没有写入。用 --hide 隐藏那一类，或确认无误后加 --yes。', 'Found things that look private; nothing written. Hide that category with --hide, or add --yes once you have checked.')].join('\n'));
   }
-  writeFileSync(out, JSON.stringify(redact(raw, hide), null, 1) + '\n');
+  writeFileSync(out, JSON.stringify(redact(raw, hide, { projectName: alias, lang }), null, 1) + '\n');
   if (json) return console.log(JSON.stringify(report()));
   console.log([L(`已写入 ${out}`, `Wrote ${out}`), ...lines(), note, ...(hide.size ? [L(`以后都这样：加 --hide ${[...hide].join(',')}；标题和路径也可以在 .creditia/config.json 的 privacy 里关掉`, `To always do this: add --hide ${[...hide].join(',')}; titles and paths can also be turned off under privacy in .creditia/config.json`)] : [])].join('\n'));
 }
@@ -491,22 +545,23 @@ async function siteCmd() {
   const graphics = await import('./graphics.ts');
   const { LOOKS, artsOf, exOf } = graphics;
   const repo = repoOf();
-  const { m, raw: full } = modelOf(repo, on.has('refresh'));
-  // 网站也是公开的：--hide 和 publish 一样；有看起来不该公开的内容时提醒（CI 里跑，不拦）
-  const raw = redact(full, new Set((flags.hide ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x))));
-  for (const r of check(raw).risks) console.error(L(`注意：${CAT_NAMES[r.cat][0]}里有${RISK_NAMES[r.kind][0]}：${r.text}`, `note: ${CAT_NAMES[r.cat][1]} contain a ${RISK_NAMES[r.kind][1]}: ${r.text}`));
+  const full = loadCredits(repo, on.has('refresh'));
+  // 网站也是公开的：--hide / --project-name / --safe-share 和 publish 一样；有看起来不该公开的内容时提醒（CI 里跑，不拦）
+  const { raw, hide } = redactShare(full);
+  const opts = modelOptions(hide);
+  const m = buildModel(raw, { director: false, ...opts });
   const out = flags.out ?? path.join(repo, '_credits');
   mkdirSync(out, { recursive: true });
   const main = lookOf(graphics, flags.style);
   const lang = LANG();
   const nav = (cur: string) => `<nav style="position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)">${LOOKS.map((l) => `<a href="${lookId(l) === lookId(main) ? 'index' : lookId(l)}.html" title="${lookName(graphics, l, lang)}" style="display:block;width:22px;height:22px;border-radius:99px;${lookId(l) === cur ? 'outline:2px solid currentColor;outline-offset:3px' : ''}"><svg viewBox="0 0 24 24" width="22" height="22">${lookDot(graphics, l)}</svg></a>`).join('')}</nav>`;
   const page = async (l: Look, ids: string[]) => {
-    const arts = await artsOf(ids, raw, l, modelOptions());
+    const arts = await artsOf(ids, raw, l, opts);
     return exOf(l).html(arts, { title: `${m.project} · credits · ${lookName(graphics, l, lang)}`, lang, bg: lookBg(l), note: `${m.project} · ${lookName(graphics, l, lang)}` }).replace('<body', `<body style="color:${lookDark(l) ? '#eee' : '#111'}"`).replace(/(<body[^>]*>)/, `$1${nav(lookId(l))}`);
   };
   writeFileSync(path.join(out, 'index.html'), await page(main, boardIds(main)));
   // 动态徽章：README 里用 https://img.shields.io/endpoint?url=<网站地址>/badge.json
-  writeFileSync(path.join(out, 'badge.json'), JSON.stringify(shieldsBadge(badgeShares(textModel(raw)), lang)) + '\n');
+  writeFileSync(path.join(out, 'badge.json'), JSON.stringify(shieldsBadge(badgeShares(textModel(raw, hide)), lang)) + '\n');
   for (const l of LOOKS) if (lookId(l) !== lookId(main)) writeFileSync(path.join(out, `${lookId(l)}.html`), await page(l, ['share', 'tier', 'roll', 'receipt']));
   if (json) console.log(JSON.stringify({ path: out, pages: LOOKS.length }));
   else console.error(L(`→ ${out}/index.html（${LOOKS.length} 页）`, `→ ${out}/index.html (${LOOKS.length} pages)`));

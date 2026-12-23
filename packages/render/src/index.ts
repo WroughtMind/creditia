@@ -29,3 +29,4 @@ export const exporter = makeExporter(raster);
 export * from './registry.ts';
 export { buildModel, DEFAULTS, type Model, type Options } from './data.ts';
 export { STYLES, styleById } from './styles/index.ts';
+export * from './privacy.ts';
