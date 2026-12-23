@@ -1,5 +1,6 @@
 use super::{
-    Analyze, CancelAnalysis, CopyArchive, Creditia, JobEvent, OpenProject, Panel, RevealProject,
+    Analyze, CancelAnalysis, CopyArchive, Creditia, ErrorAction, JobEvent, OpenProject, Panel,
+    RevealProject,
 };
 use crate::{Project, renderer};
 use creditia_desktop_service as service;
@@ -89,9 +90,11 @@ impl Creditia {
                                 view.discover_projects(cx);
                             }
                         }
-                        Err(error) => view.error = Some(error.to_string()),
+                        Err(error) => {
+                            view.set_error(error.to_string(), ErrorAction::RefreshLibrary)
+                        }
                     },
-                    Err(error) => view.error = Some(error.to_string()),
+                    Err(error) => view.set_error(error.to_string(), ErrorAction::RefreshLibrary),
                 }
                 cx.notify();
             });
@@ -140,6 +143,7 @@ impl Creditia {
         self.raw = None;
         self.render_archive = None;
         self.loading = true;
+        let retry_id = id.clone();
         self.archive_task = Some(cx.spawn(async move |this, cx| {
             let (result, details, projects, blame) = cx
                 .background_spawn(async move {
@@ -173,10 +177,10 @@ impl Creditia {
                             )
                         }
                         Err(error) => {
-                            view.notice = Some(crate::ui_reports::failure(
-                                &error,
-                                &view.preferences.language,
-                            ))
+                            view.show_notice(
+                                crate::ui_reports::failure(&error, &view.preferences.language),
+                                cx,
+                            );
                         }
                     }
                 }
@@ -184,20 +188,20 @@ impl Creditia {
                     match blame {
                         Ok(blame) => view.blame = Some(blame),
                         Err(error) => {
-                            view.notice = Some(crate::ui_reports::failure(
-                                &error,
-                                &view.preferences.language,
-                            ))
+                            view.show_notice(
+                                crate::ui_reports::failure(&error, &view.preferences.language),
+                                cx,
+                            );
                         }
                     }
                 }
                 match details {
                     Ok(details) => view.details = Some(details),
                     Err(error) => {
-                        view.notice = Some(crate::ui_reports::failure(
-                            &error,
-                            &view.preferences.language,
-                        ))
+                        view.show_notice(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            cx,
+                        );
                     }
                 }
                 match result {
@@ -207,10 +211,10 @@ impl Creditia {
                     }
                     Err(error) if error.code == "no_credits" => {}
                     Err(error) => {
-                        view.error = Some(crate::ui_reports::failure(
-                            &error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::ReloadArchive(retry_id),
+                        );
                     }
                 }
                 cx.notify();
@@ -324,8 +328,8 @@ impl Creditia {
                         );
                     }
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => view.error = Some(error.to_string()),
-                    Err(error) => view.error = Some(error.to_string()),
+                    Ok(Err(error)) => view.set_error(error.to_string(), ErrorAction::None),
+                    Err(error) => view.set_error(error.to_string(), ErrorAction::None),
                 }
                 cx.notify();
             });
@@ -368,7 +372,7 @@ impl Creditia {
         self.cancelling = false;
         self.progress = None;
         self.error = None;
-        self.notice = None;
+        self.clear_notice();
         if add_path.is_none() {
             self.warnings.clear();
         }
@@ -457,7 +461,13 @@ impl Creditia {
                                                 json!({"state":"failed","error":crate::ui_reports::failure(&error,&view.preferences.language)}),
                                             );
                                         }
-                                        view.error = Some(crate::ui_reports::failure(&error,&view.preferences.language));
+                                        view.set_error(
+                                            crate::ui_reports::failure(
+                                                &error,
+                                                &view.preferences.language,
+                                            ),
+                                            ErrorAction::None,
+                                        );
                                     }
                                 }
                                 view.cancelling = false;
@@ -511,7 +521,7 @@ impl Creditia {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     self.show_success(self.text("档案已复制", "Archive copied").into(), cx);
                 }
-                Err(error) => self.error = Some(error.to_string()),
+                Err(error) => self.set_error(error.to_string(), ErrorAction::None),
             }
             cx.notify();
         }
@@ -615,7 +625,7 @@ impl Creditia {
                         view.live_mark.set_project(Some(mark.clone()), cx);
                         view.center_mark.set_project(Some(mark), cx);
                     }
-                    Err(error) => view.notice = Some(error),
+                    Err(error) => view.show_notice(error, cx),
                 }
                 cx.notify();
             });
@@ -772,10 +782,10 @@ impl Creditia {
                         }
                     }
                     Err(error) => {
-                        view.error = Some(crate::ui_reports::failure(
-                            &error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::ReloadDetails,
+                        );
                     }
                 }
                 cx.notify();
@@ -794,9 +804,9 @@ impl Creditia {
         let line = match self.blame_line.read(cx).value().parse::<u32>() {
             Ok(line) if line > 0 => line,
             _ => {
-                self.error = Some(
-                    self.text("请输入正整数行号", "Enter a positive line number")
-                        .into(),
+                self.set_error(
+                    self.text("请输入正整数行号", "Enter a positive line number"),
+                    ErrorAction::None,
                 );
                 cx.notify();
                 return;
@@ -819,10 +829,10 @@ impl Creditia {
                         view.select_piece("blame".into(), cx);
                     }
                     Err(error) => {
-                        view.error = Some(crate::ui_reports::failure(
-                            &error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::None,
+                        );
                     }
                 }
                 cx.notify();
@@ -837,7 +847,7 @@ impl Creditia {
         let directory = match service::default_export_dir() {
             Ok(path) => path,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.set_error(error.to_string(), ErrorAction::None);
                 return;
             }
         };
@@ -849,14 +859,14 @@ impl Creditia {
                 Ok(Ok(None)) => return,
                 Ok(Err(error)) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.error = Some(error.to_string());
+                        view.set_error(error.to_string(), ErrorAction::None);
                         cx.notify();
                     });
                     return;
                 }
                 Err(error) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.error = Some(error.to_string());
+                        view.set_error(error.to_string(), ErrorAction::None);
                         cx.notify();
                     });
                     return;
@@ -875,7 +885,7 @@ impl Creditia {
                         view.text("证据档案已保存", "Evidence archive saved").into(),
                         cx,
                     ),
-                    Err(error) => view.error = Some(error),
+                    Err(error) => view.set_error(error, ErrorAction::None),
                 }
                 cx.notify();
             });
@@ -905,14 +915,14 @@ impl Creditia {
                 Ok(Ok(None)) => return,
                 Ok(Err(error)) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.error = Some(error.to_string());
+                        view.set_error(error.to_string(), ErrorAction::None);
                         cx.notify();
                     });
                     return;
                 }
                 Err(error) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.error = Some(error.to_string());
+                        view.set_error(error.to_string(), ErrorAction::None);
                         cx.notify();
                     });
                     return;
@@ -924,14 +934,13 @@ impl Creditia {
 
     fn start_evidence_import(&mut self, id: String, path: PathBuf, cx: &mut Context<Self>) {
         if self.job_busy || self.automatic_job.is_some() {
-            self.notice = Some(
+            self.show_notice(
                 self.text(
                     "已有任务正在运行，请稍后重试",
                     "Another task is running; try again when it finishes",
-                )
-                .into(),
+                ),
+                cx,
             );
-            cx.notify();
             return;
         }
         let cancellation = service::AnalysisCancellation::default();
@@ -947,16 +956,16 @@ impl Creditia {
                 view.analysis_cancellation = None;
                 match result {
                     Ok(_) => {
-                        view.notice = Some(
+                        view.show_notice(
                             view.text(
                                 "证据已导入，重新分析后更新作品",
                                 "Evidence imported; analyze to update artwork",
-                            )
-                            .into(),
+                            ),
+                            cx,
                         );
                         view.fetch_details(cx);
                     }
-                    Err(error) => view.error = Some(error.to_string()),
+                    Err(error) => view.set_error(error.to_string(), ErrorAction::None),
                 }
                 view.start_next_project(cx);
                 cx.notify();
@@ -1001,10 +1010,10 @@ impl Creditia {
                         view.fetch_details(cx);
                     }
                     Err(error) => {
-                        view.error = Some(crate::ui_reports::failure(
-                            &error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::None,
+                        );
                     }
                 }
                 cx.notify();
@@ -1047,10 +1056,10 @@ impl Creditia {
                         );
                     }
                     Err(error) => {
-                        view.error = Some(crate::ui_reports::failure(
-                            &error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::None,
+                        );
                     }
                 }
                 cx.notify();
@@ -1101,10 +1110,10 @@ impl Creditia {
                         view.refresh(cx);
                     }
                     Err(error) => {
-                        view.error = Some(crate::ui_reports::failure(
-                            &error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::None,
+                        );
                     }
                 }
                 cx.notify();
@@ -1137,8 +1146,8 @@ impl Creditia {
                         }
                     }
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => view.error = Some(error.to_string()),
-                    Err(error) => view.error = Some(error.to_string()),
+                    Ok(Err(error)) => view.set_error(error.to_string(), ErrorAction::None),
+                    Err(error) => view.set_error(error.to_string(), ErrorAction::None),
                 }
                 cx.notify();
             });
@@ -1216,7 +1225,7 @@ impl Creditia {
                         view.all_archives = Arc::new(projects);
                         view.load_catalog(cx);
                     }
-                    Err(error) => view.error = Some(error),
+                    Err(error) => view.set_error(error, ErrorAction::ReloadAllProjects),
                 }
                 cx.notify();
             });
