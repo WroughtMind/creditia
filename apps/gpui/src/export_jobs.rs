@@ -561,22 +561,9 @@ impl Queue {
 }
 
 type Save = Arc<dyn Fn(u64, &Value) -> Result<u64, String> + Send + Sync>;
-#[derive(Default)]
-struct JournalState {
-    pending: Option<Queue>,
-    writing: bool,
-    stopping: bool,
-    alive: bool,
-    error: Option<String>,
-    unread_error: Option<String>,
-}
-struct JournalShared {
-    state: std::sync::Mutex<JournalState>,
-    changed: std::sync::Condvar,
-}
+
 pub struct Journal {
-    shared: Arc<JournalShared>,
-    worker: Option<std::thread::JoinHandle<()>>,
+    writer: crate::coalescing_writer::CoalescingWriter<Queue>,
 }
 impl Journal {
     pub fn new(initial_revision: u64, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
@@ -590,148 +577,39 @@ impl Journal {
         )
     }
     fn start(mut revision: u64, save: Save, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
-        let shared = Arc::new(JournalShared {
-            state: std::sync::Mutex::new(JournalState {
-                alive: true,
-                ..JournalState::default()
-            }),
-            changed: std::sync::Condvar::new(),
-        });
-        let work = shared.clone();
-        let notify_failure = notify.clone();
-        let worker = std::thread::Builder::new()
-            .name("creditia-export-journal".into())
-            .spawn(move || {
-                loop {
-                    let queue = {
-                        let mut state =
-                            work.state.lock().unwrap_or_else(|error| error.into_inner());
-                        while state.pending.is_none() && !state.stopping {
-                            state = work
-                                .changed
-                                .wait(state)
-                                .unwrap_or_else(|error| error.into_inner());
-                        }
-                        let Some(queue) = state.pending.take() else {
-                            state.alive = false;
-                            work.changed.notify_all();
-                            break;
-                        };
-                        state.writing = true;
-                        queue
-                    };
+        Self {
+            writer: crate::coalescing_writer::CoalescingWriter::start(
+                crate::coalescing_writer::WriterConfig {
+                    thread_name: "creditia-export-journal",
+                    spawn_error_prefix: "Cannot start export recovery writer",
+                    // A compare-and-save conflict must be resolved by
+                    // reloading, never by silently advancing our lease.
+                    error_policy: crate::coalescing_writer::ErrorPolicy::HaltAndRequeue,
+                    notify_on_spawn_error: true,
+                },
+                move |queue: Queue| {
                     // Queue clones contain only Arc-backed input references. Both
                     // snapshot expansion and disk serialization stay off the UI.
-                    let result = save(revision, &queue.snapshot());
-                    let failed = result.is_err();
-                    {
-                        let mut state =
-                            work.state.lock().unwrap_or_else(|error| error.into_inner());
-                        state.writing = false;
-                        match result {
-                            Ok(next) => revision = next,
-                            Err(error) => {
-                                state.error = Some(error.clone());
-                                state.unread_error = Some(error);
-                                if state.pending.is_none() {
-                                    state.pending = Some(queue);
-                                }
-                                // A compare-and-save conflict must be resolved by
-                                // reloading, never by silently advancing our lease.
-                                state.alive = false;
-                            }
-                        }
-                        work.changed.notify_all();
-                    }
-                    notify();
-                    if failed {
-                        break;
-                    }
-                }
-            });
-        match worker {
-            Ok(worker) => Self {
-                shared,
-                worker: Some(worker),
-            },
-            Err(error) => {
-                let message = format!("Cannot start export recovery writer: {error}");
-                let mut state = shared
-                    .state
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                state.alive = false;
-                state.error = Some(message.clone());
-                state.unread_error = Some(message);
-                drop(state);
-                notify_failure();
-                Self {
-                    shared,
-                    worker: None,
-                }
-            }
+                    let next = save(revision, &queue.snapshot())?;
+                    revision = next;
+                    Ok(())
+                },
+                notify,
+            ),
         }
     }
     pub fn submit(&self, queue: Queue) -> bool {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        if state.stopping || !state.alive {
-            return false;
-        }
-        state.pending = Some(queue);
-        self.shared.changed.notify_one();
-        true
+        self.writer.submit(queue)
     }
     pub fn take_error(&self) -> Option<String> {
-        self.shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .unread_error
-            .take()
+        self.writer.take_error()
     }
     pub fn blocked(&self) -> bool {
-        self.shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .error
-            .is_some()
+        self.writer.has_error()
     }
     /// For shutdown/tests, never a button handler.
     pub fn flush(&self) -> Result<(), String> {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        while state.alive && (state.writing || state.pending.is_some()) {
-            state = self
-                .shared
-                .changed
-                .wait(state)
-                .unwrap_or_else(|error| error.into_inner());
-        }
-        state.error.clone().map_or(Ok(()), Err)
-    }
-}
-impl Drop for Journal {
-    fn drop(&mut self) {
-        {
-            let mut state = self
-                .shared
-                .state
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            state.stopping = true;
-            self.shared.changed.notify_all();
-        }
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.writer.flush()
     }
 }
 

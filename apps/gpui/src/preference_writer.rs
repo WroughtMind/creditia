@@ -1,29 +1,14 @@
 //! Durable settings writes outside the UI executor. Pending snapshots coalesce;
 //! an in-flight write always finishes before a newer snapshot can replace it.
+use crate::coalescing_writer::{CoalescingWriter, ErrorPolicy, WriterConfig};
 use serde_json::Value;
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
+use std::sync::Arc;
 
 type Save = Arc<dyn Fn(Value) -> Result<(), String> + Send + Sync>;
 type Notify = Arc<dyn Fn() + Send + Sync>;
 
-#[derive(Default)]
-struct State {
-    pending: Option<Value>,
-    writing: bool,
-    stopping: bool,
-    alive: bool,
-    last_error: Option<String>,
-    unread_error: Option<String>,
-}
-struct Shared {
-    state: Mutex<State>,
-    changed: Condvar,
-}
-
 pub struct PreferenceWriter {
-    shared: Arc<Shared>,
-    worker: Option<JoinHandle<()>>,
+    writer: CoalescingWriter<Value>,
 }
 
 impl Default for PreferenceWriter {
@@ -50,133 +35,34 @@ impl PreferenceWriter {
     }
 
     fn start(save: Save, notify: Notify) -> Self {
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                alive: true,
-                ..State::default()
-            }),
-            changed: Condvar::new(),
-        });
-        let background = shared.clone();
-        let worker = std::thread::Builder::new()
-            .name("creditia-preferences".into())
-            .spawn(move || {
-                loop {
-                    let value = {
-                        let mut state = background
-                            .state
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        while state.pending.is_none() && !state.stopping {
-                            state = background
-                                .changed
-                                .wait(state)
-                                .unwrap_or_else(|error| error.into_inner());
-                        }
-                        let Some(value) = state.pending.take() else {
-                            state.alive = false;
-                            background.changed.notify_all();
-                            break;
-                        };
-                        state.writing = true;
-                        value
-                    };
-                    let result = save(value);
-                    {
-                        let mut state = background
-                            .state
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        state.writing = false;
-                        state.last_error = result.err();
-                        state.unread_error = state.last_error.clone();
-                        background.changed.notify_all();
-                    }
-                    notify();
-                }
-            });
-        match worker {
-            Ok(worker) => Self {
-                shared,
-                worker: Some(worker),
-            },
-            Err(error) => {
-                let message = format!("Cannot start preference writer: {error}");
-                let mut state = shared
-                    .state
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                state.alive = false;
-                state.last_error = Some(message.clone());
-                state.unread_error = Some(message);
-                drop(state);
-                Self {
-                    shared,
-                    worker: None,
-                }
-            }
+        Self {
+            writer: CoalescingWriter::start(
+                WriterConfig {
+                    thread_name: "creditia-preferences",
+                    spawn_error_prefix: "Cannot start preference writer",
+                    error_policy: ErrorPolicy::Continue,
+                    notify_on_spawn_error: false,
+                },
+                move |value| save(value),
+                notify,
+            ),
         }
     }
 
     /// Submit a complete UI preference patch, never a partial delta: newer
     /// pending snapshots replace older ones while preserving the final choice.
     pub fn submit(&self, value: Value) {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        if !state.alive || state.stopping {
-            return;
-        }
-        state.pending = Some(value);
-        self.shared.changed.notify_one();
+        let _ = self.writer.submit(value);
     }
 
     pub fn take_error(&self) -> Option<String> {
-        self.shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .unread_error
-            .take()
+        self.writer.take_error()
     }
 
     /// For orderly shutdown/tests, not for button handlers. Wait for the latest
     /// submitted snapshot to commit and report a failed final write accurately.
     pub fn flush(&self) -> Result<(), String> {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        while state.alive && (state.pending.is_some() || state.writing) {
-            state = self
-                .shared
-                .changed
-                .wait(state)
-                .unwrap_or_else(|error| error.into_inner());
-        }
-        state.last_error.clone().map_or(Ok(()), Err)
-    }
-}
-
-impl Drop for PreferenceWriter {
-    fn drop(&mut self) {
-        {
-            let mut state = self
-                .shared
-                .state
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            state.stopping = true;
-            self.shared.changed.notify_all();
-        }
-        // The worker drains its final pending snapshot before stopping. The UI
-        // never waits during interaction; shutdown waits to preserve settings.
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.writer.flush()
     }
 }
 
@@ -184,7 +70,7 @@ impl Drop for PreferenceWriter {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::sync::mpsc;
+    use std::sync::{Mutex, mpsc};
 
     #[test]
     fn serializes_inflight_write_and_coalesces_pending_snapshots() {
