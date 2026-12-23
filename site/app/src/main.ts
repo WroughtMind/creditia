@@ -1008,6 +1008,14 @@ function openFocus(id: string, k: string) {
       big.classList.remove('loading');
       releasePreview(artEl); artEl.replaceChildren();
       mountPreview(artEl, a, p);
+      if (a.longDesc) {
+        const desc = document.createElement('p');
+        desc.className = 'sr-only';
+        desc.id = 'focus-art-desc';
+        desc.textContent = a.longDesc;
+        artEl.appendChild(desc);
+        artEl.querySelector('img')?.setAttribute('aria-describedby', desc.id);
+      }
       place(a);
       big.scrollTop = 0;
       mountRoamHits(artEl, a);
@@ -1170,7 +1178,7 @@ function releasePreview(root: HTMLElement) {
 function mountPreview(root: HTMLElement, art: Art, preview: Blob) {
   releasePreview(root);
   const image = document.createElement('img');
-  image.width = art.w; image.height = art.h; image.alt = art.title;
+  image.width = art.w; image.height = art.h; image.alt = art.altText || art.title;
   image.decoding = 'async'; image.draggable = false;
   const url = URL.createObjectURL(preview); previewURLs.set(root, url);
   image.onload = image.onerror = () => { if (previewURLs.get(root) === url) releasePreview(root); };

@@ -1,6 +1,7 @@
 // 文本产物：CREDITS.md 区块、版本说明、PR 评论、终端名片、嵌入代码。都读同一个模型。
-import type { Model } from './data.ts';
+import type { Model, Lang } from './data.ts';
 import { fmt, pct, pct0, compact, nameOf, modelName, handFacts } from './data.ts';
+import type { Model as ClassicModel } from './classic/data.ts';
 import { BRAND } from './agent-brands.ts';
 
 export const MARK_START = '<!-- creditia:start -->';
@@ -63,6 +64,66 @@ export function creditsBlock(m: Model, maxPerSection = 10, view: View = 'tool'):
   }
   out.push(`<sub>creditia · ${String(m.raw.generatedAt ?? '').slice(0, 10)}</sub>`);
   return out.join('\n');
+}
+
+/** 共享的无障碍替代文本与详细描述（现代与经典模型通用，遵循 WCAG 2.2 G92 / G94 / G95） */
+export function artText(m: Model | ClassicModel, pieceName: string, lang: Lang = m.lang): { altText: string; longDesc: string } {
+  const isZh = lang === 'zh';
+  const proj = m.project || (isZh ? '未命名项目' : 'Untitled project');
+  const entries = 'all' in m
+    ? m.all.map((a) => ({
+      name: a.kind === 'unknown' ? nameOf('unattributed', lang) : a.key === 'people' ? nameOf('people', lang) : a.name,
+      pct: a.pct, lines: a.lines, surviving: a.surviving, models: a.models.map((x) => x.name), kind: a.kind,
+    }))
+    : [...[...m.agents, ...m.humans].sort((a, b) => b.lines - a.lines), ...(m.unknown && m.unknown.lines ? [m.unknown] : [])].map((c) => ({
+      name: c.kind === 'unknown' ? nameOf('unattributed', lang) : c.key === 'people' ? nameOf('people', lang) : c.name,
+      pct: c.pct, lines: c.lines, surviving: 0, models: c.model ? c.models : c.models.map((x) => modelName(x)), kind: c.kind,
+    }));
+
+  const namedLeads = entries.filter((e) => e.kind !== 'unknown');
+  const leadPool = namedLeads.length ? namedLeads : entries;
+  const stats = isZh
+    ? [m.commits ? `${fmt(m.commits)} 次提交` : '', m.linesAdded ? `新增 ${fmt(m.linesAdded)} 行` : ''].filter(Boolean).join('、')
+    : [m.commits ? `${fmt(m.commits)} commits` : '', m.linesAdded ? `+${fmt(m.linesAdded)} lines` : ''].filter(Boolean).join(', ');
+
+  const makeAlt = (topCount: number) => {
+    const top = leadPool.slice(0, topCount).map((e) => `${e.name} ${pct(e.pct)}`);
+    if (isZh) {
+      if (top.length && stats) return `${proj}「${pieceName}」：主要贡献 ${top.join('、')}，共 ${stats}。`;
+      if (top.length) return `${proj}「${pieceName}」：主要贡献 ${top.join('、')}。`;
+      if (stats) return `${proj}「${pieceName}」：共 ${stats}。`;
+      return `${proj}「${pieceName}」代码归因图。`;
+    }
+    if (top.length && stats) return `${proj} ${pieceName}: top shares ${top.join(', ')}; ${stats}.`;
+    if (top.length) return `${proj} ${pieceName}: top shares ${top.join(', ')}.`;
+    if (stats) return `${proj} ${pieceName}: ${stats}.`;
+    return `${proj} ${pieceName} attribution graphic.`;
+  };
+
+  let altText = makeAlt(2);
+  if (altText.length > 200) altText = makeAlt(1);
+  if (altText.length > 200) altText = makeAlt(0);
+  if (altText.length > 200) altText = `${altText.slice(0, 199)}…`;
+
+  const parts: string[] = [];
+  if (isZh) {
+    parts.push(`${proj}「${pieceName}」归因明细：共 ${fmt(m.commits)} 次提交，新增 ${fmt(m.linesAdded)} 行${m.linesSurviving ? `，留存 ${fmt(m.linesSurviving)} 行` : ''}${m.spanDays ? `，历时 ${m.spanDays} 天` : ''}。`);
+    for (const e of entries) {
+      parts.push(`${e.name} ${pct(e.pct)}，新增 ${fmt(e.lines)} 行${e.surviving ? `，留存 ${fmt(e.surviving)} 行` : ''}${e.models.length ? `，模型：${e.models.join('、')}` : ''}。`);
+    }
+  } else {
+    parts.push(`${proj} ${pieceName} attribution breakdown: ${fmt(m.commits)} commits, +${fmt(m.linesAdded)} lines added${m.linesSurviving ? `, ${fmt(m.linesSurviving)} lines retained` : ''}${m.spanDays ? `, spanning ${m.spanDays} days` : ''}.`);
+    for (const e of entries) {
+      parts.push(`${e.name}: ${pct(e.pct)}, +${fmt(e.lines)} lines${e.surviving ? `, ${fmt(e.surviving)} retained` : ''}${e.models.length ? `, models: ${e.models.join(', ')}` : ''}.`);
+    }
+  }
+
+  const hf = 'hand' in m ? handFacts(m) : [];
+  if (hf.length) {
+    parts.push(isZh ? `开发者：${hf.map((f) => f.text).join('，')}。` : `Developer: ${hf.map((f) => f.text).join(', ')}.`);
+  }
+
+  return { altText, longDesc: parts.join(' ') };
 }
 
 /** 把区块并进已有 CREDITS.md：只改标记区间 */

@@ -73,7 +73,18 @@
 
   function inspect(item, button) {
     current = item; opener = button;
-    byId('print').src = prints.get(item); byId('print').alt = item.name;
+    const printEl = byId('print'), descEl = byId('print-desc');
+    printEl.src = prints.get(item); printEl.alt = item.altText || item.name;
+    if (descEl) {
+      descEl.textContent = item.longDesc || '';
+      if (item.longDesc) {
+        printEl.setAttribute('aria-describedby', 'print-desc');
+        inspector.setAttribute('aria-describedby', 'print-desc');
+      } else {
+        printEl.removeAttribute('aria-describedby');
+        inspector.removeAttribute('aria-describedby');
+      }
+    }
     byId('print-name').textContent = item.name;
     byId('print-size').textContent = item.w * 2 + ' × ' + item.h * 2 + ' PX / PNG';
     byId('peeler').hidden = item.id !== 'stickers';
@@ -85,6 +96,7 @@
   for (const [i, item] of pack.cards.entries()) {
     const button = document.createElement('button'), img = new Image(), caption = document.createElement('span');
     button.className = 'pull'; button.dataset.card = item.id;
+    button.setAttribute('aria-label', item.altText || item.name);
     button.style.setProperty('--index', i); button.style.setProperty('--deal', (1.5 - i) * 70 + '%');
     img.src = prints.get(item); img.alt = ''; caption.textContent = item.name;
     button.append(img, caption); button.onclick = () => inspect(item, button); byId('fan').append(button);
@@ -122,7 +134,10 @@
   for (const item of pack.stickers) {
     const button = document.createElement('button'), img = new Image();
     button.className = 'die'; button.dataset.sticker = item.id;
-    button.title = button.ariaLabel = local('撕下', 'Peel ') + item.name + ' (PNG)';
+    const label = item.altText
+      ? local('撕下：', 'Peel: ') + item.altText + ' (PNG)'
+      : local('撕下', 'Peel ') + item.name + ' (PNG)';
+    button.title = button.ariaLabel = label;
     img.src = prints.get(item); img.alt = ''; button.append(img); byId('dies').append(button);
     button.onclick = () => run(button, async () => {
       button.classList.remove('peeling'); void button.offsetWidth; button.classList.add('peeling');

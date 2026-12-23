@@ -13,7 +13,7 @@ import { prepareScrollCanvas } from './scroll-player.ts';
 import { rasterExtent } from './raster-viewport.ts';
 
 /** 一张可导出的作品 */
-export interface Art { w: number; h: number; svg: string; hits: Hit[]; bg: string; title: string; selection?: { style: string; piece: string; lang: 'zh' | 'en'; variant?: string }; motion?: Motion; crop?: Crop; frameDelay?: number }
+export interface Art { w: number; h: number; svg: string; hits: Hit[]; bg: string; title: string; altText?: string; longDesc?: string; selection?: { style: string; piece: string; lang: 'zh' | 'en'; variant?: string }; motion?: Motion; crop?: Crop; frameDelay?: number }
 /** 滚动片尾字幕的一帧：整卷 svg 里从 y 开始、高 h 的一段 */
 export interface Crop { svg: string; w: number; h: number; y: number; motion?: ScrollMotion; progress?: number; /** 调整画幅后，裁窗在输出画布内的位置 */ viewport?: { x: number; y: number; w: number; h: number } }
 /** HTML 里的动态：scroll = 片尾字幕在银幕里滚动 */
@@ -78,8 +78,18 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     // Already outlined Satori art needs no parser/serializer round trip; it
     // would round existing path coordinates and can change edge pixels.
     const source = fontMode === 'embed' ? R.embed!(a.svg) : a.svg.includes('<text') ? R.flat(a.svg) : a.svg;
-    return source.replace(/^<svg\b([^>]*?)(\/?)>/, (_root, attributes: string, slash: string) =>
-      `<svg${attributes.replace(/\s+(?:role|aria-label)="[^"]*"/g, '')} role="img" aria-label="${attr(a.title)}"${slash}>`);
+    const slug = (a.selection?.piece ?? 'art').replace(/[^a-z0-9_-]/gi, '') || 'art';
+    const seq = ++svgA11ySeq;
+    const titleId = `creditia-title-${slug}-${seq}`;
+    const descId = `creditia-desc-${slug}-${seq}`;
+    const titleText = a.altText || a.title;
+    const descText = a.longDesc || '';
+    const meta = `<title id="${titleId}">${esc(titleText)}</title>${descText ? `<desc id="${descId}">${esc(descText)}</desc>` : ''}`;
+    const aria = ` role="img" aria-label="${attr(titleText)}" aria-labelledby="${titleId}"${descText ? ` aria-describedby="${descId}"` : ''}`;
+    return source.replace(/^<svg\b([^>]*?)(\/?)>/, (_root, attributes: string, slash: string) => {
+      const cleaned = attributes.replace(/\s+(?:role|aria-label|aria-labelledby|aria-describedby)="[^"]*"/g, '');
+      return slash ? `<svg${cleaned}${aria}>${meta}</svg>` : `<svg${cleaned}${aria}>${meta}`;
+    });
   };
 
   async function pdf(a: Art, scale = 3, pagePoints?: { w: number; h: number }): Promise<Uint8Array> {
@@ -95,7 +105,9 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
       if (alpha[i] !== 255) opaque = false;
     }
     const pw = pagePoints?.w ?? a.w * 0.75, ph = pagePoints?.h ?? a.h * 0.75; // CSS px → pt; print presets use their paper dimensions
-    return buildPdf(a.title, pw, ph, img.w, img.h, await deflate(rgb), opaque ? null : await deflate(alpha));
+    const alt = [a.altText || a.title, a.longDesc].filter(Boolean).join(' ');
+    const lang = a.selection?.lang ?? 'zh';
+    return buildPdf(a.title, alt, lang, pw, ph, img.w, img.h, await deflate(rgb), opaque ? null : await deflate(alpha));
   }
 
   /** frames：同一作品在动画各时刻的画面 */
@@ -181,6 +193,9 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     const materials: any[] = [];
     const blocks = arts.map((a, i) => {
       const flat = svg(a, o.fontMode);
+      const descId = `a${i}-desc`;
+      const descAttr = a.longDesc ? ` aria-describedby="${descId}"` : '';
+      const descEl = a.longDesc ? `<p class="ct-sr" id="${descId}">${esc(a.longDesc)}</p>` : '';
       if (a.motion?.kind === 'scroll') {
         const m = a.motion;
         if (m.material) {
@@ -190,12 +205,12 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
           let binary = '';
           for (let offset = 0; offset < encoded.length; offset += 0x8000) binary += String.fromCharCode(...encoded.subarray(offset, offset + 0x8000));
           materials.push({ i, width: o.motionWidth, source: `data:image/svg+xml;base64,${btoa(binary)}`, atlas: { originalW: atlas.originalW, originalH: atlas.originalH, layers: atlas.layers.map(({ paint: _paint, ...layer }) => ({ ...layer, paint: '' })) }, motion: { ...m, material: { style: m.material.style, layers: [] } } });
-          return `<figure class="screen material-screen" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
+          return `<figure class="screen material-screen" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}"${descAttr} style="width:100%">${flat}</div></div>${descEl}<button class="replay" aria-label="replay">↻</button></figure>`;
         }
         const keys = scrollTransforms(m.keys, a.h).map(key => `${key.offset * 100}%{transform:${key.transform};animation-timing-function:${key.easing ?? 'linear'}}`).join('');
-        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
+        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}"${descAttr} style="width:100%">${flat}</div></div>${descEl}<button class="replay" aria-label="replay">↻</button></figure>`;
       }
-      return `<figure class="piece${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" style="max-width:${a.w}px"><div class="ct-art" id="a${i}">${flat}</div></figure>`;
+      return `<figure class="piece${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" style="max-width:${a.w}px"><div class="ct-art" id="a${i}"${descAttr}>${flat}</div>${descEl}</figure>`;
     }).join('\n');
     const wall = arts.length > 1;
     const data = arts.map((a) => ({ w: a.w, h: a.h, hits: a.hits }));
@@ -226,6 +241,7 @@ body.wall .piece.wide{column-span:all;max-width:100%!important}
 @media(prefers-reduced-motion:reduce){.screen{overflow-y:auto}.screen .reel,.screen .reel .ct-art{position:relative;transform:none!important}.screen .reel .ct-art,.piece{animation:none}.replay,.material-screen>canvas{display:none}.material-screen.material-ready .ct-art>svg{visibility:visible}}
 @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 footer{font:12px/1.4 Inter,-apple-system,"PingFang SC",sans-serif;color:${lumOf(bg) > 0.5 ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)'};text-align:center}
+.ct-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 ${INTERACT_CSS}
 ${o.reducedMotion ? '.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip{transition:none!important}' : ''}
 @media(prefers-reduced-motion:reduce){.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip{transition:none!important}}
@@ -268,8 +284,9 @@ MATERIALS.forEach(async config=>{
 
 // ───────────────────────── PDF ─────────────────────────
 
+let svgA11ySeq = 0;
 const enc = new TextEncoder();
-function buildPdf(title: string, pw: number, ph: number, iw: number, ih: number, rgbZ: Uint8Array, alphaZ: Uint8Array | null): Uint8Array {
+function buildPdf(title: string, alt: string, lang: string, pw: number, ph: number, iw: number, ih: number, rgbZ: Uint8Array, alphaZ: Uint8Array | null): Uint8Array {
   const parts: Uint8Array[] = [];
   const offsets: number[] = [];
   let size = 0;
@@ -280,15 +297,23 @@ function buildPdf(title: string, pw: number, ph: number, iw: number, ih: number,
     if (stream) { push('stream\n'); push(stream); push('\nendstream\n'); }
     push('endobj\n');
   };
+  const pdfLang = pdfStr(lang === 'en' ? 'en' : 'zh');
+  const next = alphaZ ? 7 : 6;
+  const structRoot = next;
+  const docElem = next + 1;
+  const figElem = next + 2;
+  const info = next + 3;
   push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
-  const content = enc.encode(`q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im0 Do Q`);
-  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  const content = enc.encode(`/Figure << /MCID 0 >> BDC\nq ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im0 Do Q\nEMC`);
+  obj(1, `<< /Type /Catalog /Pages 2 0 R /Lang ${pdfLang} /MarkInfo << /Marked true >> /StructTreeRoot ${structRoot} 0 R >>`);
   obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /StructParents 0 /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
   obj(4, `<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${alphaZ ? ' /SMask 6 0 R' : ''} /Length ${rgbZ.length} >>`, rgbZ);
   obj(5, `<< /Length ${content.length} >>`, content);
   if (alphaZ) obj(6, `<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaZ.length} >>`, alphaZ);
-  const info = alphaZ ? 7 : 6;
+  obj(structRoot, `<< /Type /StructTreeRoot /K [${docElem} 0 R] /ParentTree << /Nums [0 [${figElem} 0 R]] >> >>`);
+  obj(docElem, `<< /Type /StructElem /S /Document /P ${structRoot} 0 R /K [${figElem} 0 R] >>`);
+  obj(figElem, `<< /Type /StructElem /S /Figure /P ${docElem} 0 R /Pg 3 0 R /K 0 /Lang ${pdfLang} /Alt ${pdfStr(alt || title)} >>`);
   obj(info, `<< /Title ${pdfStr(title)} /Producer (creditia) >>`);
   const xref = size;
   push(`xref\n0 ${info + 1}\n0000000000 65535 f \n`);

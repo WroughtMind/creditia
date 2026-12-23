@@ -8,6 +8,8 @@ import { renderWeb } from './backend.ts';
 /** The same immutable archive and optional context accepted by the shared renderer. */
 export interface ArtworkSource { raw: unknown; projects?: unknown[]; person?: string; blame?: unknown }
 
+let cardSeq = 0;
+
 class CreditiaCard extends HTMLElement {
   static observedAttributes = ['src', 'piece', 'form', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
   private raw: unknown;
@@ -25,6 +27,8 @@ class CreditiaCard extends HTMLElement {
   private observer: IntersectionObserver | null = null;
   private media = matchMedia('(prefers-reduced-motion: reduce)');
   private artRoot: HTMLDivElement | null = null;
+  private descEl: HTMLParagraphElement | null = null;
+  private descId = `ct-desc-${++cardSeq}`;
   private control: HTMLButtonElement | null = null;
   private activity = () => { this.lastTick = 0; this.schedule(); };
   private reduced = () => {
@@ -109,19 +113,21 @@ class CreditiaCard extends HTMLElement {
       const result = await renderWeb({ ...request, op: 'render' });
       if (version !== this.generation || !this.isConnected) return;
       if (!result.art) {
-        this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+        this.off?.(); this.off = null; this.artRoot = null; this.descEl = null; this.control = null;
         this.textContent = this.language() === 'zh' ? '这份档案没有该作品所需的数据' : 'This archive has no data for this artwork';
         this.setAttribute('aria-busy', 'false');
         this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: null } })); return;
       }
       if (!document.getElementById('creditia-interact')) {
         const css = document.createElement('style'); css.id = 'creditia-interact';
-        css.textContent = INTERACT_CSS + '\ncreditia-card{display:block}creditia-card>.ct-play{margin-top:8px;font:inherit;padding:4px 12px;cursor:pointer}';
+        css.textContent = INTERACT_CSS + '\ncreditia-card{display:block}creditia-card>.ct-play{margin-top:8px;font:inherit;padding:4px 12px;cursor:pointer}.ct-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}';
         document.head.appendChild(css);
       }
       this.off?.(); this.replaceChildren();
       this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
       this.artRoot.style.width = '100%'; this.appendChild(this.artRoot);
+      this.descEl = document.createElement('p'); this.descEl.className = 'ct-sr';
+      this.descEl.id = this.descId; this.appendChild(this.descEl);
       this.control = null; this.show(result.displayArt ?? result.art); this.setAttribute('aria-busy', 'false');
       this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: result.art } }));
       if (this.hasAttribute('animated')) {
@@ -141,11 +147,21 @@ class CreditiaCard extends HTMLElement {
   private show(art: Art) {
     if (!this.artRoot) return;
     this.off?.(); this.artRoot.style.maxWidth = `${art.w}px`; this.artRoot.innerHTML = art.svg;
-    this.artRoot.setAttribute('role', 'img'); this.artRoot.setAttribute('aria-label', art.title);
+    this.artRoot.setAttribute('role', 'img');
+    this.artRoot.setAttribute('aria-label', art.altText || art.title);
+    if (this.descEl) {
+      if (art.longDesc) {
+        this.descEl.textContent = art.longDesc;
+        this.artRoot.setAttribute('aria-describedby', this.descId);
+      } else {
+        this.descEl.textContent = '';
+        this.artRoot.removeAttribute('aria-describedby');
+      }
+    }
     this.off = mountHits(this.artRoot, art.hits, art.w, art.h);
   }
   private fail(error: unknown) {
-    this.off?.(); this.off = null; this.setAttribute('aria-busy', 'false'); this.setAttribute('role', 'status');
+    this.off?.(); this.off = null; this.artRoot = null; this.descEl = null; this.control = null; this.setAttribute('aria-busy', 'false'); this.setAttribute('role', 'status');
     this.textContent = this.language() === 'zh' ? '作品加载失败' : 'Unable to load artwork';
     this.dispatchEvent(new CustomEvent('creditia-error', { detail: error }));
   }
