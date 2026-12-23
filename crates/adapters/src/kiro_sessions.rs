@@ -326,19 +326,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         if g.evs.is_empty() && !p.roots.iter().any(|r| pm.in_project(r)) {
             continue;
         }
-        g.sessions.push(Session {
-            src: Src::Kiro,
-            id: p.id,
-            model: String::new(),
-            start: p.start,
-            end: p.end,
-            tokens: 0,
-            prompts: p.prompts,
-            branch: None,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        });
+        g.sessions.push(Session::basic(
+            Src::Kiro,
+            p.id,
+            String::new(),
+            p.start,
+            p.end,
+            0,
+            None,
+            p.prompts,
+            false,
+            true,
+            None,
+        ));
         store.groups.insert(key, g);
     }
 }

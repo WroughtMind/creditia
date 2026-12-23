@@ -65,6 +65,10 @@
         "linesSurviving": { "type": "integer" },
         "linesWritten": { "type": "integer", "description": "日志里 agent 写出的行（去重）" },
         "tokens": { "type": "integer" },
+        "tokenBreakdown": { "$ref": "#/$defs/tokenBreakdown", "description": "跨会话汇总的 token 分桶（仅当至少一个会话提供了分桶计数时存在）" },
+        "costUsd": { "type": "number", "minimum": 0, "description": "工具记录的汇总计费成本（美元）" },
+        "compactions": { "type": "integer", "minimum": 0, "description": "跨会话汇总的上下文压缩次数" },
+        "subagents": { "type": "integer", "minimum": 0, "description": "子代理会话总数" },
         "sessions": { "type": "integer" },
         "days": { "type": "integer", "description": "有提交的天数" },
         "binaryFiles": { "type": "integer" }
@@ -115,7 +119,31 @@
     "days": { "type": "array", "items": { "type": "object", "required": ["date", "by"], "properties": { "date": { "$ref": "#/$defs/date" }, "by": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "贡献方 id（agent 带模型）→ 行数；旧档案里 agent 是工具名" }, "runs": { "type": "array", "description": "按行顺序的连续分段 [贡献方 id, 行数]", "items": { "type": "array", "prefixItems": [{ "type": "string" }, { "type": "integer" }], "minItems": 2, "maxItems": 2 } } } } },
     "clock": { "type": "array", "minItems": 7, "maxItems": 7, "items": { "type": "array", "minItems": 24, "maxItems": 24, "items": { "type": "integer" } }, "description": "星期（周一起）× 小时的提交数" },
     "files": { "type": "array", "items": { "type": "object", "required": ["lines", "by"], "properties": { "path": { "type": "string" }, "lines": { "type": "integer" }, "by": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "贡献方 id（agent 带模型）→ 行数；旧档案里 agent 是工具名" } } } },
-    "sessions": { "type": "array", "items": { "type": "object", "required": ["contributor", "start", "end"], "properties": { "contributor": { "type": "string" }, "start": { "type": "integer" }, "end": { "type": "integer" }, "tokens": { "type": "integer" }, "review": { "type": "boolean" }, "prompts": { "type": "integer", "description": "这个会话里人发出的指令数" } } } },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["contributor", "start", "end"],
+        "properties": {
+          "id": { "type": "string", "description": "会话标识（存在父子/分支拓扑时写入）" },
+          "contributor": { "type": "string" },
+          "start": { "type": "integer" },
+          "end": { "type": "integer" },
+          "tokens": { "type": "integer" },
+          "tokenBreakdown": { "$ref": "#/$defs/tokenBreakdown" },
+          "costUsd": { "type": "number", "minimum": 0, "description": "工具日志或数据库记录的计费成本（美元）" },
+          "reasoningEffort": { "type": "string", "description": "推理力度档位，如 minimal、low、medium、high、xhigh、max、fast" },
+          "thinking": { "type": "boolean", "description": "是否启用思考/推理模式限定符" },
+          "contextWindow": { "type": "string", "description": "扩展上下文窗口档位，如 1m" },
+          "parentSession": { "type": "string", "description": "父会话标识（子代理或分支会话）" },
+          "role": { "$ref": "#/$defs/sessionRole" },
+          "compactions": { "type": "integer", "minimum": 0, "description": "该会话发生的上下文压缩次数" },
+          "mcpServers": { "type": "array", "items": { "type": "string" }, "description": "脱敏后的 MCP 服务器名称列表（不含密钥、环境或参数）" },
+          "review": { "type": "boolean" },
+          "prompts": { "type": "integer", "description": "这个会话里人发出的指令数" }
+        }
+      }
+    },
     "units": {
       "type": "array",
       "items": {
@@ -138,6 +166,19 @@
   "$defs": {
     "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
     "range": { "type": "object", "properties": { "from": { "$ref": "#/$defs/date" }, "to": { "$ref": "#/$defs/date" } } },
-    "evidence": { "type": "string", "enum": ["verified", "manual", "declared", "inferred", "unattributed"] }
+    "evidence": { "type": "string", "enum": ["verified", "manual", "declared", "inferred", "unattributed"] },
+    "sessionRole": { "type": "string", "enum": ["main", "subagent", "fork", "reviewer"] },
+    "tokenBreakdown": {
+      "type": "object",
+      "description": "按用途拆分的 token 计数；非零分桶之和等于对应的标量 tokens",
+      "properties": {
+        "input": { "type": "integer", "minimum": 0 },
+        "output": { "type": "integer", "minimum": 0 },
+        "cacheRead": { "type": "integer", "minimum": 0 },
+        "cacheWrite": { "type": "integer", "minimum": 0 },
+        "reasoning": { "type": "integer", "minimum": 0 },
+        "tool": { "type": "integer", "minimum": 0 }
+      }
+    }
   }
 }

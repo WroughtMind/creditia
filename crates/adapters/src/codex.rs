@@ -1,7 +1,9 @@
 //! Codex：`state_5.sqlite` 的 threads 表（模型、token、分支、cwd）+ rollout jsonl 里的 FileChange 事件
 
 use crate::{open_ro, source_dir, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{
+    fingerprint, FileGroup, PathMap, Session, SessionRole, Src, Store, TokenBreakdown,
+};
 use creditia_core::util::{date_local, parse_iso};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -108,6 +110,12 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         };
         let mut prompts = 0;
         let mut provider: Option<String> = None;
+        let mut parent_session = t.base.clone().filter(|id| !id.is_empty() && id != &t.id);
+        let mut is_subagent = false;
+        let mut reasoning_effort: Option<String> = None;
+        let mut compactions: u32 = 0;
+        let mut breakdown: Option<TokenBreakdown> = None;
+        let mut rollout_tokens: i64 = 0;
         if let Some(data) = data {
             if data
                 .lines()
@@ -130,19 +138,40 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 if line.contains("\"task_started\"") {
                     prompts += 1;
                 }
-                if provider.is_none() && line.contains("\"session_meta\"") {
-                    if let Ok(o) = serde_json::from_str::<Value>(line) {
-                        provider = o["payload"]["model_provider"]
-                            .as_str()
-                            .filter(|p| !p.is_empty())
-                            .map(String::from);
-                    }
-                }
                 if line.contains("\"session_meta\"") {
                     if let Ok(row) = serde_json::from_str::<Value>(line) {
-                        if row["type"] == "session_meta" && row["payload"]["id"] == t.id {
-                            if let Some(cwd) = row["payload"]["cwd"].as_str() {
-                                execution.cwd = cwd.into();
+                        if row["type"] == "session_meta" {
+                            let meta = &row["payload"];
+                            if provider.is_none() {
+                                provider = meta["model_provider"]
+                                    .as_str()
+                                    .filter(|p| !p.is_empty())
+                                    .map(String::from);
+                            }
+                            if meta["id"] == t.id {
+                                if let Some(cwd) = meta["cwd"].as_str() {
+                                    execution.cwd = cwd.into();
+                                }
+                                if parent_session.is_none() {
+                                    parent_session = meta["history_base"]["thread_id"]
+                                        .as_str()
+                                        .or_else(|| {
+                                            meta["source"]["subagent"]["thread_spawn"]
+                                                ["parent_thread_id"]
+                                                .as_str()
+                                        })
+                                        .filter(|id| !id.is_empty() && *id != t.id)
+                                        .map(String::from);
+                                }
+                                if meta["subagent_history_start_ordinal"]
+                                    .as_u64()
+                                    .unwrap_or(0)
+                                    > 0
+                                    || meta["source"] == "subagent"
+                                    || !meta["source"]["subagent"].is_null()
+                                {
+                                    is_subagent = true;
+                                }
                             }
                         }
                     }
@@ -151,11 +180,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 let is_call = line.contains("\"function_call")
                     || line.contains("\"local_shell_call")
                     || line.contains("\"custom_tool_call");
+                let is_telemetry = line.contains("\"token_count\"")
+                    || line.contains("\"compacted\"")
+                    || line.contains("\"context_compacted\"");
                 if !line.contains("\"FileChange\"")
                     && !line.contains("\"CommandExecution\"")
                     && !line.contains("\"patch_apply_end\"")
                     && !is_ctx
                     && !is_call
+                    && !is_telemetry
                 {
                     continue;
                 }
@@ -163,9 +196,48 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                     continue;
                 };
                 let p = &o["payload"];
+                if o["type"] == "compacted" || p["type"] == "context_compacted" {
+                    compactions += 1;
+                    continue;
+                }
+                if p["type"] == "token_count" {
+                    let u = &p["info"]["total_token_usage"];
+                    if u.is_object() {
+                        let raw_inp = u["input_tokens"].as_i64().unwrap_or(0);
+                        let cached = u["cached_input_tokens"].as_i64().unwrap_or(0);
+                        let raw_out = u["output_tokens"].as_i64().unwrap_or(0);
+                        let reasoning = u["reasoning_output_tokens"].as_i64().unwrap_or(0);
+                        let b = TokenBreakdown {
+                            input: (raw_inp - cached).max(0),
+                            output: (raw_out - reasoning).max(0),
+                            cache_read: cached,
+                            cache_write: 0,
+                            reasoning,
+                            tool: 0,
+                        };
+                        let total = u["total_tokens"].as_i64().unwrap_or_else(|| b.total());
+                        if total > 0 {
+                            rollout_tokens = total;
+                        }
+                        if !b.is_empty() && b.total() == total {
+                            breakdown = Some(b);
+                        }
+                    }
+                    continue;
+                }
                 if o["type"] == "turn_context" {
                     if let Some(m) = p["model"].as_str() {
                         cur_model = m.to_string();
+                    }
+                    if let Some(eff) = p["effort"]
+                        .as_str()
+                        .or_else(|| p["reasoning_effort"].as_str())
+                        .or_else(|| {
+                            p["collaboration_mode"]["settings"]["reasoning_effort"].as_str()
+                        })
+                        .filter(|s| !s.is_empty())
+                    {
+                        reasoning_effort = Some(eff.to_ascii_lowercase());
                     }
                     continue;
                 }
@@ -317,19 +389,35 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         if reviewer {
             g.evs.clear();
         }
-        g.sessions.push(Session {
-            src: Src::Codex,
-            id: t.id.clone(),
-            model: t.model,
-            start: t.start,
-            end: t.end,
-            tokens: t.tokens,
-            branch: t.branch,
+        let tokens = if t.tokens > 0 { t.tokens } else { rollout_tokens };
+        let role = if reviewer {
+            Some(SessionRole::Reviewer)
+        } else if is_subagent {
+            Some(SessionRole::Subagent)
+        } else if parent_session.is_some() {
+            Some(SessionRole::Fork)
+        } else {
+            None
+        };
+        let mut sess = Session::basic(
+            Src::Codex,
+            t.id.clone(),
+            t.model,
+            t.start,
+            t.end,
+            tokens,
+            t.branch,
             prompts,
             reviewer,
-            has_content: file.is_some(),
+            file.is_some(),
             provider,
-        });
+        );
+        sess.token_breakdown = breakdown.filter(|b| !b.is_empty() && b.total() == tokens);
+        sess.reasoning_effort = reasoning_effort;
+        sess.parent_session = parent_session;
+        sess.role = role;
+        sess.compactions = (compactions > 0).then_some(compactions as i64);
+        g.sessions.push(sess);
         store.groups.insert(gk, g);
     }
     st.notes.push(creditia_core::tr!(

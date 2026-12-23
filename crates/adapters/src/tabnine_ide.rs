@@ -241,19 +241,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             continue;
         }
         if !native_session {
-            g.sessions.push(Session {
-                src: Src::Tabnine,
-                id: p.id,
-                model: String::new(),
-                start: p.start,
-                end: p.end,
-                tokens: 0,
-                prompts: p.prompts,
-                branch: None,
-                reviewer: false,
-                has_content: true,
-                provider: None,
-            });
+            g.sessions.push(Session::basic(
+                Src::Tabnine,
+                p.id,
+                String::new(),
+                p.start,
+                p.end,
+                0,
+                None,
+                p.prompts,
+                false,
+                true,
+                None,
+            ));
         }
         store.groups.insert(key, g);
     }

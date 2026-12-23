@@ -7,7 +7,7 @@
 //! 模型优先取 promptLogs 的 completionOptions.model（本次请求的模型标识），缺失时才用同次记录的 modelTitle；渠道取 modelProvider。
 
 use crate::{file_uri_path, new_text, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -164,11 +164,18 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             continue;
         }
         let u = &v["usage"];
-        let tokens = u["promptTokens"].as_i64().unwrap_or(0) + u["completionTokens"].as_i64().unwrap_or(0);
+        let breakdown = TokenBreakdown {
+            input: u["promptTokens"].as_i64().unwrap_or(0),
+            output: u["completionTokens"].as_i64().unwrap_or(0),
+            ..Default::default()
+        };
+        let tokens = breakdown.total();
         let model = if models.is_empty() { fallback } else { top(models) };
         let provider = Some(top(providers)).filter(|p| !p.is_empty());
         // Session timestamps do not distinguish calls; keep ambiguous old evidence.
-        g.sessions.push(Session { src: Src::Continue, id, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: true, provider });
+        let mut sess = Session::basic(Src::Continue, id, model, start, end, tokens, None, prompts, false, true, provider);
+        sess.token_breakdown = breakdown.into_option();
+        g.sessions.push(sess);
         n += 1;
         store.groups.insert(gk, g);
     }

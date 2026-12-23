@@ -203,19 +203,19 @@ fn parse(rows: &[Value], pm: &PathMap) -> FileGroup {
             }
         }
     }
-    g.sessions.push(Session {
-        src: Src::Muse,
-        id: id.into(),
-        model: String::new(),
+    g.sessions.push(Session::basic(
+        Src::Muse,
+        id.into(),
+        String::new(),
         start,
         end,
-        tokens: 0,
-        branch: None,
+        0,
+        None,
         prompts,
-        reviewer: false,
-        has_content: content,
-        provider: None,
-    });
+        false,
+        content,
+        None,
+    ));
     g
 }
 pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {

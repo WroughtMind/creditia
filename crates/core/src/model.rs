@@ -255,6 +255,107 @@ pub struct Ev {
     pub single_use: bool,
 }
 
+fn is_zero_i64(n: &i64) -> bool {
+    *n == 0
+}
+
+/// 按用途拆分的 token 计数；非零分桶之和等于对应的标量 `tokens`。
+#[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TokenBreakdown {
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub input: i64,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub output: i64,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub cache_read: i64,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub cache_write: i64,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub reasoning: i64,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub tool: i64,
+}
+
+impl TokenBreakdown {
+    pub fn total(&self) -> i64 {
+        self.input + self.output + self.cache_read + self.cache_write + self.reasoning + self.tool
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.input == 0
+            && self.output == 0
+            && self.cache_read == 0
+            && self.cache_write == 0
+            && self.reasoning == 0
+            && self.tool == 0
+    }
+
+    pub fn add(&mut self, other: &TokenBreakdown) {
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_read += other.cache_read;
+        self.cache_write += other.cache_write;
+        self.reasoning += other.reasoning;
+        self.tool += other.tool;
+    }
+
+    pub fn into_option(self) -> Option<Self> {
+        (!self.is_empty()).then_some(self)
+    }
+}
+
+/// 会话在拓扑中的角色
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionRole {
+    Main,
+    Subagent,
+    Fork,
+    Reviewer,
+}
+
+impl SessionRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SessionRole::Main => "main",
+            SessionRole::Subagent => "subagent",
+            SessionRole::Fork => "fork",
+            SessionRole::Reviewer => "reviewer",
+        }
+    }
+
+    pub fn from_str_opt(s: &str) -> Option<Self> {
+        match s {
+            "main" => Some(SessionRole::Main),
+            "subagent" => Some(SessionRole::Subagent),
+            "fork" => Some(SessionRole::Fork),
+            "reviewer" => Some(SessionRole::Reviewer),
+            _ => None,
+        }
+    }
+}
+
+/// 从原始模型名剥离之前提取的调用限定符（推理力度、思考模式、扩展上下文窗口）
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Eq, Debug)]
+pub struct ModelQualifiers {
+    pub reasoning_effort: Option<String>,
+    pub thinking: bool,
+    pub context_window: Option<String>,
+}
+
+/// 脱敏 MCP 服务器名称：仅保留简短名称，丢弃空白、控制字符、URL 凭据或路径参数
+pub fn sanitize_mcp_server_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return None;
+    }
+    if trimmed.contains("://") || trimmed.contains('@') || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
 /// 会话元数据（泳道图、作息图、精力小票用）
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Session {
@@ -272,6 +373,74 @@ pub struct Session {
     /// 谁提供的模型：官方、云厂商（bedrock / vertex / azure）、聚合（openrouter）、中转站（relay:<主机>）
     #[serde(default)]
     pub provider: Option<String>,
+    /// 按用途拆分的 token 计数；工具未提供分桶时为 None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_breakdown: Option<TokenBreakdown>,
+    /// 工具日志或数据库记录的计费成本（美元）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    /// 推理力度档位（minimal / low / medium / high / xhigh / max / fast）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    /// 是否启用了思考/推理模式限定符
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<bool>,
+    /// 扩展上下文窗口档位（如 1m）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<String>,
+    /// 父会话标识（子代理或分支会话）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session: Option<String>,
+    /// 会话角色（main / subagent / fork / reviewer）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<SessionRole>,
+    /// 上下文压缩次数
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compactions: Option<i64>,
+    /// 脱敏后的 MCP 服务器名称（不含密钥、环境变量或工具载荷）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<String>,
+}
+
+impl Session {
+    /// 创建不带可选遥测字段的基础会话记录，供未提供分桶/成本等信号的适配器复用
+    #[allow(clippy::too_many_arguments)]
+    pub fn basic(
+        src: Src,
+        id: String,
+        model: String,
+        start: i64,
+        end: i64,
+        tokens: i64,
+        branch: Option<String>,
+        prompts: i64,
+        reviewer: bool,
+        has_content: bool,
+        provider: Option<String>,
+    ) -> Self {
+        Self {
+            src,
+            id,
+            model,
+            start,
+            end,
+            tokens,
+            branch,
+            prompts,
+            reviewer,
+            has_content,
+            provider,
+            token_breakdown: None,
+            cost_usd: None,
+            reasoning_effort: None,
+            thinking: None,
+            context_window: None,
+            parent_session: None,
+            role: None,
+            compactions: None,
+            mcp_servers: Vec::new(),
+        }
+    }
 }
 
 /// 按来源文件分组缓存，文件没变就不重新解析
@@ -330,8 +499,8 @@ impl Store {
     }
 }
 
-/// 日志缓存的格式版本：adapter 的读法变了就加一，升级后整份重新解析（2：编辑只记新增的行）
-pub const STORE_VERSION: u32 = 6;
+/// 日志缓存的格式版本：adapter 的读法变了就加一，升级后整份重新解析（7：增量式会话遥测字段）
+pub const STORE_VERSION: u32 = 7;
 
 pub fn fingerprint(path: &std::path::Path) -> (u64, u64) {
     match std::fs::metadata(path) {
@@ -564,6 +733,133 @@ pub struct Registry {
 /// - 真不同的模型保留：`kimi-k2-thinking`、`gpt-5.1-codex-max`、本地模型的尺寸（`gpt-oss:20b` → `gpt-oss-20b`）
 /// - Claude 用官方词序：4 代起 `claude-<系列>-<版本>`（Cursor 的 `claude-4.5-sonnet` → `claude-sonnet-4-5`），
 ///   3 代及以前 `claude-<版本>-<系列>`；版本用横线。GPT 系列官方名本身带点（`gpt-5.6-sol`），保留
+///
+/// 在 `normalize_model` 剥离后缀和括号标签之前，提取推理力度、思考模式和扩展上下文窗口档位。
+pub fn extract_model_qualifiers(raw: &str) -> ModelQualifiers {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    struct QRe { tags: Regex, sep: Regex, size: Regex, dated: Regex, effort: Regex }
+    static RE: OnceLock<QRe> = OnceLock::new();
+    let re = RE.get_or_init(|| QRe {
+        tags: Regex::new(r"\[([^\]]*)\]|【([^】]*)】|\(([^)]*)\)|（([^）]*)）").unwrap(),
+        sep: Regex::new(r"[\s_]+").unwrap(),
+        size: Regex::new(r"^\d+(\.\d+)?[bmk](-a\d+(\.\d+)?b)?$").unwrap(),
+        dated: Regex::new(r"-(\d{8}|\d{4}-\d{2}-\d{2}|\d{2}-\d{2}|\d{4})$").unwrap(),
+        effort: Regex::new(r"-(minimal|low|medium|high|xhigh|fast)$").unwrap(),
+    });
+    let mut out = ModelQualifiers::default();
+    let set_effort = |out: &mut ModelQualifiers, candidate: &str| {
+        let replace = match out.reasoning_effort.as_deref() {
+            None => true,
+            Some("fast") => candidate != "fast",
+            _ => false,
+        };
+        if replace {
+            out.reasoning_effort = Some(candidate.to_string());
+        }
+    };
+    let trimmed = raw.trim();
+    for cap in re.tags.captures_iter(trimmed) {
+        let inner = cap.get(1).or_else(|| cap.get(2)).or_else(|| cap.get(3)).or_else(|| cap.get(4)).map(|m| m.as_str()).unwrap_or("");
+        let lower = inner.trim().to_lowercase();
+        match lower.as_str() {
+            "minimal" | "low" | "medium" | "high" | "xhigh" | "fast" | "max" => set_effort(&mut out, &lower),
+            "thinking" | "reasoning" => out.thinking = true,
+            "1m" | "1m context" | "1m-context" => out.context_window = Some("1m".into()),
+            _ => {
+                if lower.contains("1m") && lower.contains("context") {
+                    out.context_window = Some("1m".into());
+                }
+            }
+        }
+    }
+    let mut m = re.tags.replace_all(trimmed, " ").to_lowercase();
+    m = m.trim().rsplit('/').next().unwrap_or("").trim().to_string();
+    for p in ["us.", "eu.", "apac.", "global.", "jp.", "au."] {
+        if let Some(x) = m.strip_prefix(p).filter(|x| x.contains('.')) {
+            m = x.to_string();
+        }
+    }
+    let mut bedrock = false;
+    for p in ["anthropic.", "openai.", "google.", "xai.", "moonshotai.", "moonshot.", "deepseek.", "meta.", "mistral.", "qwen.", "amazon."] {
+        if let Some(x) = m.strip_prefix(p) {
+            m = x.to_string();
+            bedrock = true;
+        }
+    }
+    if let Some((a, _)) = m.split_once('@') {
+        m = a.to_string();
+    }
+    if let Some((a, tag)) = m.clone().split_once(':') {
+        let t = tag.trim();
+        if matches!(t, "thinking" | "reasoning") {
+            out.thinking = true;
+        }
+        m = if re.size.is_match(t) && !a.ends_with(t) { format!("{}-{}", a.trim(), t) } else { a.trim().to_string() };
+        if bedrock && t.chars().all(|c| c.is_ascii_digit()) {
+            if let Some((b, v)) = m.rsplit_once('-') {
+                let n = v.trim_start_matches('v');
+                if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) {
+                    m = b.to_string();
+                }
+            }
+        }
+    }
+    m = re.sep.replace_all(&m, "-").to_string();
+    while m.contains("--") {
+        m = m.replace("--", "-");
+    }
+    m = m.trim_matches('-').to_string();
+    if m.starts_with("gemini-exp-") {
+        return out;
+    }
+    let openai = |m: &str| m.starts_with("gpt") || m.starts_with("chatgpt") || (m.starts_with('o') && m[1..].starts_with(|c: char| c.is_ascii_digit())) || m.starts_with("codex-");
+    let claude = |m: &str| m.starts_with("claude");
+    loop {
+        let before = m.clone();
+        for suf in ["-v1-0", "-v2-0", "-v1", "-v2", "-latest", "-preview", "-exp", "-experimental", "-instruct", "-free"] {
+            if let Some(x) = m.strip_suffix(suf).filter(|x| !x.is_empty()) {
+                m = x.to_string();
+            }
+        }
+        if let Some(c) = re.dated.captures(&m) {
+            let d = &c[1];
+            let looks_dated = d.len() != 4 || matches!(&d[..2], "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12" | "23" | "24" | "25" | "26" | "27" | "28" | "29");
+            if looks_dated && c.get(0).unwrap().start() > 0 {
+                m.truncate(c.get(0).unwrap().start());
+            }
+        }
+        if openai(&m) {
+            if let Some(c) = re.effort.captures(&m) {
+                set_effort(&mut out, &c[1]);
+                m.truncate(c.get(0).unwrap().start());
+            }
+        }
+        if openai(&m) || claude(&m) {
+            for suf in ["-thinking", "-reasoning"] {
+                if let Some(x) = m.strip_suffix(suf) {
+                    out.thinking = true;
+                    m = x.to_string();
+                }
+            }
+        }
+        if claude(&m) {
+            if let Some(x) = m.strip_suffix("-max") {
+                set_effort(&mut out, "max");
+                m = x.to_string();
+            }
+            if let Some(x) = m.strip_suffix("-1m") {
+                out.context_window = Some("1m".into());
+                m = x.to_string();
+            }
+        }
+        if m == before {
+            break;
+        }
+    }
+    out
+}
+
 pub fn normalize_model(m: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
@@ -1062,6 +1358,64 @@ mod tests {
         assert_eq!(pm.to_rel("/home/me/demo/.claude/worktrees/x/src/b.rs").as_deref(), Some("src/b.rs"));
         assert_eq!(pm.to_rel("/home/me/demo"), None);
         assert_eq!(pm.to_rel("/home/me/demo/../etc/passwd"), None);
+    }
+
+    #[test]
+    fn model_qualifiers_extracted_before_normalization() {
+        let q = extract_model_qualifiers("gpt-5-high-fast");
+        assert_eq!(q.reasoning_effort.as_deref(), Some("high"));
+        assert!(!q.thinking);
+        assert_eq!(q.context_window, None);
+
+        let q = extract_model_qualifiers("gpt-5.1-codex-max-xhigh");
+        assert_eq!(q.reasoning_effort.as_deref(), Some("xhigh"));
+        assert_eq!(normalize_model("gpt-5.1-codex-max-xhigh"), "gpt-5.1-codex-max");
+
+        let q = extract_model_qualifiers("claude-opus-4-6[1m]");
+        assert_eq!(q.context_window.as_deref(), Some("1m"));
+        assert_eq!(normalize_model("claude-opus-4-6[1m]"), "claude-opus-4-6");
+
+        let q = extract_model_qualifiers("Claude Opus 4.6 (1M context)");
+        assert_eq!(q.context_window.as_deref(), Some("1m"));
+
+        let q = extract_model_qualifiers("claude-opus-4-6-1m");
+        assert_eq!(q.context_window.as_deref(), Some("1m"));
+
+        let q = extract_model_qualifiers("claude-4.6-opus-max");
+        assert_eq!(q.reasoning_effort.as_deref(), Some("max"));
+
+        let q = extract_model_qualifiers("claude-sonnet-4-5-thinking");
+        assert!(q.thinking);
+
+        let q = extract_model_qualifiers("claude-sonnet-4.5:thinking");
+        assert!(q.thinking);
+
+        let q = extract_model_qualifiers("Gemini 3 Pro (High)");
+        assert_eq!(q.reasoning_effort.as_deref(), Some("high"));
+        assert_eq!(normalize_model("Gemini 3 Pro (High)"), "gemini-3-pro");
+
+        // Distinct models whose names naturally include -thinking / -max / -fast must NOT be flagged
+        assert_eq!(extract_model_qualifiers("kimi-k2-thinking"), ModelQualifiers::default());
+        assert_eq!(extract_model_qualifiers("gpt-5.1-codex-max"), ModelQualifiers::default());
+        assert_eq!(extract_model_qualifiers("grok-4-fast"), ModelQualifiers::default());
+    }
+
+    #[test]
+    fn token_breakdown_totals_and_emptiness() {
+        let mut a = TokenBreakdown::default();
+        assert!(a.is_empty());
+        assert_eq!(a.into_option(), None);
+        a.input = 100;
+        a.output = 50;
+        a.cache_read = 200;
+        a.cache_write = 30;
+        a.reasoning = 40;
+        a.tool = 10;
+        assert_eq!(a.total(), 430);
+        assert!(!a.is_empty());
+        let mut b = TokenBreakdown { input: 5, output: 15, ..Default::default() };
+        b.add(&a);
+        assert_eq!(b.total(), 450);
     }
 }
 

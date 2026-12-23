@@ -8,7 +8,7 @@
 //! in-progress, rejected/canceled/failed blocks and generic patch text do not count.
 
 use crate::{added_lines, any_ts, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -48,6 +48,7 @@ struct Parsed {
     end: i64,
     prompts: i64,
     tokens: i64,
+    breakdown: TokenBreakdown,
     models: HashSet<String>,
     edits: Vec<(String, String, String)>,
 }
@@ -96,15 +97,16 @@ fn parse(text: &str, summary: &Value) -> Parsed {
                         models.insert(model.to_string());
                         p.models.insert(model.to_string());
                     }
-                    p.tokens += [
-                        "inputTokens",
-                        "cacheInputTokens",
-                        "cacheCreateTokens",
-                        "outputTokens",
-                    ]
-                    .iter()
-                    .map(|k| usage[*k].as_i64().unwrap_or(0))
-                    .sum::<i64>();
+                    let tb = TokenBreakdown {
+                        input: usage["inputTokens"].as_i64().unwrap_or(0),
+                        output: usage["outputTokens"].as_i64().unwrap_or(0),
+                        cache_read: usage["cacheInputTokens"].as_i64().unwrap_or(0),
+                        cache_write: usage["cacheCreateTokens"].as_i64().unwrap_or(0),
+                        reasoning: 0,
+                        tool: 0,
+                    };
+                    p.breakdown.add(&tb);
+                    p.tokens += tb.total();
                 }
                 generation_model = if models.len() == 1 {
                     models.into_iter().next().unwrap_or_default()
@@ -195,23 +197,25 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         for (path, text, model) in &p.edits {
             crate::push_text(&mut g.evs, pm, path, text, Src::Junie, model, &id, p.start);
         }
-        g.sessions.push(Session {
-            src: Src::Junie,
+        let mut sess = Session::basic(
+            Src::Junie,
             id,
-            model: if p.models.len() == 1 {
+            if p.models.len() == 1 {
                 p.models.into_iter().next().unwrap_or_default()
             } else {
                 String::new()
             },
-            start: p.start,
-            end: p.end,
-            tokens: p.tokens,
-            branch: None,
-            prompts: p.prompts,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        });
+            p.start,
+            p.end,
+            p.tokens,
+            None,
+            p.prompts,
+            false,
+            true,
+            None,
+        );
+        sess.token_breakdown = p.breakdown.into_option();
+        g.sessions.push(sess);
         store.groups.insert(key, g);
     }
 }

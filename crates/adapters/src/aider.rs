@@ -5,7 +5,7 @@
 //! 时间：会话开始时间是本地时间、不带时区；回复后面的「Commit <哈希>」能在 git 里查到准确时间和时区。
 
 use crate::{added_lines, apply_patch_files, Health, Stats};
-use creditia_core::model::{fingerprint, provider_hint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, provider_hint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::{date_local, days_from_civil};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -31,6 +31,8 @@ struct Sess {
     editor_format: String,
     prompts: i64,
     tokens: i64,
+    breakdown: TokenBreakdown,
+    cost_usd: f64,
     edits: Vec<Edit>,
     commits: Vec<String>,
 }
@@ -64,14 +66,48 @@ fn tok(s: &str) -> i64 {
     num.parse::<f64>().map(|v| (v * mul) as i64).unwrap_or(0)
 }
 
-/// `Tokens: 2.3k sent, 1.2k cache write, 800 cache hit, 145 received. Cost: …`：发送 + 缓存命中 + 接收（缓存写入已经算在发送里）
-fn tokens_of(line: &str) -> i64 {
-    let body = line.trim_start_matches("Tokens:").split(". Cost").next().unwrap_or("");
-    body.split(',').map(|part| {
+/// `Tokens: 2.3k sent, 1.2k cache write, 800 cache hit, 145 received. Cost: $0.01 message, $0.01 session.`
+/// 发送 + 缓存命中 + 接收（缓存写入已经算在发送里，因此 `input = (sent - cache_write).max(0)` 以保证各分桶之和等于 `tokens`）
+fn tokens_and_cost_of(line: &str) -> (TokenBreakdown, f64) {
+    let mut parts = line.trim_start_matches("Tokens:").splitn(2, ". Cost");
+    let body = parts.next().unwrap_or("");
+    let cost_part = parts.next().unwrap_or("");
+    let (mut sent, mut cache_write, mut cache_read, mut received) = (0i64, 0i64, 0i64, 0i64);
+    for part in body.split(',') {
         let part = part.trim();
         let (n, what) = part.split_once(' ').unwrap_or((part, ""));
-        if what.starts_with("sent") || what.starts_with("cache hit") || what.starts_with("received") { tok(n) } else { 0 }
-    }).sum()
+        if what.starts_with("sent") {
+            sent += tok(n);
+        } else if what.starts_with("cache write") {
+            cache_write += tok(n);
+        } else if what.starts_with("cache hit") {
+            cache_read += tok(n);
+        } else if what.starts_with("received") {
+            received += tok(n);
+        }
+    }
+    let tb = TokenBreakdown {
+        input: (sent - cache_write).max(0),
+        output: received,
+        cache_read,
+        cache_write,
+        reasoning: 0,
+        tool: 0,
+    };
+    let mut msg_cost = 0.0f64;
+    for seg in cost_part.trim_start_matches(':').split(',') {
+        let seg = seg.trim();
+        if let Some(dollar) = seg.find('$') {
+            let after = &seg[dollar + 1..];
+            let num_str = after.split_whitespace().next().unwrap_or("").trim_end_matches('.');
+            if let Ok(v) = num_str.parse::<f64>() {
+                if seg.contains("message") {
+                    msg_cost += v;
+                }
+            }
+        }
+    }
+    (tb, msg_cost)
 }
 
 /// `Model: X with diff edit format, prompt cache` → (X, diff)
@@ -261,7 +297,10 @@ fn parse(text: &str) -> Vec<Sess> {
                     s.commits.push(h.to_string());
                 }
             } else if rest.starts_with("Tokens: ") {
-                s.tokens += tokens_of(rest);
+                let (tb, cost) = tokens_and_cost_of(rest);
+                s.breakdown.add(&tb);
+                s.tokens += tb.total();
+                s.cost_usd += cost;
             }
             continue;
         }
@@ -354,7 +393,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
             }
             if s.local > 0 {
                 let (m, _) = s.writer();
-                g.sessions.push(Session { src: Src::Aider, id, model: m.to_string(), start, end, tokens: s.tokens, branch: None, prompts: s.prompts, reviewer: false, has_content: true, provider: provider_hint(m) });
+                let mut sess = Session::basic(Src::Aider, id, m.to_string(), start, end, s.tokens, None, s.prompts, false, true, provider_hint(m));
+                sess.token_breakdown = s.breakdown.into_option();
+                sess.cost_usd = (s.cost_usd > 0.0).then_some(s.cost_usd);
+                g.sessions.push(sess);
             }
         }
         n += g.sessions.len();
@@ -464,6 +506,9 @@ It greets people.
         assert_eq!(a.format, "diff");
         assert_eq!(a.prompts, 2);
         assert_eq!(a.tokens, 2300 + 145);
+        assert_eq!(a.breakdown, TokenBreakdown { input: 1300, output: 145, cache_read: 0, cache_write: 1000, reasoning: 0, tool: 0 });
+        assert_eq!(a.breakdown.total(), a.tokens);
+        assert!((a.cost_usd - 0.01).abs() < 1e-9);
         // 两个块都在 src/app.py（第二个块没写文件名，跟着上一个）；plan.md 没被应用，不算
         assert_eq!(a.edits.len(), 2);
         assert!(a.edits.iter().all(|e| e.file == "src/app.py" && e.commit.as_deref() == Some("1a2b3c4")));

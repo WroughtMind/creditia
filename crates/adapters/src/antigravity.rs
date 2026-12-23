@@ -215,7 +215,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             continue;
         }
         let model = p.models.iter().max_by_key(|(k, n)| (**n, std::cmp::Reverse((*k).clone()))).map(|(k, _)| k.clone()).unwrap_or_default();
-        g.sessions.push(Session { src: Src::Antigravity, id: id.clone(), model, start: p.start, end: p.end, tokens: 0, branch: None, prompts: p.prompts, reviewer: false, has_content: true, provider: None });
+        g.sessions.push(Session::basic(Src::Antigravity, id.clone(), model, p.start, p.end, 0, None, p.prompts, false, true, None));
         n += 1;
         store.groups.insert(gk, g);
     }

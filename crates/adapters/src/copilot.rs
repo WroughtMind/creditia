@@ -14,7 +14,7 @@
 //! （success、error、model）、`assistant.usage`（token）。编辑工具：create、edit、write、str_replace_editor、apply_patch。
 
 use crate::{added_lines, any_ts, apply_patch_files, file_uri_path, home, source_dir, vscode_user_dirs, Activity, Health, Stats};
-use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -85,6 +85,7 @@ struct Read {
     start: i64,
     end: i64,
     tokens: i64,
+    breakdown: TokenBreakdown,
     prompts: i64,
     cwd: String,
     branch: Option<String>,
@@ -110,7 +111,11 @@ impl Read {
             crate::push_text(&mut g.evs, pm, abs, text, src, model, &self.id, *ts);
         }
         if self.start > 0 && (keep || g.evs.len() > before) {
-            g.sessions.push(Session { src, id: self.id, model: self.model, start: self.start, end: self.end, tokens: self.tokens, branch: self.branch, prompts: self.prompts, reviewer: false, has_content: true, provider: None });
+            let mut sess = Session::basic(src, self.id, self.model, self.start, self.end, self.tokens, self.branch, self.prompts, false, true, None);
+            if !self.breakdown.is_empty() && self.breakdown.total() == self.tokens {
+                sess.token_breakdown = Some(self.breakdown);
+            }
+            g.sessions.push(sess);
         }
     }
 }
@@ -240,9 +245,13 @@ fn read_chat(path: &Path, cwd: &str) -> Option<Read> {
             *models.entry(model.clone()).or_default() += 1;
         }
         let meta = &req["result"]["metadata"];
-        for k in ["promptTokens", "outputTokens"] {
-            r.tokens += meta[k].as_i64().unwrap_or(0);
-        }
+        let tb = TokenBreakdown {
+            input: meta["promptTokens"].as_i64().unwrap_or(0),
+            output: meta["outputTokens"].as_i64().unwrap_or(0),
+            ..Default::default()
+        };
+        r.breakdown.add(&tb);
+        r.tokens += tb.total();
         let mut had = false;
         for round in meta["toolCallRounds"].as_array().into_iter().flatten() {
             for call in round["toolCalls"].as_array().into_iter().flatten() {
@@ -273,22 +282,27 @@ fn read_chat(path: &Path, cwd: &str) -> Option<Read> {
     Some(r)
 }
 
-/// 调试日志里一次会话用的模型（输出 token 最多的那个，标题、摘要这类小请求不算主模型）和 token 总数
-fn debug_log(ws: &Path, sid: &str) -> (String, i64) {
+/// 调试日志里一次会话用的模型（输出 token 最多的那个，标题、摘要这类小请求不算主模型）和 token 分桶
+fn debug_log(ws: &Path, sid: &str) -> (String, TokenBreakdown) {
     let f = ws.join("GitHub.copilot-chat/debug-logs").join(sid).join("main.jsonl");
     let mut out: HashMap<String, i64> = HashMap::new();
-    let mut tokens = 0;
+    let mut breakdown = TokenBreakdown::default();
     for line in std::fs::read_to_string(f).unwrap_or_default().lines().filter(|l| l.contains("\"llm_request\"")) {
         let Ok(e) = serde_json::from_str::<Value>(line) else { continue };
         let a = &e["attrs"];
         let m = a["model"].as_str().unwrap_or("").to_string();
         let o = a["outputTokens"].as_i64().unwrap_or(0);
-        tokens += a["inputTokens"].as_i64().unwrap_or(0) + o;
+        let tb = TokenBreakdown {
+            input: a["inputTokens"].as_i64().unwrap_or(0),
+            output: o,
+            ..Default::default()
+        };
+        breakdown.add(&tb);
         if !m.is_empty() && m != "unknown" {
             *out.entry(m).or_default() += o.max(1);
         }
     }
-    (top(&out), tokens)
+    (top(&out), breakdown)
 }
 
 /// transcripts 和命令行的 events.jsonl 是同一套事件
@@ -297,7 +311,7 @@ fn read_events(text: &str, fallback_id: &str, cwd: &str) -> Read {
     let mut cur_model = String::new();
     let mut models: HashMap<String, i64> = HashMap::new();
     let mut calls: HashMap<String, (String, Value, String, i64)> = HashMap::new();
-    let mut shutdown_tokens = 0;
+    let mut shutdown_tb = TokenBreakdown::default();
     for line in text.lines() {
         let Ok(e) = serde_json::from_str::<Value>(line) else { continue };
         let d = &e["data"];
@@ -318,14 +332,30 @@ fn read_events(text: &str, fallback_id: &str, cwd: &str) -> Read {
                 r.prompts += 1;
             }
             "assistant.usage" => {
-                r.tokens += ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"].iter().map(|k| d[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                let tb = TokenBreakdown {
+                    input: d["inputTokens"].as_i64().unwrap_or(0),
+                    output: d["outputTokens"].as_i64().unwrap_or(0),
+                    cache_read: d["cacheReadTokens"].as_i64().unwrap_or(0),
+                    cache_write: d["cacheWriteTokens"].as_i64().unwrap_or(0),
+                    reasoning: 0,
+                    tool: 0,
+                };
+                r.breakdown.add(&tb);
+                r.tokens += tb.total();
                 if let Some(m) = d["model"].as_str() { *models.entry(m.to_string()).or_default() += 1; }
             }
             "session.shutdown" => {
                 r.touch(ts);
                 for (_, mm) in d["modelMetrics"].as_object().into_iter().flatten() {
                     let u = &mm["usage"];
-                    shutdown_tokens += ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                    shutdown_tb.add(&TokenBreakdown {
+                        input: u["inputTokens"].as_i64().unwrap_or(0),
+                        output: u["outputTokens"].as_i64().unwrap_or(0),
+                        cache_read: u["cacheReadTokens"].as_i64().unwrap_or(0),
+                        cache_write: u["cacheWriteTokens"].as_i64().unwrap_or(0),
+                        reasoning: 0,
+                        tool: 0,
+                    });
                 }
             }
             "tool.execution_start" => {
@@ -348,7 +378,10 @@ fn read_events(text: &str, fallback_id: &str, cwd: &str) -> Read {
             _ => r.touch(ts),
         }
     }
-    if r.tokens == 0 { r.tokens = shutdown_tokens; }
+    if r.tokens == 0 && !shutdown_tb.is_empty() {
+        r.tokens = shutdown_tb.total();
+        r.breakdown = shutdown_tb;
+    }
     r.model = if models.is_empty() { cur_model } else { top(&models) };
     r
 }
@@ -386,9 +419,12 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         for t in &ws.transcripts {
             let sid = t.file_stem().unwrap_or_default().to_string_lossy().to_string();
             let mut r = read_events(&std::fs::read_to_string(t).unwrap_or_default(), &sid, &cwd);
-            let (m, tokens) = debug_log(&ws.dir, &r.id);
+            let (m, debug_tb) = debug_log(&ws.dir, &r.id);
             if r.model.is_empty() { r.model = m; }
-            if r.tokens == 0 { r.tokens = tokens; }
+            if r.tokens == 0 && !debug_tb.is_empty() {
+                r.tokens = debug_tb.total();
+                r.breakdown = debug_tb;
+            }
             match reads.get(&r.id) {
                 // 同一个会话两份记录：用证据多的；模型以 chatSessions 里的为准
                 Some(old) if old.evs.len() >= r.evs.len() => {}

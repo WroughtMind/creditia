@@ -8,7 +8,7 @@
 //! 结果是成功写入才算证据；找不到结果、被拒绝、报错的一律不算（人后来自己写了同样的行，不会被记成 agent 的逐行证据）。
 
 use crate::{added_from_diff, any_ts, vscode_user_dirs, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -93,6 +93,8 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, st: &mut Stats) {
         let (model, provider) = model_of(&task);
         let msgs: Vec<Value> = std::fs::read_to_string(&ui).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let (mut start, mut end, mut prompts, mut tokens) = (i64::MAX, 0i64, 0i64, 0i64);
+        let mut breakdown = TokenBreakdown::default();
+        let mut cost_usd = 0.0f64;
         let mut results = outcomes(&task);
         for m in &msgs {
             let ts = any_ts(&m["ts"]).unwrap_or(0);
@@ -106,7 +108,19 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, st: &mut Stats) {
             }
             if kind == "api_req_started" {
                 if let Some(t) = m["text"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
-                    tokens += ["tokensIn", "tokensOut", "cacheReads", "cacheWrites"].iter().map(|k| t[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                    let tb = TokenBreakdown {
+                        input: t["tokensIn"].as_i64().unwrap_or(0),
+                        output: t["tokensOut"].as_i64().unwrap_or(0),
+                        cache_read: t["cacheReads"].as_i64().unwrap_or(0),
+                        cache_write: t["cacheWrites"].as_i64().unwrap_or(0),
+                        reasoning: 0,
+                        tool: 0,
+                    };
+                    breakdown.add(&tb);
+                    tokens += tb.total();
+                    if let Some(c) = t["cost"].as_f64().filter(|&v| v > 0.0) {
+                        cost_usd += c;
+                    }
                 }
             }
             if kind != "tool" {
@@ -130,7 +144,10 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, st: &mut Stats) {
             crate::push_text(&mut g.evs, pm, &abs, &text, src, &model, &id, ts);
         }
         if start != i64::MAX {
-            g.sessions.push(Session { src, id, model, start, end, tokens, branch: None, prompts: prompts.max(1), reviewer: false, has_content: true, provider });
+            let mut sess = Session::basic(src, id, model, start, end, tokens, None, prompts.max(1), false, true, provider);
+            sess.token_breakdown = breakdown.into_option();
+            sess.cost_usd = (cost_usd > 0.0).then_some(cost_usd);
+            g.sessions.push(sess);
         }
         n += 1;
         store.groups.insert(gk, g);

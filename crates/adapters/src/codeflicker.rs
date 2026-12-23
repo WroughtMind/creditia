@@ -122,7 +122,7 @@ pub fn scan(store:&mut Store,pm:&PathMap,st:&mut Stats){
             let mut g=FileGroup{fp,..Default::default()};
             for(path,text,ts,_)in &p.edits{crate::push_text(&mut g.evs,pm,path,text,Src::CodeFlicker,"",&p.id,*ts);}
             if g.evs.is_empty()&&!pm.in_project(&p.cwd){continue;}
-            g.sessions.push(Session{src:Src::CodeFlicker,id:p.id,model:String::new(),start:p.start,end:p.end,tokens:p.tokens,prompts:p.prompts,branch:None,reviewer:false,has_content:true,provider:None});
+            g.sessions.push(Session::basic(Src::CodeFlicker,p.id,String::new(),p.start,p.end,p.tokens,None,p.prompts,false,true,None));
             store.groups.insert(key,g);
         }
     }

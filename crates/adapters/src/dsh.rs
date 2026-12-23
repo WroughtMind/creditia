@@ -5,7 +5,7 @@
 //! successful tool/result messages are accepted. Seeded inherited history is skipped.
 use crate::trace_import as imp;
 use crate::{any_ts, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Src, Store, TokenBreakdown};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -120,6 +120,7 @@ fn parse(rows: &[Value], version: u64, pm: &PathMap, g: &mut FileGroup) -> Resul
     let mut end = ts(&h["createdAt"]);
     let mut prompts = 0;
     let mut tokens = 0;
+    let mut breakdown = TokenBreakdown::default();
     for e in rows.iter().skip(1) {
         if e["seq"].as_u64().is_some_and(|s| s < cut) {
             continue;
@@ -148,17 +149,20 @@ fn parse(rows: &[Value], version: u64, pm: &PathMap, g: &mut FileGroup) -> Resul
                     provider = Some(vendor.into());
                 }
                 let u = &d["usage"];
-                tokens += u["totalTokens"].as_i64().unwrap_or_else(|| {
-                    [
-                        "inputTokens",
-                        "outputTokens",
-                        "cacheReadTokens",
-                        "cacheWriteTokens",
-                    ]
-                    .iter()
-                    .filter_map(|k| u[k].as_i64())
-                    .sum()
-                });
+                let tb = TokenBreakdown {
+                    input: u["inputTokens"].as_i64().unwrap_or(0),
+                    output: u["outputTokens"].as_i64().unwrap_or(0),
+                    cache_read: u["cacheReadTokens"].as_i64().unwrap_or(0),
+                    cache_write: u["cacheWriteTokens"].as_i64().unwrap_or(0),
+                    reasoning: 0,
+                    tool: 0,
+                };
+                if !tb.is_empty() {
+                    breakdown.add(&tb);
+                    tokens += tb.total();
+                } else {
+                    tokens += u["totalTokens"].as_i64().unwrap_or(0);
+                }
                 for b in m["content"].as_array().into_iter().flatten() {
                     if b["type"] != "tool-call" {
                         continue;
@@ -262,6 +266,9 @@ fn parse(rows: &[Value], version: u64, pm: &PathMap, g: &mut FileGroup) -> Resul
         !g.evs.is_empty(),
     );
     s.tokens = tokens;
+    if !breakdown.is_empty() && breakdown.total() == tokens {
+        s.token_breakdown = Some(breakdown);
+    }
     s.provider = provider;
     g.sessions.push(s);
     Ok(())

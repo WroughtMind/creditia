@@ -595,19 +595,19 @@ fn build_group(parsed: Vec<Parsed>, pm: &PathMap, known_ids: &HashSet<String>) -
         }
         g.reconciled_sessions.push((Src::TraeIde, id.into()));
         if let Some(p) = session_metadata(&copies) {
-            g.sessions.push(Session {
-                src: Src::TraeIde,
-                id: p.id,
-                model: String::new(),
-                start: p.start,
-                end: p.end,
-                tokens: 0,
-                branch: None,
-                prompts: p.prompts,
-                reviewer: false,
-                has_content: true,
-                provider: None,
-            });
+            g.sessions.push(Session::basic(
+                Src::TraeIde,
+                p.id,
+                String::new(),
+                p.start,
+                p.end,
+                0,
+                None,
+                p.prompts,
+                false,
+                true,
+                None,
+            ));
         }
     }
     g

@@ -108,3 +108,25 @@ test('offline metadata safely round-trips project names, ampersands and literal 
   const body=out.slice(out.indexOf('>')+1,out.lastIndexOf('<'));
   assert.ok(!body.includes('<'));assert.equal(JSON.parse(body).replay.name,replay.name);
 });
+
+test('buildReplay remains backwards-compatible with enriched v0 session and totals telemetry',()=>{
+  const enriched = structuredClone(creditia);
+  enriched.totals.tokenBreakdown = { input: 500000000, output: 100000000, cacheRead: 500000000, cacheWrite: 29281257 };
+  enriched.totals.costUsd = 42.5;
+  enriched.totals.compactions = 4;
+  enriched.totals.subagents = 2;
+  enriched.sessions = enriched.sessions.map((s: any, i: number) => i === 0 ? {
+    ...s,
+    id: 'root-0',
+    tokenBreakdown: { input: s.tokens },
+    costUsd: 1.25,
+    reasoningEffort: 'high',
+    thinking: true,
+    contextWindow: '1m',
+    compactions: 1,
+    mcpServers: ['github'],
+  } : s);
+  const r = buildReplay(enriched);
+  assert.equal(r.lines, 71278);
+  assert.equal(r.tokens, 1129281257);
+});

@@ -2,7 +2,7 @@
 //! model_usage/tool_usage 是诊断与用量记录，不把同一次调用再算一遍。
 
 use crate::{any_ts, new_text, open_ro, path_arg, Activity, Health, Stats};
-use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -37,15 +37,20 @@ fn sessions(c: &Connection) -> rusqlite::Result<Vec<ZSession>> {
     rows.collect()
 }
 
-fn total_tokens(v: &Value) -> i64 {
-    v["total"].as_i64().filter(|n| *n > 0).unwrap_or_else(|| {
-        ["input", "output", "reasoning"]
-            .iter()
-            .map(|k| v[*k].as_i64().unwrap_or(0))
-            .sum::<i64>()
-            + v["cache"]["read"].as_i64().unwrap_or(0)
-            + v["cache"]["write"].as_i64().unwrap_or(0)
-    })
+fn token_buckets(v: &Value) -> (i64, TokenBreakdown) {
+    let tb = TokenBreakdown {
+        input: v["input"].as_i64().unwrap_or(0),
+        output: v["output"].as_i64().unwrap_or(0),
+        cache_read: v["cache"]["read"].as_i64().unwrap_or(0),
+        cache_write: v["cache"]["write"].as_i64().unwrap_or(0),
+        reasoning: v["reasoning"].as_i64().unwrap_or(0),
+        tool: 0,
+    };
+    if !tb.is_empty() {
+        (tb.total(), tb)
+    } else {
+        (v["total"].as_i64().unwrap_or(0), tb)
+    }
 }
 
 fn parse(c: &Connection, s: &ZSession, pm: &PathMap) -> rusqlite::Result<FileGroup> {
@@ -53,6 +58,8 @@ fn parse(c: &Connection, s: &ZSession, pm: &PathMap) -> rusqlite::Result<FileGro
     let mut models: HashMap<String, usize> = HashMap::new();
     let mut providers: HashMap<String, usize> = HashMap::new();
     let (mut tokens, mut prompts) = (0, 0);
+    let mut breakdown = TokenBreakdown::default();
+    let mut cost_usd = 0.0f64;
     let mut messages = c.prepare("SELECT id, data, time_created FROM message WHERE session_id = ?1 ORDER BY time_created, id")?;
     let mut parts = c.prepare("SELECT data, time_created FROM part WHERE message_id = ?1 AND session_id = ?2 ORDER BY time_created, id")?;
     let rows = messages.query_map([&s.id], |r| {
@@ -90,7 +97,12 @@ fn parse(c: &Connection, s: &ZSession, pm: &PathMap) -> rusqlite::Result<FileGro
         if !provider.is_empty() {
             *providers.entry(provider.into()).or_default() += 1;
         }
-        tokens += total_tokens(&m["tokens"]);
+        let (t, tb) = token_buckets(&m["tokens"]);
+        tokens += t;
+        breakdown.add(&tb);
+        if let Some(c) = m["cost"].as_f64().filter(|&v| v > 0.0) {
+            cost_usd += c;
+        }
         let cwd = m["path"]["cwd"].as_str().unwrap_or(&s.cwd);
         for row in parts.query_map(rusqlite::params![mid, s.id], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
@@ -160,19 +172,24 @@ fn parse(c: &Connection, s: &ZSession, pm: &PathMap) -> rusqlite::Result<FileGro
             .max_by_key(|(k, n)| (*n, std::cmp::Reverse(k.clone())))
             .map(|(k, _)| k)
     };
-    g.sessions.push(Session {
-        src: Src::Zcode,
-        id: s.id.clone(),
-        model: most(models).unwrap_or_default(),
-        provider: most(providers),
-        start: s.start,
-        end: s.end,
+    let mut sess = Session::basic(
+        Src::Zcode,
+        s.id.clone(),
+        most(models).unwrap_or_default(),
+        s.start,
+        s.end,
         tokens,
+        None,
         prompts,
-        branch: None,
-        reviewer: false,
-        has_content: true,
-    });
+        false,
+        true,
+        most(providers),
+    );
+    if !breakdown.is_empty() && breakdown.total() == tokens {
+        sess.token_breakdown = Some(breakdown);
+    }
+    sess.cost_usd = (cost_usd > 0.0).then_some(cost_usd);
+    g.sessions.push(sess);
     Ok(g)
 }
 

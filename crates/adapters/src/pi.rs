@@ -3,7 +3,9 @@
 //! Only a paired successful tool result is evidence. OMP hashline edits use the
 //! actual old/new snapshots (or numbered result diff), never the requested patch.
 use crate::{added_lines, any_ts, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{
+    fingerprint, FileGroup, PathMap, Session, SessionRole, Src, Store, TokenBreakdown,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -276,6 +278,13 @@ pub(crate) fn parse(src: Src, rows: &[Value], pm: &PathMap) -> FileGroup {
     let (mut model, mut provider) = (String::new(), None);
     let mut pending: HashMap<String, Call> = HashMap::new();
     let (mut tokens, mut prompts, mut has_content) = (0, 0, false);
+    let mut breakdown = TokenBreakdown::default();
+    let mut cost_usd = 0.0_f64;
+    let mut has_cost = false;
+    let parent_session = h["parentSession"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let mut models: HashMap<String, usize> = HashMap::new();
     for r in rows {
         let ts = any_ts(&r["timestamp"]).unwrap_or(end);
@@ -311,17 +320,36 @@ pub(crate) fn parse(src: Src, rows: &[Value], pm: &PathMap) -> FileGroup {
             } else {
                 &m["usage"]
             };
-            tokens += u["totalTokens"].as_i64().unwrap_or_else(|| {
-                [
-                    "inputTokens",
-                    "outputTokens",
-                    "cacheReadTokens",
-                    "cacheWriteTokens",
-                ]
-                .iter()
-                .map(|k| u[*k].as_i64().unwrap_or(0))
-                .sum()
-            });
+            let inp = u["inputTokens"]
+                .as_i64()
+                .or_else(|| u["input"].as_i64())
+                .unwrap_or(0);
+            let out = u["outputTokens"]
+                .as_i64()
+                .or_else(|| u["output"].as_i64())
+                .unwrap_or(0);
+            let cr = u["cacheReadTokens"]
+                .as_i64()
+                .or_else(|| u["cacheRead"].as_i64())
+                .unwrap_or(0);
+            let cw = u["cacheWriteTokens"]
+                .as_i64()
+                .or_else(|| u["cacheWrite"].as_i64())
+                .unwrap_or(0);
+            let bucket_sum = inp + out + cr + cw;
+            if bucket_sum > 0 {
+                breakdown.input += inp;
+                breakdown.output += out;
+                breakdown.cache_read += cr;
+                breakdown.cache_write += cw;
+            }
+            tokens += u["totalTokens"].as_i64().unwrap_or(bucket_sum);
+            if let Some(c) = u["cost"]["total"].as_f64().or_else(|| u["cost"].as_f64()) {
+                if c.is_finite() && c >= 0.0 {
+                    cost_usd += c;
+                    has_cost = true;
+                }
+            }
             for b in m["content"]
                 .as_array()
                 .into_iter()
@@ -406,19 +434,30 @@ pub(crate) fn parse(src: Src, rows: &[Value], pm: &PathMap) -> FileGroup {
             .max_by_key(|(m, n)| (*n, std::cmp::Reverse(m.clone())))
             .map(|(m, _)| m)
             .unwrap_or(model);
-        g.sessions.push(Session {
+        let mut sess = Session::basic(
             src,
-            id: id.into(),
+            id.into(),
             model,
             start,
             end,
             tokens,
-            branch: None,
+            None,
             prompts,
-            reviewer: false,
+            false,
             has_content,
             provider,
-        });
+        );
+        if !breakdown.is_empty() && breakdown.total() == tokens {
+            sess.token_breakdown = Some(breakdown);
+        }
+        if has_cost {
+            sess.cost_usd = Some(cost_usd);
+        }
+        if parent_session.is_some() {
+            sess.parent_session = parent_session;
+            sess.role = Some(SessionRole::Fork);
+        }
+        g.sessions.push(sess);
     }
     g
 }

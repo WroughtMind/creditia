@@ -161,7 +161,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         let mut g = FileGroup{fp,..Default::default()};
         for (path,text,ts) in &p.edits { crate::push_text(&mut g.evs,pm,path,text,Src::Comate,"",&p.id,*ts); }
         if g.evs.is_empty() && !pm.in_project(&p.cwd) { continue; }
-        g.sessions.push(Session{src:Src::Comate,id:p.id,model:String::new(),start:p.start,end:p.end,tokens:0,prompts:p.prompts,branch:None,reviewer:false,has_content:true,provider:None});
+        g.sessions.push(Session::basic(Src::Comate,p.id,String::new(),p.start,p.end,0,None,p.prompts,false,true,None));
         store.groups.insert(key,g);
     }
 }
