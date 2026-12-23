@@ -806,8 +806,8 @@ fn blame_file(repo: &Path, rev: &str, path: &str) -> BlameFile {
         } else if let Some(f) = line.strip_prefix("filename ") {
             file = f;
             filenames.insert(commit, file);
-        } else if let Some((h, positions)) = line.split_once(' ') {
-            if h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        } else if let Some((h, positions)) = line.split_once(' ')
+            && h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
                 commit = h;
                 orig = positions
                     .split(' ')
@@ -815,7 +815,6 @@ fn blame_file(repo: &Path, rev: &str, path: &str) -> BlameFile {
                     .and_then(|x| x.parse().ok())
                     .unwrap_or(0);
             }
-        }
     }
     res
 }

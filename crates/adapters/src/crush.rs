@@ -187,11 +187,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
         // 子会话（agent 工具派出去的）没写文件就并进父会话：只加 token
         let mut extra: HashMap<String, i64> = HashMap::new();
         for s in &ss {
-            if let Some(p) = &s.parent {
-                if !with_ev.contains(&s.id) && idx.contains_key(p.as_str()) {
+            if let Some(p) = &s.parent
+                && !with_ev.contains(&s.id) && idx.contains_key(p.as_str()) {
                     *extra.entry(p.clone()).or_default() += s.tokens;
                 }
-            }
         }
         for s in &ss {
             if s.turns.is_empty() || (s.parent.as_ref().is_some_and(|p| idx.contains_key(p.as_str())) && !with_ev.contains(&s.id)) {

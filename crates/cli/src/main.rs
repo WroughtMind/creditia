@@ -263,15 +263,14 @@ fn cmd_discover(a: &Args) -> R<(Value, Vec<String>)> {
         }
     }
     for p in pending {
-        if let Some(k) = p.remotes.iter().find_map(|r| remote_to_key.get(r)) {
-            if let Some(t) = merged.iter_mut().find(|x| &x.root == k || &x.path == k) {
+        if let Some(k) = p.remotes.iter().find_map(|r| remote_to_key.get(r))
+            && let Some(t) = merged.iter_mut().find(|x| &x.root == k || &x.path == k) {
                 for (s, n) in p.tools {
                     *t.tools.entry(s).or_default() += n;
                 }
                 t.last = t.last.max(p.last);
                 continue;
             }
-        }
         merged.push(p);
     }
     merged.sort_by_key(|p| std::cmp::Reverse(p.last));

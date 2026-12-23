@@ -265,8 +265,8 @@ fn parse(c: &Connection, i: &Info, pm: &PathMap) -> Result<FileGroup, String> {
         .map_err(|e| e.to_string())?
     {
         let data = row.map_err(|e| e.to_string())?;
-        let gen = Pb::parse(&data)?;
-        let chat = gen.message(1)?;
+        let gen_meta = Pb::parse(&data)?;
+        let chat = gen_meta.message(1)?;
         let model = if chat.text(22).is_empty() {
             chat.text(19)
         } else {
@@ -278,7 +278,7 @@ fn parse(c: &Connection, i: &Info, pm: &PathMap) -> Result<FileGroup, String> {
         let usage = chat.message(4)?;
         tokens = tokens
             .saturating_add(i64::try_from(usage.int(2).saturating_add(usage.int(3))).unwrap_or(0));
-        for idx in gen.indices(2)? {
+        for idx in gen_meta.indices(2)? {
             let entry = by_step
                 .entry(idx)
                 .or_insert_with(|| Some(model.to_string()));

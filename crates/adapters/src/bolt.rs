@@ -219,8 +219,7 @@ fn collect(rows: &[Value]) -> Capture {
                 for file in body["files"].as_array().into_iter().flatten() {
                     if let (Some(path), Some(content)) =
                         (file["path"].as_str(), file["content"].as_str())
-                    {
-                        if safe_rel(path)
+                        && safe_rel(path)
                             && file["isBinary"] != true
                             && !matches!(file["state"].as_str(), Some("deleted" | "unmerged"))
                         {
@@ -230,7 +229,6 @@ fn collect(rows: &[Value]) -> Capture {
                                 content.into(),
                             );
                         }
-                    }
                 }
                 c.receipts
                     .entry(((*project).into(), sha.into()))

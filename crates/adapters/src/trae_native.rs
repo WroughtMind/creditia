@@ -119,12 +119,11 @@ fn columns(db: &Connection, table: &str) -> Result<HashSet<String>, String> {
             table.replace('"', "\"\"")
         ))
         .map_err(|e| e.to_string())?;
-    let result = q
+    q
         .query_map([], |r| r.get::<_, String>(1))
         .map_err(|e| e.to_string())?
         .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string());
-    result
+        .map_err(|e| e.to_string())
 }
 fn require(db: &Connection, table: &str, fields: &[&str]) -> Result<(), String> {
     let c = columns(db, table)?;
@@ -363,11 +362,10 @@ fn parse_db(db: &Connection) -> Result<Vec<Parsed>, String> {
             }
             let id = s(&row, "project_id");
             let p = s(&row, "absolute_path");
-            if !id.is_empty() {
-                if let Some(path) = absolute("", p) {
+            if !id.is_empty()
+                && let Some(path) = absolute("", p) {
                     projects.entry(id.into()).or_default().insert(path);
                 }
-            }
         }
     }
     let bodies: HashMap<_, _> = rows(db, "chat_message_task")?

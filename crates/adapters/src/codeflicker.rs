@@ -38,9 +38,8 @@ fn kv(path:&Path,prefix:&str)->Result<HashMap<String,Value>,String>{
     Ok(out)
 }
 fn workspace(data:&Value)->String{
-    if data["worktreeConfig"]["status"]!="deleted"{
-        if let Some(path)=data["worktreeConfig"]["worktreePath"].as_str().filter(|s|!s.is_empty()){return crate::file_uri_path(path);}
-    }
+    if data["worktreeConfig"]["status"]!="deleted"
+        && let Some(path)=data["worktreeConfig"]["worktreePath"].as_str().filter(|s|!s.is_empty()){return crate::file_uri_path(path);}
     // storageUri points at the extension's directory under workspaceStorage,
     // not at the project. Only the editor's explicit workspace.json maps it.
     let storage=crate::file_uri_path(data["workspaceUri"].as_str().unwrap_or(""));

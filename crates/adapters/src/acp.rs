@@ -488,14 +488,13 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
             continue;
         };
         if v.get("error").is_some() || v.get("result").is_none() {
-            if req.method == "session/load" {
-                if let Some(s) = req.params["sessionId"]
+            if req.method == "session/load"
+                && let Some(s) = req.params["sessionId"]
                     .as_str()
                     .and_then(|s| states.get_mut(s))
                 {
                     s.replaying = false;
                 }
-            }
             continue;
         }
         let r = &v["result"];

@@ -7,11 +7,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub fn data_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("CREDITIA_HOME") {
-        if !p.is_empty() {
+    if let Ok(p) = std::env::var("CREDITIA_HOME")
+        && !p.is_empty() {
             return PathBuf::from(p);
         }
-    }
     let home = PathBuf::from(std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default());
     #[cfg(target_os = "macos")]
     { home.join("Library/Application Support/creditia") }
@@ -63,7 +62,8 @@ impl Library {
         // 其中一个会直接报 database is locked。被锁就稍等重试；已经是 WAL 的库这一步不需要锁
         let mut tries = 0;
         loop {
-            match conn.query_row("pragma journal_mode=wal", [], |r| r.get::<_, String>(0)) {
+            let res = conn.query_row("pragma journal_mode=wal", [], |r| r.get::<_, String>(0));
+            match res {
                 Ok(_) => break,
                 Err(e) if tries < 50 && e.to_string().contains("locked") => {
                     tries += 1;
@@ -453,16 +453,15 @@ mod tests {
     use creditia_core::model::FileGroup;
     use std::sync::OnceLock;
 
-    /// 整个测试进程共用一个临时作品库（CREDITIA_HOME 只设一次，避免并行测试互相改环境变量）；各测试用不同的项目 id
+    /// 整个测试进程共用一个临时作品库（不修改环境变量，直接用缓存的临时目录打开）；各测试用不同的项目 id
     fn lib() -> Library {
         static HOME: OnceLock<PathBuf> = OnceLock::new();
-        HOME.get_or_init(|| {
+        let dir = HOME.get_or_init(|| {
             let p = std::env::temp_dir().join(format!("creditia-store-test-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&p);
-            std::env::set_var("CREDITIA_HOME", &p);
             p
         });
-        Library::open().unwrap()
+        Library::open_in(dir.clone()).unwrap()
     }
 
     fn ev(rel: &str, key: u32, session: &str) -> Ev {

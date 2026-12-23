@@ -130,23 +130,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 if line.contains("\"task_started\"") {
                     prompts += 1;
                 }
-                if provider.is_none() && line.contains("\"session_meta\"") {
-                    if let Ok(o) = serde_json::from_str::<Value>(line) {
+                if provider.is_none() && line.contains("\"session_meta\"")
+                    && let Ok(o) = serde_json::from_str::<Value>(line) {
                         provider = o["payload"]["model_provider"]
                             .as_str()
                             .filter(|p| !p.is_empty())
                             .map(String::from);
                     }
-                }
-                if line.contains("\"session_meta\"") {
-                    if let Ok(row) = serde_json::from_str::<Value>(line) {
-                        if row["type"] == "session_meta" && row["payload"]["id"] == t.id {
-                            if let Some(cwd) = row["payload"]["cwd"].as_str() {
+                if line.contains("\"session_meta\"")
+                    && let Ok(row) = serde_json::from_str::<Value>(line)
+                        && row["type"] == "session_meta" && row["payload"]["id"] == t.id
+                            && let Some(cwd) = row["payload"]["cwd"].as_str() {
                                 execution.cwd = cwd.into();
                             }
-                        }
-                    }
-                }
                 let is_ctx = line.contains("\"turn_context\"");
                 let is_call = line.contains("\"function_call")
                     || line.contains("\"local_shell_call")
@@ -199,9 +195,9 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                                 let args = p["arguments"]
                                     .as_str()
                                     .and_then(|s| serde_json::from_str::<Value>(s).ok());
-                                if let Some(args) = args {
-                                    if let Some(sid) = args["session_id"].as_u64() {
-                                        if let Some(origin) = running.get(&sid) {
+                                if let Some(args) = args
+                                    && let Some(sid) = args["session_id"].as_u64()
+                                        && let Some(origin) = running.get(&sid) {
                                             if args["chars"].as_str().is_none_or(str::is_empty) {
                                                 if let Some(id) =
                                                     p["call_id"].as_str().filter(|s| !s.is_empty())
@@ -214,8 +210,6 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                                                 failed.insert(origin.clone());
                                             }
                                         }
-                                    }
-                                }
                             }
                         }
                         Some("function_call_output") => {
@@ -239,11 +233,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                                 if let Some((sid, _)) = poll {
                                     running.remove(&sid);
                                 }
-                            } else if poll.is_none() {
-                                if let Some(sid) = histories::running_process(&p["output"]) {
+                            } else if poll.is_none()
+                                && let Some(sid) = histories::running_process(&p["output"]) {
                                     running.insert(sid, origin.to_string());
                                 }
-                            }
                         }
                         _ => {}
                     }
@@ -427,11 +420,10 @@ pub(crate) fn call_failed(out: &Value) -> bool {
         Value::String(s) => s.clone(),
         v => v.to_string(),
     };
-    if let Ok(v) = serde_json::from_str::<Value>(&text) {
-        if let Some(c) = v["metadata"]["exit_code"].as_i64() {
+    if let Ok(v) = serde_json::from_str::<Value>(&text)
+        && let Some(c) = v["metadata"]["exit_code"].as_i64() {
             return c != 0;
         }
-    }
     let lower = text.to_lowercase();
     for key in ["exit code: ", "exit code ", "exited with code "] {
         if let Some(i) = lower.find(key) {

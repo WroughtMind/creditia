@@ -172,11 +172,10 @@ fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Pa
     for w in ad::git::worktrees(repo) {
         let _ = lib.add_path(project, &w, "worktree");
     }
-    if let Some(p) = invoked {
-        if p != repo {
+    if let Some(p) = invoked
+        && p != repo {
             let _ = lib.add_path(project, &p.display().to_string(), "clone");
         }
-    }
 }
 
 /// collect：只采集证据进证据库
@@ -376,10 +375,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let n_new = new_commits.len();
     cc.commits.extend(new_commits);
     // .gitattributes 里标成生成物、第三方的文件不算谁写的（linguist-generated / linguist-vendored / -diff）
-    let gen = ad::git::generated_patterns(repo, &head);
-    let gen_hit = |rel: &str| gen.iter().any(|re| re.is_match(rel));
+    let generated = ad::git::generated_patterns(repo, &head);
+    let gen_hit = |rel: &str| generated.iter().any(|re| re.is_match(rel));
     let mut skipped_generated = 0usize;
-    if !gen.is_empty() {
+    if !generated.is_empty() {
         for c in cc.commits.iter_mut() {
             let before = c.files.len();
             c.files.retain(|f| !gen_hit(&f.rel));
@@ -504,7 +503,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let blame_path = cache.join("blame3.json.zst");
     let (mut bc, packed): (HashMap<String, BlameFile>, _) = load_cache(&blame_path);
     phase("blame_cache");
-    let head_blame = ad::git::blame_head(repo, &head, &graph, &gen, &mut bc, &mut |c| {
+    let head_blame = ad::git::blame_head(repo, &head, &graph, &generated, &mut bc, &mut |c| {
         let _ = save_cache(&blame_path, c);
     });
     let blame = head_blame.files;

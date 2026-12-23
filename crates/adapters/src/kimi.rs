@@ -21,11 +21,10 @@ fn sessions() -> Vec<Sess> {
     let mut index: HashMap<String, String> = HashMap::new();
     if let Ok(t) = std::fs::read_to_string(base.join("session_index.jsonl")) {
         for l in t.lines() {
-            if let Ok(v) = serde_json::from_str::<Value>(l) {
-                if let (Some(d), Some(w)) = (v["sessionDir"].as_str(), v["workDir"].as_str()) {
+            if let Ok(v) = serde_json::from_str::<Value>(l)
+                && let (Some(d), Some(w)) = (v["sessionDir"].as_str(), v["workDir"].as_str()) {
                     index.insert(d.trim_end_matches('/').to_string(), w.to_string());
                 }
-            }
         }
     }
     for e in walkdir::WalkDir::new(base.join("sessions")).max_depth(2).into_iter().flatten() {
@@ -85,11 +84,10 @@ fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64
                 "usage.record" => {
                     let u = &p["usage"];
                     tokens += ["inputOther", "output", "inputCacheRead", "inputCacheCreation", "input_tokens", "output_tokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
-                    if let Some(m) = p["model"].as_str() {
-                        if model.is_empty() {
+                    if let Some(m) = p["model"].as_str()
+                        && model.is_empty() {
                             model = m.to_string();
                         }
-                    }
                 }
                 _ => {}
             }

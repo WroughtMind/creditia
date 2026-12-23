@@ -53,12 +53,11 @@ fn actual_diff(path: &str, output: &Value) -> String {
     for line in n::text(&output["diff"]).lines() {
         if line.starts_with("@@ ") {
             hunk = true;
-        } else if hunk {
-            if let Some(added) = line.strip_prefix('+') {
+        } else if hunk
+            && let Some(added) = line.strip_prefix('+') {
                 text.push_str(added);
                 text.push('\n');
             }
-        }
     }
     text
 }

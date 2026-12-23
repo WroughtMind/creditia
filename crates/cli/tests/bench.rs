@@ -151,7 +151,7 @@ impl Sim {
     }
 
     /// 生成 n 行像样的代码。约 1/8 是 `}`、空行这种短行，少量是各处都会出现的常见行
-    fn gen(&mut self, path: &str, n: usize) -> Vec<String> {
+    fn gen_lines(&mut self, path: &str, n: usize) -> Vec<String> {
         const W: [&str; 24] = ["user", "token", "cache", "frame", "query", "index", "score", "batch", "layer", "route", "store", "event", "chunk", "label", "shard", "queue", "patch", "probe", "range", "trace", "model", "scene", "graph", "blob"];
         const V: [&str; 12] = ["load", "parse", "merge", "split", "render", "flush", "build", "fetch", "apply", "check", "sort", "pack"];
         const ZH: [&str; 16] = ["配置", "缓存", "索引", "用户", "渲染", "导出", "日志", "模型", "分支", "提交", "样式", "作品", "数据", "路径", "版本", "时间"];
@@ -315,7 +315,7 @@ impl Sim {
     /// Copilot 提出的新文件报错没写进去，人自己把同样的内容敲了进去：这些行是人的
     fn copilot_failed_then_human(&mut self, model: &str, path: &str, n: usize) {
         self.t += 120;
-        let v = self.gen(path, n);
+        let v = self.gen_lines(path, n);
         let abs = self.repo.join(path).display().to_string();
         self.copilot_request(model, "create_file", json!({ "filePath": abs, "content": v.join("\n") }), true);
         self.t += 300;
@@ -326,7 +326,7 @@ impl Sim {
     /// agent 在 at 处删 del 行、插入 n 行新代码
     fn agent_edit(&mut self, who: &'static str, path: &str, at: usize, del: usize, n: usize) {
         let mut v = self.texts(path);
-        let add = self.gen(path, n);
+        let add = self.gen_lines(path, n);
         v.splice(at..(at + del).min(v.len()), add);
         self.agent_set(who, path, v, false);
     }
@@ -382,21 +382,21 @@ impl Sim {
     /// agent 跑了一个生成脚本：文件内容是程序写的，日志里只有那条命令
     fn generated(&mut self, agent: &'static str, path: &str, n: usize) {
         self.t += 120;
-        let v = self.gen(path, n);
+        let v = self.gen_lines(path, n);
         self.files.insert(path.to_string(), v.into_iter().map(|text| L { text, who: "gen" }).collect());
         self.write_disk(path);
         self.agent_shell(agent, path, vec![], "gen");
     }
 
     fn agent_new(&mut self, who: &'static str, path: &str, n: usize) {
-        let v = self.gen(path, n);
+        let v = self.gen_lines(path, n);
         self.agent_set(who, path, v, true);
     }
 
     /// 人在 at 处插入 n 行（没有任何日志）
     fn human_edit(&mut self, path: &str, at: usize, n: usize) {
         self.t += 300;
-        let add: Vec<L> = self.gen(path, n).into_iter().map(|text| L { text, who: "me" }).collect();
+        let add: Vec<L> = self.gen_lines(path, n).into_iter().map(|text| L { text, who: "me" }).collect();
         let v = self.files.entry(path.to_string()).or_default();
         let at = at.min(v.len());
         v.splice(at..at, add);
@@ -667,9 +667,9 @@ fn accuracy_bench() {
     {
         let mut v = s.texts("web/ow.ts");
         for i in [5, 17, 29, 41] {
-            v[i] = s.gen("web/ow.ts", 1).remove(0);
+            v[i] = s.gen_lines("web/ow.ts", 1).remove(0);
         }
-        let more = s.gen("web/ow.ts", 3);
+        let more = s.gen_lines("web/ow.ts", 3);
         v.extend(more);
         s.agent_set(OPUS, "web/ow.ts", v, true);
     }
@@ -695,7 +695,7 @@ fn accuracy_bench() {
     s.commit("claude st");
     s.files.entry("src/st.rs".into()).or_default();
     {
-        let add: Vec<L> = s.gen("src/st.rs", 40).into_iter().map(|text| L { text, who: "kimi/k3" }).collect();
+        let add: Vec<L> = s.gen_lines("src/st.rs", 40).into_iter().map(|text| L { text, who: "kimi/k3" }).collect();
         s.files.get_mut("src/st.rs").unwrap().extend(add);
         s.write_disk("src/st.rs");
     }
@@ -704,7 +704,7 @@ fn accuracy_bench() {
     s.scene("08 云端分支");
     git_in(&s.repo, &["checkout", "-q", "-b", "codex/cloud-task"]);
     {
-        let add: Vec<L> = s.gen("src/cloud.rs", 60).into_iter().map(|text| L { text, who: "codex" }).collect();
+        let add: Vec<L> = s.gen_lines("src/cloud.rs", 60).into_iter().map(|text| L { text, who: "codex" }).collect();
         s.files.insert("src/cloud.rs".into(), add);
         s.write_disk("src/cloud.rs");
     }
@@ -763,7 +763,7 @@ fn accuracy_bench() {
     s.commit("codex st2");
     s.agent_edit(OPUS, "src/st2.rs", 5, 0, 3);
     {
-        let add: Vec<L> = s.gen("src/st2.rs", 40).into_iter().map(|text| L { text, who: "kimi/k3" }).collect();
+        let add: Vec<L> = s.gen_lines("src/st2.rs", 40).into_iter().map(|text| L { text, who: "kimi/k3" }).collect();
         s.files.get_mut("src/st2.rs").unwrap().extend(add);
         s.write_disk("src/st2.rs");
     }
@@ -777,13 +777,13 @@ fn accuracy_bench() {
     s.scene("18 agent 用 shell 写文件");
     s.agent_edit(GPT, "web/b.ts", 10, 0, 8);
     {
-        let v = s.gen("web/gen.ts", 40);
+        let v = s.gen_lines("web/gen.ts", 40);
         s.agent_shell(GPT, "web/gen.ts", v, "heredoc");
-        let v = s.gen("src/sh.rs", 30);
+        let v = s.gen_lines("src/sh.rs", 30);
         s.agent_shell(OPUS, "src/sh.rs", v, "heredoc");
         // python 脚本原地插入 6 行
         let mut v = s.texts("src/sh.rs");
-        let add = s.gen("src/sh.rs", 6);
+        let add = s.gen_lines("src/sh.rs", 6);
         v.splice(12..12, add);
         s.agent_shell(OPUS, "src/sh.rs", v, "python");
     }
@@ -836,7 +836,7 @@ fn accuracy_bench() {
     git_in(&s.repo, &["remote", "add", "origin", "https://github.com/example/bench.git"]);
     git_in(&s.repo, &["checkout", "-qb", "cloud-work"]);
     s.t += 300;
-    let v: Vec<L> = s.gen("src/web.rs", 30).into_iter().map(|text| L { text, who: GPT }).collect();
+    let v: Vec<L> = s.gen_lines("src/web.rs", 30).into_iter().map(|text| L { text, who: GPT }).collect();
     s.files.insert("src/web.rs".into(), v);
     s.write_disk("src/web.rs");
     let original = s.commit("cloud original\n\nCreditia-Harness: codex\nCreditia-Lines: codex/gpt-a 30 / 30");

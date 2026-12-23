@@ -593,20 +593,17 @@ impl<'a> Engine<'a> {
 
     /// 既没有逐行证据、也没有声明的行：同时间窗口的会话（loose，推断）→ 分支前缀（standard，推断）→ 未确认
     fn guess(&mut self, c: &Commit) -> (Attr, String) {
-        if self.strictness == Strictness::Loose {
-            if let Some(s) = self.session_at(c, None) {
+        if self.strictness == Strictness::Loose
+            && let Some(s) = self.session_at(c, None) {
                 let (h, m) = (s.src.harness(), s.model.clone());
                 return (Attr { who: self.reg.agent(h, Some(&m)), level: Level::Inferred }, crate::tr!("提交时 {h} 会话正在进行（推断）", "a {h} session was running at commit time (inferred)"));
             }
-        }
-        if self.strictness != Strictness::Strict {
-            if let Some(b) = self.unit_branch.get(&c.hash) {
-                if let Some((_, h)) = self.cfg.branch_prefixes.iter().find(|(p, _)| b.starts_with(p.as_str())) {
+        if self.strictness != Strictness::Strict
+            && let Some(b) = self.unit_branch.get(&c.hash)
+                && let Some((_, h)) = self.cfg.branch_prefixes.iter().find(|(p, _)| b.starts_with(p.as_str())) {
                     let h = h.clone();
                     return (Attr { who: self.reg.agent(&h, None), level: Level::Inferred }, crate::tr!("分支前缀 {b}（推断）", "branch prefix {b} (inferred)"));
                 }
-            }
-        }
         (Attr { who: self.reg.unattributed(), level: Level::Unattributed }, crate::tr!("没有证据", "no evidence"))
     }
 

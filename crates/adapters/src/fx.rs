@@ -91,11 +91,10 @@ fn parse(rows: &[Value], dir: &Path, pm: &PathMap) -> Result<FileGroup, String> 
             if row["key"] == "prefs" {
                 model = n::text(&row["value"]["model"]).into();
             }
-            if row["key"] == "workspace" {
-                if let Some(s) = row["value"].as_str() {
+            if row["key"] == "workspace"
+                && let Some(s) = row["value"].as_str() {
                     cwd = s.into();
                 }
-            }
             continue;
         }
         if row["kind"] != "item" {

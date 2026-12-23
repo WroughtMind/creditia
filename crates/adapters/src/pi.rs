@@ -391,13 +391,11 @@ pub(crate) fn parse(src: Src, rows: &[Value], pm: &PathMap) -> FileGroup {
                 && result["details"]["exitCode"]
                     .as_i64()
                     .is_none_or(|n| n == 0)
-            {
-                if let Some(cmd) = call.args["command"].as_str() {
+                && let Some(cmd) = call.args["command"].as_str() {
                     for rel in crate::shell_targets(cmd, cwd, pm) {
                         crate::push_rel(&mut g.evs, &rel, cmd, src, &call.model, id, call.ts);
                     }
                 }
-            }
         }
     }
     if has_content {

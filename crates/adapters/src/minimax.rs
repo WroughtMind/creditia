@@ -114,8 +114,8 @@ fn history(c: &rusqlite::Connection, root: &Path, s: &Value) -> Vec<Value> {
             }
         }
     }
-    if has(c, "local_runtime_pi_history_rows", "data_json") {
-        if let Ok(mut q) = c.prepare(
+    if has(c, "local_runtime_pi_history_rows", "data_json")
+        && let Ok(mut q) = c.prepare(
             "SELECT data_json FROM local_runtime_pi_history_rows WHERE session_id=?1 ORDER BY id",
         ) {
             let rows: Vec<Value> = q
@@ -129,7 +129,6 @@ fn history(c: &rusqlite::Connection, root: &Path, s: &Value) -> Vec<Value> {
                 return rows;
             }
         }
-    }
     c.query_row(
         "SELECT pi_history_json FROM local_runtime_messages WHERE session_id=?1",
         [sid],

@@ -222,11 +222,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             store.groups.remove(&key);
             continue;
         }
-        if native_session {
-            if let Some(g) = store.groups.get_mut(&key) {
+        if native_session
+            && let Some(g) = store.groups.get_mut(&key) {
                 g.sessions.clear();
             }
-        }
         if store.groups.get(&key).is_some_and(|g| g.fp == fp) {
             continue;
         }

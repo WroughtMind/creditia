@@ -27,15 +27,14 @@ fn workspaces(root: &Path) -> HashMap<String, String> {
             m.entry(id.to_string()).or_insert_with(|| file_uri_path(uri));
         }
     };
-    if let Ok(c) = open_ro(&root.join("conversation_summaries.db")) {
-        if let Ok(mut q) = c.prepare("SELECT conversation_id, workspace_uris FROM conversation_summaries") {
+    if let Ok(c) = open_ro(&root.join("conversation_summaries.db"))
+        && let Ok(mut q) = c.prepare("SELECT conversation_id, workspace_uris FROM conversation_summaries") {
             let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())));
             for (id, ws) in rows.into_iter().flatten().flatten() {
                 let ws: Value = serde_json::from_str(&ws).unwrap_or_default();
                 put(&id, ws[0].as_str().unwrap_or(""));
             }
         }
-    }
     let read = |p: PathBuf| -> Value { std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() };
     let meta = read(root.join("cache/conversation_metadata.json"));
     let mut internal = vec![];
@@ -163,12 +162,11 @@ fn parse(text: &str) -> Parsed {
             }
             continue;
         }
-        if source == "MODEL" {
-            if let Some(call) = open.pop_front() {
+        if source == "MODEL"
+            && let Some(call) = open.pop_front() {
                 let ok = matches!(v["status"].as_str(), None | Some("DONE"));
                 done(&mut p, call, ok);
             }
-        }
     }
     // 最后没等到结果的（会话中断）：文件里有没有这些行由提交去对，这里照常记
     while let Some(call) = open.pop_front() {
