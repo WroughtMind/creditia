@@ -210,14 +210,14 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
   const ly = c.y + c.h - 110;
   for (const [i, a] of top.entries()) {
     // 有的风格字体比度量表宽一点，留出余量
-    const nw = measure(a.name, st.f.display, 22) * 1.06, pw = measure(pct(a.pct), st.f.num, 22) * 1.06;
+    const nw = measure(a.name, st.f.body, 22) * 1.06, pw = measure(pct(a.pct), st.f.num, 22) * 1.06;
     const w = 14 + 10 + 26 + 8 + nw + 14 + pw;
     if (lx + w > x1) break;
     const start = 0.48 + materialOrder(st, i, top.length, top.length) * 0.18;
     materialEnter(s, st, styleProgress(st, t, start, start + 0.3), { x: lx, y: ly - 30, w, h: 44 }, () => {
     st.bar(s, lx, ly - 15, 14, 14, colorOf(st, a), a.rank);
     st.mark(s, a.key, lx + 24 + 13, ly - 8, 24);
-    s.text(a.name, lx + 24 + 26 + 8, ly, { font: st.f.display, size: 22, fill: st.c.ink });
+    s.text(a.name, lx + 24 + 26 + 8, ly, { font: st.f.body, size: 22, fill: st.c.ink });
     st.num(s, pct(a.pct), lx + w, ly, 22, 'end', { fill: st.c.soft });
     s.hit(lx, ly - 30, w, 44, tip(m, a));
     });
