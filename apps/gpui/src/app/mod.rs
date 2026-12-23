@@ -93,21 +93,71 @@ enum Panel {
     Blame,
     Exports,
 }
-#[derive(Clone)]
-struct PendingImage {
-    image: Arc<Image>,
-    region: Option<Rect>,
-    pixels: u32,
-    bytes: usize,
-    size: (u32, u32),
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum TileImageKey {
+    Encoded(usize),
+    Direct(usize),
 }
+
+#[derive(Clone)]
+pub(super) enum TileImage {
+    Encoded(Arc<Image>),
+    Direct(Arc<RenderImage>),
+}
+
+impl TileImage {
+    pub(super) fn key(&self) -> TileImageKey {
+        match self {
+            Self::Encoded(image) => TileImageKey::Encoded(Arc::as_ptr(image) as usize),
+            Self::Direct(image) => TileImageKey::Direct(Arc::as_ptr(image) as usize),
+        }
+    }
+
+    pub(super) fn ptr_eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Encoded(a), Self::Encoded(b)) => Arc::ptr_eq(a, b),
+            (Self::Direct(a), Self::Direct(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    pub(super) fn render_image(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Arc<RenderImage>> {
+        match self {
+            Self::Encoded(image) => crate::image_assets::track(image, window, cx),
+            Self::Direct(image) => Some(image.clone()),
+        }
+    }
+
+    pub(super) fn into_image_source(self) -> ImageSource {
+        match self {
+            Self::Encoded(image) => ImageSource::Image(image),
+            Self::Direct(image) => ImageSource::Render(image),
+        }
+    }
+
+    pub(super) fn release(self, cx: &mut App) {
+        match self {
+            Self::Encoded(image) => crate::image_assets::release(image, cx),
+            Self::Direct(image) => crate::image_assets::release_frame(image, cx),
+        }
+    }
+}
+
+pub(super) struct PreviewTask {
+    pub(super) _task: Task<()>,
+    pub(super) cancellation: renderer::Cancellation,
+}
+
 #[derive(Clone)]
 struct Tile {
     identity: String,
     spec: TileSpec,
     art: Option<Arc<Artwork>>,
-    image: Option<Arc<Image>>,
-    pending_image: Option<PendingImage>,
+    image: Option<TileImage>,
     image_region: Option<Rect>,
     pixels: u32,
     texture_bytes: usize,
@@ -322,9 +372,8 @@ pub struct Creditia {
     pointer: (f32, f32),
     drag: Option<DragState>,
     preview_generation: u64,
-    preview_task: Option<Task<()>>,
-    preview_cancellation: Option<renderer::Cancellation>,
-    preview_busy: bool,
+    catalog_task: Option<PreviewTask>,
+    preview_tasks: BTreeMap<String, PreviewTask>,
     playback: Option<Playback>,
     animation_control: Option<crate::animation::PlaybackControl>,
     animation_worker: Option<Task<()>>,
@@ -569,9 +618,8 @@ impl Creditia {
             pointer: (0., 0.),
             drag: None,
             preview_generation: 0,
-            preview_task: None,
-            preview_cancellation: None,
-            preview_busy: false,
+            catalog_task: None,
+            preview_tasks: BTreeMap::new(),
             playback: None,
             animation_control: None,
             animation_worker: None,
@@ -820,7 +868,7 @@ impl Creditia {
             "appearance": self.preferences.appearance,
             "export_open": self.export_open,
             "preview_generation": self.preview_generation,
-            "preview_busy": self.preview_busy,
+            "preview_busy": self.preview_busy(),
             "error": self.error,
             "reduced_motion": self.reduced_motion,
             "preview_style": self.focus_styles.as_ref().is_some_and(|styles| styles.current != styles.original),
@@ -973,7 +1021,7 @@ impl Creditia {
                         "error": tile.error,
                         "pixels": tile.pixels,
                         "region": tile.image_region.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})),
-                        "image_ready": tile.image.as_ref().is_some_and(|image| crate::image_assets::track(image, window, cx).is_some()),
+                        "image_ready": tile.image.as_ref().is_some_and(|image| image.render_image(window, cx).is_some()),
                         "rect": {"x": r.x, "y": r.y + 60., "w": r.w, "h": r.h}
                     })
                 })
@@ -1049,9 +1097,7 @@ impl Drop for Creditia {
         if let Some(c) = &self.analysis_cancellation {
             c.cancel();
         }
-        if let Some(c) = &self.preview_cancellation {
-            c.cancel();
-        }
+        self.cancel_all_previews();
         if let Some(c) = &self.animation_cancellation {
             c.cancel();
         }

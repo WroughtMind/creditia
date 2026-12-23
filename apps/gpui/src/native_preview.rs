@@ -8,11 +8,18 @@ const CACHE_BUDGET: usize = 64 * 1024 * 1024;
 const PIXEL_LIMIT: u64 = 32_000_000;
 const EDGE_LIMIT: u32 = 32768;
 const SVG_LIMIT: usize = 64 * 1024 * 1024;
+const STATIC_RASTER_LANES: usize = 2;
 
 pub struct RasterImage {
     pub width: u32,
     pub height: u32,
     pub png: Vec<u8>,
+}
+
+pub struct DirectRasterImage {
+    pub width: u32,
+    pub height: u32,
+    pub image: Arc<gpui_kit::RenderImage>,
 }
 
 struct Entry {
@@ -30,9 +37,58 @@ struct Cache {
     bytes: usize,
 }
 static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-// Static preview jobs serialize their pixmap allocations. The animation player
-// owns two separately bounded lanes for disjoint pieces of one visible frame.
-static RASTER: Mutex<()> = Mutex::new(());
+struct RasterPermits {
+    active: Mutex<usize>,
+    available: std::sync::Condvar,
+}
+
+struct RasterPermit;
+
+impl RasterPermits {
+    fn acquire(&self, cancellation: &Cancellation) -> Result<RasterPermit, String> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        loop {
+            if cancellation.cancelled() {
+                return Err("Preview cancelled".into());
+            }
+            if *active < STATIC_RASTER_LANES {
+                *active += 1;
+                return Ok(RasterPermit);
+            }
+            let (guard, _) = self
+                .available
+                .wait_timeout(active, std::time::Duration::from_millis(8))
+                .unwrap_or_else(|error| error.into_inner());
+            active = guard;
+        }
+    }
+
+    fn release(&self) {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *active = active.saturating_sub(1);
+        self.available.notify_one();
+    }
+}
+
+impl Drop for RasterPermit {
+    fn drop(&mut self) {
+        RASTER.release();
+    }
+}
+
+// Static preview jobs share a bounded 2-lane permit (matching animation's
+// RASTER_LANES = 2) so multiple visible tiles rasterize in parallel without
+// unbounded transient pixmap allocations.
+static RASTER: RasterPermits = RasterPermits {
+    active: Mutex::new(0),
+    available: std::sync::Condvar::new(),
+};
 type FontDatabase = Arc<resvg::usvg::fontdb::Database>;
 type FontCacheEntry = (Vec<crate::ui_model::FontFace>, FontDatabase);
 static FONTS: OnceLock<Mutex<Option<FontCacheEntry>>> = OnceLock::new();
@@ -196,6 +252,50 @@ pub fn rasterize_artwork_region(
     rasterize_view(&art.svg, width, None, region, cancel, &art.font_faces)
 }
 
+/// Direct BGRA static tile rasterization for the wall. Skips PNG encoding and
+/// the static PNG cache; the caller owns the GPU RenderImage and retires it
+/// explicitly via `image_assets::release_frame`.
+pub(crate) fn rasterize_artwork_region_direct(
+    art: &crate::ui_model::Artwork,
+    width: u32,
+    region: Option<(f32, f32, f32, f32)>,
+    cancel: &Cancellation,
+) -> Result<DirectRasterImage, String> {
+    rasterize_view_direct(&art.svg, width, None, region, cancel, &art.font_faces)
+}
+
+fn rasterize_view_direct(
+    svg: &str,
+    pixel_width: u32,
+    pixel_height: Option<u32>,
+    region: Option<(f32, f32, f32, f32)>,
+    cancellation: &Cancellation,
+    fonts: &[crate::ui_model::FontFace],
+) -> Result<DirectRasterImage, String> {
+    if let Some((x, y, width, height)) = region
+        && (![x, y, width, height].iter().all(|value| value.is_finite())
+            || width <= 0.0
+            || height <= 0.0)
+    {
+        return Err("Invalid preview region".into());
+    }
+    let pixels = raster_pixels(
+        svg,
+        pixel_width,
+        pixel_height,
+        region,
+        cancellation,
+        None,
+        fonts,
+    )?;
+    let (width, height) = (pixels.width(), pixels.height());
+    Ok(DirectRasterImage {
+        width,
+        height,
+        image: decoded_pixels(pixels),
+    })
+}
+
 fn decoded_pixels(pixels: resvg::tiny_skia::Pixmap) -> Arc<gpui_kit::RenderImage> {
     let (width, height) = (pixels.width(), pixels.height());
     // tiny-skia is premultiplied RGBA; GPUI's image atlas takes straight BGRA,
@@ -306,20 +406,10 @@ fn raster_pixels(
     if pixel_width == 0 || pixel_width > EDGE_LIMIT {
         return Err("Invalid preview width".into());
     }
-    // try_lock permits cancellation while waiting for another tile's filters.
+    // Bounded 2-lane permit allows parallel static tile rasterization while
+    // permitting cancellation while waiting for another tile's filters.
     let _guard = if layers.is_none() {
-        Some(loop {
-            if cancellation.cancelled() {
-                return Err("Preview cancelled".into());
-            }
-            match RASTER.try_lock() {
-                Ok(guard) => break guard,
-                Err(std::sync::TryLockError::Poisoned(error)) => break error.into_inner(),
-                Err(std::sync::TryLockError::WouldBlock) => {
-                    std::thread::sleep(std::time::Duration::from_millis(8))
-                }
-            }
-        })
+        Some(RASTER.acquire(cancellation)?)
     } else {
         None
     };
@@ -591,5 +681,83 @@ mod tests {
         assert_eq!((b.width, b.height), (100, 42));
         assert!(!Arc::ptr_eq(&a, &b));
         assert!(rasterize_region_sized(svg, region, (100, 0), &Cancellation::default()).is_err());
+    }
+
+    #[test]
+    fn direct_static_tile_matches_png_decoded_reference() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64"><rect width="96" height="64" fill="#123456" fill-opacity="0.45"/><circle cx="32" cy="32" r="20" fill="#e63946" fill-opacity="0.8"/><rect x="44" y="14" width="38" height="36" rx="6" fill="#2a9d8f"/></svg>"##;
+        let art = crate::ui_model::Artwork {
+            w: 96.0,
+            h: 64.0,
+            svg: svg.into(),
+            hits: vec![],
+            title: String::new(),
+            bg: String::new(),
+            motion: None,
+            font_faces: vec![],
+        };
+        let cancel = Cancellation::default();
+        for (width, region) in [(192, None), (120, Some((16.0, 8.0, 60.0, 40.0)))] {
+            let png_ref = rasterize_artwork_region(&art, width, region, &cancel).unwrap();
+            let decoded_ref =
+                gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png_ref.png.clone())
+                    .to_image_data(gpui_kit::SvgRenderer::new(Arc::new(())))
+                    .unwrap();
+            let direct = rasterize_artwork_region_direct(&art, width, region, &cancel).unwrap();
+            assert_eq!(
+                (direct.width, direct.height),
+                (png_ref.width, png_ref.height)
+            );
+            assert_eq!(direct.image.size(0), decoded_ref.size(0));
+            assert_eq!(direct.image.as_bytes(0), decoded_ref.as_bytes(0));
+        }
+    }
+
+    #[test]
+    fn static_raster_permits_allow_two_concurrent_lanes_and_respect_cancellation() {
+        use std::sync::Barrier;
+        use std::time::{Duration, Instant};
+
+        let entered = Arc::new(Barrier::new(STATIC_RASTER_LANES));
+        let release = Arc::new(Barrier::new(STATIC_RASTER_LANES + 1));
+        let mut workers = Vec::new();
+        for _ in 0..STATIC_RASTER_LANES {
+            let entered = entered.clone();
+            let release = release.clone();
+            workers.push(std::thread::spawn(move || {
+                let _permit = RASTER.acquire(&Cancellation::default()).unwrap();
+                // Both lanes must enter concurrently; a single mutex would deadlock here.
+                entered.wait();
+                release.wait();
+            }));
+        }
+
+        // Wait briefly until both lanes are active, then confirm a 3rd caller
+        // blocks and exits promptly when cancelled.
+        let wait_start = Instant::now();
+        while *RASTER.active.lock().unwrap() < STATIC_RASTER_LANES {
+            assert!(
+                wait_start.elapsed() < Duration::from_secs(2),
+                "two static raster lanes did not enter concurrently"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+
+        let third_cancel = Cancellation::default();
+        let third_cancel_clone = third_cancel.clone();
+        let third = std::thread::spawn(move || RASTER.acquire(&third_cancel_clone));
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            !third.is_finished(),
+            "third static raster caller must wait while both lanes are busy"
+        );
+        third_cancel.cancel();
+        assert_eq!(third.join().unwrap().err().unwrap(), "Preview cancelled");
+
+        release.wait();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        assert_eq!(*RASTER.active.lock().unwrap(), 0);
     }
 }

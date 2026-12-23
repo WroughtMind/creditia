@@ -510,7 +510,7 @@ impl Creditia {
             .current_tile()
             .and_then(|tile| tile.image.clone())
             .map(|image| {
-                img(image)
+                img(image.into_image_source())
                     .w(px(20.))
                     .h(px(20.))
                     .object_fit(ObjectFit::Cover)
