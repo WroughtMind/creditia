@@ -15,7 +15,7 @@ header{padding:24px clamp(18px,3.2vw,49px) 8px;min-width:0}
 .brand svg{width:23px;height:23px}
 .project-label{font-weight:600;color:#60606b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .project-label:not(:empty)::before{content:"/";margin-right:12px;color:#b2b1b8}
-.language,.bar-button,.step,.pager,.progress,.meta-pill,.roll-controls button,.deck-controls button,.traits button,.day-strip button,.downloads button{border:1px solid #e5e4e8;background:rgba(255,255,255,.96);border-radius:100px}
+.language,.bar-button,.step,.pager,.progress,.meta-pill,.roll-controls button,.deck-controls button,.traits button,.day-strip button,.downloads button{border:1px solid #8B8994;background:rgba(255,255,255,.96);border-radius:100px}
 .language{display:flex;align-items:center;padding:3px;gap:1px;flex:none}
 .language button{padding:4px 7px;border-radius:14px;font:700 10px/1 ui-monospace,SFMono-Regular,monospace;color:#686671}
 .language button[aria-pressed=true]{color:#fff;background:#17161b}
@@ -78,7 +78,7 @@ footer{padding:8px clamp(18px,3.2vw,49px) max(24px,env(safe-area-inset-bottom));
 .day-detail,.hour-detail{display:block;margin:8px auto 0;min-height:17px;line-height:1.45;max-width:400px}
 .clock-strip,.clock-labels{width:min(295px,95%);margin:9px auto 0;display:flex;justify-content:space-between}
 .clock-strip button{width:4.16%;padding:0 2px;display:flex;align-items:flex-end;height:40px}
-.clock-strip i{display:block;width:100%;height:var(--height);border-radius:5px;background:linear-gradient(90deg,#c6bce7,#e5def3);box-shadow:inset 0 1px #fff7,0 1px 0 #aa99c2}
+.clock-strip i{display:block;width:100%;height:var(--height);border-radius:5px;background:linear-gradient(90deg,#7B68B8,#8A78C4);box-shadow:inset 0 1px #fff7,0 1px 0 #aa99c2}
 .clock-strip .on i{background:linear-gradient(90deg,#682bd0,#a666f0);box-shadow:inset 1px 1px 1px #edceff}
 .clock-labels{font:10px ui-monospace,monospace;margin-top:5px}
 .persona-intro{font-size:.76em}
