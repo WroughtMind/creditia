@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+creditia-core = { path = "../core" }
 creditia-store = { path = "../store" }
 serde.workspace = true
 serde_json.workspace = true
