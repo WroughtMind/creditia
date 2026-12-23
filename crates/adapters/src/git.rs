@@ -29,6 +29,28 @@ pub fn resolve_commit(repo: &Path, rev: &str) -> Option<String> {
     if head.is_empty() { None } else { Some(head) }
 }
 
+/// Resolve a commit range (e.g. `v1.2.0..HEAD`) into the exact set of non-merge commit hashes.
+/// Returns `Err` if git cannot resolve the revision range.
+pub fn rev_list_no_merges(repo: &Path, spec: &str) -> Result<HashSet<String>, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-list", "--no-merges", spec])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(stderr);
+    }
+    let hashes = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    Ok(hashes)
+}
+
 pub fn git_ok(repo: &Path, args: &[&str]) -> bool {
     Command::new("git").arg("-C").arg(repo).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }

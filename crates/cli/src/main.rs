@@ -70,7 +70,8 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   discover                         列出本机检测到 agent 活动的项目
   init      [--repo P] [--force]   在仓库写 .creditia/config.json
   analyze   [--repo P] [--fresh] [--github] [--level strict|standard|loose] [--out F] [--config F]
-                                   分析并写 .creditia/credits.json（全程本地，不调用任何大模型）
+            [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d] [<rev1>..<rev2>]
+                                   分析并写 .creditia/credits.json（限定范围时不覆盖默认档案；全程本地，不调用任何大模型）
   update    [--repo P]             增量更新（同 analyze）
   collect   [--repo P | --all]     只采集证据进证据库
   agents    [--agent ID] [--tier tier1|tier2]  agent 的入口、读取范围与 skill 安装命令
@@ -103,7 +104,8 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   discover                         list projects on this machine with agent activity
   init      [--repo P] [--force]   write .creditia/config.json in the repository
   analyze   [--repo P] [--fresh] [--github] [--level strict|standard|loose] [--out F] [--config F]
-                                   analyze and write .creditia/credits.json (all local, never calls a model)
+            [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--last 7d] [<rev1>..<rev2>]
+                                   analyze and write .creditia/credits.json (scoped runs leave the default archive untouched; all local, never calls a model)
   update    [--repo P]             incremental update (same as analyze)
   collect   [--repo P | --all]     only collect evidence into the library
   agents    [--agent ID] [--tier tier1|tier2]  agent catalogue, history scope and skill installation
@@ -496,11 +498,67 @@ fn cmd_init(a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── analyze / update ─────────────────────────
 
+fn parse_range_opts(a: &Args, allow_rev: bool) -> R<analyze::RangeOpts> {
+    for k in ["since", "until", "last"] {
+        if a.on(k) {
+            return Err(tr!("--{k} 缺少参数值", "--{k} requires a value"));
+        }
+    }
+    if !allow_rev && !a.pos.is_empty() {
+        return Err(tr!(
+            "该命令不支持提交范围参数（{}）；请使用 --since / --until / --last",
+            "commit range ({}) is not supported for this command; use --since / --until / --last",
+            a.pos[0]
+        ));
+    }
+    if a.pos.len() > 1 {
+        return Err(tr!(
+            "参数过多：最多接受一个提交范围 <rev1>..<rev2>",
+            "too many positional arguments: expected at most one commit range <rev1>..<rev2>"
+        ));
+    }
+    let range = analyze::RangeOpts {
+        since: a.flags.get("since").cloned(),
+        until: a.flags.get("until").cloned(),
+        last: a.flags.get("last").cloned(),
+        rev_range: a.pos.first().cloned(),
+    };
+    analyze::validate_range(&range)?;
+    Ok(range)
+}
+
 fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
+    let range = parse_range_opts(a, true)?;
+    let is_scoped = range.is_active();
     let repo = a.repo()?;
     let invoked = a.flags.get("repo").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).and_then(|p| p.canonicalize().ok());
-    let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), blame: None, config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked };
+    let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), blame: None, config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked, range };
     let r = analyze::run(&repo, &opts)?;
+    if is_scoped {
+        if a.on("json") {
+            return Ok((r.credits, r.warnings));
+        }
+        let header = match &r.range_label {
+            Some(label) => format!("{} [{label}]", r.name),
+            None => r.name.clone(),
+        };
+        let wrote_line = match &r.wrote {
+            Some(p) => tr!("\n写入 {}", "\nwrote {}", p.display()),
+            None => String::new(),
+        };
+        let summary = tr!(
+            "{}：{} 个提交，{} 项，{} 行；{:.1}s\n{}{}",
+            "{}: {} commits, {} items, {} lines; {:.1}s\n{}{}",
+            header,
+            r.commits,
+            r.units,
+            r.lines,
+            r.secs,
+            r.tier,
+            wrote_line
+        );
+        return Ok((json!({ "summary": summary }), r.warnings));
+    }
     let summary = tr!(
         "{}：{} 个提交（新增 {}），{} 项，{} 行；{:.1}s\n{}\n写入 {}",
         "{}: {} commits ({} new), {} items, {} lines; {:.1}s\n{}\nwrote {}",
@@ -601,7 +659,7 @@ fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         cwd.join(&file).canonicalize().ok().and_then(|p| p.strip_prefix(&repo).ok().map(|p| p.display().to_string())).unwrap_or(file.clone())
     };
-    let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
+    let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None, range: analyze::RangeOpts::default() };
     let r = analyze::run(&repo, &opts)?;
     let b = r.blame.ok_or_else(|| tr!("没找到 {rel}:{line}", "not found: {rel}:{line}"))?;
     let who = b["harness"].as_str().map(|h| h.to_string()).or(b["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
@@ -1092,10 +1150,30 @@ fn cmd_projects(_a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 /// 作品库里每个项目最新的档案（仓库里的 .creditia/credits.json，读不到用作品库里的快照）：跨项目汇总用
-fn cmd_all_credits(_a: &Args) -> R<(Value, Vec<String>)> {
+fn cmd_all_credits(a: &Args) -> R<(Value, Vec<String>)> {
+    let range = parse_range_opts(a, false)?;
     let lib = Library::open()?;
     let mut list = vec![];
     for p in lib.projects()? {
+        if range.is_active() {
+            let repo = Path::new(&p.path);
+            if repo.is_dir() && ad::git::git_ok(repo, &["rev-parse", "--git-dir"]) {
+                let opts = analyze::Opts {
+                    fresh: false,
+                    github: false,
+                    out: None,
+                    blame: None,
+                    config: None,
+                    level: a.flags.get("level").cloned(),
+                    invoked: None,
+                    range: range.clone(),
+                };
+                if let Ok(r) = analyze::run(repo, &opts) {
+                    list.push(json!({ "id": p.id, "name": p.name, "credits": r.credits }));
+                    continue;
+                }
+            }
+        }
         let live = std::fs::read_to_string(Path::new(&p.path).join(".creditia/credits.json")).ok();
         let text = match live {
             Some(t) => Some(t),

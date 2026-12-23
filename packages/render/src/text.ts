@@ -208,9 +208,14 @@ export interface Seg { text: string; color?: string; dim?: boolean; bold?: boole
 /** 终端名片（neofetch 式） */
 export function fetchSegs(m: Model, view: View = 'tool'): Seg[][] {
   const lines: Seg[][] = [];
+  const rangeLabel = m.range.rev
+    ? (m.range.from || m.range.to ? `${m.range.rev} (${m.range.from || '…'} → ${m.range.to || '…'})` : m.range.rev)
+    : m.range.last
+      ? `${m.range.from || '…'} → ${m.range.to || '…'} (${T(m, `最近 ${m.range.last}`, `last ${m.range.last}`)})`
+      : `${m.range.from} → ${m.range.to}`;
   // 标题前挂 creditia 的 *，用写得最多的那个工具的颜色
-  lines.push([{ text: '* ', bold: true, color: m.rows.find((a) => a.kind === 'agent')?.key }, { text: m.project, bold: true }, { text: `  ${m.range.from} → ${m.range.to}`, dim: true }]);
-  lines.push([{ text: '─'.repeat(Math.max(24, m.project.length + 26)), dim: true }]);
+  lines.push([{ text: '* ', bold: true, color: m.rows.find((a) => a.kind === 'agent')?.key }, { text: m.project, bold: true }, { text: `  ${rangeLabel}`, dim: true }]);
+  lines.push([{ text: '─'.repeat(Math.max(24, m.project.length + rangeLabel.length + 6)), dim: true }]);
   const bar = (name: string, p: number, key?: string): Seg[] => {
     const n = Math.max(p > 0 ? 1 : 0, Math.round(p / 4));
     return [{ text: padCols(name, 16), color: key }, { text: '█'.repeat(n), color: key }, { text: '░'.repeat(25 - n), dim: true }, { text: ` ${pct(p).padStart(6)}` }];

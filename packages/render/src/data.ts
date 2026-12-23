@@ -85,7 +85,7 @@ export interface Model {
   tools: Agent[];
   /** 贡献者 id → 当前分组 key */
   keyOf: (id: string) => string;
-  range: { from: string; to: string };
+  range: { from: string; to: string; since?: string; until?: string; last?: string; rev?: string; filtered?: boolean };
   spanDays: number;
   activeDays: number;
   /** 全部 agent（含 bot），按行数排序 */
@@ -407,7 +407,15 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const tools = group === 'model' ? buildModel(c, { ...o, group: 'tool' }).rows : rows;
   return {
     project: c.project?.name ?? '', lang, group, groupAuto: (o.group ?? 'auto') === 'auto', tools, keyOf,
-    range: { from: range.from ?? '', to: range.to ?? '' }, spanDays: span, activeDays: n(t.days),
+    range: {
+      from: range.from ?? '',
+      to: range.to ?? '',
+      ...(range.since ? { since: range.since } : {}),
+      ...(range.until ? { until: range.until } : {}),
+      ...(range.last ? { last: range.last } : {}),
+      ...(range.rev ? { rev: range.rev } : {}),
+      ...(range.filtered ? { filtered: true } : {}),
+    }, spanDays: span, activeDays: n(t.days),
     agents, all: unknown?.lines ? [...all, unknown] : all, rows, unknown, people, authors, named: o.named, sign, hand, showHand: false,
     commits: n(t.commits), linesAdded: n(t.linesAdded) || total, linesSurviving: n(t.linesSurviving), tokens: n(t.tokens), sessions: n(t.sessions),
     verifiedShare: total ? verifiedAll / total : 0,

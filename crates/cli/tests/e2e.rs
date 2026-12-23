@@ -2543,3 +2543,151 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[test]
+fn scoped_analyze_by_date_window_and_commit_range_preserves_cache_and_archive() {
+    let env = setup();
+    let rs = env.repo.to_str().unwrap().to_string();
+
+    // Commit 1 (2026-03-01): tagged v1.0.0, stamped claude-code
+    fs::write(env.repo.join("a.rs"), "pub fn one() -> i32 {\n    1\n}\n").unwrap();
+    let c1 = commit(
+        &env.repo,
+        "feat: one\n\nCreditia-Harness: claude-code\nCreditia-Model: claude-sonnet-4-5",
+        "me@example.com",
+        "2026-03-01T10:00:00+0800",
+    );
+    git(&env.repo, &["tag", "v1.0.0"]);
+
+    // Commit 2 (2026-03-10): stamped codex
+    fs::write(env.repo.join("b.rs"), "pub fn two() -> i32 {\n    let x = 2;\n    x\n}\n").unwrap();
+    let c2 = commit(
+        &env.repo,
+        "feat: two\n\nCreditia-Harness: codex\nCreditia-Model: gpt-5",
+        "me@example.com",
+        "2026-03-10T14:00:00+0800",
+    );
+
+    // Commit 3 (2026-03-20): stamped cursor
+    fs::write(env.repo.join("c.rs"), "pub fn three() -> i32 {\n    3\n}\n").unwrap();
+    let c3 = commit(
+        &env.repo,
+        "feat: three\n\nCreditia-Harness: cursor\nCreditia-Model: claude-sonnet-4-5",
+        "me@example.com",
+        "2026-03-20T16:00:00+0800",
+    );
+
+    // Full-branch baseline run
+    let (ok, v) = run(&env, &["init", "--repo", &rs]);
+    assert!(ok, "{v}");
+    let (ok, v) = run(&env, &["analyze", "--repo", &rs]);
+    assert!(ok, "{v}");
+    let credits_path = env.repo.join(".creditia/credits.json");
+    let baseline_credits = fs::read_to_string(&credits_path).unwrap();
+    let baseline_json: serde_json::Value = serde_json::from_str(&baseline_credits).unwrap();
+    assert_eq!(baseline_json["totals"]["commits"], 3);
+    assert_eq!(baseline_json["totals"]["linesAdded"], 10);
+
+    let db = rusqlite::Connection::open(env.root.join("lib/library.sqlite")).unwrap();
+    let snap_before: String = db.query_row("select json from snapshots order by generated_at desc limit 1", [], |r| r.get(0)).unwrap();
+    let snap_count_before: i64 = db.query_row("select count(*) from snapshots", [], |r| r.get(0)).unwrap();
+
+    // 1. Date window: --since 2026-03-05 --until 2026-03-15 --json -> only commit 2
+    let (ok, dated) = run(&env, &["analyze", "--repo", &rs, "--since", "2026-03-05", "--until", "2026-03-15"]);
+    assert!(ok, "{dated}");
+    assert_eq!(dated["project"]["range"]["from"], "2026-03-05");
+    assert_eq!(dated["project"]["range"]["to"], "2026-03-15");
+    assert_eq!(dated["project"]["range"]["since"], "2026-03-05");
+    assert_eq!(dated["project"]["range"]["until"], "2026-03-15");
+    assert_eq!(dated["project"]["range"]["filtered"], true);
+    assert_eq!(dated["totals"]["commits"], 1);
+    assert_eq!(dated["totals"]["linesAdded"], 4);
+    assert_eq!(dated["totals"]["linesSurviving"], 4);
+    assert_eq!(dated["days"].as_array().unwrap().len(), 1);
+    assert_eq!(dated["days"][0]["date"], "2026-03-10");
+    assert_eq!(dated["units"].as_array().unwrap().len(), 1);
+    assert_eq!(dated["units"][0]["commits"][0], c2);
+    assert_eq!(dated["breakdown"].as_array().unwrap().len(), 1);
+    assert_eq!(dated["breakdown"][0]["contributor"], "a:codex/gpt-5");
+    assert_eq!(dated["breakdown"][0]["linesAdded"], 4);
+    assert_eq!(dated["breakdown"][0]["linesSurviving"], 4);
+
+    // Default credits.json and library snapshots must be untouched
+    assert_eq!(fs::read_to_string(&credits_path).unwrap(), baseline_credits);
+    let snap_count_after_date: i64 = db.query_row("select count(*) from snapshots", [], |r| r.get(0)).unwrap();
+    assert_eq!(snap_count_after_date, snap_count_before);
+
+    // 2. Commit range: v1.0.0..HEAD --json -> commits 2 & 3 (exact match with git rev-list --no-merges)
+    let expected_revs: Vec<String> = git(&env.repo, &["rev-list", "--no-merges", "v1.0.0..HEAD"]).lines().map(String::from).collect();
+    assert_eq!(expected_revs.len(), 2);
+    assert!(expected_revs.contains(&c2) && expected_revs.contains(&c3) && !expected_revs.contains(&c1));
+
+    let (ok, ranged) = run(&env, &["analyze", "--repo", &rs, "v1.0.0..HEAD"]);
+    assert!(ok, "{ranged}");
+    assert_eq!(ranged["project"]["range"]["rev"], "v1.0.0..HEAD");
+    assert_eq!(ranged["project"]["range"]["filtered"], true);
+    assert_eq!(ranged["project"]["range"]["from"], "2026-03-10");
+    assert_eq!(ranged["project"]["range"]["to"], "2026-03-20");
+    assert_eq!(ranged["totals"]["commits"], 2);
+    assert_eq!(ranged["totals"]["linesAdded"], 7);
+    assert_eq!(ranged["totals"]["linesSurviving"], 7);
+    let ranged_commits: Vec<String> = ranged["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|u| u["commits"].as_array().unwrap().iter().filter_map(|x| x.as_str().map(String::from)))
+        .collect();
+    assert_eq!(ranged_commits.len(), 2);
+    assert!(ranged_commits.contains(&c2) && ranged_commits.contains(&c3));
+
+    // 3. Scoped analyze with --out writes only to --out, never overwrites .creditia/credits.json or snapshots
+    let custom_out = env.root.join("scoped-out.json");
+    let (ok, _) = run(&env, &["analyze", "--repo", &rs, "v1.0.0..HEAD", "--out", custom_out.to_str().unwrap()]);
+    assert!(ok);
+    let custom_json: serde_json::Value = serde_json::from_str(&fs::read_to_string(&custom_out).unwrap()).unwrap();
+    assert_eq!(custom_json["totals"]["commits"], 2);
+    assert_eq!(fs::read_to_string(&credits_path).unwrap(), baseline_credits);
+    let snap_after: String = db.query_row("select json from snapshots order by generated_at desc limit 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(snap_after, snap_before);
+
+    // 4. Subsequent unscoped analyze still sees all 3 commits from the intact cache
+    let (ok, full_again) = run(&env, &["analyze", "--repo", &rs]);
+    assert!(ok, "{full_again}");
+    assert_eq!(full_again["commits"], 3);
+    assert_eq!(full_again["linesAdded"], 10);
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+
+#[test]
+fn scoped_analyze_rejects_invalid_or_conflicting_filters_in_zh_and_en() {
+    let env = setup();
+    fs::write(env.repo.join("a.rs"), "pub fn a() {}\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-03-01T10:00:00+0800");
+    let rs = env.repo.to_str().unwrap().to_string();
+
+    let cases: &[(&[&str], &str, &str)] = &[
+        (&["--since", "2026-02-30"], "无效日期", "invalid date"),
+        (&["--since", "2026-03-20", "--until", "2026-03-01"], "晚于", "after"),
+        (&["--last", "0d"], "无效时间跨度", "invalid period"),
+        (&["--last", "7d", "--since", "2026-03-01"], "不能与", "cannot be combined"),
+        (&["HEAD~0..HEAD", "--since", "2026-03-01"], "不能同时使用", "cannot be combined"),
+        (&["nonexistent-ref..HEAD"], "无法解析提交范围", "cannot resolve commit range"),
+    ];
+    for (extra, zh_sub, en_sub) in cases {
+        let mut args_zh = vec!["analyze", "--repo", &rs, "--lang", "zh"];
+        args_zh.extend_from_slice(extra);
+        let (ok, v) = run(&env, &args_zh);
+        assert!(!ok, "expected failure for {extra:?} (zh), got {v}");
+        assert!(v["error"].as_str().unwrap_or("").contains(zh_sub), "zh error mismatch for {extra:?}: {v}");
+
+        let mut args_en = vec!["analyze", "--repo", &rs, "--lang", "en"];
+        args_en.extend_from_slice(extra);
+        let (ok, v) = run(&env, &args_en);
+        assert!(!ok, "expected failure for {extra:?} (en), got {v}");
+        assert!(v["error"].as_str().unwrap_or("").contains(en_sub), "en error mismatch for {extra:?}: {v}");
+    }
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+

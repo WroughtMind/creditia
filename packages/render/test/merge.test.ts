@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildModel, STYLES, PIECES, art } from '../src/index.ts';
-import { mergeCredits } from '../src/merge.ts';
+import { fetchSegs } from '../src/text.ts';
+import { mergeCredits, filterCreditsByDateRange } from '../src/merge.ts';
 
 const raw = JSON.parse(readFileSync(new URL('../fixtures/catnap.json', import.meta.url), 'utf8'));
 
@@ -31,3 +32,39 @@ test('两个项目并成一份：行数相加、贡献方合并、文件和项�
     assert.ok(!x || !/NaN|undefined/.test(x.svg), `${id}/${v}`);
   }
 });
+
+test('filterCreditsByDateRange 与 mergeCredits 按日期窗口过滤项目数据并保留范围元数据', () => {
+  const days = (raw.days as any[]).map((d) => d.date).sort();
+  assert.ok(days.length >= 3, 'fixture must span multiple days');
+  const since = days[1];
+  const until = days[Math.min(days.length - 2, 3)];
+
+  const filtered = filterCreditsByDateRange(raw, { since, until });
+  assert.equal(filtered.project.range.from, since);
+  assert.equal(filtered.project.range.to, until);
+  assert.equal(filtered.project.range.since, since);
+  assert.equal(filtered.project.range.until, until);
+  assert.equal(filtered.project.range.filtered, true);
+  assert.ok(filtered.days.every((d: any) => d.date >= since && d.date <= until));
+  assert.ok(filtered.units.every((u: any) => u.date >= since && u.date <= until));
+  assert.ok(filtered.totals.linesAdded > 0 && filtered.totals.linesAdded < raw.totals.linesAdded);
+
+  const other = structuredClone(raw);
+  other.project.name = 'beacon';
+  const merged = mergeCredits([{ name: 'catnap', raw }, { name: 'beacon', raw: other }], 'en', { since, until });
+  assert.equal(merged.project.range.from, since);
+  assert.equal(merged.project.range.to, until);
+  assert.equal(merged.project.range.filtered, true);
+  assert.equal(merged.totals.linesAdded, filtered.totals.linesAdded * 2);
+  assert.ok(merged.days.every((d: any) => d.date >= since && d.date <= until));
+
+  // fetchSegs header displays active filter range (last / rev)
+  const mLast = buildModel({ ...filtered, project: { ...filtered.project, range: { ...filtered.project.range, last: '7d' } } }, { lang: 'en' });
+  const headerLast = fetchSegs(mLast)[0].map((s) => s.text).join('');
+  assert.match(headerLast, new RegExp(`${since} → ${until} \\(last 7d\\)`));
+
+  const mRev = buildModel({ ...filtered, project: { ...filtered.project, range: { from: since, to: until, rev: 'v1.0.0..HEAD', filtered: true } } }, { lang: 'en' });
+  const headerRev = fetchSegs(mRev)[0].map((s) => s.text).join('');
+  assert.match(headerRev, /v1\.0\.0\.\.HEAD/);
+});
+
