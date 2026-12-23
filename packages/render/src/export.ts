@@ -199,6 +199,13 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     }).join('\n');
     const wall = arts.length > 1;
     const data = arts.map((a) => ({ w: a.w, h: a.h, hits: a.hits }));
+    const bgLum = lumOf(bg);
+    const lightBg = bgLum > 0.179;
+    const replayBg = lightBg ? 'rgba(17,17,17,.82)' : 'rgba(244,244,242,.88)';
+    const replayFg = lightBg ? '#FFFFFF' : '#111111';
+    const footerFg = lightBg
+      ? (contrastFromLum(bgLum, lumOf('#595959')) >= 4.5 ? '#595959' : '#000000')
+      : (contrastFromLum(bgLum, lumOf('#A8A8A8')) >= 4.5 ? '#A8A8A8' : '#FFFFFF');
     return `<!doctype html>
 <html lang="${o.lang ?? 'zh'}">
 <head>
@@ -222,10 +229,10 @@ body.wall .piece.wide{column-span:all;max-width:100%!important}
 .material-screen.material-ready .ct-art>svg{visibility:hidden}
 .material-screen>canvas{position:absolute;inset:0;pointer-events:none}
 .screen:hover .ct-art{animation-play-state:paused}
-.replay{position:absolute;right:12px;bottom:12px;border:0;border-radius:99px;width:32px;height:32px;background:rgba(255,255,255,.14);color:#fff;font-size:16px;cursor:pointer;backdrop-filter:blur(8px)}
+.replay{position:absolute;right:12px;bottom:12px;border:0;border-radius:99px;width:32px;height:32px;background:${replayBg};color:${replayFg};font-size:16px;cursor:pointer;backdrop-filter:blur(8px)}
 @media(prefers-reduced-motion:reduce){.screen{overflow-y:auto}.screen .reel,.screen .reel .ct-art{position:relative;transform:none!important}.screen .reel .ct-art,.piece{animation:none}.replay,.material-screen>canvas{display:none}.material-screen.material-ready .ct-art>svg{visibility:visible}}
 @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
-footer{font:12px/1.4 Inter,-apple-system,"PingFang SC",sans-serif;color:${lumOf(bg) > 0.5 ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)'};text-align:center}
+footer{font:12px/1.4 Inter,-apple-system,"PingFang SC",sans-serif;color:${footerFg};text-align:center}
 ${INTERACT_CSS}
 ${o.reducedMotion ? '.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip{transition:none!important}' : ''}
 @media(prefers-reduced-motion:reduce){.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip{transition:none!important}}
@@ -309,8 +316,18 @@ function pdfStr(s: string): string {
 
 const esc = (s: string) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 const attr = (s: string) => esc(s).replace(/"/g, '&quot;');
-function lumOf(hex: string) {
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0;
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+function contrastFromLum(l1: number, l2: number) {
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+export function lumOf(hex: string) {
+  const h = hex.trim();
+  let full: string;
+  if (/^#[0-9a-f]{3}$/i.test(h)) full = h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+  else if (/^#[0-9a-f]{6}$/i.test(h)) full = h.slice(1);
+  else return 0;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(full.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }

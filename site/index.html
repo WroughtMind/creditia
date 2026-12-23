@@ -29,7 +29,7 @@
 </script>
 <style>
 :root {
-  --bg: #F3F1EC; --ink: #161512; --soft: #67635B; --faint: #A39E94; --line: rgba(22,21,18,.12); --line2: rgba(22,21,18,.06);
+  --bg: #F3F1EC; --ink: #161512; --soft: #67635B; --faint: #635F58; --line: rgba(22,21,18,.12); --line2: rgba(22,21,18,.06);
   --card: #FBFAF7; --shadow: 0 1px 2px rgba(22,21,18,.06), 0 24px 60px -28px rgba(22,21,18,.4);
   --hero: #F3F1EC; --hero-ink: #161512; --hero-soft: #67635B; --hero-line: rgba(22,21,18,.16);
   --term: #121211; --term-ink: #E8E4DB;
@@ -38,7 +38,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #5F5B54; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
+    --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #9E9990; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
     --card: #141413; --shadow: 0 1px 2px rgba(0,0,0,.5), 0 30px 70px -28px rgba(0,0,0,.9);
     --hero: #070708; --hero-ink: #F1EADC; --hero-soft: #A39B8B; --hero-line: rgba(237,230,216,.18);
     --term: #000; --term-ink: #E8E4DB;
@@ -47,7 +47,7 @@
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #5F5B54; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
+  --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #9E9990; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
   --card: #141413; --shadow: 0 1px 2px rgba(0,0,0,.5), 0 30px 70px -28px rgba(0,0,0,.9);
   --hero: #070708; --hero-ink: #F1EADC; --hero-soft: #A39B8B; --hero-line: rgba(237,230,216,.18);
   --term: #000; --term-ink: #E8E4DB;
@@ -280,7 +280,7 @@ html.zoom #zcard { display: block; position: absolute; z-index: 5; left: 50%; to
 .term { font-variant-ligatures: none; background: var(--term); color: var(--term-ink); padding: 20px 24px 24px; font-size: 12.5px; line-height: 1.72; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .p { color: #8C877D; }
 .term .o { color: #A9A397; }
-.term .d { color: #625E57; }
+.term .d { color: #969188; }
 .term .bd { font-weight: 600; color: #F1EADC; }
 .term .g { display: inline-block; animation: grow .7s cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes grow { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
@@ -489,7 +489,7 @@ a.ucopy svg { fill: currentColor; }
 .yaml .k { color: #8C877D; }
 #toast { position: fixed; z-index: 60; left: 0; top: 0; padding: 5px 11px; border-radius: 8px; font-size: 12.5px; background: var(--ink); color: var(--bg); pointer-events: none; opacity: 0; white-space: nowrap; }
 #lb .bar .cp { background: transparent; border-color: rgba(238,233,223,.2); color: #EEE9DF; font: 12.5px "JetBrains Mono", monospace; height: 38px; max-width: min(46vw, 520px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 36px; }
-#lb .bar .n { font: 12px "JetBrains Mono", monospace; color: #8C877D; }
+#lb .bar .n { font: 12px "JetBrains Mono", monospace; color: #A39E94; }
 footer { margin-top: clamp(110px, 14vw, 170px); padding: 0 0 calc(36px + env(safe-area-inset-bottom, 0px)); color: var(--soft); font-size: 14px; }
 footer .fline { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 24px; }
 /* 收尾：creditia 自己的 *，瓣长就是它自己仓库里各模型写的份额；像片尾最后一行字幕，也像页脚的脚注 */
@@ -919,7 +919,7 @@ function fieldDraw(now) {
   const L = F.live, lt = L ? (now || performance.now()) - L.t0 : 0, inL = (i) => L && i >= L.i0 && i < L.i1;
   ctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0); ctx.clearRect(0, 0, F.w, F.h);
   const shown = (i) => F.y[i] <= (reveal * 1.3 - (F.x[i] / F.w) * 0.3) * F.h; // 从上往下“写”出来，左边先
-  const colorOf = (k) => (k === 5 ? soft : AGC[FT[k]]);
+  const colorOf = (k) => (k === 5 ? soft : agc(FT[k]));
   const base = (k) => (F.focus >= 0 ? (F.focus === k ? 1 : 0.08) : F.hover >= 0 ? 0.26 : k === 5 ? 0.6 : 1);
   // 还没扫到的：一片淡灰
   ctx.globalAlpha = 0.16; ctx.fillStyle = ink; ctx.beginPath();
@@ -982,9 +982,9 @@ function field() {
   $('flegend').innerHTML = FT.map((k, j) => {
     const r = shareRows().find((x) => x.key === k); if (!r) return '';
     const t = DATA.tools.find((x) => x.name === r.name);
-    return `<span data-j="${j}" style="color:${k === 'unattributed' ? 'var(--hero-soft)' : AGC[k]}">${t ? t.svg : '<i></i>'}<b style="font-weight:400;color:var(--hero-soft)">${r.name}</b><em data-p="${r.pct}"></em></span>`;
+    return `<span data-j="${j}" style="color:${k === 'unattributed' ? 'var(--hero-soft)' : agc(k)}">${t ? t.svg : '<i></i>'}<b style="font-weight:400;color:var(--hero-soft)">${r.name}</b><em data-p="${r.pct}"></em></span>`;
   }).join('');
-  $('fbar').innerHTML = shareRows().map((r) => `<i data-p="${r.pct}" style="background:${r.key === 'unattributed' ? 'var(--hero-soft)' : AGC[r.key]}"></i>`).join('');
+  $('fbar').innerHTML = shareRows().map((r) => `<i data-p="${r.pct}" style="background:${r.key === 'unattributed' ? 'var(--hero-soft)' : agc(r.key)}"></i>`).join('');
   const key = `${$('fcv').parentElement.clientWidth}x${$('fcv').parentElement.clientHeight}`;
   if (key !== F.key) { F.key = key; F.live = null; fieldBuild(); F.hover = -1; }
   if (!F.t0) { F.t0 = performance.now() + (RM ? -1e9 : 500); if (RM) F.done = true; }
@@ -1008,7 +1008,7 @@ function liveCommit() {
   F.live = { i0, i1, y0, y1, tool, old: F.t.slice(i0, i1), t0: performance.now() };
   heroMark?.kick(tool, 0.8);
   const row = shareRows().find((r) => r.key === FT[tool]), en = EN_(), cap = $('fproj');
-  cap.innerHTML = `<b style="font-weight:400;color:${AGC[FT[tool]]}">+${Math.round((len * LINES) / (F.rows * F.cols * 0.82))} ${en ? 'lines' : '行'} · ${row.name}</b> · ${f.name}`;
+  cap.innerHTML = `<b style="font-weight:400;color:${agc(FT[tool])}">+${Math.round((len * LINES) / (F.rows * F.cols * 0.82))} ${en ? 'lines' : '行'} · ${row.name}</b> · ${f.name}`;
   if (!RM) cap.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE });
   const step = (now) => {
     fieldDraw(now);
@@ -1033,7 +1033,7 @@ $('fcv').addEventListener('pointermove', (e) => {
   const f = F.files[fi], sum = f.counts.reduce((a, b) => a + b, 0), en = EN_();
   const lines = Math.round(((f.r1 - f.r0) * LINES) / (F.rows * F.cols * 0.82));
   const top = f.counts.map((n, k) => [k, n]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  ftip.innerHTML = `<b>${f.name}</b>${top.map(([k, n]) => { const row2 = shareRows().find((z) => z.key === FT[k]); return `<span><i style="background:${k === 5 ? 'var(--hero-soft)' : AGC[FT[k]]}"></i>${row2 ? row2.name : ''}${row2?.model ? ` · ${row2.model}` : ''}<em>${Math.round((n / sum) * 100)}%</em></span>`; }).join('')}<span>${lines.toLocaleString('en-US')} ${en ? 'lines' : '行'}</span>`;
+  ftip.innerHTML = `<b>${f.name}</b>${top.map(([k, n]) => { const row2 = shareRows().find((z) => z.key === FT[k]); return `<span><i style="background:${k === 5 ? 'var(--hero-soft)' : agc(FT[k])}"></i>${row2 ? row2.name : ''}${row2?.model ? ` · ${row2.model}` : ''}<em>${Math.round((n / sum) * 100)}%</em></span>`; }).join('')}<span>${lines.toLocaleString('en-US')} ${en ? 'lines' : '行'}</span>`;
   ftip.hidden = false;
   const tw = ftip.offsetWidth, th = ftip.offsetHeight;
   ftip.style.left = `${Math.min(x + 16, r.width * 0.78 - tw)}px`; ftip.style.top = `${Math.min(Math.max(0, y - th / 2), r.height - th)}px`;
@@ -1119,7 +1119,7 @@ function zoomDraw(p, pc = 0, pd = 0) {
   const f = F.files.find((x) => x.special);
   if (p <= 0 || p >= 1 || !f || !Z.toks.length || Z.toks.length !== F.zi1 - F.zi0) return;
   const cs = getComputedStyle($('screen')), soft = cs.getPropertyValue('--hero-soft').trim();
-  const colorOf = (k) => (k === 5 ? soft : AGC[FT[k]]);
+  const colorOf = (k) => (k === 5 ? soft : agc(FT[k]));
   const st = $('zstage').getBoundingClientRect(), fr = $('fcv').getBoundingClientRect();
   const O = { x: fr.left - st.left, y: fr.top - st.top };
   // 镜头：地图里 pick.ts 的左上角 B，最后落到编辑器第一行第一个词的位置 E；一行的间距从 PITCH 放到编辑器的行高
@@ -1166,7 +1166,7 @@ const CUT = 0.2; // 第四幕前三成：份额条升到卡片里的位置；之
 function pourDraw(ctx, pc, pd) {
   if (!Z.slots.length || pd >= CUT) return;
   const soft = getComputedStyle($('screen')).getPropertyValue('--hero-soft').trim();
-  const colorOf = (k) => (k === 5 ? soft : AGC[FT[k]]);
+  const colorOf = (k) => (k === 5 ? soft : agc(FT[k]));
   const show = clamp01(pc / 0.1), q = clamp01((pc - 0.06) / 0.7), fill = clamp01((pc - 0.72) / 0.2);
   const B = { ...Z.bar, y: Z.bar0 + (Z.bar.y - Z.bar0) * inOut(clamp01(pd / CUT)) };
   for (let j = 0; j < Z.toks.length; j++) {
@@ -1187,7 +1187,7 @@ function pourDraw(ctx, pc, pd) {
 function zcardBuild() { $('zcard').innerHTML = zcardHtml(); }
 function zcardHtml() {
   const soft = getComputedStyle($('screen')).getPropertyValue('--hero-soft').trim(), rows = shareRows();
-  const col = (k) => (k === 'unattributed' ? soft : AGC[k] || soft);
+  const col = (k) => (k === 'unattributed' ? soft : agc(k) || soft);
   return `<div class="zfade"><div class="zt serif">${SP.name}</div><div class="zm">${fproj().split(' · ').slice(1).join(' · ')}</div></div>`
     + `<div class="zbar">${rows.map((r) => `<i data-k="${r.key}" style="width:${r.pct}%;background:${col(r.key)}"></i>`).join('')}</div>`
     + `<div class="zfade"><div class="zrows">${rows.map((r) => { const t = DATA.tools.find((x) => x.name === r.name); return `<span style="color:${col(r.key)}">${t ? t.svg : '<i></i>'}<b>${r.name}</b><em>${r.pct}%</em></span>`; }).join('')}</div><div class="zf">${MARK}creditia</div></div>`;
@@ -1560,7 +1560,9 @@ function scan() {
 
 // ───────── 用法：滚到才开始演；每张卡高度固定，内容在卡里往上滚 ─────────
 const CLAUDE = DATA.tools[0].svg;
-const AGC = { 'claude-code': '#D97757', codex: '#4FA37F', cursor: '#7D8AE0', kimi: '#C59A4C', grok: '#9C978D' }; // 终端里各工具的颜色
+const AGC = { 'claude-code': '#D97757', codex: '#4FA37F', cursor: '#7D8AE0', kimi: '#C59A4C', grok: '#9C978D' }; // 终端与深色首屏里各工具的颜色
+const AGC_LIGHT = { 'claude-code': '#A94B2B', codex: '#267051', cursor: '#4856B8', kimi: '#7D5C12', grok: '#635F58' }; // 浅色首屏上的强调色
+const agc = (k) => (isDark() ? AGC : AGC_LIGHT)[k];
 const EN_ = () => lang() === 'en';
 const shareRows = () => [...DATA.share[lang()]].sort((a, b) => b.pct - a.pct);
 const tierLine = () => shareRows().map((r) => `${r.key === 'unattributed' ? (EN_() ? 'Unattributed' : '未确认') : r.name} ${r.pct.toFixed(1)}%`).join(' · ');
@@ -2241,7 +2243,7 @@ $('lang').onclick = () => transition(() => {
   try { localStorage.setItem('ct-lang', document.documentElement.lang); } catch (e) {}
   applyLang();
 });
-const onTheme = () => {};
+const onTheme = () => { field(); zcardBuild(); if (Z.on) zcardMeasure(); };
 $('theme').onclick = (e) => {
   const b = e.currentTarget;
   transition(() => {
