@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "vendor": "anthropic",
+      "brand": "claude",
+      "label": "Claude",
+      "logo": "claude",
+      "pattern": "claude|anthropic|(?:^|[\\s/._-])(?:opus|sonnet|fable|haiku)(?:[\\s.\\d_-]|$)"
+    },
+    {
+      "vendor": "openai",
+      "brand": "gpt",
+      "label": "GPT",
+      "logo": "openai",
+      "pattern": "(?:^|[\\s/._-])(?:openai|gpt(?:[\\s.\\d_-]|$)|codex|chatgpt|o[134](?:\\b|-))"
+    },
+    {
+      "vendor": "google",
+      "brand": "gemini",
+      "label": "Gemini",
+      "logo": "googlegemini",
+      "pattern": "gemini|gemma|google"
+    },
+    {
+      "vendor": "deepseek",
+      "brand": "deepseek",
+      "label": "DeepSeek",
+      "logo": "deepseek",
+      "pattern": "deepseek"
+    },
+    {
+      "vendor": "alibaba",
+      "brand": "qwen",
+      "label": "Qwen",
+      "logo": "qwen",
+      "pattern": "qwen|qvq|qwq|alibaba"
+    },
+    {
+      "vendor": "moonshot",
+      "brand": "kimi",
+      "label": "Kimi",
+      "logo": "kimi",
+      "pattern": "kimi|moonshot|(?:^|[\\s/._-])k[23](?:\\b|-)"
+    },
+    {
+      "vendor": "xai",
+      "brand": "grok",
+      "label": "Grok",
+      "logo": "grok",
+      "pattern": "grok|\\bx-?ai\\b"
+    },
+    {
+      "vendor": "cursor",
+      "brand": "composer",
+      "label": "Composer",
+      "logo": "cursor",
+      "pattern": "composer|cursor|^(?:auto|default)$"
+    },
+    {
+      "vendor": "zhipu",
+      "brand": "glm",
+      "label": "GLM",
+      "logo": "zai",
+      "pattern": "\\bglm|chatglm|\\bz[.-]?ai\\b|zhipu"
+    },
+    {
+      "vendor": "minimax",
+      "brand": "minimax",
+      "label": "MiniMax",
+      "logo": "minimax",
+      "pattern": "minimax|(?:^|[\\s/._-])abab"
+    },
+    {
+      "vendor": "bytedance",
+      "brand": "doubao",
+      "label": "Doubao",
+      "logo": "bytedance",
+      "pattern": "doubao|bytedance|seedance|(?:^|[\\s/._-])seed[- ]"
+    },
+    {
+      "vendor": "meta",
+      "brand": "llama",
+      "label": "Llama",
+      "logo": "meta",
+      "pattern": "llama|\\bmeta[ -]"
+    },
+    {
+      "vendor": "mistral",
+      "brand": "mistral",
+      "label": "Mistral",
+      "logo": "mistral",
+      "pattern": "mistral|mixtral|codestral|devstral|ministral|magistral"
+    },
+    {
+      "vendor": "aws",
+      "brand": "nova",
+      "label": "Nova",
+      "logo": "aws",
+      "pattern": "nova|amazon|\\baws\\b"
+    },
+    {
+      "vendor": "cohere",
+      "brand": "command",
+      "label": "Command",
+      "logo": "cohere",
+      "pattern": "command|cohere"
+    }
+  ]
+}

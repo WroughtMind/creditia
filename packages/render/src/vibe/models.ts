@@ -1,5 +1,6 @@
 import { LOGOS } from '../logos.ts';
 import { LOGO_OF } from '../agent-brands.ts';
+import vendorSchema from '../../../schema/vendors.json' with { type: 'json' };
 
 export interface Material { color: string; light: string; shade: string; logo?: string }
 const brands = {
@@ -20,15 +21,13 @@ const brands = {
   command:  ['Command',  'cohere',       '#66ad6f', '#e6ffbf', '#285031'],
 } as const;
 type Brand = keyof typeof brands;
-const aliases: [Brand, RegExp][] = [
-  ['claude', /claude|anthropic/i], ['gpt', /^(?:openai|gpt(?=[\s.\d_-]|$)|codex|o[134](?:\b|-))/i],
-  ['gemini', /gemini|google/i], ['deepseek', /deepseek/i], ['qwen', /qwen|qvq|qwq|alibaba/i],
-  ['kimi', /kimi|moonshot/i], ['grok', /grok|xai/i], ['composer', /composer|cursor/i],
-  ['glm', /\bglm|chatglm|z[.-]?ai|zhipu/i], ['minimax', /minimax|abab/i],
-  ['doubao', /doubao|bytedance|seedance|seed[- ]/i], ['llama', /llama|meta[ -]/i],
-  ['mistral', /mistral|mixtral|codestral|devstral|ministral|magistral/i],
-  ['nova', /nova|amazon|\baws\b/i], ['command', /command|cohere/i],
-];
+const aliases: [Brand, RegExp][] = vendorSchema.vendors.map((entry) => [
+  entry.brand as Brand,
+  new RegExp(entry.pattern, 'i'),
+]);
+export const VENDOR_BY_BRAND: Record<Brand, string> = Object.fromEntries(
+  vendorSchema.vendors.map((entry) => [entry.brand, entry.vendor]),
+) as Record<Brand, string>;
 const unknown: Material = { color: '#b28aaf', light: '#fff0f8', shade: '#51334e' };
 export interface ModelWord { brand: Brand | 'unknown'; family: string; series: string; variant: string; name: string }
 export function material(brand: ModelWord['brand']): Material {
@@ -67,6 +66,8 @@ export function splitModel(input: string, hint = ''): ModelWord {
 
 export function logoSvg(key?: string) {
   const icon = key && Object.hasOwn(LOGOS, key) ? LOGOS[key] : null;
-  return icon ? `<svg aria-hidden="true" viewBox="${icon.vb}"><path fill="currentColor" fill-rule="${icon.rule ?? 'nonzero'}" d="${icon.d}"/></svg>` : '';
+  if (!icon) return '';
+  if ('svg' in icon) return `<svg aria-hidden="true" viewBox="${icon.vb}" fill="currentColor">${icon.svg}</svg>`;
+  return `<svg aria-hidden="true" viewBox="${icon.vb}"><path fill="currentColor" fill-rule="${icon.rule ?? 'nonzero'}" d="${icon.d}"/></svg>`;
 }
 export function toolLogo(key: string) { return logoSvg(Object.hasOwn(LOGO_OF, key) ? LOGO_OF[key] : undefined); }
