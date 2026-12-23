@@ -56,7 +56,7 @@ struct CommitCache {
     paths: Option<HashSet<String>>,
 }
 
-const COMMIT_CACHE_VERSION: u32 = 7;
+const COMMIT_CACHE_VERSION: u32 = 8;
 
 fn load_cache<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, bool) {
     let packed = File::open(path).ok()
@@ -92,6 +92,7 @@ fn save_cache(path: &Path, value: &impl serde::Serialize) -> Result<(), String> 
 pub fn load_config(repo: &Path, override_path: Option<&Path>) -> Config {
     let p = override_path.map(|x| x.to_path_buf()).unwrap_or(repo.join(".creditia/config.json"));
     let mut c = Config::load(&p).unwrap_or_else(|_| detect_config(repo));
+    c.merge_catalogue_defaults();
     c.repo = repo.display().to_string();
     if c.name.is_empty() {
         c.name = crate::project_name(repo);
@@ -805,12 +806,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
     let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
     let prompts: i64 = sessions.iter().filter(|s| !s.reviewer).map(|s| s.prompts).sum();
-    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和已知的 review 应用，其余都是人
-    const REVIEW_APPS: [&str; 7] = ["copilot-pull-request-reviewer", "chatgpt-codex-connector", "coderabbitai", "gemini-code-assist", "cursor", "sourcery-ai", "greptile-apps"];
+    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和目录/已知的 review 应用，其余都是人
     let (human_reviews, bot_reviews) = prs.iter().flat_map(|p| p.reviews.iter()).fold((0usize, 0usize), |(h, b), r| {
-        let r = r.to_lowercase();
-        let is_bot = r.ends_with("[bot]") || REVIEW_APPS.contains(&r.as_str()) || r.starts_with("app/");
-        if is_bot { (h, b + 1) } else { (h + 1, b) }
+        if creditia_core::agents::is_review_bot(r) { (h, b + 1) } else { (h + 1, b) }
     });
     let lines_written: usize = store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab).map(|e| (e.rel.as_str(), e.key, e.session.as_str())).collect::<HashSet<_>>().len();
     let coverage: Vec<Value> = seg
