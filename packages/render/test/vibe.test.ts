@@ -34,7 +34,8 @@ test('catnap keeps human direction and contributors separate, and uses its dated
   assert.ok(r.roll.groups.some(group=>group.date.startsWith('2026-09')));
   const opus=r.roll.entries.findIndex(e=>e.model==='claude-opus-5-5');
   assert.equal(r.roll.groups[0].rows.find(row=>row.index===opus)?.lines,catnap.timeline[0].byContributor['a:claude-code/claude-opus-5-5']);
-  assert.equal(r.shared,null); // Tool-level file credits alone cannot prove two distinct models.
+  assert.deepEqual(r.shared?.tools, ['claude-code', 'codex', 'cursor']);
+  assert.equal(r.coOp, true);
   assert.deepEqual(buildReplay(catnap,false).directors,[]);assert.deepEqual(buildReplay(catnap,false).humans,[]);
 });
 
@@ -74,16 +75,16 @@ test('all fifteen model houses have distinct materials and actual brand paths; b
 
 test('each of eight personas can win on its own evidence in both languages',()=>{
   const days=(n:number)=>Array.from({length:n},(_,i)=>({date:`2026-02-${String(i+1).padStart(2,'0')}`,by:{}}));
-  const group=(names:string[])=>({contributors:names.map((model,i)=>({id:`a:t${i}`,kind:'agent',harness:`t${i}`,model,roles:['author']})),breakdown:names.map((_,i)=>({contributor:`a:t${i}`,linesAdded:100}))});
+  const group=(names:string[], lines=100)=>({contributors:names.map((model,i)=>({id:`a:t${i}`,kind:'agent',harness:`t${i}`,model,roles:['author']})),breakdown:names.map((_,i)=>({contributor:`a:t${i}`,linesAdded:lines}))});
   const midnight=Array(24).fill(0);midnight[1]=3;
   const cases=[
-    ['conductor',group(['claude-3','gpt-5','gemini-3','qwen3','grok-4'])],
+    ['conductor',group(['claude-3','gpt-5','gemini-3'])],
     ['night',{clock:[midnight]}],
-    ['edict',{...group(['gpt-5']),human:{prompts:1}}],
-    ['burner',{totals:{tokens:2e6}}],
+    ['edict',{...group(['gpt-5'],250),human:{prompts:1}}],
+    ['burner',{totals:{tokens:5e8}}],
     ['duet',{...group(['gpt-5','gpt-6']),files:[{path:'a.ts',by:{'a:t0':1,'a:t1':1},lines:2}]}],
     ['finisher',{days:days(7)}],
-    ['autopilot',{contributors:[{id:'a:t0',kind:'agent',harness:'t0',model:'gpt-5'},{id:'a:t1',kind:'agent',harness:'t1',model:'claude-4'}],breakdown:[{contributor:'a:t0',linesAdded:150},{contributor:'a:t1',linesAdded:150}]}],
+    ['autopilot',{contributors:[{id:'a:t0',kind:'agent',harness:'t0',model:'gpt-5'},{id:'a:t1',kind:'agent',harness:'t1',model:'claude-4'}],breakdown:[{contributor:'a:t0',linesAdded:150},{contributor:'a:t1',linesAdded:150}],files:[{path:'a.ts',by:{'a:t0':150},lines:150},{path:'b.ts',by:{'a:t1':150},lines:150}]}],
     ['favorite',group(['gpt-5'])],
   ] as const;
   for(const [id,fields] of cases){

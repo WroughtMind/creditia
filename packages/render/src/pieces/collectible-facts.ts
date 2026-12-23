@@ -1,15 +1,8 @@
 // The collector edition keeps human production credits separate from recorded AI work.
 import { compact, fmt, modelName, pct, type Model } from '../data.ts';
+import { detectCoOp, isBotTool, longestStreakLength, resolvePrimaryPersona, type PersonaSignals } from '../persona.ts';
+import { splitModel } from '../vibe/models.ts';
 import { T } from './common.ts';
-
-const archetypes = {
-  council_crown: ['多模型混编玩家', 'Multi-Model Director'],
-  midnight_lamp: ['凌晨高产夜猫子', 'Midnight Shift Owl'],
-  edict_toy: ['惜字如金的甲方', 'Two-Word Spec Boss'],
-  token_furnace: ['Token 消耗大户', 'Heavy Token Burner'],
-  duo_controllers: ['换模接力合写派', 'Two-Model Relay'],
-  resin_stamp: ['稳扎稳打实干派', 'Steady Shipper'],
-} as const;
 
 function humanDirector(m: Model) {
   const author = m.raw.project?.author;
@@ -21,49 +14,78 @@ function humanDirector(m: Model) {
     || (m.named && m.authors[0]?.name) || '';
 }
 
-function signals(m: Model) {
-  const tools = m.tools.flatMap(a => a.members ?? [a]).filter(a => a.kind === 'agent' && a.lines > 0).sort((a, b) => b.lines - a.lines);
-  const ids = new Set(tools.map(a => a.tool));
-  const toolByContributor = new Map<string, string>();
-  const models = new Set(tools.flatMap(a => a.models.map(b => b.id)));
-  for (const c of m.raw.contributors ?? []) {
-    if (c.kind !== 'agent') continue;
-    if (c.harness) { ids.add(c.harness); toolByContributor.set(c.id, c.harness); }
-    if (c.model) models.add(c.model);
-  }
-  const hours = Array.from({ length: 24 }, (_, i) => m.clock.reduce((sum, row) => sum + (Number(row?.[i]) || 0), 0));
-  const total = hours.reduce((sum, n) => sum + n, 0);
-  const peak = total ? hours.indexOf(Math.max(...hours)) : null;
-  const sessions = m.raw.totals?.sessions ?? m.timeline.filter(s => !s.review).length;
-  const prompts = m.hand.prompts || m.timeline.reduce((sum, s) => sum + s.prompts, 0);
-  const tokens = m.raw.totals?.tokens ?? m.timeline.reduce((sum, s) => sum + s.tokens, 0);
-  const writing = new Set(tools.map(a => a.tool));
-  const files = (m.raw.files ?? []).filter((f: { by?: Record<string, number> }) => Object.keys(f.by ?? {}).length);
-  const sharedFiles = files.filter((f: { by: Record<string, number> }) => {
-    const contributors = Object.entries(f.by).filter(([, lines]) => lines > 0)
-      .map(([id]) => toolByContributor.get(id) ?? (id.startsWith('a:') ? id.slice(2).split('/')[0] : id));
-    return new Set(contributors.filter(id => id && writing.has(id))).size >= 2;
-  }).length;
-  return { tools, ids, models, peak, sessions, prompts, tokens, sharedFiles,
-    coOp: sharedFiles > 0 || (!files.length && tools.filter(a => a.pct >= 0.1).length >= 2),
-    night: total ? hours.slice(0, 6).reduce((sum, n) => sum + n, 0) / total : 0 };
-}
+const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 
-function choose(m: Model, f: ReturnType<typeof signals>) {
-  if (f.models.size >= 4 || f.ids.size >= 3) return 'council_crown';
-  if ((f.peak !== null && f.peak < 6) || f.night >= .25) return 'midnight_lamp';
-  if (m.linesAdded / Math.max(1, f.prompts || f.sessions) >= 250) return 'edict_toy';
-  if (f.tokens >= 500_000_000) return 'token_furnace';
-  if (f.coOp) return 'duo_controllers';
-  return 'resin_stamp';
+function signals(m: Model) {
+  const tools = m.tools.flatMap(a => a.members ?? [a]).filter(a => a.kind === 'agent' && a.lines > 0 && !isBotTool(a.tool)).sort((a, b) => b.lines - a.lines);
+  const ids = new Set(tools.map(a => a.tool));
+  const models = new Set<string>();
+  const normalizedModels = new Set<string>();
+  for (const a of tools) {
+    for (const b of a.models) {
+      models.add(b.id);
+      normalizedModels.add(splitModel(b.id).name);
+    }
+  }
+  const contributorIds = new Set<string>();
+  for (const c of m.raw.contributors ?? []) {
+    if (c.id) contributorIds.add(c.id);
+    if (c.kind !== 'agent') continue;
+    if (c.roles?.length && !c.roles.includes('author')) continue;
+    if (c.harness && isBotTool(c.harness)) continue;
+    if (c.harness) ids.add(c.harness);
+    if (c.model) {
+      models.add(c.model);
+      normalizedModels.add(splitModel(c.model, c.family).name);
+    }
+  }
+  for (const b of m.raw.breakdown ?? []) {
+    if (typeof b?.contributor !== 'string' || !b.contributor.startsWith('a:') || contributorIds.has(b.contributor)) continue;
+    const [harness, ...tail] = b.contributor.slice(2).split('/');
+    const model = tail.join('/');
+    if (harness && !isBotTool(harness)) {
+      ids.add(harness);
+      if (model) {
+        models.add(model);
+        normalizedModels.add(splitModel(model).name);
+      }
+    }
+  }
+  const hours = Array.from({ length: 24 }, (_, i) => m.clock.reduce((sum, row) => sum + (validCount(row?.[i]) ? row[i] : 0), 0));
+  const total = hours.reduce((sum, n) => sum + n, 0);
+  const peak = total > 0 ? hours.indexOf(Math.max(...hours)) : null;
+  const sessions = validCount(m.raw.totals?.sessions) ? m.raw.totals.sessions : m.timeline.filter(s => !s.review).length;
+  const prompts = m.hand.prompts || m.timeline.reduce((sum, s) => sum + s.prompts, 0);
+  const tokens = validCount(m.raw.totals?.tokens) ? m.raw.totals.tokens : m.timeline.reduce((sum, s) => sum + s.tokens, 0);
+  const writing = new Set(tools.map(a => a.tool));
+  const coOpResult = detectCoOp(m.raw, writing, tools.map(a => a.pct / 100));
+  const streak = longestStreakLength(m.raw);
+  const agentLines = tools.reduce((sum, a) => sum + a.lines, 0);
+  const leadAgentLines = tools[0]?.lines ?? 0;
+  return {
+    tools, ids, models, modelCount: normalizedModels.size, peak, sessions, prompts, tokens,
+    sharedFiles: coOpResult.sharedFiles, coOp: coOpResult.coOp, streak, agentLines, leadAgentLines,
+    night: total > 0 ? hours.slice(0, 6).reduce((sum, n) => sum + n, 0) / total : 0,
+  };
 }
 
 export function resolvePersona(m: Model, evidence = signals(m)) {
-  const toy = choose(m, evidence);
-  const aiLines = evidence.tools.reduce((sum, a) => sum + a.lines, 0);
-  const [zh, en] = toy === 'resin_stamp' && m.linesAdded >= 200 && aiLines / m.linesAdded >= .8
-    ? ['只管拍板的主程', 'Hands-Off Tech Lead'] : archetypes[toy];
-  return { toy, zh, en, title: T(m, zh, en) };
+  const personaSignals: PersonaSignals = {
+    modelCount: evidence.modelCount,
+    toolCount: evidence.ids.size,
+    peak: evidence.peak,
+    nightShare: evidence.night,
+    linesAdded: m.linesAdded,
+    agentLines: evidence.agentLines,
+    leadAgentLines: evidence.leadAgentLines,
+    prompts: evidence.prompts,
+    sessions: evidence.sessions,
+    tokens: evidence.tokens,
+    coOp: evidence.coOp,
+    streak: evidence.streak,
+  };
+  const resolved = resolvePrimaryPersona(personaSignals);
+  return { toy: resolved.collectibleToy, zh: resolved.zh, en: resolved.en, title: T(m, resolved.zh, resolved.en) };
 }
 
 function readFacts(m: Model) {

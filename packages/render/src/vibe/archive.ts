@@ -1,5 +1,6 @@
 import type { Credits, Contributor } from '../../../schema/types.ts';
 import { tzOf } from '../data.ts';
+import { detectCoOp, isBotTool } from '../persona.ts';
 import { TOOL_NAMES } from '../tool-names.ts';
 import { splitModel } from './models.ts';
 
@@ -122,7 +123,7 @@ function modelRoll(raw: Archive, from: string, to: string) {
       if (Number.isFinite(minute) && (lastStop === null || shiftMinute(minute) > shiftMinute(lastStop))) lastStop = minute;
     }
   }
-  for (const c of byId.values()) if (c.roles?.includes('author')) resolve(c.id);
+  for (const c of byId.values()) if (c.kind === 'agent' && (!c.roles?.length || c.roles.includes('author'))) resolve(c.id);
   const groups: Period[] = [...periods].sort(([a], [b]) => a.localeCompare(b)).map(([date, rs]) => ({
     date, rows: [...rs.values()].sort((a, b) => (b.lines ?? 0) - (a.lines ?? 0) || (b.sessions ?? 0) - (a.sessions ?? 0)),
   }));
@@ -134,21 +135,6 @@ function modelRoll(raw: Archive, from: string, to: string) {
     return first ? { index: first[0], starts: first[1] } : null;
   });
   return { entries, groups, weekly, partners, lastStop };
-}
-
-function sharedFile(raw: Archive) {
-  const contributors = new Map((raw.contributors ?? []).map(c => [c.id, c]));
-  let best: { path: string; models: string[]; lines: number } | null = null;
-  for (const f of raw.files ?? []) {
-    const models = new Set<string>();
-    for (const [id, value] of Object.entries(f.by ?? {})) {
-      const c = contributors.get(id);
-      const model = c?.kind === 'agent' ? c.model : !c && id.startsWith('a:') ? id.split('/').slice(1).join('/') : '';
-      if (value > 0 && model) models.add(splitModel(model).name);
-    }
-    if (models.size > 1 && (!best || f.lines > best.lines)) best = { path: f.path ?? '', models: [...models].sort(), lines: f.lines };
-  }
-  return best;
 }
 
 export function buildReplay(input: unknown, named = true) {
@@ -190,21 +176,30 @@ export function buildReplay(input: unknown, named = true) {
   }
   const humans = named ? [...new Set([...(raw.authors ?? []), ...(raw.contributors ?? []).filter((c: Contributor) => c.kind === 'human')].map(c => c.name).filter((n): n is string => !!n && !directors.has(n)))] : [];
   const hours = Array.from({ length: 24 }, (_, h) => (raw.clock ?? []).reduce((n, weekday) => n + count(weekday?.[h]), 0));
-  const peak = hours.some(Boolean) ? hours.indexOf(Math.max(...hours)) : null;
+  const clockTotal = hours.reduce((a, b) => a + b, 0);
+  const peak = clockTotal > 0 ? hours.indexOf(Math.max(...hours)) : null;
+  const nightShare = clockTotal > 0 ? hours.slice(0, 6).reduce((a, b) => a + b, 0) / clockTotal : 0;
   const titleOf = (title: string) => title?.split(/\s+Creditia-(?:Harness|Model|Lines):/i)[0]?.trim() ?? '';
   const units = (raw.units ?? []).filter(u => titleOf(u.title));
   const work = units.reduce<typeof units[number] | null>((a, b) => !a || count(b.lines) > count(a.lines) ? b : a, null);
   const namedModels = roll.entries.filter(e => e.model);
   const tokens = validCount(raw.totals?.tokens) ? raw.totals.tokens : null;
+  const sessionTokens = (raw.sessions ?? []).reduce((n, s) => n + count(s.tokens), 0);
+  const sessions = validCount(raw.totals?.sessions) ? raw.totals.sessions : (raw.sessions ?? []).filter(s => !s.review).length;
+  const prompts = count(raw.human?.prompts) || (raw.sessions ?? []).reduce((n, s) => n + count(s.prompts), 0);
+  const toolCount = new Set([...agents.map(a => a.tool), ...roll.entries.map(e => e.tool)].filter(t => t && !isBotTool(t))).size;
+  const coOpResult = detectCoOp(raw, new Set(agents.map(a => a.tool)), agents.map(a => a.pct / 100));
   return {
     name: raw.project.name, from, to, commits: validCount(raw.totals?.commits) ? raw.totals.commits : null,
     activeDays: validCount(raw.totals?.days) ? raw.totals.days : days.length || null,
     lines, surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
-    tokens, prompts: count(raw.human?.prompts), agents, agentLines, directors: [...directors], humans,
-    humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak,
+    tokens, sessionTokens, sessions, prompts, agents, agentLines, directors: [...directors], humans,
+    humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak, nightShare,
+    toolCount,
     modelCount: new Set(namedModels.map(e => splitModel(e.model, e.family).name)).size,
     brandCount: new Set(namedModels.map(e => splitModel(e.model, e.family).brand).filter(b => b !== 'unknown')).size,
-    shared: sharedFile(raw), work: work ? { title: titleOf(work.title), date: day(work.date), lines: validCount(work.lines) ? work.lines : null } : null,
+    coOp: coOpResult.coOp, sharedFiles: coOpResult.sharedFiles, shared: coOpResult.shared,
+    work: work ? { title: titleOf(work.title), date: day(work.date), lines: validCount(work.lines) ? work.lines : null } : null,
   };
 }
 export type Replay = ReturnType<typeof buildReplay>;

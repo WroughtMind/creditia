@@ -36,6 +36,8 @@ test('selectable model, tool, day, hour and persona views disclose the underlyin
   assert.match(renderScene(r,{...v,scene:4},art),/data-date="2026-10-14"/);
   assert.equal((renderScene(r,{...v,scene:5},art).match(/data-act="hour"/g)||[]).length,24);
   for(const [index,trait] of personas(r,'zh').entries())assert.ok(renderScene(r,{...v,scene:6,trait:index},art).includes(trait.title));
+  assert.ok(renderScene(r,{...initial('en'),scene:6},art).includes('Multi-Model Director'));
+  assert.ok(renderScene(c,{...initial('en'),scene:6},art).includes('Multi-Model Director'));
 });
 
 test('user-supplied markup stays text in titles, SVG lettering and credits',()=>{
