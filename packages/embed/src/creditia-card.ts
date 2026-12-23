@@ -5,6 +5,104 @@ import type { Art } from '../../render/src/export.ts';
 import { timeAt, type Animation } from '../../render/src/timeline.ts';
 import { renderWeb } from './backend.ts';
 
+const PIECE_ASPECT_RATIOS: Record<string, string> = {
+  share: '1200 / 630',
+  badge: '4 / 1',
+  byline: '5 / 1',
+  ribbon: '3 / 1',
+  vinyl: '16 / 9',
+  codemap: '16 / 10',
+  calendar: '2 / 1',
+  asterisk: '1 / 1',
+  donut: '1 / 1',
+  waffle: '1 / 1',
+  receipt: '4 / 5',
+  roll: '4 / 5',
+  tcg: '5 / 7',
+};
+const DEFAULT_ASPECT_RATIO = '4 / 3';
+
+const CARD_CSS = `
+creditia-card{display:block;box-sizing:border-box}
+creditia-card>.ct-skeleton{
+  display:block;box-sizing:border-box;width:100%;
+  aspect-ratio:var(--creditia-aspect-ratio,var(--ct-aspect-ratio,4 / 3));
+  border-radius:12px;
+  background:linear-gradient(110deg,rgba(128,128,128,.12) 25%,rgba(128,128,128,.22) 37%,rgba(128,128,128,.12) 63%);
+  background-size:200% 100%;
+  box-shadow:inset 0 0 0 1px rgba(128,128,128,.16);
+  animation:ct-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes ct-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+creditia-card>.ct-state{
+  box-sizing:border-box;width:100%;padding:20px 22px;border-radius:14px;
+  display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;
+  font:400 13px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
+  color:#F5F5F4;background:rgba(18,18,18,.82);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 10px 28px rgba(0,0,0,.2),inset 0 0 0 1px rgba(255,255,255,.06);
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+}
+creditia-card>.ct-state>.ct-state-title{
+  margin:0;padding:0;border:0;background:transparent;
+  font:600 14px/1.4 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
+  line-height:1.4;color:#F5F5F4;
+}
+creditia-card>.ct-state>.ct-state-detail{
+  margin:0;padding:0;border:0;background:transparent;
+  font:400 12.5px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
+  line-height:1.5;color:rgba(245,245,244,.76);
+}
+creditia-card>button.ct-play,creditia-card>.ct-state>button.ct-retry{
+  appearance:none;-webkit-appearance:none;box-sizing:border-box;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:32px;padding:6px 14px;
+  border:1px solid rgba(255,255,255,.16);border-radius:999px;
+  background:rgba(18,18,18,.78);color:#F5F5F4;
+  font:500 12.5px/1.2 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
+  line-height:1.2;letter-spacing:.01em;text-decoration:none;text-transform:none;text-shadow:none;
+  box-shadow:0 4px 14px rgba(0,0,0,.18),inset 0 0 0 1px rgba(255,255,255,.08);
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  cursor:pointer;transition:background-color .16s ease,transform .14s ease,box-shadow .16s ease;
+}
+creditia-card>button.ct-play{margin:10px 0 0}
+creditia-card>.ct-state>button.ct-retry{margin:4px 0 0;background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.22)}
+creditia-card>button.ct-play:hover:not(:disabled){background:rgba(18,18,18,.92)}
+creditia-card>.ct-state>button.ct-retry:hover:not(:disabled){background:rgba(255,255,255,.22)}
+creditia-card>button.ct-play:active:not(:disabled),creditia-card>.ct-state>button.ct-retry:active:not(:disabled){transform:translateY(1px)}
+creditia-card>button.ct-play:focus-visible,creditia-card>.ct-state>button.ct-retry:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
+creditia-card>button.ct-play[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){
+  creditia-card>.ct-skeleton{animation:none;background:rgba(128,128,128,.14)}
+  creditia-card>button.ct-play,creditia-card>.ct-state>button.ct-retry{transition:none}
+}
+`;
+
+function errorReason(error: unknown, lang: 'zh' | 'en'): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const firstLine = raw.split(/\r?\n/)[0]?.trim() || '';
+  const httpMatch = /^Archive:\s*HTTP\s+(\d+)/i.exec(firstLine);
+  if (httpMatch) {
+    return lang === 'zh' ? `档案请求失败（HTTP ${httpMatch[1]}）` : `Archive request failed (HTTP ${httpMatch[1]})`;
+  }
+  if (/^Archive exceeds/i.test(firstLine)) {
+    return lang === 'zh' ? '档案文件过大，超出 8 MiB 限制' : 'Archive file exceeds the 8 MiB limit';
+  }
+  if (error instanceof SyntaxError || /^Invalid credits archive/i.test(firstLine) || /json|unexpected token|unexpected end/i.test(firstLine)) {
+    return lang === 'zh' ? '档案格式无效，无法解析 JSON 数据' : 'Invalid archive format; could not parse JSON';
+  }
+  if (/^(Font|Missing packaged font|Missing display font)/i.test(firstLine)) {
+    return lang === 'zh' ? '字体资源加载失败，请稍后重试' : 'Failed to load font assets; please try again';
+  }
+  if (/^Layout engine:/i.test(firstLine)) {
+    return lang === 'zh' ? '排版引擎加载失败，请稍后重试' : 'Failed to load layout engine; please try again';
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(firstLine)) {
+    return lang === 'zh' ? '网络请求失败，请检查连接后重试' : 'Network request failed; check your connection and try again';
+  }
+  return lang === 'zh' ? '加载或渲染作品时发生错误，请重试' : 'An error occurred while loading or rendering the artwork';
+}
+
 /** The same immutable archive and optional context accepted by the shared renderer. */
 export interface ArtworkSource { raw: unknown; projects?: unknown[]; person?: string; blame?: unknown }
 
@@ -55,7 +153,49 @@ class CreditiaCard extends HTMLElement {
     if (!this.isConnected || previous === next) return;
     if (name === 'src') void this.load(); else void this.paint();
   }
-  private language() { return this.getAttribute('lang') === 'en' ? 'en' : 'zh'; }
+  private language(): 'zh' | 'en' { return this.getAttribute('lang') === 'en' ? 'en' : 'zh'; }
+  private pieceId() { return this.getAttribute('piece') || this.getAttribute('form') || 'tier'; }
+  private aspectRatio() { return PIECE_ASPECT_RATIOS[this.pieceId()] ?? DEFAULT_ASPECT_RATIO; }
+  private ensureStyles() {
+    if (document.getElementById('creditia-interact')) return;
+    const css = document.createElement('style'); css.id = 'creditia-interact';
+    css.textContent = INTERACT_CSS + CARD_CSS;
+    (document.head ?? document.documentElement).appendChild(css);
+  }
+  private showSkeleton() {
+    this.ensureStyles();
+    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+    const existing = this.firstElementChild;
+    const skeleton = existing instanceof HTMLDivElement && existing.classList.contains('ct-skeleton') && this.childElementCount === 1
+      ? existing : document.createElement('div');
+    skeleton.className = 'ct-skeleton';
+    skeleton.setAttribute('aria-hidden', 'true');
+    skeleton.style.setProperty('--ct-aspect-ratio', this.aspectRatio());
+    if (skeleton.parentElement !== this) this.replaceChildren(skeleton);
+  }
+  private showState(kind: 'error' | 'empty', titleText: string, detailText: string, retryable: boolean) {
+    this.ensureStyles();
+    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+    const box = document.createElement('div');
+    box.className = 'ct-state';
+    box.dataset.kind = kind;
+    const title = document.createElement('p');
+    title.className = 'ct-state-title';
+    title.textContent = titleText;
+    const detail = document.createElement('p');
+    detail.className = 'ct-state-detail';
+    detail.textContent = detailText;
+    box.append(title, detail);
+    if (retryable) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'ct-retry';
+      retry.textContent = this.language() === 'zh' ? '重试' : 'Retry';
+      retry.onclick = () => { if (this.source) void this.paint(); else void this.load(); };
+      box.appendChild(retry);
+    }
+    this.replaceChildren(box);
+  }
   /** Assign data before connecting, or replace it while the card is displayed. */
   set data(value: ArtworkSource | null) {
     let source: ArtworkSource | null = null;
@@ -77,7 +217,7 @@ class CreditiaCard extends HTMLElement {
       ...(this.source?.person ? { person: this.source.person } : {}),
       ...(this.source?.blame ? { blame: this.source.blame } : {}),
       style, renderer: this.getAttribute('renderer') || (styleById(style) ? 'svg' : 'classic'),
-      piece: this.getAttribute('piece') || this.getAttribute('form') || 'tier',
+      piece: this.pieceId(),
       ...(this.getAttribute('variant') ? { variant: this.getAttribute('variant') } : {}),
       lang: this.language(), group: group === 'tool' || group === 'model' ? group : 'auto',
       transparent: this.hasAttribute('transparent') && this.getAttribute('transparent') !== 'false',
@@ -87,7 +227,10 @@ class CreditiaCard extends HTMLElement {
   private async load() {
     const version = ++this.generation;
     this.loading?.abort(); this.stop(); this.raw = null; this.source = null;
-    const abort = this.loading = new AbortController(); this.setAttribute('aria-busy', 'true');
+    const abort = this.loading = new AbortController();
+    this.removeAttribute('role');
+    this.setAttribute('aria-busy', 'true');
+    this.showSkeleton();
     try {
       const response = await fetch(this.getAttribute('src') || '/.creditia/credits.json', { signal: abort.signal });
       if (!response.ok) throw new Error(`Archive: HTTP ${response.status}`);
@@ -104,21 +247,24 @@ class CreditiaCard extends HTMLElement {
     const version = ++this.generation;
     this.removeAttribute('role');
     this.stop(); this.animation = null; this.elapsed = 0; this.index = -1;
-    this.setAttribute('aria-busy', 'true'); const request = this.selection();
+    this.setAttribute('aria-busy', 'true');
+    this.showSkeleton();
+    const request = this.selection();
     try {
       const result = await renderWeb({ ...request, op: 'render' });
       if (version !== this.generation || !this.isConnected) return;
       if (!result.art) {
-        this.off?.(); this.off = null; this.artRoot = null; this.control = null;
-        this.textContent = this.language() === 'zh' ? '这份档案没有该作品所需的数据' : 'This archive has no data for this artwork';
+        const lang = this.language();
+        this.showState(
+          'empty',
+          lang === 'zh' ? '暂无该作品数据' : 'Artwork unavailable',
+          lang === 'zh' ? '这份档案没有该作品所需的数据' : 'This archive has no data for this artwork',
+          false,
+        );
         this.setAttribute('aria-busy', 'false');
         this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: null } })); return;
       }
-      if (!document.getElementById('creditia-interact')) {
-        const css = document.createElement('style'); css.id = 'creditia-interact';
-        css.textContent = INTERACT_CSS + '\ncreditia-card{display:block}creditia-card>.ct-play{margin-top:8px;font:inherit;padding:4px 12px;cursor:pointer}';
-        document.head.appendChild(css);
-      }
+      this.ensureStyles();
       this.off?.(); this.replaceChildren();
       this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
       this.artRoot.style.width = '100%'; this.appendChild(this.artRoot);
@@ -145,9 +291,18 @@ class CreditiaCard extends HTMLElement {
     this.off = mountHits(this.artRoot, art.hits, art.w, art.h);
   }
   private fail(error: unknown) {
-    this.off?.(); this.off = null; this.setAttribute('aria-busy', 'false'); this.setAttribute('role', 'status');
-    this.textContent = this.language() === 'zh' ? '作品加载失败' : 'Unable to load artwork';
+    const lang = this.language();
+    this.setAttribute('aria-busy', 'false'); this.setAttribute('role', 'status');
+    this.showState(
+      'error',
+      lang === 'zh' ? '作品加载失败' : 'Unable to load artwork',
+      errorReason(error, lang),
+      true,
+    );
     this.dispatchEvent(new CustomEvent('creditia-error', { detail: error }));
+  }
+  private isEnded() {
+    return !!this.animation && !this.animation.timeline.loop && timeAt(this.elapsed, this.animation.timeline) >= 1;
   }
   private stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.lastTick = 0; }
   private schedule() {
@@ -166,10 +321,16 @@ class CreditiaCard extends HTMLElement {
     if (!this.control) return;
     this.control.disabled = this.media.matches || !this.animation || this.animation.frames.length < 2;
     this.control.hidden = this.control.disabled;
-    this.control.textContent = this.paused ? (this.language() === 'zh' ? '播放' : 'Play') : (this.language() === 'zh' ? '暂停' : 'Pause');
+    const zh = this.language() === 'zh';
+    this.control.textContent = this.paused
+      ? (this.isEnded() ? (zh ? '重播' : 'Replay') : (zh ? '播放' : 'Play'))
+      : (zh ? '暂停' : 'Pause');
     this.control.setAttribute('aria-pressed', String(!this.paused));
   }
-  play() { this.paused = false; this.lastTick = 0; this.updateControl(); this.schedule(); }
+  play() {
+    if (this.isEnded()) { this.elapsed = 0; this.index = -1; }
+    this.paused = false; this.lastTick = 0; this.updateControl(); this.schedule();
+  }
   pause() { this.paused = true; this.stop(); this.updateControl(); }
   replay() { this.elapsed = 0; this.index = -1; this.play(); }
 }
