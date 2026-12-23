@@ -66,24 +66,6 @@ fn artwork_fonts(faces: &[crate::ui_model::FontFace]) -> Result<FontDatabase, St
     Ok(database)
 }
 
-pub fn clear_cache() {
-    resvg::clear_turbulence_cache();
-    let mut cache = CACHE
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    cache.entries.clear();
-    cache.bytes = 0;
-}
-
-pub fn cache_stats() -> (usize, usize) {
-    let cache = CACHE
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    (cache.entries.len(), cache.bytes)
-}
-
 fn cached(
     svg: &str,
     width: u32,
@@ -101,57 +83,6 @@ fn cached(
     let result = entry.image.clone();
     cache.entries.push_back(entry);
     Some(result)
-}
-
-/// Render at a caller-selected physical pixel width. Cache ownership counts
-/// source bytes, encoded PNG and estimated decoded GPU/image bytes. Eviction
-/// releases the cache's reference; the view must also release invisible images.
-pub fn rasterize(
-    svg: &str,
-    pixel_width: u32,
-    cancellation: &Cancellation,
-) -> Result<Arc<RasterImage>, String> {
-    rasterize_view(svg, pixel_width, None, None, cancellation, &[])
-}
-
-/// Render only a viewport of a tall/deeply zoomed artwork. Region coordinates
-/// are original artwork pixels, not SVG viewBox user units. Source geometry is
-/// still parsed once, but the pixmap/texture covers only this visible region.
-pub fn rasterize_region(
-    svg: &str,
-    region: (f32, f32, f32, f32),
-    pixel_width: u32,
-    cancellation: &Cancellation,
-) -> Result<Arc<RasterImage>, String> {
-    let (x, y, width, height) = region;
-    if ![x, y, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 || height <= 0.0
-    {
-        return Err("Invalid preview region".into());
-    }
-    rasterize_view(svg, pixel_width, None, Some(region), cancellation, &[])
-}
-
-/// Integer pixel bounds for adjacent animation tiles. An explicit height avoids
-/// an extra ceil pixel from f32 source-coordinate rounding at tile boundaries.
-pub fn rasterize_region_sized(
-    svg: &str,
-    region: (f32, f32, f32, f32),
-    pixel_size: (u32, u32),
-    cancellation: &Cancellation,
-) -> Result<Arc<RasterImage>, String> {
-    let (x, y, width, height) = region;
-    if ![x, y, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 || height <= 0.0
-    {
-        return Err("Invalid preview region".into());
-    }
-    rasterize_view(
-        svg,
-        pixel_size.0,
-        Some(pixel_size.1),
-        Some(region),
-        cancellation,
-        &[],
-    )
 }
 
 /// Animation frames are already pixels. Keep them out of the PNG loader and
@@ -391,6 +322,20 @@ fn raster_pixels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_artwork(svg: &str) -> crate::ui_model::Artwork {
+        crate::ui_model::Artwork {
+            w: 0.0,
+            h: 0.0,
+            svg: svg.into(),
+            hits: Vec::new(),
+            title: String::new(),
+            bg: String::new(),
+            motion: None,
+            font_faces: Vec::new(),
+        }
+    }
+
     #[test]
     fn direct_animation_pixels_match_the_normal_png_decoder() {
         let mut pixels = resvg::tiny_skia::Pixmap::new(2, 1).unwrap();
@@ -409,7 +354,7 @@ mod tests {
     fn animation_layers_preserve_background_dependent_blending() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><rect width="64" height="48" fill="blue"/><g style="mix-blend-mode:multiply"><rect x="12" y="10" width="30" height="24" fill="red"/></g></svg>"##;
         let cancel = Cancellation::default();
-        let reference = rasterize(svg, 128, &cancel).unwrap();
+        let reference = rasterize_artwork(&test_artwork(svg), 128, &cancel).unwrap();
         let reference =
             gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, reference.png.clone())
                 .to_image_data(gpui_kit::SvgRenderer::new(Arc::new(())))
@@ -489,55 +434,64 @@ mod tests {
 
     #[test]
     fn scales_preserves_transparency_and_reuses_exact_cache_entry() {
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect x="20" y="10" width="40" height="20" fill="#ff0000"/></svg>"##;
-        let image = rasterize(svg, 160, &Cancellation::default()).unwrap();
+        let art = test_artwork(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect x="20" y="10" width="40" height="20" fill="#ff0000"/></svg>"##,
+        );
+        let image = rasterize_artwork(&art, 160, &Cancellation::default()).unwrap();
         assert_eq!((image.width, image.height), (160, 80));
         let pixels = resvg::tiny_skia::Pixmap::decode_png(&image.png).unwrap();
         assert_eq!(pixels.pixel(0, 0).unwrap().alpha(), 0);
         assert_eq!(pixels.pixel(80, 40).unwrap().red(), 255);
-        let again = rasterize(svg, 160, &Cancellation::default()).unwrap();
+        let again = rasterize_artwork(&art, 160, &Cancellation::default()).unwrap();
         assert!(Arc::ptr_eq(&image, &again));
         assert!(!Arc::ptr_eq(
             &image,
-            &rasterize(svg, 80, &Cancellation::default()).unwrap()
+            &rasterize_artwork(&art, 80, &Cancellation::default()).unwrap()
         ));
     }
     #[test]
     fn rejects_excessive_dimensions_and_cancelled_work_before_allocation() {
-        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="100000"/>"#;
-        assert!(rasterize(svg, 1000, &Cancellation::default()).is_err());
-        assert!(rasterize(svg, 0, &Cancellation::default()).is_err());
+        let art =
+            test_artwork(r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="100000"/>"#);
+        assert!(rasterize_artwork(&art, 1000, &Cancellation::default()).is_err());
+        assert!(rasterize_artwork(&art, 0, &Cancellation::default()).is_err());
         let cancel = Cancellation::default();
         cancel.cancel();
         assert_eq!(
-            rasterize("invalid", 100, &cancel).err().unwrap(),
+            rasterize_artwork(&test_artwork("invalid"), 100, &cancel)
+                .err()
+                .unwrap(),
             "Preview cancelled"
         );
     }
     #[test]
     fn ignores_external_image_paths() {
-        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><image width="10" height="10" xlink:href="/etc/passwd"/></svg>"#;
-        let image = rasterize(svg, 10, &Cancellation::default()).unwrap();
+        let art = test_artwork(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><image width="10" height="10" xlink:href="/etc/passwd"/></svg>"#,
+        );
+        let image = rasterize_artwork(&art, 10, &Cancellation::default()).unwrap();
         let pixels = resvg::tiny_skia::Pixmap::decode_png(&image.png).unwrap();
         assert_eq!(pixels.pixel(5, 5).unwrap().alpha(), 0);
     }
     #[test]
     fn crops_tall_artwork_in_original_coordinates_without_allocating_the_whole_image() {
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="100000"><rect y="50000" width="80" height="40" fill="#ff0000"/></svg>"##;
-        let image = rasterize_region(
-            svg,
-            (0.0, 50000.0, 80.0, 40.0),
+        let art = test_artwork(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="100000"><rect y="50000" width="80" height="40" fill="#ff0000"/></svg>"##,
+        );
+        let image = rasterize_artwork_region(
+            &art,
             160,
+            Some((0.0, 50000.0, 80.0, 40.0)),
             &Cancellation::default(),
         )
         .unwrap();
         assert_eq!((image.width, image.height), (160, 80));
         let pixels = resvg::tiny_skia::Pixmap::decode_png(&image.png).unwrap();
         assert_eq!(pixels.pixel(80, 40).unwrap().red(), 255);
-        let above = rasterize_region(
-            svg,
-            (0.0, 49960.0, 80.0, 40.0),
+        let above = rasterize_artwork_region(
+            &art,
             160,
+            Some((0.0, 49960.0, 80.0, 40.0)),
             &Cancellation::default(),
         )
         .unwrap();
@@ -551,10 +505,10 @@ mod tests {
             0
         );
         assert!(
-            rasterize_region(
-                svg,
-                (0.0, f32::NAN, 80.0, 40.0),
+            rasterize_artwork_region(
+                &art,
                 160,
+                Some((0.0, f32::NAN, 80.0, 40.0)),
                 &Cancellation::default()
             )
             .is_err()
@@ -563,21 +517,26 @@ mod tests {
 
     #[test]
     fn deep_zoom_crops_keep_physical_pixel_density_and_separate_resolution_cache_keys() {
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect x="512.5" width="0.25" height="800" fill="#000"/></svg>"##;
+        let art = test_artwork(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect x="512.5" width="0.25" height="800" fill="#000"/></svg>"##,
+        );
         let crop = (500., 200., 100., 100.);
         // A 100-unit viewport at 8x corresponds to a 9600px full artwork, but
         // only this 800x800 viewport is allocated. The quarter-unit stroke must
         // occupy two physical pixels, not a rescaled low-resolution thumbnail.
-        let sharp = rasterize_region(svg, crop, 800, &Cancellation::default()).unwrap();
+        let sharp =
+            rasterize_artwork_region(&art, 800, Some(crop), &Cancellation::default()).unwrap();
         let pixels = resvg::tiny_skia::Pixmap::decode_png(&sharp.png).unwrap();
         assert_eq!((sharp.width, sharp.height), (800, 800));
         assert_eq!(pixels.pixel(99, 100).unwrap().alpha(), 0);
         assert_eq!(pixels.pixel(100, 100).unwrap().alpha(), 255);
         assert_eq!(pixels.pixel(101, 100).unwrap().alpha(), 255);
         assert_eq!(pixels.pixel(102, 100).unwrap().alpha(), 0);
-        let smaller = rasterize_region(svg, crop, 400, &Cancellation::default()).unwrap();
+        let smaller =
+            rasterize_artwork_region(&art, 400, Some(crop), &Cancellation::default()).unwrap();
         assert!(!Arc::ptr_eq(&sharp, &smaller));
-        let again = rasterize_region(svg, crop, 800, &Cancellation::default()).unwrap();
+        let again =
+            rasterize_artwork_region(&art, 800, Some(crop), &Cancellation::default()).unwrap();
         assert!(Arc::ptr_eq(&sharp, &again));
     }
 
@@ -585,11 +544,37 @@ mod tests {
     fn explicit_animation_tile_height_is_preserved_and_part_of_its_cache_key() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#00f"/></svg>"##;
         let region = (0.1, 0.3, 7.3, 3.1);
-        let a = rasterize_region_sized(svg, region, (100, 43), &Cancellation::default()).unwrap();
-        let b = rasterize_region_sized(svg, region, (100, 42), &Cancellation::default()).unwrap();
+        let a = rasterize_view(
+            svg,
+            100,
+            Some(43),
+            Some(region),
+            &Cancellation::default(),
+            &[],
+        )
+        .unwrap();
+        let b = rasterize_view(
+            svg,
+            100,
+            Some(42),
+            Some(region),
+            &Cancellation::default(),
+            &[],
+        )
+        .unwrap();
         assert_eq!((a.width, a.height), (100, 43));
         assert_eq!((b.width, b.height), (100, 42));
         assert!(!Arc::ptr_eq(&a, &b));
-        assert!(rasterize_region_sized(svg, region, (100, 0), &Cancellation::default()).is_err());
+        assert!(
+            rasterize_view(
+                svg,
+                100,
+                Some(0),
+                Some(region),
+                &Cancellation::default(),
+                &[]
+            )
+            .is_err()
+        );
     }
 }
