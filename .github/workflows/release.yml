@@ -42,7 +42,10 @@ jobs:
   assemble:
     needs: cores
     runs-on: ubuntu-24.04
-    permissions: { contents: write }
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -55,6 +58,14 @@ jobs:
         run: node packaging/promote-desktop.mjs release-assets
       - run: node packaging/release.mjs assemble release-assets
       - run: node packaging/acceptance.mjs verify release-assets
+      - name: Generate build provenance attestations
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/creditia-core-*
+            release-assets/creditia-gpui-*
+            !release-assets/*.sha256
       - uses: actions/upload-artifact@v4
         with: { name: release-candidate, path: 'release-assets/*', if-no-files-found: error }
       - uses: softprops/action-gh-release@v2

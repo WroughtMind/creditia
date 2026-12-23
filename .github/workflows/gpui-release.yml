@@ -140,6 +140,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write
+      attestations: write
     concurrency:
       group: gpui-prerelease-${{ needs.request.outputs.tag }}
       cancel-in-progress: false
@@ -159,3 +161,7 @@ jobs:
           MANIFEST_SHA256: ${{ needs.prepare.outputs.manifest_sha256 }}
           PUBLISH_DOWNLOADS: ${{ needs.request.outputs.publish_downloads }}
         run: node packaging/gpui/release.mjs publish --root prepared --manifest-sha256 "$MANIFEST_SHA256" --publish-downloads "$PUBLISH_DOWNLOADS"
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: prepared/assets/creditia-gpui-*
