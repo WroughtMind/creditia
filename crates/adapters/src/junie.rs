@@ -51,16 +51,6 @@ struct Parsed {
     models: HashSet<String>,
     edits: Vec<(String, String, String)>,
 }
-fn abs(cwd: &str, path: &str) -> String {
-    let p = crate::file_uri_path(path);
-    if Path::new(&p).is_absolute() || p.get(1..2) == Some(":") {
-        p
-    } else if cwd.is_empty() {
-        String::new()
-    } else {
-        format!("{}/{p}", cwd.trim_end_matches('/'))
-    }
-}
 fn parse(text: &str, summary: &Value) -> Parsed {
     let mut p = Parsed {
         cwd: summary["projectDir"].as_str().unwrap_or("").into(),
@@ -137,7 +127,7 @@ fn parse(text: &str, summary: &Value) -> Parsed {
                     else {
                         continue;
                     };
-                    let path = abs(&p.cwd, path);
+                    let path = crate::harness_paths::lexical_join(&p.cwd, path, crate::harness_paths::JoinOptions::FILE_URI);
                     if path.is_empty()
                         || !seen.insert((
                             e["stepId"].as_str().unwrap_or("").to_string(),

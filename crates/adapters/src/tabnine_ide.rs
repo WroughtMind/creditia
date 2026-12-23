@@ -51,16 +51,6 @@ struct Parsed {
     prompts: i64,
     edits: Vec<(String, String)>,
 }
-fn abs(cwd: &str, path: &str) -> String {
-    let path = crate::file_uri_path(path);
-    if Path::new(&path).is_absolute() || path.get(1..2) == Some(":") {
-        path
-    } else if !cwd.is_empty() && !path.is_empty() {
-        format!("{}/{path}", cwd.trim_end_matches('/'))
-    } else {
-        String::new()
-    }
-}
 // metadata.diff is the engine's actual completed edit diff. Reconcile removed
 // and added lines too, so re-emitted unchanged context never becomes new code.
 pub(crate) fn diff_added(diff: &str) -> Option<String> {
@@ -152,7 +142,7 @@ fn parse(c: &Value, map: &Value) -> Option<Parsed> {
                 .as_str()
                 .or(args["path"].as_str())
                 .unwrap_or("");
-            let path = abs(&p.cwd, path);
+            let path = crate::harness_paths::lexical_join(&p.cwd, path, crate::harness_paths::JoinOptions::FILE_URI_NON_EMPTY);
             if path.is_empty() {
                 continue;
             }

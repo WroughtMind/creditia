@@ -34,15 +34,10 @@ fn paths(projects: &[String]) -> Vec<PathBuf> {
     files.dedup();
     files
 }
-fn absolute(path: &str) -> bool {
-    path.starts_with('/')
-        || (path.as_bytes().get(1) == Some(&b':')
-            && matches!(path.as_bytes().get(2), Some(b'/' | b'\\')))
-}
 fn read(path: &Path) -> Result<Value, String> {
     let v = n::json(path)?;
     if n::text(&v["id"]).is_empty()
-        || !absolute(n::text(&v["workspace_path"]))
+        || !crate::harness_paths::is_absolute_strict(n::text(&v["workspace_path"]))
         || !v["message_history"].is_array()
     {
         return Err(format!(

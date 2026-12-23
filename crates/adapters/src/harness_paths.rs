@@ -82,7 +82,7 @@ pub(crate) fn target(path: &str, workdir: &str) -> String {
             lexical(&format!("/{}", path.trim_start_matches('/')))
         );
     }
-    if Path::new(&portable).is_absolute() || portable.as_bytes().get(1) == Some(&b':') {
+    if is_absolute(&portable) {
         return cwd(path);
     }
     if workdir.is_empty() || path.is_empty() {
@@ -91,40 +91,92 @@ pub(crate) fn target(path: &str, workdir: &str) -> String {
     target(&Path::new(workdir).join(portable).to_string_lossy(), "")
 }
 
-fn lexical(path: &str) -> String {
-    let unc = path.starts_with("//");
-    let rooted = path.starts_with('/');
-    let drive = path.as_bytes().get(1) == Some(&b':');
-    let floor = if unc {
-        2
-    } else if drive {
-        1
+pub(crate) fn is_absolute(path: &str) -> bool {
+    Path::new(path).is_absolute() || path.as_bytes().get(1) == Some(&b':')
+}
+
+pub(crate) fn is_absolute_strict(path: &str) -> bool {
+    path.starts_with('/')
+        || (path.as_bytes().get(1) == Some(&b':')
+            && matches!(path.as_bytes().get(2), Some(b'/' | b'\\')))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct JoinOptions {
+    pub(crate) decode_file_uri: bool,
+    pub(crate) reject_empty_path: bool,
+    pub(crate) reject_empty_cwd: bool,
+    pub(crate) normalize_cwd_slashes: bool,
+}
+
+impl JoinOptions {
+    pub(crate) const FILE_URI: Self = Self { decode_file_uri: true, reject_empty_path: false, reject_empty_cwd: true, normalize_cwd_slashes: false };
+    pub(crate) const FILE_URI_NON_EMPTY: Self = Self { decode_file_uri: true, reject_empty_path: true, reject_empty_cwd: true, normalize_cwd_slashes: false };
+    pub(crate) const RAW_SLASH_CWD: Self = Self { decode_file_uri: false, reject_empty_path: false, reject_empty_cwd: false, normalize_cwd_slashes: true };
+}
+
+pub(crate) fn lexical_join(cwd: &str, path: &str, opts: JoinOptions) -> String {
+    let path = if opts.decode_file_uri { crate::file_uri_path(path) } else { path.to_string() };
+    if is_absolute(&path) {
+        path
+    } else if (opts.reject_empty_cwd && cwd.is_empty()) || (opts.reject_empty_path && path.is_empty()) {
+        String::new()
+    } else if opts.normalize_cwd_slashes {
+        format!("{}/{path}", cwd.replace('\\', "/").trim_end_matches('/'))
     } else {
-        0
-    };
+        format!("{}/{path}", cwd.trim_end_matches('/'))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RootOverflow { Clamp, Reject }
+
+pub(crate) fn normalize_lexical(path: &str, overflow: RootOverflow) -> Option<String> {
+    let (unc, rooted, drive) = (path.starts_with("//"), path.starts_with('/'), path.as_bytes().get(1) == Some(&b':'));
+    let floor = if unc { 2 } else if drive { 1 } else { 0 };
     let mut parts = Vec::new();
     for part in path.split('/') {
         match part {
             "" | "." => {}
-            ".." if parts.len() > floor && parts.last() != Some(&"..") => {
+            ".." if overflow == RootOverflow::Reject => {
+                if parts.len() <= floor { return None; }
                 parts.pop();
             }
+            ".." if parts.len() > floor && parts.last() != Some(&"..") => { parts.pop(); }
             ".." if !rooted && !drive => parts.push(part),
             ".." => {}
             _ => parts.push(part),
         }
     }
-    format!(
-        "{}{}",
-        if unc {
-            "//"
-        } else if rooted {
-            "/"
-        } else {
-            ""
-        },
-        parts.join("/")
-    )
+    let prefix = if unc { "//" } else if rooted { "/" } else { "" };
+    Some(format!("{prefix}{}", parts.join("/")))
+}
+
+fn lexical(path: &str) -> String {
+    normalize_lexical(path, RootOverflow::Clamp).unwrap_or_default()
+}
+
+pub(crate) fn lexical_resolve(cwd: &str, path: &str) -> Option<String> {
+    let p = crate::file_uri_path(path).replace('\\', "/");
+    let full = if p.starts_with('/') || p.as_bytes().get(1) == Some(&b':') {
+        p
+    } else if cwd.is_empty() {
+        return None;
+    } else {
+        format!("{}/{p}", cwd.replace('\\', "/").trim_end_matches('/'))
+    };
+    normalize_lexical(&full, RootOverflow::Reject)
+}
+
+pub(crate) fn lexical_join_normalized(cwd: &str, path: &str) -> String {
+    let raw = if is_absolute(path) {
+        path.replace('\\', "/")
+    } else if !cwd.is_empty() {
+        format!("{}/{}", cwd.trim_end_matches('/'), path).replace('\\', "/")
+    } else {
+        path.to_string()
+    };
+    lexical(&raw)
 }
 
 #[cfg(test)]
@@ -207,5 +259,46 @@ mod tests {
                 .as_deref(),
             Some("sub/a.rs")
         );
+    }
+
+    #[test]
+    fn absolute_predicates_distinguish_strict_windows_drives() {
+        for p in ["/repo/a.rs", "C:/repo/a.rs", "C:\\repo\\a.rs"] {
+            assert!(is_absolute(p), "{p}");
+            assert!(is_absolute_strict(p), "{p}");
+        }
+        assert!(is_absolute("C:rel.rs"));
+        assert!(!is_absolute_strict("C:rel.rs"));
+        for p in ["", "a.rs", "sub/a.rs", "中文/a.rs"] {
+            assert!(!is_absolute(p), "{p}");
+            assert!(!is_absolute_strict(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn lexical_join_handles_file_uris_empty_inputs_and_cwd_slashes() {
+        assert_eq!(lexical_join("/repo", "file:///c%3A/work/a.rs", JoinOptions::FILE_URI), "c:/work/a.rs");
+        assert_eq!(lexical_join("/repo/", "a.rs", JoinOptions::FILE_URI), "/repo/a.rs");
+        assert_eq!(lexical_join("", "a.rs", JoinOptions::FILE_URI), "");
+        assert_eq!(lexical_join("/repo", "", JoinOptions::FILE_URI), "/repo/");
+        assert_eq!(lexical_join("/repo", "", JoinOptions::FILE_URI_NON_EMPTY), "");
+        assert_eq!(lexical_join("C:\\repo\\", "a.rs", JoinOptions::RAW_SLASH_CWD), "C:/repo/a.rs");
+        assert_eq!(lexical_join("", "file:///repo/a.rs", JoinOptions::RAW_SLASH_CWD), "/file:///repo/a.rs");
+    }
+
+    #[test]
+    fn lexical_normalization_supports_clamp_and_reject_across_roots() {
+        assert_eq!(normalize_lexical("/repo/../../a.rs", RootOverflow::Clamp).as_deref(), Some("/a.rs"));
+        assert_eq!(normalize_lexical("/repo/../../a.rs", RootOverflow::Reject), None);
+        assert_eq!(normalize_lexical("C:/repo/../../a.rs", RootOverflow::Clamp).as_deref(), Some("C:/a.rs"));
+        assert_eq!(normalize_lexical("C:/repo/../../a.rs", RootOverflow::Reject), None);
+        assert_eq!(normalize_lexical("//srv/share/repo/../../a.rs", RootOverflow::Clamp).as_deref(), Some("//srv/share/a.rs"));
+        assert_eq!(normalize_lexical("//srv/share/repo/../../a.rs", RootOverflow::Reject), None);
+        assert_eq!(lexical_resolve("\\\\srv\\share\\repo", "sub/../a.rs").as_deref(), Some("//srv/share/repo/a.rs"));
+        assert_eq!(lexical_resolve("\\\\srv\\share\\repo", "../../a.rs"), None);
+        assert_eq!(lexical_resolve("", "file:///repo/sub/../a.rs").as_deref(), Some("/repo/a.rs"));
+        assert_eq!(lexical_join_normalized("/demo/sub", "./../a.rs"), "/demo/a.rs");
+        assert_eq!(lexical_join_normalized("/demo", "../../a.rs"), "/a.rs");
+        assert_eq!(lexical_join_normalized("", "file:///repo/a.rs"), "file:/repo/a.rs");
     }
 }

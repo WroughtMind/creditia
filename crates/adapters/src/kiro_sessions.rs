@@ -136,16 +136,6 @@ struct Parsed {
     prompts: i64,
     edits: Vec<(String, String, i64)>,
 }
-fn absolute(path: &str, roots: &[String]) -> String {
-    let path = crate::file_uri_path(path);
-    if Path::new(&path).is_absolute() || path.get(1..2) == Some(":") {
-        path
-    } else if roots.len() == 1 {
-        format!("{}/{path}", roots[0].trim_end_matches('/'))
-    } else {
-        String::new()
-    }
-}
 fn parse(meta: &Value, messages: Vec<Value>, dir: &Path) -> Result<Parsed, String> {
     if meta["schemaVersion"] != "1.0.0"
         || s(meta, "id").is_empty()
@@ -232,7 +222,8 @@ fn parse(meta: &Value, messages: Vec<Value>, dir: &Path) -> Result<Parsed, Strin
                 if s(args, "path").is_empty() {
                     continue;
                 }
-                let path = absolute(s(args, "path"), &p.roots);
+                let cwd = if p.roots.len() == 1 { p.roots[0].as_str() } else { "" };
+                let path = crate::harness_paths::lexical_join(cwd, s(args, "path"), crate::harness_paths::JoinOptions::FILE_URI);
                 if path.is_empty() {
                     continue;
                 }
