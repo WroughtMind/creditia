@@ -148,6 +148,36 @@ test('preview hit regions exist only while hovered and are skipped during a pan'
   assert.equal(hitMounts[0][1].length, 0, 'a hovered replacement immediately uses the new artwork without a pointer re-entry');
 });
 
+test('preview hit regions mount on keyboard focusin without prior hover and stay mounted while focused', () => {
+  const { ctx, hitMounts } = scene(() => true);
+  const listeners = new Map(); let panning = false, hovered = false, focused = false;
+  const child = {};
+  const attrs = new Map();
+  const root = {
+    tabIndex: -1,
+    getAttribute: (k) => attrs.has(k) ? attrs.get(k) : null,
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: (name) => listeners.delete(name),
+    closest: () => panning,
+    contains: (node) => node === child,
+    matches: (sel) => sel === ':hover' ? hovered : focused,
+  };
+  const art = { hits: [{x: 1}], w: 100, h: 200 };
+  ctx.mountRoamHits(root, art);
+  assert.equal(root.tabIndex, 0, 'artwork container becomes keyboard-focusable when hits exist');
+  assert.equal(hitMounts.length, 0);
+  panning = true; listeners.get('focusin')();
+  assert.equal(hitMounts.length, 0, 'focusin during roam panning skips mounting');
+  panning = false; focused = true; listeners.get('focusin')();
+  assert.equal(hitMounts.length, 1, 'focusin mounts hit regions without prior pointerenter');
+  listeners.get('pointerleave')();
+  assert.equal(hitMounts.length, 1, 'pointerleave keeps hit regions mounted while focused');
+  listeners.get('focusout')({ relatedTarget: child });
+  assert.equal(hitMounts.length, 1, 'moving focus to a child hotspot button keeps hit regions mounted');
+  focused = false; listeners.get('focusout')({ relatedTarget: null });
+  assert.equal(hitMounts.length, 0, 'moving focus outside unmounts hit regions when not hovered');
+});
+
 function renderClient() {
   const workers = [];
   class Worker {

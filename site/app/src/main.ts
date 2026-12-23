@@ -8,7 +8,7 @@ import { mergeCredits } from '../../../packages/render/src/merge.ts';
 // CREDITS.md 和命令行 creditia doc 用同一份生成代码
 import { creditsBlock, mergeCreditsMd } from '../../../packages/render/src/text.ts';
 import { FORMATS, SIZES, type Art } from '../../../packages/render/src/export.ts';
-import { INTERACT_CSS, mountHits, placeTip } from '../../../packages/render/src/interact.ts';
+import { INTERACT_CSS, ensureTip, mountHits, placeTip } from '../../../packages/render/src/interact.ts';
 import { KITS, CLASSIC_COUNT, kitById, bootKits, setGroup, setNamed, groupOf, hasModels, type Kit } from './kits.ts';
 import { exportArt, type Format } from './engine.ts';
 import { playFocusMotion } from './focus-motion.ts';
@@ -231,19 +231,51 @@ function markError(ms = 2400) {
 }
 /** 第一屏有作品了：读取结束，* 回左上角 */
 function loaded() { if (loading && painted()) { loading = null; syncStatus(); } }
-/** 悬停左上角的 *：各工具的份额 */
+/** 悬停左上角的 * 或聚焦项目按钮：各工具的份额 */
 function wireMarkTip() {
+  const pill = $('#project');
   const host = $('#pmark');
-  const tip = () => document.querySelector<HTMLElement>('.ct-tip') ?? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'ct-tip' }));
-  host.addEventListener('mouseenter', (e) => {
-    const m = state.model; if (!m || job || loading) return;
+  const clearDesc = () => pill.removeAttribute('aria-describedby');
+  const show = (x: number, y: number, isFocus: boolean) => {
+    const m = state.model; if (!m || job || loading || !$('#menu').hidden) return;
     const rows = m.rows.filter((r) => r.kind === 'agent' || r.kind === 'unknown' || r.kind === 'other');
-    const t = tip();
+    const t = ensureTip(), ct = t._ct;
+    ct.clear();
+    if (ct.cleanup && ct.cleanup !== clearDesc) { const prev = ct.cleanup; ct.cleanup = null; prev(); }
+    if (isFocus) ct.focused = pill;
+    ct.owner = pill;
+    ct.cleanup = clearDesc;
     t.innerHTML = `<b>${esc(m.project || state.current?.name || '')}</b>${rows.map((r) => `<span>${esc(r.name)} · ${r.pct.toFixed(1)}%</span>`).join('')}`;
-    placeTip(t, e.clientX, e.clientY); t.classList.add('on');
+    t.removeAttribute('aria-hidden');
+    pill.setAttribute('aria-describedby', t.id);
+    placeTip(t, x, y);
+    t.classList.add('on');
+  };
+  host.addEventListener('mouseenter', (e) => show(e.clientX, e.clientY, false));
+  host.addEventListener('mouseleave', () => {
+    const t = document.querySelector<HTMLElement & { _ct?: ReturnType<typeof ensureTip>['_ct'] }>('.ct-tip');
+    if (!t?._ct || t._ct.focused === pill) return;
+    t._ct.scheduleHide(() => { if (t._ct?.owner === pill && t._ct.focused !== pill) t._ct.hide(); });
   });
-  host.addEventListener('mousemove', (e) => { const t = document.querySelector<HTMLElement>('.ct-tip'); if (t) placeTip(t, e.clientX, e.clientY); });
-  host.addEventListener('mouseleave', () => document.querySelector('.ct-tip')?.classList.remove('on'));
+  pill.addEventListener('focus', () => {
+    const r = pill.getBoundingClientRect();
+    show(r.left, r.bottom, true);
+  });
+  pill.addEventListener('blur', () => {
+    const t = document.querySelector<HTMLElement & { _ct?: ReturnType<typeof ensureTip>['_ct'] }>('.ct-tip');
+    if (!t?._ct) return;
+    if (t._ct.focused === pill) t._ct.focused = null;
+    if (!t._ct.hovered && t._ct.owner === pill) t._ct.hide();
+  });
+  pill.addEventListener('click', () => {
+    const t = document.querySelector<HTMLElement & { _ct?: ReturnType<typeof ensureTip>['_ct'] }>('.ct-tip');
+    if (t?._ct?.owner === pill) t._ct.hide();
+  });
+  pill.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const t = document.querySelector<HTMLElement & { _ct?: ReturnType<typeof ensureTip>['_ct'] }>('.ct-tip');
+    if (t?._ct?.owner === pill) t._ct.hide();
+  });
   // 取消按钮可能在项目名后面、中间或者第一次打开页里
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('[data-act="cancel"]'); if (!b || !job) return;
@@ -1176,17 +1208,36 @@ function mountPreview(root: HTMLElement, art: Art, preview: Blob) {
   image.onload = image.onerror = () => { if (previewURLs.get(root) === url) releasePreview(root); };
   image.src = url; root.appendChild(image);
 }
-/** 只给正在查看的卡片建立热区，离开即卸载；拖动时不新建交互节点。 */
+/** 只给正在查看或键盘聚焦的卡片建立热区，离开即卸载；拖动时不新建交互节点。 */
 const previewHits = new WeakMap<HTMLElement, () => void>();
 function mountRoamHits(root: HTMLElement, art: Art) {
   previewHits.get(root)?.();
+  if (art.hits.length && typeof root.getAttribute === 'function' && root.getAttribute('tabindex') === null) root.tabIndex = 0;
   let unmount: (() => void) | undefined;
   const enter = () => { if (!unmount && !root.closest('#roam.moving')) unmount = mountHits(root, art.hits, art.w, art.h); };
-  const leave = () => { unmount?.(); unmount = undefined; };
+  const hasFocus = () => typeof root.matches === 'function' && root.matches(':focus, :focus-within');
+  const leave = () => {
+    if (hasFocus()) return;
+    unmount?.(); unmount = undefined;
+  };
+  const focusout = (e?: FocusEvent) => {
+    const next = e?.relatedTarget as Node | null;
+    if (next && typeof root.contains === 'function' && root.contains(next)) return;
+    if (typeof root.matches === 'function' && root.matches(':hover')) return;
+    unmount?.(); unmount = undefined;
+  };
   root.addEventListener('pointerenter', enter);
   root.addEventListener('pointerleave', leave);
-  previewHits.set(root, () => { leave(); root.removeEventListener('pointerenter', enter); root.removeEventListener('pointerleave', leave); });
-  if (root.matches(':hover')) enter();
+  root.addEventListener('focusin', enter);
+  root.addEventListener('focusout', focusout);
+  previewHits.set(root, () => {
+    unmount?.(); unmount = undefined;
+    root.removeEventListener('pointerenter', enter);
+    root.removeEventListener('pointerleave', leave);
+    root.removeEventListener('focusin', enter);
+    root.removeEventListener('focusout', focusout);
+  });
+  if (root.matches(':hover') || hasFocus()) enter();
 }
 /** 只把视口附近的作品放进页面，远的拿掉；缺的让那一栏去长 */
 function placeNow() {
