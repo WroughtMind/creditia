@@ -100,7 +100,14 @@ section, #screen { scroll-margin-top: 64px; }
 .ctl { display: flex; gap: 2px; }
 .ctl button, .ctl a { height: 32px; min-width: 32px; padding: 0 9px; border-radius: 99px; border: 0; background: transparent; opacity: .72; font: 500 12.5px/1 Inter, sans-serif; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .ctl button:hover, .ctl a:hover { opacity: 1; background: var(--hero-line); }
+.ctl button[aria-pressed="true"] { opacity: 1; background: var(--hero-line); }
+.ctl button:focus-visible, .ctl a:focus-visible, .mini-toggle:focus-visible, .again:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .ctl svg { width: 16px; height: 16px; }
+.mini-toggle { flex: none; height: 26px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: var(--soft); font: 500 11.5px/1 Inter, sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: color .15s, background-color .15s, border-color .15s; }
+.mini-toggle:hover, .mini-toggle[aria-pressed="true"] { color: var(--ink); background: var(--line2); border-color: var(--ink); }
+.mini-toggle svg { width: 11px; height: 11px; flex: none; }
+#screen .mini-toggle { border-color: var(--hero-line); color: var(--hero-soft); }
+#screen .mini-toggle:hover, #screen .mini-toggle[aria-pressed="true"] { color: var(--hero-ink); background: var(--hero-line); border-color: var(--hero-ink); }
 #theme .sun { display: none; }
 :root[data-theme="dark"] #theme .sun { display: block; }
 :root[data-theme="dark"] #theme .moon { display: none; }
@@ -111,7 +118,8 @@ section, #screen { scroll-margin-top: 64px; }
 @property --p { syntax: '<percentage>'; inherits: false; initial-value: 130%; }
 /* 首屏右边：catnap 整个仓库摊开成一片代码地图，一个文件一段、一行一道线；一道光扫过去，每一行染上写它的 AI 的颜色 */
 .field { position: absolute; z-index: 1; top: 96px; bottom: 52px; left: calc(max(32px, (100vw - 1120px) / 2) + min(520px, 46vw) + 64px); right: 0; display: flex; flex-direction: column; gap: 16px; translate: 0 calc(var(--py, 0px) * -0.3); }
-.fcap { display: flex; justify-content: space-between; gap: 16px; padding-right: max(32px, calc((100vw - 1120px) / 2)); font-size: 12px; color: var(--hero-soft); white-space: nowrap; }
+.fcap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: max(32px, calc((100vw - 1120px) / 2)); font-size: 12px; color: var(--hero-soft); white-space: nowrap; }
+.fcap .fcap-end { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
 .fcap #fcount { color: var(--hero-ink); font-variant-numeric: tabular-nums; transition: opacity .6s; }
 .fcv { position: relative; flex: 1; min-height: 0; -webkit-mask-image: linear-gradient(90deg, #000 78%, transparent); mask-image: linear-gradient(90deg, #000 78%, transparent); }
 .fcv canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -259,10 +267,12 @@ html.zoom #zcard { display: block; position: absolute; z-index: 5; left: 50%; to
 .upick button:hover b { color: var(--ink); }
 .upick button[aria-selected="true"] b { color: var(--ink); font-weight: 600; }
 .ushow { min-width: 0; }
-.ubar { display: flex; align-items: center; gap: 12px; min-height: 30px; margin-bottom: 10px; }
+.ubar { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-bottom: 10px; }
 .ubar small { min-width: 0; font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ubar .dstep { margin-left: auto; }
-.again { margin-left: auto; width: 28px; height: 28px; border-radius: 99px; border: 0; background: transparent; color: var(--faint); cursor: pointer; display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .3s, color .15s, background-color .15s; }
+.ubar #use-toggle { margin-left: auto; }
+.ubar .dstep:not([hidden]) ~ #use-toggle { margin-left: 0; }
+.again { width: 28px; height: 28px; border-radius: 99px; border: 0; background: transparent; color: var(--faint); cursor: pointer; display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .3s, color .15s, background-color .15s; }
 .again.on { opacity: 1; pointer-events: auto; }
 .again:hover { color: var(--ink); background: var(--line2); }
 .again svg { width: 15px; height: 15px; }
@@ -523,7 +533,9 @@ html.vt-theme::view-transition-old(root), html.vt-theme::view-transition-new(roo
 html.vt-theme::view-transition-new(root) { z-index: 9999; }
 .rise { opacity: 0; transform: translateY(16px); transition: opacity .9s cubic-bezier(.2,.7,.2,1), transform .9s cubic-bezier(.2,.7,.2,1); }
 .rise.in { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { .rise { opacity: 1; transform: none; transition: none; } .aw .boot { transition: none; } .aw .boot img { animation: none; } }
+html.motion-paused .caret, html.motion-paused .tw .c, html.motion-paused .dots i, html.motion-paused .term .spin::before, html.motion-paused .tool .st.run, html.motion-paused .go .ico, html.motion-paused .aw .boot img, html.motion-paused .ddock .ic.bounce,
+#ustage.demo-paused .caret, #ustage.demo-paused .tw .c, #ustage.demo-paused .term .spin::before, #ustage.demo-paused .tool .st.run, #ustage.demo-paused .go .ico, #ustage.demo-paused .aw .boot img, #ustage.demo-paused .ddock .ic.bounce { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .rise { opacity: 1; transform: none; transition: none; } .aw .boot { transition: none; } .aw .boot img, .caret, .tw .c, .dots i, .term .spin::before, .tool .st.run, .go .ico, .ddock .ic.bounce { animation: none !important; } }
 
 @media (max-width: 900px) {
   .wrap, header .wrap { width: calc(100% - 40px); }
@@ -608,6 +620,7 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
     <nav id="nav"><span class="pill"></span><a href="#lines" data-i="nav.lines">出处</a><a href="#looks" data-i="nav.looks">风格</a><a href="#use" data-i="nav.use">用法</a></nav>
     <div class="grow"></div>
     <div class="ctl">
+      <button type="button" id="motion-toggle" aria-pressed="false" aria-label="暂停页面动画"></button>
       <button id="lang" aria-label="language">EN</button>
       <button id="theme" aria-label="theme">
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
@@ -622,7 +635,7 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
 <main>
   <div id="zoom"><div class="zstage" id="zstage">
   <div id="screen">
-    <div class="field" id="field"><div class="fcap mono"><span id="fproj"></span><span id="fcount"></span></div><div class="fcv"><canvas id="fcv" aria-hidden="true"></canvas><div class="ftip" id="ftip" hidden></div></div><div class="fbar" id="fbar"></div><div class="flegend" id="flegend"></div></div>
+    <div class="field" id="field"><div class="fcap mono"><span id="fproj"></span><span class="fcap-end"><span id="fcount"></span><button type="button" id="field-toggle" class="mini-toggle" aria-pressed="false" aria-label="暂停代码地图更新"></button></span></div><div class="fcv"><canvas id="fcv" aria-hidden="true"></canvas><div class="ftip" id="ftip" hidden></div></div><div class="fbar" id="fbar"></div><div class="flegend" id="flegend"></div></div>
     <div class="title">
       <h1 class="serif" id="hero-title"><span id="hero-text">See who writes your code.</span><span hidden aria-hidden="true">字里行间，皆有其名。致每一位写下代码的协作者。</span></h1>
       <div class="acts">
@@ -667,7 +680,7 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
           <button role="tab" data-w="app" aria-selected="false"><b data-i="w.app">桌面 App</b></button>
         </div>
         <div class="ushow">
-          <div class="ubar"><small class="mono" id="usub"></small><span class="dstep" id="dsteps"></span><button class="again" data-again="term" aria-label="replay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button><button class="again" data-again="chat" aria-label="replay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button><button class="again" data-again="flow" aria-label="replay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button><button class="again" data-again="desk" aria-label="replay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button></div>
+          <div class="ubar"><small class="mono" id="usub"></small><span class="dstep" id="dsteps"></span><button type="button" id="use-toggle" class="mini-toggle" aria-pressed="false" aria-label="暂停演示"></button><button class="again" data-again="term" aria-label="replay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button><button class="again" data-again="chat" aria-label="replay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button><button class="again" data-again="flow" aria-label="replay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button><button class="again" data-again="desk" aria-label="replay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button></div>
           <div class="ustage" id="ustage">
             <div class="upane on" data-w="cli"><div class="term mono" id="term"></div></div>
             <div class="upane" data-w="agent"><div class="agent" id="chat"></div></div>
@@ -746,7 +759,7 @@ const endsPunct = (t) => /[\u3000-\u303f\uff00-\uffef]$/.test(t); // 句号自�
 function renderHero(idx, animate = true) {
   heroIdx = idx % heroList().length;
   const el = $('hero-text'), h1 = $('hero-title'), text = heroList()[heroIdx];
-  if (!animate || RM) { el.innerHTML = glyphs(text); h1.classList.toggle('pend', endsPunct(text)); if (HERO_H.length) heroPad(); return; }
+  if (!animate || motionOff()) { el.innerHTML = glyphs(text); h1.classList.toggle('pend', endsPunct(text)); if (HERO_H.length) heroPad(); return; }
   heroBusy = true;
   const zh = lang() === 'zh', ast = h1.querySelector('.ast'), a0 = ast?.getBoundingClientRect(), r0 = h1.getBoundingClientRect();
   // 旧的一句留一个替身叠在原处往上走；真身换成新句子从下面升上来
@@ -772,19 +785,38 @@ function renderHero(idx, animate = true) {
 /** 轮播：每六秒一句；首屏看得见、没在往下滚、页面在前台时才换 */
 function heroNext() {
   clearTimeout(heroTimer);
+  if (motionOff()) return;
   heroTimer = setTimeout(() => {
+    if (motionOff()) return;
     if (document.hidden || heroBusy || !F.vis || (Z.on && Z.p > 0) || scrollY > innerHeight * 0.5) return heroNext();
     renderHero(heroIdx + 1);
     heroNext();
   }, 6000);
 }
 
-const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rmQuery = matchMedia('(prefers-reduced-motion: reduce)');
+let RM = rmQuery.matches, userMotionPaused = false, fieldPaused = false, usePaused = false;
+const motionOff = () => RM || userMotionPaused;
+const fieldOff = () => motionOff() || fieldPaused;
+const useOff = () => motionOff() || usePaused;
+const pauseWaiters = new Set();
+const wakeDemos = () => { const list = [...pauseWaiters]; pauseWaiters.clear(); list.forEach((r) => r()); };
+const PAUSE_SVG = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1"/><rect x="9.5" y="2.5" width="3" height="11" rx="1"/></svg>';
+const PLAY_SVG = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.75a.75.75 0 0 1 1.13-.65l8 5.25a.75.75 0 0 1 0 1.3l-8 5.25A.75.75 0 0 1 4.5 13.25z"/></svg>';
 const FINE = matchMedia('(hover: hover) and (pointer: fine)').matches;
 const $ = (id) => document.getElementById(id);
 const EASE = 'cubic-bezier(.2,.75,.15,1)';
 const SPRING = 'cubic-bezier(.34,1.5,.5,1)';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const demoSleep = async (ms, live = () => true) => {
+  let rem = ms;
+  while (rem > 0 && live()) {
+    if (useOff()) { await new Promise((r) => pauseWaiters.add(r)); continue; }
+    const t0 = performance.now();
+    await sleep(Math.min(rem, 120));
+    if (!useOff()) rem -= performance.now() - t0;
+  }
+};
 
 // 一个 rAF 循环带所有会动的东西；页面不可见时浏览器自己会停
 const tickers = new Set();
@@ -971,6 +1003,7 @@ function fieldNums(scan) {
   document.querySelectorAll('#fbar i').forEach((e) => (e.style.width = `${+e.dataset.p * k}%`));
 }
 function fieldLoop(now) {
+  if (fieldOff()) { F.raf = 0; return; }
   fieldDraw(now);
   if (now - F.t0 >= INTRO + SCAN) { F.done = true; fieldDraw(now); liveNext(); return; }
   F.raf = requestAnimationFrame(fieldLoop);
@@ -987,15 +1020,16 @@ function field() {
   $('fbar').innerHTML = shareRows().map((r) => `<i data-p="${r.pct}" style="background:${r.key === 'unattributed' ? 'var(--hero-soft)' : AGC[r.key]}"></i>`).join('');
   const key = `${$('fcv').parentElement.clientWidth}x${$('fcv').parentElement.clientHeight}`;
   if (key !== F.key) { F.key = key; F.live = null; fieldBuild(); F.hover = -1; }
-  if (!F.t0) { F.t0 = performance.now() + (RM ? -1e9 : 500); if (RM) F.done = true; }
-  cancelAnimationFrame(F.raf);
-  if (F.done) { fieldDraw(performance.now()); liveNext(); } else F.raf = requestAnimationFrame(fieldLoop);
+  if (!F.t0) { F.t0 = performance.now() + (motionOff() ? -1e9 : 500); if (motionOff()) F.done = true; }
+  cancelAnimationFrame(F.raf); F.raf = 0;
+  if (F.done || fieldOff()) { fieldDraw(performance.now()); liveNext(); } else F.raf = requestAnimationFrame(fieldLoop);
 }
 const SP = DATA.sample;
 const fproj = () => (EN_() ? `${SP.name} · ${SP.commits} commits · ${SP.tools} AI tools · ${SP.days} days` : `${SP.name} · ${SP.commits} 次提交 · ${SP.tools} 个 AI 工具 · ${SP.days} 天`);
 // 扫完以后，隔几秒来一次“新提交”：随机一个文件里的一小段被某个工具重写
-function liveNext() { clearTimeout(F.liveT); if (!RM) F.liveT = setTimeout(liveCommit, 4500 + Math.random() * 4000); }
+function liveNext() { clearTimeout(F.liveT); if (!fieldOff()) F.liveT = setTimeout(liveCommit, 4500 + Math.random() * 4000); }
 function liveCommit() {
+  if (fieldOff()) return;
   if (!F.done || document.hidden || !F.vis || F.hover >= 0 || F.focus >= 0 || F.live) return liveNext();
   if (Z.p > 0) return liveNext();
   const f = F.files[Math.floor(Math.random() * F.files.length)], rows = f.r1 - f.r0, len = Math.min(rows, 6 + Math.floor(Math.random() * 12));
@@ -1009,16 +1043,18 @@ function liveCommit() {
   heroMark?.kick(tool, 0.8);
   const row = shareRows().find((r) => r.key === FT[tool]), en = EN_(), cap = $('fproj');
   cap.innerHTML = `<b style="font-weight:400;color:${AGC[FT[tool]]}">+${Math.round((len * LINES) / (F.rows * F.cols * 0.82))} ${en ? 'lines' : '行'} · ${row.name}</b> · ${f.name}`;
-  if (!RM) cap.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE });
+  if (!motionOff()) cap.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE });
   const step = (now) => {
+    if (fieldOff()) { F.liveRaf = 0; return; }
     fieldDraw(now);
     if (!F.live) return; // 中途换了尺寸，重摆过了
-    if (now - F.live.t0 < 1450) return requestAnimationFrame(step);
+    if (now - F.live.t0 < 1450) { F.liveRaf = requestAnimationFrame(step); return; }
+    F.liveRaf = 0;
     F.t.fill(tool, i0, i1); F.live = null; fieldDraw(now);
-    setTimeout(() => { if (!F.live) { cap.textContent = fproj(); cap.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); } }, 2200);
+    setTimeout(() => { if (!F.live) { cap.textContent = fproj(); if (!motionOff()) cap.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); } }, 2200);
     liveNext();
   };
-  requestAnimationFrame(step);
+  F.liveRaf = requestAnimationFrame(step);
 }
 new IntersectionObserver((es) => (F.vis = es[0].isIntersecting), { threshold: 0.3 }).observe($('screen'));
 // 悬停：一段 = 一个文件
@@ -1260,12 +1296,13 @@ function liveMark(svg, o = {}) {
   MARKS.push(m); wake();
   return m;
 }
-function wake() { if (!markRaf) { markLast = performance.now(); markRaf = requestAnimationFrame(markLoop); } }
+function wake() { if (!markRaf && !motionOff()) { markLast = performance.now(); markRaf = requestAnimationFrame(markLoop); } }
 function draw(m) {
   m.ps.forEach((p, i) => { const s = Math.max(0, m.s[i]); p.setAttribute('transform', `rotate(${((1 - s) * -70).toFixed(2)} 12 12) translate(12 12) scale(${s.toFixed(4)}) translate(-12 -12)`); });
   m.svg.style.transform = `rotate(${m.th.toFixed(2)}deg)`;
 }
 function markLoop(now) {
+  if (motionOff()) { markRaf = 0; return; }
   const dt = Math.min(1 / 30, (now - markLast) / 1000); markLast = now;
   for (let k = MARKS.length - 1; k >= 0; k--) if (!MARKS[k].svg.isConnected) MARKS.splice(k, 1);
   let busy = false;
@@ -1398,9 +1435,12 @@ function tableTick(dt) {
   TB.qs = dt ? damp(TB.qs, raw, dt) : raw;
   const q = TB.qs, c = clamp01(q);
   // 鼠标带着镜头微微偏一点；停着不动时镜头自己极慢地飘
-  TB.t += dt;
-  TB.tx += (TB.mx - TB.tx) * Math.min(1, dt * 2.2); TB.ty += (TB.my - TB.ty) * Math.min(1, dt * 2.2);
-  const pull = 1 - (1 - clamp01(c / 0.62)) ** 2.4, glide = inOut(clamp01((c - 0.25) / 0.75)), live = pull * (RM ? 0 : 1);
+  const drift = !motionOff();
+  if (drift) {
+    TB.t += dt;
+    TB.tx += (TB.mx - TB.tx) * Math.min(1, dt * 2.2); TB.ty += (TB.my - TB.ty) * Math.min(1, dt * 2.2);
+  }
+  const pull = 1 - (1 - clamp01(c / 0.62)) ** 2.4, glide = inOut(clamp01((c - 0.25) / 0.75)), live = pull * (drift ? 1 : 0);
   const s = TB.s0 + (TB.s1 - TB.s0) * pull;
   const ax = 42 * pull - 14 * glide + TB.ty * 4 * live, ay = TB.tx * 3 * live, az = -6 * pull + 2 * glide;
   const g = innerWidth < 640 ? 0.35 : 1, fx = 240 * g * glide + (Math.sin(TB.t / 7) * 22 + TB.tx * 50) * live, fy = -300 * g * glide + Math.cos(TB.t / 9) * 14 * live;
@@ -1421,7 +1461,7 @@ function tableTick(dt) {
   st.style.pointerEvents = c > 0.3 ? '' : 'none';
 }
 new IntersectionObserver(([e]) => (TB.visible = e.isIntersecting)).observe($('tstage'));
-tickers.add((dt) => { if (TB.visible || TB.q !== TB.qs || TB.qs !== tq()) tableTick(dt); });
+tickers.add((dt) => { if ((TB.visible && !motionOff()) || TB.q !== TB.qs || TB.qs !== tq()) tableTick(dt); });
 $('tstage').addEventListener('pointermove', (e) => { if (!FINE) return; TB.mx = e.clientX / innerWidth - 0.5; TB.my = e.clientY / innerHeight - 0.5; });
 $('tstage').addEventListener('pointerleave', () => { TB.mx = TB.my = 0; });
 $('table').addEventListener('click', (e) => { const b = e.target.closest('.print'); if (b) openLb(+b.dataset.i, b); });
@@ -1571,25 +1611,26 @@ const FMTS = ['png', 'svg', 'pdf', 'gif', 'html', 'md'];
 
 /** 命令行：analyze → fetch → 一行循环导出六种格式，→ 后面的文件名是真的文件，悬停能看 */
 async function playTerm(fast) {
-  const g = (runs.term = (runs.term || 0) + 1), el = $('term'), w = (ms) => (fast || RM ? null : sleep(ms));
+  const g = (runs.term = (runs.term || 0) + 1), el = $('term');
   const live = () => runs.term === g;
+  const w = (ms) => (fast || RM ? null : demoSleep(ms, live));
   const add = (h) => { el.insertAdjacentHTML('beforeend', h); follow(el, fast); };
   const type = async (cmd) => {
     if (fast || RM) return add(`<span class="p">$</span> ${cmd}\n`);
     add('<span class="p">$</span> ');
     const ty = document.createElement('span'), caret = document.createElement('span');
     caret.className = 'caret'; el.append(ty, caret);
-    for (let n = 1; n <= cmd.length; n += 2) { if (!live()) return; ty.textContent = cmd.slice(0, n); await sleep(14 + Math.random() * 26); }
+    for (let n = 1; n <= cmd.length; n += 2) { if (!live()) return; ty.textContent = cmd.slice(0, n); await demoSleep(14 + Math.random() * 26, live); }
     ty.textContent = cmd; caret.remove(); add('\n');
-    await sleep(240);
+    await demoSleep(240, live);
   };
   el.innerHTML = '';
   await w(300);
   await type('creditia analyze'); if (!live()) return;
   if (!fast && !RM) {
     add(`<span class="o spin" id="tsp"></span>`);
-    const sp = $('tsp'), t0 = performance.now();
-    while (performance.now() - t0 < 1300 && live()) { const n = Math.round(SP.commits * Math.min(1, (performance.now() - t0) / 1100)); sp.textContent = EN_() ? ` reading commits ${n}/${SP.commits} · matching agent logs` : ` 读取提交 ${n}/${SP.commits} · 对照 agent 日志`; await sleep(40); }
+    const sp = $('tsp'); let elapsed = 0;
+    while (elapsed < 1300 && live()) { const n = Math.round(SP.commits * Math.min(1, elapsed / 1100)); sp.textContent = EN_() ? ` reading commits ${n}/${SP.commits} · matching agent logs` : ` 读取提交 ${n}/${SP.commits} · 对照 agent 日志`; await demoSleep(40, live); elapsed += 40; }
     sp.remove(); if (!live()) return;
   }
   add(`<span class="o">${analyzeOut()}\n${tierLine()}\n${EN_() ? 'wrote' : '写入'} .creditia/credits.json</span>\n`);
@@ -1644,13 +1685,13 @@ const AGENT = () => (EN_()
     q: `Claude Code ${pctOf('claude-code')}%，Codex ${pctOf('codex')}%，Cursor ${pctOf('cursor')}%，未确认 ${pctOf('unattributed')}%。写入 README 会公开数据，确认继续？`, go: '确认', fin: '已写入 README.md 顶部。' });
 async function playChat(fast) {
   const g = (runs.chat = (runs.chat || 0) + 1), el = $('chat'), live = () => runs.chat === g, x = AGENT();
-  const w = (ms) => (fast || RM ? null : sleep(ms));
+  const w = (ms) => (fast || RM ? null : demoSleep(ms, live));
   const add = (h) => { el.insertAdjacentHTML('beforeend', h); const n = el.lastElementChild; if (!fast && !RM) n.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: EASE }); follow(el, fast); return n; };
   const say = async (s) => {
     const n = add(`<div class="a">${CLAUDE}<div></div></div>`), box = n.lastElementChild;
     if (fast || RM) return (box.textContent = s);
     const parts = EN_() ? s.split(/(\s+)/) : [...s];
-    for (let i = 0; i < parts.length; i += EN_() ? 2 : 3) { if (!live()) return; box.textContent = parts.slice(0, i + 1).join(''); await sleep(EN_() ? 34 : 26); }
+    for (let i = 0; i < parts.length; i += EN_() ? 2 : 3) { if (!live()) return; box.textContent = parts.slice(0, i + 1).join(''); await demoSleep(EN_() ? 34 : 26, live); }
     box.textContent = s;
   };
   const tool = async (name, arg, out, ms) => {
@@ -1733,22 +1774,22 @@ async function playFlow(fast) {
   flowFrame();
   const f = $('flow'), term = $('fterm'), res = [...f.querySelectorAll('.res')], steps = [...f.querySelectorAll('.run .s')], rh = f.querySelector('.run .rh');
   if (fast || RM) { flowFinish(); flowShow(2); return done('flow'); }
-  const typeIn = async (cmd) => { const sp = document.createElement('span'); term.append(Object.assign(document.createElement('span'), { className: 'p', textContent: '$ ' }), sp); for (let n = 1; n <= cmd.length; n += 2) { if (!live()) return; sp.textContent = cmd.slice(0, n); await sleep(22); } sp.textContent = cmd; term.append('\n'); await sleep(250); };
+  const typeIn = async (cmd) => { const sp = document.createElement('span'); term.append(Object.assign(document.createElement('span'), { className: 'p', textContent: '$ ' }), sp); for (let n = 1; n <= cmd.length; n += 2) { if (!live()) return; sp.textContent = cmd.slice(0, n); await demoSleep(22, live); } sp.textContent = cmd; term.append('\n'); await demoSleep(250, live); };
   term.innerHTML = '';
-  await sleep(400);
+  await demoSleep(400, live);
   await typeIn('creditia publish'); if (!live()) return;
-  term.insertAdjacentHTML('beforeend', pubOut(x) + '\n'); await sleep(900); if (!live()) return;
+  term.insertAdjacentHTML('beforeend', pubOut(x) + '\n'); await demoSleep(900, live); if (!live()) return;
   await typeIn('git add credits.json && git commit -m credits'); await typeIn('git push'); if (!live()) return;
   term.insertAdjacentHTML('beforeend', `<span class="ok">→ github.com/you/${SP.name}  main</span>`);
-  await sleep(1200); if (!live()) return;
-  flowShow(1); await sleep(700); if (!live()) return;
+  await demoSleep(1200, live); if (!live()) return;
+  flowShow(1); await demoSleep(700, live); if (!live()) return;
   rh.classList.add('go');
-  for (const s of steps) { s.classList.add('go'); await sleep(s === steps[1] ? 1500 : 700); if (!live()) return; s.classList.replace('go', 'ok'); }
+  for (const s of steps) { s.classList.add('go'); await demoSleep(s === steps[1] ? 1500 : 700, live); if (!live()) return; s.classList.replace('go', 'ok'); }
   rh.classList.replace('go', 'ok');
   f.querySelector('.hl').classList.add('off');
-  await sleep(1000); if (!live()) return;
-  flowShow(2); await sleep(500);
-  for (const r of res) { if (!live()) return; r.classList.add('new'); r.animate([{ boxShadow: '0 0 0 3px rgba(79,163,127,.45)' }, { boxShadow: '0 0 0 0 rgba(79,163,127,0)' }], { duration: 1200, easing: 'ease-out' }); await sleep(450); }
+  await demoSleep(1000, live); if (!live()) return;
+  flowShow(2); await demoSleep(500, live);
+  for (const r of res) { if (!live()) return; r.classList.add('new'); r.animate([{ boxShadow: '0 0 0 3px rgba(79,163,127,.45)' }, { boxShadow: '0 0 0 0 rgba(79,163,127,0)' }], { duration: 1200, easing: 'ease-out' }); await demoSleep(450, live); }
   done('flow');
 }
 
@@ -1859,13 +1900,13 @@ async function playDesk() {
   }
   D.touring = true; D.cur = { x: 760, y: 520 };
   const c = $('dcur'); c.style.transform = `translate(${D.cur.x}px,${D.cur.y}px)`; c.classList.add('on');
-  const pause = async (ms) => { await sleep(ms); while (live() && !(D.visible && USE.cur === 'app')) await sleep(200); return live(); };
+  const pause = async (ms) => { await demoSleep(ms, live); while (live() && (useOff() || !(D.visible && USE.cur === 'app'))) await sleep(200); return live(); };
   // 1 分析
   dsteps(0);
   await curTo(onDesk($('tw'), 0.4, 0.4)); tap(); front('tw');
   const pre = $('twp'), cmd = 'creditia analyze', prompt = `<span class="p">~/code/${SP.name} ❯</span> `;
-  for (let n = 1; n <= cmd.length; n++) { if (!live()) return; pre.innerHTML = `${prompt}${cmd.slice(0, n)}<span class="c"></span>`; await sleep(45); }
-  await sleep(300);
+  for (let n = 1; n <= cmd.length; n++) { if (!live()) return; pre.innerHTML = `${prompt}${cmd.slice(0, n)}<span class="c"></span>`; await demoSleep(45, live); }
+  await demoSleep(300, live);
   pre.innerHTML = `${prompt}${cmd}\n<span class="o">${esc(analyzeOut())}\n${esc(tierLine())}\n${EN_() ? 'wrote' : '写入'} .creditia/credits.json</span>\n${prompt}<span class="c"></span>`;
   if (!(await pause(1400))) return;
   // 2 打开 App
@@ -1937,7 +1978,7 @@ addEventListener('resize', deskScale);
 const played = new Set();
 const PLAYS = { term: playTerm, chat: playChat, flow: playFlow, desk: playDesk };
 function done(k) { document.querySelector(`[data-again="${k}"]`)?.classList.add('on'); }
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-again]'); if (!b) return; b.classList.remove('on'); PLAYS[b.dataset.again](); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-again]'); if (!b) return; if (usePaused) { usePaused = false; syncMotionControls(); wakeDemos(); } b.classList.remove('on'); PLAYS[b.dataset.again](); });
 // 手机上卡片一张接一张划过去，等打字演完太久：直接摆出结果，想看过程点 ↻。App 演示在手机上太小，换成截图
 const PHONE = matchMedia('(max-width: 900px)').matches;
 const USE = { cur: 'cli', vis: false };
@@ -2221,8 +2262,78 @@ function applyLang() {
   document.querySelectorAll('[data-en-href]').forEach((a) => { a.dataset.zhHref ??= a.getAttribute('href'); a.setAttribute('href', lang() === 'en' ? a.dataset.enHref : a.dataset.zhHref); });
   $('lang').textContent = lang() === 'en' ? '中' : 'EN';
   document.title = lang() === 'en' ? 'creditia — See who writes your code' : 'creditia — See who writes your code · 字里行间，皆有其名';
-  field(); lines(); usage(); pickWay(USE.cur); zoomSetup(); table();
+  field(); lines(); usage(); pickWay(USE.cur); zoomSetup(); table(); syncMotionControls();
 }
+
+function syncMotionControls() {
+  const en = EN_(), gPaused = motionOff(), fPaused = fieldOff(), uPaused = useOff();
+  document.documentElement.classList.toggle('motion-paused', gPaused);
+  $('ustage')?.classList.toggle('demo-paused', uPaused);
+  const gm = $('motion-toggle');
+  if (gm) {
+    const label = gPaused ? (en ? 'Play page animations' : '播放页面动画') : (en ? 'Pause page animations' : '暂停页面动画');
+    gm.setAttribute('aria-pressed', String(gPaused));
+    gm.setAttribute('aria-label', label);
+    gm.title = label;
+    gm.innerHTML = gPaused ? PLAY_SVG : PAUSE_SVG;
+  }
+  const fm = $('field-toggle');
+  if (fm) {
+    const label = fPaused ? (en ? 'Play live code map' : '播放代码地图更新') : (en ? 'Pause live code map' : '暂停代码地图更新');
+    fm.setAttribute('aria-pressed', String(fPaused));
+    fm.setAttribute('aria-label', label);
+    fm.title = label;
+    fm.innerHTML = `${fPaused ? PLAY_SVG : PAUSE_SVG}<span>${fPaused ? (en ? 'Play' : '播放') : (en ? 'Pause' : '暂停')}</span>`;
+  }
+  const um = $('use-toggle');
+  if (um) {
+    const label = uPaused ? (en ? 'Play demo' : '播放演示') : (en ? 'Pause demo' : '暂停演示');
+    um.setAttribute('aria-pressed', String(uPaused));
+    um.setAttribute('aria-label', label);
+    um.title = label;
+    um.innerHTML = `${uPaused ? PLAY_SVG : PAUSE_SVG}<span>${uPaused ? (en ? 'Play' : '播放') : (en ? 'Pause' : '暂停')}</span>`;
+  }
+}
+
+function applyMotionState() {
+  syncMotionControls();
+  if (motionOff()) {
+    clearTimeout(heroTimer);
+    $('hero-title')?.querySelectorAll('.sc, .ast').forEach((el) => el.getAnimations?.().forEach((a) => a.finish()));
+    cancelAnimationFrame(markRaf); markRaf = 0;
+  } else {
+    heroNext();
+    if (MARKS.length) wake();
+  }
+  if (fieldOff()) {
+    clearTimeout(F.liveT);
+    cancelAnimationFrame(F.raf); F.raf = 0;
+    cancelAnimationFrame(F.liveRaf); F.liveRaf = 0;
+    if (RM && !F.done) { F.done = true; fieldDraw(performance.now()); }
+  } else {
+    if (!F.done) { F.raf = requestAnimationFrame(fieldLoop); }
+    else {
+      if (F.live) { F.t.fill(F.live.tool, F.live.i0, F.live.i1); F.live = null; $('fproj').textContent = fproj(); fieldDraw(performance.now()); }
+      liveNext();
+    }
+  }
+  const dcur = $('dcur');
+  if (dcur?.getAnimations) dcur.getAnimations().forEach((a) => (useOff() ? a.pause() : a.play()));
+  if (!useOff()) wakeDemos();
+}
+
+$('motion-toggle').onclick = () => { userMotionPaused = !userMotionPaused; applyMotionState(); };
+$('field-toggle').onclick = () => { fieldPaused = !fieldPaused; applyMotionState(); };
+$('use-toggle').onclick = () => { usePaused = !usePaused; applyMotionState(); };
+
+const onReducedMotionChange = () => {
+  RM = rmQuery.matches;
+  zoomSetup();
+  tableSetup();
+  applyMotionState();
+};
+if (rmQuery.addEventListener) rmQuery.addEventListener('change', onReducedMotionChange);
+else if (rmQuery.addListener) rmQuery.addListener(onReducedMotionChange);
 // 换语言：整页淡入淡出；换主题：从按钮那里一圈扩开
 const transition = (fn, circleFrom) => {
   if (!document.startViewTransition || RM) return fn();

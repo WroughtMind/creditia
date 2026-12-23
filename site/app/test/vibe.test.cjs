@@ -44,3 +44,16 @@ test('user-supplied markup stays text in titles, SVG lettering and credits',()=>
   assert.doesNotMatch(renderScene(r,initial('en'),art),/<custom>/);
   assert.match(details(r,'en','tools'),/&lt;person&gt;/);
 });
+
+test('Scene 8 renders a keyboard-accessible Pause/Play toggle and reflects paused state on .cluster',()=>{
+  const r=buildReplay(samples[0]);
+  for(const lang of ['zh','en']){
+    const playing=renderScene(r,{...initial(lang),scene:7,paused:false},art);
+    assert.match(playing,/data-act="toggle-motion"/);
+    assert.match(playing,/aria-pressed="false"/);
+    assert.doesNotMatch(playing,/class="cluster motion-paused"/);
+    const paused=renderScene(r,{...initial(lang),scene:7,paused:true},art);
+    assert.match(paused,/class="cluster motion-paused"/);
+    assert.match(paused,/aria-pressed="true"/);
+  }
+});

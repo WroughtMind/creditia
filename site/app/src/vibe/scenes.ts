@@ -8,8 +8,8 @@ import { autopilot, burn, dollarsText, headline, highlights, niceDate, number, p
 export const sceneNames = (lang: Lang) => lang === 'zh'
   ? ['开场', '模型出场', '主力工具', 'Token 账单', '连续提交', '最晚收工', '写法画像', '高光贴纸']
   : ['Opening', 'Models', 'Main tool', 'Tokens', 'Streak', 'Late hours', 'Persona', 'Stickers'];
-export interface View { scene: number; lang: Lang; trait: number; poster: number; deck: boolean }
-export const initial = (lang: Lang): View => ({ scene: 0, lang, trait: 0, poster: 0, deck: false });
+export interface View { scene: number; lang: Lang; trait: number; poster: number; deck: boolean; paused?: boolean }
+export const initial = (lang: Lang): View => ({ scene: 0, lang, trait: 0, poster: 0, deck: false, paused: false });
 export function renderScene(r: Replay, v: View, art: ToyArt) {
   const { lang, scene } = v, t = pick(lang); let sequence = 0;
   const candy = (s: string, color = 'pink', size = '', action = '') => {
@@ -80,9 +80,12 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
       +`<h1 class="persona-name">${mark(h.title)}</h1>`+toy(h.toy,'persona-toy')+aux(esc(h.reason))
       +(traits.length>1?`<div class="traits" aria-label="${t('其他符合的特征','Other matching traits')}">${traits.map((a,i)=>`<button data-act="trait" data-i="${i}" aria-pressed="${v.trait===i}" class="${v.trait===i?'on':''}">${esc(a.short)}</button>`).join('')}</div>`:''),'persona');
   }
-  if (!v.deck) return stage(line(t('关键数字','Key numbers,'))+line(mark(t('一页贴齐','on stickers')),'punch')
-    +`<div class="cluster">${highlights(r,lang).map((b,i)=>`<button data-act="bubble" data-i="${i}" class="bubble b${i}" aria-pressed="false" aria-label="${esc(b.label+' · '+b.value+' · '+b.detail)}"><span class="coin"><span class="front"><small>${esc(b.label)}</small>${candyWord(b.value,b.color,'bubble-'+i)}<small>${esc(b.unit)}</small></span><span class="back">${esc(b.detail)}</span></span></button>`).join('')}</div>`
-    +`<button class="start" data-act="deck">${t('导出分享海报','Share posters')} <span>→</span></button>`, 'stickers');
+  if (!v.deck) {
+    const paused = !!v.paused;
+    return stage(line(t('关键数字','Key numbers,'))+line(mark(t('一页贴齐','on stickers')),'punch')
+      +`<div class="cluster${paused ? ' motion-paused' : ''}">${highlights(r,lang).map((b,i)=>`<button data-act="bubble" data-i="${i}" class="bubble b${i}" aria-pressed="false" aria-label="${esc(b.label+' · '+b.value+' · '+b.detail)}"><span class="coin"><span class="front"><small>${esc(b.label)}</small>${candyWord(b.value,b.color,'bubble-'+i)}<small>${esc(b.unit)}</small></span><span class="back">${esc(b.detail)}</span></span></button>`).join('')}</div>`
+      +`<div class="sticker-actions"><button type="button" class="motion-toggle" data-act="toggle-motion" aria-pressed="${paused}" aria-label="${paused ? t('播放贴纸动画','Play sticker animation') : t('暂停贴纸动画','Pause sticker animation')}">${paused ? t('▶ 播放动画','▶ Play animation') : t('⏸ 暂停动画','⏸ Pause animation')}</button><button class="start" data-act="deck">${t('导出分享海报','Share posters')} <span>→</span></button></div>`, 'stickers');
+  }
   return stage(`<div class="deck">${posterIds.map((id,i)=>{
     const pos = (i-v.poster+3)%3;
     const svg = posterSvg(r,lang,id,art);

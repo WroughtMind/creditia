@@ -276,7 +276,9 @@ body.dragging #dock .sizes { display: flex; gap: 2px; padding: 3px; border-radiu
 #focus .strip .vs button.on { background: var(--ink); color: var(--bg); }
 #focus .strip button.mm::after { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; }
 #focus .strip .sep { width: 1px; height: 18px; background: var(--edge); flex: none; }
-#focus .strip .kit, #focus .strip .xp { color: var(--ink); }
+#focus .strip .kit, #focus .strip .xp, #focus .strip .motion-toggle { color: var(--ink); }
+#focus .strip .motion-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+#focus .strip button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 #focus .strip .kit svg { width: 16px; height: 16px; border-radius: var(--r-pill); }
 #focus .strip .apply { color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
 #focus .pop { position: relative; flex: none; }
@@ -357,7 +359,9 @@ body.dragging #dock .sizes { display: flex; gap: 2px; padding: 3px; border-radiu
 #toast:has(button) { padding-right: 6px; }
 #toast .msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #toast button { flex: none; border: 0; height: 26px; padding: 0 11px; border-radius: var(--r-pill); cursor: pointer; font-size: var(--t-small); font-weight: 600; background: var(--glass2); box-shadow: inset 0 0 0 1px var(--edge); }
+#toast button.toast-close { width: 26px; padding: 0; display: inline-grid; place-items: center; }
 #toast button:hover { background: var(--ink); color: var(--bg); }
+#toast button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 #toast .mk { width: 15px; height: 15px; }
 #export-tasks { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; min-width: 36px; padding: 0 8px; }
 #export-tasks .mk { width: 16px; height: 16px; }
@@ -445,8 +449,9 @@ body.roam #top::before { opacity: 1; }
 .mk.bloom { animation: whirl .95s var(--ease-pop) both; } /* 整颗同时甩过来 */
 @keyframes whirl { from { rotate: -150deg; } }
 @media (prefers-reduced-motion: reduce) {
-  .mk.bloom path, .mk.bloom, .lm.shake { animation: none; } .mk.spin path { animation-duration: 2.5s; scale: 1; }
-  .pstat, #center .box, .tile, .tile.placed { transition-duration: 0s; animation-duration: 0s; }
+  .mk.bloom path, .mk.bloom, .lm.shake, .tile.slot, .tile.swap { animation: none; }
+  .mk.spin path { animation-duration: 2.5s; scale: 1; }
+  .pstat, #center .box, .tile, .tile.placed, .tile::after, .tile .bar, #toast, #focus, #sheet, #sheet .panel, .menu, .fmts, #dots .styles, #dock, #welcome .box { transition-duration: 0s; animation-duration: 0s; animation: none; }
 }
 #tools .vibe-open { display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border-radius:20px; white-space:nowrap; font-size:12px; font-weight:650; color:var(--ink, #201d21); }
 #tools .vibe-open[hidden] { display:none; }

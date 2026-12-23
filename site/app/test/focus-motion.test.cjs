@@ -16,7 +16,7 @@ function scene({ reduced = false, decode = async () => {} } = {}) {
   const element = () => ({ style: {}, appendChild(e) { this.image = e; }, remove() { const at = children.indexOf(this); if (at !== -1) children.splice(at, 1); } });
   const ctx = vm.createContext({ AbortController, Error, matchMedia: () => media,
     URL: { createObjectURL: () => { const u = 'blob:' + ++seq; urls.add(u); return u; }, revokeObjectURL: u => { revoked.push(u); urls.delete(u); } },
-    Image: class { constructor() { Object.assign(this, element()); } decode() { return decode(); } animate(keys, options) { const a = { keys, options, cancelled: false, cancel() { this.cancelled = true; } }; animations.push(a); return a; } },
+    Image: class { constructor() { Object.assign(this, element()); } decode() { return decode(); } animate(keys, options) { const a = { keys, options, cancelled: false, paused: false, cancel() { this.cancelled = true; }, pause() { this.paused = true; }, play() { this.paused = false; } }; animations.push(a); return a; } },
     document: { createElement: element },
     requestAnimationFrame: f => { const id = ++seq; tasks.set(id, f); return id; }, cancelAnimationFrame: id => tasks.delete(id),
   });
@@ -140,4 +140,58 @@ test('material scroll paints the shared timeline once and restores the static lo
   s.frame(100); s.frame(1100); s.frame(2100);
   assert.deepEqual(progress, [0, .5, 1]); assert.equal(layouts, 1); assert.equal(destroyed, 1);
   assert.equal(s.children.length, 0); assert.equal(s.placed.at(-1), a); assert.equal(s.root.parentElement.scrollTop, 500);
+});
+
+test('playFocusMotion controller pauses and resumes frame sequence without timer drift', async () => {
+  const s = scene();
+  const ctrl = s.play(async () => [{}, {}, {}, {}]);
+  await tick();
+  s.frame(100);
+  s.frame(500); // elapsed = 400ms (frame 1)
+  const shownBeforePause = s.children[0];
+  ctrl.pause();
+  assert.equal(ctrl.paused, true);
+  assert.equal(ctrl.stopped, false);
+  // While paused, no rAF is scheduled
+  s.frame(5000);
+  assert.equal(s.children[0], shownBeforePause);
+  // Resume after a long pause; elapsed should remain 400ms, not jump past 1600ms
+  ctrl.resume();
+  assert.equal(ctrl.paused, false);
+  s.frame(5000); // sets lastNow=5000, elapsed still 400ms
+  assert.equal(ctrl.stopped, false);
+  assert.equal(s.children.length, 1);
+  s.frame(5800); // elapsed = 1200ms
+  assert.equal(ctrl.stopped, false);
+  s.frame(6200); // elapsed = 1600ms -> completes
+  assert.equal(ctrl.stopped, true);
+});
+
+test('playFocusMotion controller pauses and resumes WAAPI scroll and material scroll without drift', async () => {
+  const s1 = scene(), scroll = { ...art, h: 500, motion: { kind: 'scroll', viewW: 100, viewH: 150, secs: 12, keys: [{ offset: 0, y: 0 }, { offset: 1, y: 350 }] } };
+  const c1 = s1.play(async () => [], scroll);
+  await tick();
+  assert.equal(c1.toggle(), true);
+  assert.equal(s1.animations[0].paused, true);
+  assert.equal(c1.toggle(), false);
+  assert.equal(s1.animations[0].paused, false);
+  c1.stop();
+  assert.equal(c1.stopped, true);
+
+  const s2 = scene(), progress = [];
+  s2.root.clientWidth = 500;
+  s2.ctx.scrollAtlas = () => ({ svg: 'atlas', originalW: 100, originalH: 500, layers: [] });
+  s2.ctx.prepareScrollCanvas = async () => ({ canvas: {}, paint(p) { progress.push(p); }, destroy() {} });
+  const mat = { ...art, svg: '<svg/>', h: 500, motion: { kind: 'scroll', viewW: 100, viewH: 60, secs: 2, keys: [], material: { style: 'cutout', layers: [] } } };
+  const c2 = s2.play(async () => [], mat, async () => ({}));
+  await tick();
+  s2.frame(100);  // elapsed = 0 -> p = 0
+  s2.frame(1100); // elapsed = 1000 -> p = 0.5
+  c2.pause();
+  s2.frame(9000); // paused: ignored
+  c2.resume();
+  s2.frame(9000); // lastNow = 9000, elapsed still 1000 -> p = 0.5
+  s2.frame(10000); // elapsed = 2000 -> p = 1
+  assert.deepEqual(progress, [0, 0.5, 0.5, 1]);
+  assert.equal(c2.stopped, true);
 });
