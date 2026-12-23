@@ -4,6 +4,7 @@
 mod analyze;
 mod schedule;
 mod agents;
+mod ci;
 
 use creditia_adapters as ad;
 use creditia_core::config::{Config, Director, Integrations};
@@ -81,7 +82,9 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   blame     <路径>:<行号> [--repo P]  这一行是谁写的
   stamp     --harness H [--model M] [--share S]   给下一次提交盖章
   hook      install|uninstall|status [--repo P]    提交盖章 hook：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
-  release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
+  ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
+                                                   统一 CI 归因：安装/运行 GitHub Actions（含 Fork 安全评论）与 GitLab CI，或本地预览
+  release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（ci github install 的兼容别名）
   integrations [--repo P]          上面两项的现状
   hook-trailers <msgfile>          （hook 调用）追加 Creditia-* trailer
   evidence  export [--out F] | import <文件>   多台电脑之间合并证据库
@@ -114,7 +117,9 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   blame     <path>:<line> [--repo P]  which tool and model wrote this line
   stamp     --harness H [--model M] [--share S]   stamp the next commit
   hook      install|uninstall|status [--repo P]    commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
-  release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
+  ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
+                                                   unified CI attribution: install/run GitHub Actions (fork-safe) & GitLab CI, or preview locally
+  release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (alias for ci github install)
   integrations [--repo P]          where those two stand
   hook-trailers <msgfile>          (called by the hook) append Creditia-* trailers
   evidence  export [--out F] | import <file>   merge evidence between machines
@@ -167,6 +172,7 @@ fn main() {
         "blame" => cmd_blame(&a),
         "stamp" => cmd_stamp(&a),
         "hook" => cmd_hook(&a),
+        "ci" => ci::cmd_ci(&a, a.repo().ok().is_some_and(|r| hook_installed(&r))),
         "release" => cmd_release(&a),
         "integrations" => cmd_integrations(&a),
         "hook-trailers" => cmd_hook_trailers(&a),
@@ -760,28 +766,14 @@ fn hook_set(repo: &Path, act: Option<&str>) -> R<Value> {
     }
 }
 
-// ───────────────────────── release：跟着发版走 ─────────────────────────
-
-const RELEASE_MARK: &str = "# creditia-release";
+// ───────────────────────── release：跟着发版走（ci github 的兼容别名） ─────────────────────────
 
 fn workflow_path(repo: &Path) -> PathBuf {
-    repo.join(".github/workflows/creditia.yml")
+    ci::workflow_path(repo)
 }
 
 fn release_installed(repo: &Path) -> bool {
-    std::fs::read_to_string(workflow_path(repo)).is_ok_and(|t| t.contains(RELEASE_MARK))
-}
-
-/// 写进用户仓库的 workflow。CI 里没有 agent 日志，用的是仓库里的 credits.json（creditia publish 写出）
-fn release_workflow(lang: &str) -> String {
-    let head = if lang == "en" {
-        "# Written by `creditia release install`; `creditia release uninstall` removes it.\n# When a release is published, its credits go into the release notes; pull requests get a comment with their credits.\n# CI has no agent logs: this reads the line counts that commit stamps (`creditia hook install`) put on each commit, or credits.json if the repo has one."
-    } else {
-        "# 由 creditia release install 写入；creditia release uninstall 删除。\n# 发 Release 时把这一版的署名写进说明；PR 上评论这个 PR 的署名。\n# CI 里没有 agent 日志：读提交盖章（creditia hook install）在每个提交上记下的各工具行数；仓库里有 credits.json 时优先用它。"
-    };
-    format!(
-        "{RELEASE_MARK}\n{head}\nname: creditia\non:\n  pull_request:\n  release:\n    types: [published]\npermissions:\n  contents: write\n  pull-requests: write\njobs:\n  credits:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - uses: WroughtMind/creditia@main\n        with:\n          release-notes: true\n          pr-comment: true\n          lang: {lang}\n"
-    )
+    ci::release_installed(repo)
 }
 
 fn cmd_release(a: &Args) -> R<(Value, Vec<String>)> {
@@ -790,58 +782,55 @@ fn cmd_release(a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 fn release_set(repo: &Path, act: Option<&str>) -> R<Value> {
-    let wf = workflow_path(repo);
-    let lang = if creditia_core::i18n::en() { "en" } else { "zh" };
     match act {
-        Some("status") => {
-            let on = release_installed(repo);
-            Ok(json!({ "installed": on, "decided": Integrations::of(repo).release, "path": wf, "summary": if on { tr!("已接入：{}", "on: {}", wf.display()) } else { tr!("没有接入", "off") } }))
-        }
-        Some("install") => {
-            let existing = std::fs::read_to_string(&wf).ok();
-            if existing.as_deref().is_some_and(|t| !t.contains(RELEASE_MARK)) {
-                return Err(tr!("{} 已存在，而且不是 creditia 写的；没有覆盖", "{} already exists and wasn't written by creditia; left it alone", wf.display()));
-            }
-            Integrations::record(repo, "release", true)?;
-            std::fs::create_dir_all(wf.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&wf, release_workflow(lang)).map_err(|e| e.to_string())?;
-            let next = if hook_installed(repo) || repo.join("credits.json").exists() {
-                String::new()
-            } else {
-                tr!("\n提交盖章还没打开：打开后，之后的提交会自动带上各工具写的行数，PR 评论和 Release 说明就有内容了（creditia hook install）。", "\nCommit stamps are off: turn them on and new commits carry each tool's line count, which is what PR comments and release notes read (creditia hook install).")
-            };
-            Ok(json!({ "installed": true, "path": wf, "summary": tr!(
-                "已写入 {}\n提交并推送后生效。它读每个提交上的盖章（各工具写了几行）；仓库根目录有 credits.json 时优先用它。{next}",
-                "Wrote {}\nCommit and push it to turn it on. It reads the stamps on each commit (lines per tool), or credits.json at the repo root if there is one.{next}",
-                wf.display()
-            ) }))
-        }
-        Some("uninstall") => {
-            Integrations::record(repo, "release", false)?;
-            if !release_installed(repo) {
-                return Ok(json!({ "installed": false, "path": wf, "summary": tr!("没有接入，不用删除", "not on; nothing to remove") }));
-            }
-            std::fs::remove_file(&wf).map_err(|e| e.to_string())?;
-            Ok(json!({ "installed": false, "path": wf, "summary": tr!("已删除 {}（提交后生效）", "removed {} (commit to apply)", wf.display()) }))
-        }
+        Some("install") | Some("uninstall") | Some("status") => ci::github_set(repo, act, hook_installed(repo)),
         _ => Err(tr!("用法：creditia release install|uninstall|status", "usage: creditia release install|uninstall|status")),
     }
 }
 
-/// 两项接入的现状（App 的开关读这个）
+/// 接入现状（App 的开关读这个）：同时检测 GitHub 与 GitLab 远程仓库
 fn cmd_integrations(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let d = Integrations::of(&repo);
     if hook_installed(&repo) {
         upgrade_hook(&repo);
     }
-    let github = ad::git::git(&repo, &["remote", "-v"]).contains("github.com");
+    let (github, gitlab) = ci::detect_forges(&repo);
+    let mut forges: Vec<&str> = vec![];
+    if github {
+        forges.push("github");
+    }
+    if gitlab {
+        forges.push("gitlab");
+    }
+    let gitlab_on = ci::gitlab_installed(&repo);
     let v = json!({
         "hook": { "installed": hook_installed(&repo), "decided": d.hook, "path": hook_path(&repo)? },
-        "release": { "installed": release_installed(&repo), "decided": d.release, "path": workflow_path(&repo), "github": github, "published": repo.join("credits.json").exists() },
+        "release": {
+            "installed": release_installed(&repo),
+            "forkSafe": ci::fork_workflow_installed(&repo),
+            "decided": d.release,
+            "path": workflow_path(&repo),
+            "forkWorkflowPath": ci::fork_workflow_path(&repo),
+            "github": github,
+            "gitlab": gitlab,
+            "published": repo.join("credits.json").exists(),
+        },
+        "gitlab": {
+            "installed": gitlab_on,
+            "path": ci::active_gitlab_path(&repo),
+            "gitlab": gitlab,
+        },
+        "forges": forges,
     });
     let on = |b: bool| if b { tr!("开", "on") } else { tr!("关", "off") };
-    let summary = tr!("提交盖章：{}\n跟着发版：{}", "Commit stamps: {}\nRelease credits: {}", on(hook_installed(&repo)), on(release_installed(&repo)));
+    let summary = tr!(
+        "提交盖章：{}\nGitHub CI：{}\nGitLab CI：{}",
+        "Commit stamps: {}\nGitHub CI: {}\nGitLab CI: {}",
+        on(hook_installed(&repo)),
+        on(release_installed(&repo)),
+        on(gitlab_on)
+    );
     let mut v = v;
     v["summary"] = json!(summary);
     Ok((v, vec![]))

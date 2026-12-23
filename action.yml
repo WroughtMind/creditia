@@ -60,9 +60,14 @@ inputs:
     default: 'false'
   pr-comment:
     description: |-
-      PR 上评论这个 PR 的署名（按 PR 分支上的提交：先从 credits.json 里找，没有就读提交盖章），之后每次推送更新同一条评论
-      Comment the PR's credits on the PR (from its commits: credits.json first, then commit stamps), updating the same comment on every push
+      PR 上评论这个 PR 的署名（按 PR 分支上的提交：先从 credits.json 里找，没有就读提交盖章），之后每次推送更新同一条评论；每次运行都会写入 $GITHUB_STEP_SUMMARY，Fork PR 会写出安全产物供 workflow_run 发布
+      Comment the PR's credits on the PR (from its commits: credits.json first, then commit stamps), updating the same comment on every push; always writes $GITHUB_STEP_SUMMARY and emits a sanitized artifact for fork PRs
     default: 'false'
+  pr-artifact-dir:
+    description: |-
+      Fork PR 评论产物目录（用于 workflow_run 安全发布评论）
+      Directory for fork PR comment artifact (consumed by workflow_run without checking out fork code)
+    default: ''
   token:
     description: |-
       写 Release 说明、发 PR 评论用的 token（需要 contents 和 pull-requests 的写权限）
@@ -113,13 +118,13 @@ runs:
         GROUP: ${{ inputs.group }}
         NOTES: ${{ inputs.release-notes }}
         PRC: ${{ inputs.pr-comment }}
+        PR_ARTIFACT_DIR: ${{ inputs.pr-artifact-dir }}
         GH_TOKEN: ${{ inputs.token }}
+        GITHUB_TOKEN: ${{ inputs.token }}
         REPO: ${{ github.repository }}
         EVENT: ${{ github.event_name }}
         TAG: ${{ github.event.release.tag_name }}
         PR: ${{ github.event.pull_request.number }}
-        BASE: ${{ github.event.pull_request.base.sha }}
-        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         set -e
         say() { if [ "$LANG_CT" = en ]; then echo "$2"; else echo "$1"; fi; }
@@ -135,15 +140,7 @@ runs:
           fi
         fi
         if [ "$EVENT" = pull_request ] && [ "$PRC" = true ] && [ -n "$PR" ]; then
-          shas=$(git log --format=%H "$BASE..$HEAD_SHA" 2>/dev/null | tr '\n' ',')
-          [ -n "$shas" ] || { say "::notice::creditia: 拿不到 PR 的提交（actions/checkout 需要 fetch-depth: 0）" "::notice::creditia: couldn't list the PR's commits (actions/checkout needs fetch-depth: 0)"; exit 0; }
-          if $CT pr-comment --commits "$shas" "${O[@]}" --out "$RUNNER_TEMP/pr.md" 2>/dev/null; then
-            body="<!-- creditia:pr -->
-        $(cat "$RUNNER_TEMP/pr.md")"
-            id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate -q '.[] | select(.body | startswith("<!-- creditia:pr -->")) | .id' | head -1)
-            if [ -n "$id" ]; then gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" >/dev/null; else gh pr comment "$PR" --repo "$REPO" --body "$body" >/dev/null; fi \
-              || say "::warning::creditia: 没能发 PR 评论（token 需要 pull-requests: write；来自 fork 的 PR 拿不到写权限）" "::warning::creditia: couldn't comment on the PR (the token needs pull-requests: write; PRs from forks don't get it)"
-          else
-            say "::notice::creditia: 这个 PR 的提交既不在 credits.json 里，也没有盖章。在本机打开提交盖章（creditia hook install）后提交的会自动带上。" "::notice::creditia: this PR's commits are neither in credits.json nor stamped. Turn on commit stamps locally (creditia hook install) and new commits carry them automatically."
-          fi
+          ARTIFACT_ARG=()
+          if [ -n "$PR_ARTIFACT_DIR" ]; then ARTIFACT_ARG=(--artifact-dir "$PR_ARTIFACT_DIR"); fi
+          $CT ci github run "${O[@]}" "${ARTIFACT_ARG[@]}"
         fi
