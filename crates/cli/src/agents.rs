@@ -1,16 +1,16 @@
 //! Agent catalogue and an explicit, inherited identity for otherwise unknown launchers.
-use crate::{Args, R};
+use crate::R;
 use creditia_core::{agents, model::Src, tr};
 use serde_json::{json, Value};
 
-pub fn source(a: &Args) -> R<Src> {
-    let harness = match (a.flags.get("agent"), a.flags.get("harness")) {
+pub fn source(agent: Option<&str>, harness: Option<&str>) -> R<Src> {
+    let resolved = match (agent, harness) {
         (Some(_), Some(_)) => return Err("use either --agent or --harness".into()),
         (Some(id), None) => agents::by_id(id).map(|a| a.harness.as_str()),
         (None, Some(id)) => agents::canonical_harness(id),
         _ => None,
     };
-    harness.and_then(Src::from_harness).ok_or_else(|| {
+    resolved.and_then(Src::from_harness).ok_or_else(|| {
         tr!(
             "需要已登记的 --agent 或 --harness；见 creditia agents",
             "a known --agent or --harness is required; see creditia agents"
@@ -18,25 +18,13 @@ pub fn source(a: &Args) -> R<Src> {
     })
 }
 
-pub fn list(a: &Args) -> R<(Value, Vec<String>)> {
-    let selected = a.flags.get("agent");
+pub fn list(selected: Option<&str>, tier: Option<agents::AgentTier>) -> R<(Value, Vec<String>)> {
     if selected.is_some_and(|id| agents::by_id(id).is_none()) {
         return Err("unknown --agent; see creditia agents".into());
     }
-    let tier = match a.flags.get("tier").map(String::as_str) {
-        Some("tier1") => Some(agents::AgentTier::Tier1),
-        Some("tier2") => Some(agents::AgentTier::Tier2),
-        None if !a.on("tier") => None,
-        _ => {
-            return Err(tr!(
-                "--tier 只接受 tier1 或 tier2",
-                "--tier must be tier1 or tier2"
-            ))
-        }
-    };
     let rows: Vec<_> = agents::all()
         .iter()
-        .filter(|x| selected.is_none_or(|id| id == &x.id))
+        .filter(|x| selected.is_none_or(|id| id == x.id))
         .filter(|x| tier.is_none_or(|tier| tier == x.tier))
         .map(|x| {
             let mut v = serde_json::to_value(x).expect("serializable catalogue");
@@ -88,14 +76,14 @@ pub fn list(a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 /// Transparent stdio and argv. Identity affects declarations, never fabricates edits.
-pub fn run(a: &Args) -> R<i32> {
-    let src = source(a)?;
-    let program = a.pos.first().ok_or("a command after -- is required")?;
+pub fn run(agent: Option<&str>, harness: Option<&str>, model: Option<&str>, command: &[String]) -> R<i32> {
+    let src = source(agent, harness)?;
+    let program = command.first().ok_or("a command after -- is required")?;
     let mut cmd = std::process::Command::new(program);
-    cmd.args(&a.pos[1..])
+    cmd.args(&command[1..])
         .env("CREDITIA_HARNESS", src.harness())
         .env_remove("CREDITIA_MODEL");
-    if let Some(model) = a.flags.get("model") {
+    if let Some(model) = model {
         if model.contains(['\n', '\r']) {
             return Err("model must be a single-line value".into());
         }
@@ -116,19 +104,11 @@ pub fn run(a: &Args) -> R<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn args(flags: &[(&str, &str)]) -> Args {
-        Args {
-            cmd: "agents".into(),
-            pos: vec![],
-            flags: flags.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
-            switches: vec![],
-        }
-    }
+    use clap::Parser;
 
     #[test]
     fn tier_filters_keep_catalogue_order_and_row_fields() {
-        let (catalogue, _) = list(&args(&[])).unwrap();
+        let (catalogue, _) = list(None, None).unwrap();
         let rows = catalogue["agents"].as_array().unwrap();
         let summary = catalogue["summary"].as_str().unwrap();
         assert_eq!(rows.len(), agents::all().len());
@@ -141,9 +121,9 @@ mod tests {
             assert!(summary.ends_with(&format!("[{tier}]")));
         }
 
-        for tier in ["tier1", "tier2"] {
-            let (filtered, _) = list(&args(&[("tier", tier)])).unwrap();
-            let expected: Vec<_> = rows.iter().filter(|row| row["tier"] == tier).collect();
+        for (tier_str, tier_enum) in [("tier1", agents::AgentTier::Tier1), ("tier2", agents::AgentTier::Tier2)] {
+            let (filtered, _) = list(None, Some(tier_enum)).unwrap();
+            let expected: Vec<_> = rows.iter().filter(|row| row["tier"] == tier_str).collect();
             assert!(!expected.is_empty());
             assert_eq!(filtered["agents"], json!(expected));
             assert_eq!(filtered["count"], expected.len());
@@ -152,26 +132,24 @@ mod tests {
 
     #[test]
     fn tier_can_be_combined_with_a_public_agent_id() {
-        let (selected, _) = list(&args(&[("agent", "codex")])).unwrap();
+        let (selected, _) = list(Some("codex"), None).unwrap();
         assert_eq!(selected["count"], 1);
         assert_eq!(selected["agents"][0]["tier"], "tier1");
         assert_eq!(
-            list(&args(&[("agent", "codex"), ("tier", "tier1")]))
+            list(Some("codex"), Some(agents::AgentTier::Tier1))
                 .unwrap()
                 .0,
             selected
         );
-        let (empty, _) = list(&args(&[("agent", "codex"), ("tier", "tier2")])).unwrap();
+        let (empty, _) = list(Some("codex"), Some(agents::AgentTier::Tier2)).unwrap();
         assert_eq!(empty, json!({"agents": [], "count": 0, "summary": ""}));
-        assert!(list(&args(&[("agent", "unknown"), ("tier", "tier1")])).is_err());
+        assert!(list(Some("unknown"), Some(agents::AgentTier::Tier1)).is_err());
     }
 
     #[test]
     fn invalid_or_missing_tier_is_an_error() {
-        assert!(list(&args(&[("tier", "tier3")])).is_err());
-        assert!(list(&args(&[("tier", "")])).is_err());
-        let mut missing = args(&[]);
-        missing.switches.push("tier".into());
-        assert!(list(&missing).is_err());
+        assert!(crate::Cli::try_parse_from(["creditia-core", "agents", "--tier", "tier3"]).is_err());
+        assert!(crate::Cli::try_parse_from(["creditia-core", "agents", "--tier", ""]).is_err());
+        assert!(crate::Cli::try_parse_from(["creditia-core", "agents", "--tier"]).is_err());
     }
 }

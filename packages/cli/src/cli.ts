@@ -8,7 +8,8 @@ import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
-import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
+import { check, redact, parseHideCategories, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
+import { parseCliArgs, parseCoreError, commandUsage, type Lang, type Group, type ByView } from './args.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
@@ -16,32 +17,21 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion']);
-const argv = process.argv.slice(2);
-const cmd = argv[0] ?? '';
-const pos: string[] = [];
-const flags: Record<string, string> = {};
-const on = new Set<string>();
-for (let i = 1; i < argv.length; i++) {
-  const x = argv[i];
-  if (x === '--') { pos.push(...argv.slice(i + 1)); break; }
-  if (x.startsWith('--')) {
-    const k = x.slice(2);
-    const eq = k.indexOf('=');
-    if (eq > 0) flags[k.slice(0, eq)] = k.slice(eq + 1);
-    else if (SWITCHES.has(k) || i + 1 >= argv.length || argv[i + 1].startsWith('--')) on.add(k);
-    else flags[k] = argv[++i];
-  } else pos.push(x);
-}
-const json = on.has('json');
-/** 文案语言：--lang，其次环境变量 CREDITIA_LANG，默认中文。也传给核心 */
-const LANG = (): 'zh' | 'en' => ((flags.lang ?? process.env.CREDITIA_LANG ?? 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh');
+const parsed = parseCliArgs(process.argv.slice(2));
+const cmd = parsed.kind === 'node' || parsed.kind === 'pass' ? parsed.cmd : '';
+const pos: string[] = parsed.kind === 'node' ? parsed.pos : [];
+const flags: Record<string, string> = parsed.kind === 'node' ? parsed.flags : {};
+const on: Set<string> = parsed.kind === 'node' ? parsed.on : new Set<string>();
+const json = parsed.json;
+/** 文案语言：--lang（严格校验 zh|en），其次环境变量 CREDITIA_LANG，默认中文。也传给核心 */
+const LANG = (): Lang => parsed.lang;
 const L = (zh: string, en: string) => (LANG() === 'en' ? en : zh);
-/** 分组方式：--group tool|model，默认按工具（模型列在工具下面）；auto 和 tool 一样 */
-const GROUP = (): 'auto' | 'tool' | 'model' => { const g = (flags.group ?? 'auto').toLowerCase(); return g === 'tool' || g === 'model' ? g : 'auto'; };
-/** 按工具（默认）还是按贡献者看：--by tool|contributor。按贡献者要档案里有提交者明细，旧档案提示重新分析，不拿别的数据凑 */
+/** 分组方式：--group auto|tool|model（严格校验） */
+const GROUP = (): Group => (parsed.kind === 'node' ? parsed.group : 'auto');
+/** 按工具（默认）还是按贡献者看：--by tool|contributor（严格校验） */
 const VIEW = (m: { authors: unknown[] }): View => {
-  if (!(flags.by ?? 'tool').toLowerCase().startsWith('contrib')) return 'tool';
+  const by: ByView = parsed.kind === 'node' ? parsed.by : 'tool';
+  if (by !== 'contributor') return 'tool';
   if (!m.authors.length) die(L('档案里没有按贡献者的明细：重新分析一次（creditia analyze）再看', 'the credits have no per-contributor details: run creditia analyze again'));
   return 'contributor';
 };
@@ -218,7 +208,7 @@ function loadCredits(repo: string, refresh = false): any {
   if (!existsSync(p) && !refresh && existsSync(pub)) return JSON.parse(readFileSync(pub, 'utf8'));
   if (refresh || !existsSync(p)) {
     const r = core(['update', '--repo', repo, '--json'], false);
-    if (r.code === 1) die(L('分析失败', 'analysis failed'));
+    if (r.code !== 0 && r.code !== 2) die(parseCoreError(r.out, L('分析失败', 'analysis failed')));
   }
   if (!existsSync(p)) die(L(`没有 ${p}；先运行 creditia analyze`, `no ${p}; run creditia analyze first`));
   return JSON.parse(readFileSync(p, 'utf8'));
@@ -226,6 +216,7 @@ function loadCredits(repo: string, refresh = false): any {
 /** 作品库里全部项目并成一份档案（跨项目汇总）。格式和单个项目一样，每种作品都能画 */
 function allProjects(): any {
   const r = core(['all-credits', '--json'], false);
+  if (r.code !== 0 && r.code !== 2) die(parseCoreError(r.out, L('读取本地项目库失败', 'failed to read project library')));
   let v: any = null;
   try { v = JSON.parse(r.out); } catch { /* 下面报错 */ }
   const parts = (v?.projects ?? []).map((p: any) => ({ name: p.name, raw: p.credits }));
@@ -287,19 +278,24 @@ function write(out: string | undefined, data: string | Uint8Array) {
 }
 
 // ───────────────────────── 命令 ─────────────────────────
-const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
-
 async function main() {
-  if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
-  if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
-  if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
-  // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
+  if (parsed.kind === 'error') die(parsed.message);
+  if (parsed.kind === 'help') {
+    const out = parsed.cmd ? (commandUsage(parsed.cmd, parsed.lang) ?? USAGE()) : USAGE();
+    return console.log(out);
+  }
+  if (parsed.kind === 'version') return console.log(VERSION);
+  if (parsed.kind === 'pass') {
+    coreBin = await ensureCore();
+    process.exit(core(parsed.forwardArgv).code);
+  }
+  if ((cmd === 'publish' || cmd === 'site') && flags.hide !== undefined) parseHideCategories(flags.hide, LANG());
+  // 只有要做分析时才需要核心：--refresh、--all-projects、summary、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
   const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
   // CI 里写 PR 评论、Release 说明：没有档案时读提交盖章，不用核心
   const stampsOnly = (cmd === 'pr-comment' && flags.commits !== undefined) || (cmd === 'release-notes' && flags.into !== undefined) || cmd === 'badge-json';
-  if (PASS.has(cmd) || on.has('refresh') || on.has('all-projects') || cmd === 'summary' || (!hasCredits && !on.has('list') && !stampsOnly)) coreBin = await ensureCore();
-  if (PASS.has(cmd)) process.exit(core(argv).code);
+  if (on.has('refresh') || on.has('all-projects') || cmd === 'summary' || (!hasCredits && !on.has('list') && !stampsOnly)) coreBin = await ensureCore();
   switch (cmd) {
     case 'vibe': {
       const raw = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
@@ -437,12 +433,12 @@ async function boardCmd() {
 
 /** 公开档案：从本机分析结果复制到仓库根目录，并列出将公开的内容让人确认 */
 async function publishCmd() {
+  const lang = LANG();
+  const hide = parseHideCategories(flags.hide, lang);
   const repo = repoOf();
   const { m, raw } = modelOf(repo, on.has('refresh'));
   const out = flags.out ?? path.join(repo, 'credits.json');
-  const lang = LANG();
   const name = (c: Cat) => CAT_NAMES[c][lang === 'zh' ? 0 : 1];
-  const hide = new Set<Cat>((flags.hide ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x)));
   const rep = check(raw);
   const risky = (c: Cat) => rep.risks.some((r) => r.cat === c);
   const note = L('只含行数、工具、模型、时间与上面这些字段；不含代码、prompt、邮箱、本机路径', 'Only line counts, tools, models, times and the fields above; no code, prompts, emails or local paths');
@@ -488,17 +484,18 @@ async function publishCmd() {
 
 /** 小网站：首页是默认风格的全部作品，每种风格一页（四件代表作），顶部一排风格圆点 */
 async function siteCmd() {
+  const lang = LANG();
+  const hide = parseHideCategories(flags.hide, lang);
   const graphics = await import('./graphics.ts');
   const { LOOKS, artsOf, exOf } = graphics;
   const repo = repoOf();
   const { m, raw: full } = modelOf(repo, on.has('refresh'));
   // 网站也是公开的：--hide 和 publish 一样；有看起来不该公开的内容时提醒（CI 里跑，不拦）
-  const raw = redact(full, new Set((flags.hide ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x))));
+  const raw = redact(full, hide);
   for (const r of check(raw).risks) console.error(L(`注意：${CAT_NAMES[r.cat][0]}里有${RISK_NAMES[r.kind][0]}：${r.text}`, `note: ${CAT_NAMES[r.cat][1]} contain a ${RISK_NAMES[r.kind][1]}: ${r.text}`));
   const out = flags.out ?? path.join(repo, '_credits');
   mkdirSync(out, { recursive: true });
   const main = lookOf(graphics, flags.style);
-  const lang = LANG();
   const nav = (cur: string) => `<nav style="position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)">${LOOKS.map((l) => `<a href="${lookId(l) === lookId(main) ? 'index' : lookId(l)}.html" title="${lookName(graphics, l, lang)}" style="display:block;width:22px;height:22px;border-radius:99px;${lookId(l) === cur ? 'outline:2px solid currentColor;outline-offset:3px' : ''}"><svg viewBox="0 0 24 24" width="22" height="22">${lookDot(graphics, l)}</svg></a>`).join('')}</nav>`;
   const page = async (l: Look, ids: string[]) => {
     const arts = await artsOf(ids, raw, l, modelOptions());

@@ -4,6 +4,31 @@
 export type Cat = 'titles' | 'paths' | 'people' | 'hours' | 'repos';
 export const CATS: Cat[] = ['titles', 'paths', 'people', 'hours', 'repos'];
 
+/** 校验 --hide 参数：空值或包含未知类别时抛出列出可用类别的双语错误 */
+export function parseHideCategories(value: string | undefined, lang: 'zh' | 'en' = 'zh'): Set<Cat> {
+  if (value === undefined) return new Set<Cat>();
+  const tokens = value.split(/[\s,]+/).filter(Boolean);
+  const valid = CATS.join(', ');
+  if (!tokens.length) {
+    throw new Error(lang === 'en'
+      ? `--hide cannot be empty; valid categories: ${valid}`
+      : `--hide 不能为空；可用类别：${valid}`);
+  }
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+  const cats = new Set<Cat>();
+  for (const t of tokens) {
+    if ((CATS as string[]).includes(t)) cats.add(t as Cat);
+    else if (!seen.has(t)) { seen.add(t); invalid.push(t); }
+  }
+  if (invalid.length) {
+    throw new Error(lang === 'en'
+      ? `unknown --hide categories: ${invalid.join(', ')}; valid categories: ${valid}`
+      : `--hide 包含未知类别：${invalid.join(', ')}；可用类别：${valid}`);
+  }
+  return cats;
+}
+
 export interface Risk { cat: Cat; kind: string; text: string }
 export interface Report {
   project: string;
