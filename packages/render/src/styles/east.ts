@@ -150,15 +150,16 @@ export const ukiyoe: Style = defineStyle({
     s.bg = WASHI;
     s.add(rect(b.x, b.y, b.w, b.h, { fill: WASHI }));
     // 天空ぼかし：顶部一条普鲁士蓝渐隐；远富士与朱日立在天边
-    const sky = Math.min(b.h * 0.24, 34 + ukiyoe.reserve.top);
+    const compact = b.h <= 680;
+    const sky = compact ? Math.min(b.h * 0.14, 34 + ukiyoe.reserve.top) : Math.min(b.h * 0.24, 34 + ukiyoe.reserve.top);
     s.add(rect(b.x, b.y, b.w, sky, { fill: linear(s, 'uk-sky', [[0, AI, 0.95], [0.55, AI, 0.4], [1, AI, 0]]) }));
-    const fw = Math.min(b.w * 0.3, 300), fx = b.x + b.w * 0.8, fy = b.y + sky - 6;
+    const fw = Math.min(b.w * 0.3, 300, sky * 2.4), fx = b.x + b.w * 0.8, fy = b.y + sky - 6;
     s.add(circle(b.x + b.w * 0.62, b.y + sky * 0.42, Math.min(sky * 0.22, 30), { fill: SHU, opacity: 0.92 }));
     s.add(path(`M${r(fx - fw / 2)} ${r(fy)}L${r(fx - fw * 0.09)} ${r(fy - fw * 0.26)}Q${r(fx)} ${r(fy - fw * 0.3)} ${r(fx + fw * 0.09)} ${r(fy - fw * 0.26)}L${r(fx + fw / 2)} ${r(fy)}Z`, { fill: AI, opacity: 0.75 }));
     s.add(path(`M${r(fx - fw * 0.09)} ${r(fy - fw * 0.26)}Q${r(fx)} ${r(fy - fw * 0.3)} ${r(fx + fw * 0.09)} ${r(fy - fw * 0.26)}L${r(fx + fw * 0.15)} ${r(fy - fw * 0.2)}L${r(fx + fw * 0.08)} ${r(fy - fw * 0.17)}L${r(fx + fw * 0.03)} ${r(fy - fw * 0.21)}L${r(fx - fw * 0.03)} ${r(fy - fw * 0.16)}L${r(fx - fw * 0.09)} ${r(fy - fw * 0.2)}L${r(fx - fw * 0.15)} ${r(fy - fw * 0.2)}Z`, { fill: '#F6EEDB' }));
     s.add(line(b.x, fy, b.x + b.w, fy, { stroke: SUMI, strokeWidth: 1.2, opacity: 0.5 }));
     // 青海波：底部一条
-    const bandH = Math.min(b.h * 0.16, 34 + ukiyoe.reserve.bottom - 20);
+    const bandH = compact ? Math.min(b.h * 0.12, 34 + ukiyoe.reserve.bottom - 20) : Math.min(b.h * 0.16, 34 + ukiyoe.reserve.bottom - 20);
     seigaiha(s, b.x, b.y + b.h - bandH, b.w, bandH, Math.max(18, Math.min(30, b.w / 36)));
     grain(s, b, { opacity: 0.12, seed: 12, freq: 0.75, color: '#4A3A20' });
     void m;
@@ -170,7 +171,7 @@ export const ukiyoe: Style = defineStyle({
     // 木版平涂 + 一端ぼかし + 墨线
     if (w <= 0) return;
     const grad = linear(s, `uk-b${i}`, [[0, color, 1], [0.7, color, 1], [1, mix(color, WASHI, 0.55), 1]], [0, 0, 1, 0]);
-    s.add(rect(x, y, w, h, { fill: grad, stroke: SUMI, strokeWidth: 1.2, filter: roughen(s, 'uk', 0.9, 0.3, 4) }));
+    s.add(rect(x, y, w, h, { fill: grad, stroke: SUMI, strokeWidth: 1.2 }));
   },
   track(s, x, y, w, h) { s.add(rect(x, y, w, h, { fill: 'none', stroke: SUMI, strokeOpacity: 0.2, strokeWidth: 1 })); },
   mark(s, key, cx, cy, size) {
@@ -227,7 +228,7 @@ export const woodblock: Style = defineStyle({
     const stain = s.def('stain', (id) => el('filter', { id, x: 0, y: 0, width: '100%', height: '100%' },
       el('feTurbulence', { type: 'fractalNoise', baseFrequency: 0.004, numOctaves: 4, seed: 21 }),
       el('feColorMatrix', { type: 'matrix', values: '0 0 0 0 0.45 0 0 0 0 0.32 0 0 0 0 0.15 0 0 0 1.6 -0.75' })));
-    s.add(rect(b.x, b.y, b.w, b.h, { filter: `url(#${stain})`, opacity: 0.35 }));
+    s.add(rect(b.x, b.y, b.w, b.h, { filter: `url(#${stain})`, opacity: 0.15 }));
     grain(s, b, { opacity: 0.1, seed: 31, freq: 1.1, color: '#3A2A12' });
   },
   plate(s, b) {
@@ -237,9 +238,9 @@ export const woodblock: Style = defineStyle({
     return { x: b.x + 6, y: b.y + 6, w: b.w - 12, h: b.h - 12 };
   },
   title(s, text, x, y, size, anchor = 'start', o = {}) {
-    return s.text(text, x, y, { font: woodblock.f.display, size, fill: o.fill ?? '#231E18', anchor, maxW: o.maxW, extra: { filter: roughen(s, 'wbt', 0.8, 0.35, 2) } });
+    return s.text(text, x, y, { font: woodblock.f.display, size, fill: o.fill ?? '#231E18', anchor, maxW: o.maxW });
   },
-  bar(s, x, y, w, h, color) { s.add(rect(x, y, w, h, { fill: color, filter: roughen(s, 'wbb', 1, 0.3, 3) })); },
+  bar(s, x, y, w, h, color) { s.add(rect(x, y, w, h, { fill: color })); },
   track(s, x, y, w, h) { s.add(rect(x, y, w, h, { fill: 'none', stroke: '#231E18', strokeOpacity: 0.25, strokeWidth: 0.8 })); },
   mark(s, key, cx, cy, size) {
     if (key === 'unattributed') { s.add(circle(cx, cy, size * 0.32, { fill: 'none', stroke: ZHU, strokeWidth: 1.4 })); return; }

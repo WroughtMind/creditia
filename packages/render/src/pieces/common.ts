@@ -47,9 +47,20 @@ export { fmt, compact, nameOf, handFacts };
  *  fixed：画幅是定死的（分享图 1200×630 这类平台尺寸），底板不加高，内容区照旧收进框线里 */
 export function canvas(m: Model, st: Style, W: number, innerH: number, M = 34, fixed = false): { s: Scene; c: Box; H: number } {
   const R = st.reserve;
+  if (fixed) {
+    const H = innerH + M * 2;
+    const sumR = R.top + R.bottom;
+    const maxR = H * 0.16;
+    const scale = sumR > maxR ? maxR / sumR : 1;
+    const top = R.top * scale, bottom = R.bottom * scale;
+    const s = new Scene(W, H);
+    st.ground(s, { x: 0, y: 0, w: W, h: H }, m);
+    const c = st.plate(s, { x: M, y: M + top, w: W - M * 2, h: innerH - top - bottom });
+    return { s, c, H };
+  }
   // 底板自己有框线和留白：先在草稿上量出它往里收多少，底板加高这么多，内容区才真有 innerH 那么高
-  const probe = fixed ? null : st.plate(new Scene(W, innerH + 2000), { x: M, y: M + R.top, w: W - M * 2, h: innerH + 1000 });
-  const inset = !probe ? 0 : Math.max(0, probe.y - (M + R.top)) + Math.max(0, M + R.top + innerH + 1000 - (probe.y + probe.h));
+  const probe = st.plate(new Scene(W, innerH + 2000), { x: M, y: M + R.top, w: W - M * 2, h: innerH + 1000 });
+  const inset = Math.max(0, probe.y - (M + R.top)) + Math.max(0, M + R.top + innerH + 1000 - (probe.y + probe.h));
   const H = innerH + inset + M * 2 + R.top + R.bottom;
   const s = new Scene(W, H);
   st.ground(s, { x: 0, y: 0, w: W, h: H }, m);
