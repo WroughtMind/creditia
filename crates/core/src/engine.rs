@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::hash::short_key;
-use crate::model::{canonical_harness, Attr, BlameFile, Commit, CommitAttr, Ev, Index, Level, LineDeclaration, Registry, Session, Src, Unit, JOIN_WINDOWS};
+use crate::model::{canonical_harness, Attr, BlameFile, BlameLine, Commit, CommitAttr, Ev, Index, Level, LineDeclaration, Registry, Session, Src, Unit, JOIN_WINDOWS};
 use std::collections::{HashMap, HashSet};
 
 pub const WINDOW_BEFORE: i64 = 14 * 86400;
@@ -680,6 +680,27 @@ pub fn person_id(email: &str) -> String {
     format!("h:{:010x}", h & 0xff_ffff_ffff)
 }
 
+fn survival_line_in_file(b: BlameLine<'_>, c: &Commit, a: &CommitAttr, fi: Option<usize>, unattr: usize) -> Attr {
+    let none = Attr { who: unattr, level: Level::Unattributed };
+    let line = fi.and_then(|fi| {
+        let f = &c.files[fi];
+        let i = if b.orig > 0 && !f.at.is_empty() { f.at.binary_search(&b.orig).ok() } else { None };
+        let i = i.or_else(|| (b.key != 0).then(|| f.keys.iter().position(|&k| k == b.key)).flatten());
+        i.and_then(|i| a.lines.get(fi)?.get(i).copied())
+    });
+    line.or(a.main.map(|w| Attr { who: w, level: Level::Declared })).unwrap_or(none)
+}
+
+/// 单行存活代码归因：与 `survival` 使用完全一致的定位与降级逻辑
+pub fn survival_line(b: BlameLine<'_>, commits: &HashMap<&str, &Commit>, attrs: &HashMap<String, CommitAttr>, unattr: usize) -> Attr {
+    let none = Attr { who: unattr, level: Level::Unattributed };
+    let (Some(c), Some(a)) = (commits.get(b.commit), attrs.get(b.commit)) else {
+        return none;
+    };
+    let fi = c.files.iter().position(|f| f.rel == b.rel);
+    survival_line_in_file(b, c, a, fi, unattr)
+}
+
 /// 存活代码归因：blame 行 → 引入它的提交里同一行（按原行号；旧缓存没有行号时按同路径同哈希），
 /// 都对不上时用那个提交的主要贡献者。直接在提交里查，不另建逐行的大表（大仓库上省内存）
 pub fn survival(blame: &[(String, BlameFile)], commits: &HashMap<&str, &Commit>, attrs: &HashMap<String, CommitAttr>, unattr: usize) -> Vec<Attr> {
@@ -700,13 +721,7 @@ pub fn survival(blame: &[(String, BlameFile)], commits: &HashMap<&str, &Commit>,
             if let Some(fi) = fi {
                 last = Some((c.hash.as_str(), fi));
             }
-            let line = fi.and_then(|fi| {
-                let f = &c.files[fi];
-                let i = if b.orig > 0 && !f.at.is_empty() { f.at.binary_search(&b.orig).ok() } else { None };
-                let i = i.or_else(|| (b.key != 0).then(|| f.keys.iter().position(|&k| k == b.key)).flatten());
-                i.and_then(|i| a.lines.get(fi)?.get(i).copied())
-            });
-            out.push(line.or(a.main.map(|w| Attr { who: w, level: Level::Declared })).unwrap_or(none));
+            out.push(survival_line_in_file(b, c, a, fi, unattr));
         }
     }
     out
@@ -1199,5 +1214,44 @@ mod tests {
     fn stamp_parse() {
         assert_eq!(parse_stamp("Creditia-Harness: Codex\nCreditia-Model: gpt-6\n"), Some(("codex".into(), Some("gpt-6".into()))));
         assert_eq!(parse_stamp("Signed-off-by: x"), None);
+    }
+
+    #[test]
+    fn survival_line_matches_survival() {
+        let mut store = Store::default();
+        let g = store.groups.entry("x".into()).or_default();
+        g.evs.push(Ev { rel: "a.rs".into(), key: 101, src: Src::Codex, model: "m".into(), session: "s".into(), ts: 950, tab: false, next: 0, single_use: true });
+        let idx = Index::build(&store);
+        let cfg = cfg();
+        let mut eng = Engine::new(&cfg, &idx, &[], &[], HashMap::new());
+        let mut c = commit("me@x.com", vec![101, 202]);
+        c.files[0].at = vec![10, 20];
+        let a = eng.attribute(&c);
+        let mut attrs = HashMap::new();
+        attrs.insert(c.hash.clone(), a);
+        let mut commits = HashMap::new();
+        commits.insert(c.hash.as_str(), &c);
+        let unattr = eng.reg.unattributed();
+
+        let mut bf = BlameFile::default();
+        // 1. Exact orig match (line 10 -> Verified codex)
+        bf.push(&c.hash, "a.rs", 101, 10);
+        // 2. Key fallback when orig is 0 (key 202 -> Unattributed)
+        bf.push(&c.hash, "a.rs", 202, 0);
+        // 3. Fallback to commit main contributor when file/line doesn't match
+        bf.push(&c.hash, "other.rs", 999, 5);
+        // 4. Missing commit -> Unattributed
+        bf.push(&"f".repeat(40), "a.rs", 101, 10);
+
+        let all = survival(&[("a.rs".into(), bf.clone())], &commits, &attrs, unattr);
+        assert_eq!(all.len(), bf.len());
+        for (i, line) in bf.iter().enumerate() {
+            let single = survival_line(line, &commits, &attrs, unattr);
+            assert_eq!((single.who, single.level), (all[i].who, all[i].level), "line {i}");
+        }
+        assert_eq!(all[0].level, Level::Verified);
+        assert_eq!(all[1].level, Level::Inferred);
+        assert_eq!(all[2].level, Level::Declared);
+        assert_eq!(all[3].level, Level::Unattributed);
     }
 }

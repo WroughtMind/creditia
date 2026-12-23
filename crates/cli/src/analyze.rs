@@ -496,6 +496,50 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     phase("attribute");
 
+    // ---- 逐行溯源（提前返回，跳过全仓库 blame_head、survival 与 credits 汇总）
+    if let Some((fpath, ln)) = &opts.blame {
+        let blame_out = ad::git::blame_line(repo, &head, fpath, *ln, &gen).and_then(|bf| {
+            let b = bf.get(0)?;
+            let commit_by_hash: HashMap<&str, &Commit> = cc.commits.iter().map(|c| (c.hash.as_str(), c)).collect();
+            let unattr = eng.reg.unattributed();
+            let a = engine::survival_line(b, &commit_by_hash, &attrs, unattr);
+            let w = &eng.reg.list[a.who];
+            let c = commit_by_hash.get(b.commit);
+            let ev = idx.get(b.rel, b.key).and_then(|v| {
+                let ts = c.map(|c| c.author_ts).unwrap_or(0);
+                v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
+            });
+            let unit = units.iter().find(|u| u.commits.iter().any(|x| x == b.commit));
+            Some(json!({
+                "file": fpath, "line": ln, "contributor": w.id, "harness": w.harness, "model": w.model, "name": w.name,
+                "evidence": a.level, "commit": &b.commit[..10.min(b.commit.len())], "date": c.map(|c| date_local(c.author_ts)),
+                "subject": c.map(|c| if cfg.privacy.hide_titles { String::new() } else { c.subject.clone() }),
+                "unit": unit.map(|u| u.id.clone()), "unitTitle": unit.map(|u| if cfg.privacy.hide_titles { String::new() } else { u.title.clone() }),
+                "session": ev.map(|e| e.session.clone()), "sessionTime": ev.map(|e| e.ts), "tzOffset": creditia_core::util::offset(),
+            }))
+        });
+        phase("blame_line");
+        let secs = t0.elapsed().as_secs_f64();
+        if timing {
+            eprintln!("@timing phase=total seconds={secs:.6}");
+        }
+        let out = opts.out.clone().unwrap_or(repo.join(".creditia/credits.json"));
+        return Ok(Report {
+            name: cfg.name.clone(),
+            head,
+            commits: cc.commits.len(),
+            new_commits: n_new,
+            units: units.len(),
+            lines: 0,
+            secs,
+            out,
+            tier: String::new(),
+            notes: st.notes,
+            warnings,
+            blame: blame_out,
+        });
+    }
+
     // ---- 存活代码
     // blame.json、blame2.json 是旧格式的缓存
     for old in ["blame.json", "blame2.json"] {
@@ -541,35 +585,6 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     }
 
     phase("dump");
-
-    // ---- 逐行溯源
-    let mut blame_out = None;
-    if let Some((fpath, ln)) = &opts.blame {
-        let mut i = 0;
-        for (path, lines) in &blame {
-            if path == fpath {
-                if let Some(b) = lines.get(ln.saturating_sub(1)) {
-                    let a = surv[i + ln - 1];
-                    let w = &eng.reg.list[a.who];
-                    let c = commit_by_hash.get(b.commit);
-                    let ev = idx.get(b.rel, b.key).and_then(|v| {
-                        let ts = c.map(|c| c.author_ts).unwrap_or(0);
-                        v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
-                    });
-                    let unit = units.iter().find(|u| u.commits.iter().any(|x| x == b.commit));
-                    blame_out = Some(json!({
-                        "file": fpath, "line": ln, "contributor": w.id, "harness": w.harness, "model": w.model, "name": w.name,
-                        "evidence": a.level, "commit": &b.commit[..10.min(b.commit.len())], "date": c.map(|c| date_local(c.author_ts)),
-                        "subject": c.map(|c| if cfg.privacy.hide_titles { String::new() } else { c.subject.clone() }),
-                        "unit": unit.map(|u| u.id.clone()), "unitTitle": unit.map(|u| if cfg.privacy.hide_titles { String::new() } else { u.title.clone() }),
-                        "session": ev.map(|e| e.session.clone()), "sessionTime": ev.map(|e| e.ts), "tzOffset": creditia_core::util::offset(),
-                    }));
-                }
-                break;
-            }
-            i += lines.len();
-        }
-    }
 
     // ---- 汇总
     let reg = &eng.reg;
@@ -850,13 +865,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     // ---- 写出
     let out = opts.out.clone().unwrap_or(repo.join(".creditia/credits.json"));
-    if opts.blame.is_none() {
-        if let Some(d) = out.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display()))?;
-        lib.save_snapshot(&proj.id, &head, &generated_at, &credits.to_string())?;
+    if let Some(d) = out.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
+    std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display()))?;
+    lib.save_snapshot(&proj.id, &head, &generated_at, &credits.to_string())?;
     if head_blame.cache_changed || !packed {
         save_cache(&blame_path, &bc)?;
     }
@@ -884,5 +897,5 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if timing {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
-    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: blame_out })
+    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: None })
 }

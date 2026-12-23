@@ -2543,3 +2543,243 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[test]
+fn single_line_blame_matches_full_analysis_and_skips_blame_cache() {
+    use serde_json::{json, Value};
+    let env = setup();
+    let repo = env.repo.canonicalize().unwrap();
+    let rs = repo.display().to_string();
+    let base_ts = 1_780_000_000i64;
+    let d = |t: i64| format!("{t} +0000");
+
+    // Initial commit: regular file (Codex verified), rename source (Claude stamped), generated, binary, lockfile
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join(".gitattributes"), "src/generated.rs linguist-generated\n").unwrap();
+    fs::write(repo.join("src/generated.rs"), "pub fn generated_fn() -> i32 { 1 }\n").unwrap();
+    fs::write(repo.join("src/binary.dat"), b"bin\0data\n").unwrap();
+    fs::write(repo.join("Cargo.lock"), "version = 3\n").unwrap();
+    fs::write(
+        repo.join("src/old_name.rs"),
+        "pub fn line_before_rename_one() -> i32 { 10 }\npub fn line_before_rename_two() -> i32 { 11 }\npub fn line_before_rename_three() -> i32 { 12 }\n",
+    )
+    .unwrap();
+    commit(
+        &repo,
+        "init with stamp\n\nCreditia-Harness: claude-code\nCreditia-Model: claude-test",
+        "me@example.com",
+        &d(base_ts),
+    );
+    let root_hash = git(&repo, &["rev-parse", "HEAD"]);
+
+    // Side branch commit with Kimi stamp
+    git(&repo, &["checkout", "-q", "-b", "side"]);
+    fs::write(repo.join("src/side.rs"), "pub fn from_side_branch_fn() -> i32 { 7 }\n").unwrap();
+    commit(
+        &repo,
+        "side branch\n\nCreditia-Harness: kimi\nCreditia-Model: k3",
+        "me@example.com",
+        &d(base_ts + 500),
+    );
+    let side_hash = git(&repo, &["rev-parse", "HEAD"]);
+
+    // Main branch: rename file, add Codex-verified line, and add regular Codex-verified file
+    git(&repo, &["checkout", "-q", "-"]);
+    fs::rename(repo.join("src/old_name.rs"), repo.join("src/new_name.rs")).unwrap();
+    fs::write(
+        repo.join("src/new_name.rs"),
+        "pub fn line_before_rename_one() -> i32 { 10 }\npub fn line_before_rename_two() -> i32 { 11 }\npub fn line_before_rename_three() -> i32 { 12 }\npub fn line_after_rename_by_codex() -> i32 { 20 }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/agent.rs"),
+        "pub fn codex_regular_line_one() -> i32 { 1 }\npub fn codex_regular_line_two() -> i32 { 2 }\n",
+    )
+    .unwrap();
+    commit(&repo, "codex edits and rename", "me@example.com", &d(base_ts + 1000));
+    let codex_hash = git(&repo, &["rev-parse", "HEAD"]);
+
+    // Merge side branch
+    let merge = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args([
+            "-c",
+            "user.name=Me",
+            "-c",
+            "user.email=me@example.com",
+            "merge",
+            "--no-ff",
+            "-m",
+            "merge side",
+            "side",
+        ])
+        .env("GIT_AUTHOR_DATE", d(base_ts + 1500))
+        .env("GIT_COMMITTER_DATE", d(base_ts + 1500))
+        .output()
+        .unwrap();
+    assert!(merge.status.success(), "{}", String::from_utf8_lossy(&merge.stderr));
+
+    // Write Codex session log covering src/agent.rs and line 2 of src/new_name.rs
+    let codex_dir = env.root.join("codex/sessions/2026/05/28");
+    fs::create_dir_all(&codex_dir).unwrap();
+    let iso = |t: i64| {
+        let (y, m, day) = creditia_core::util::civil_from_days(t.div_euclid(86400));
+        let s = t.rem_euclid(86400);
+        format!("{y:04}-{m:02}-{day:02}T{:02}:{:02}:{:02}.000Z", s / 3600, s / 60 % 60, s % 60)
+    };
+    let abs_agent = repo.join("src/agent.rs").display().to_string();
+    let abs_rename = repo.join("src/new_name.rs").display().to_string();
+    let codex_log = format!(
+        "{}\n{}\n{}\n{}\n",
+        json!({"timestamp": iso(base_ts + 800), "type": "session_meta", "payload": {"id": "sess-blame-1", "cwd": rs}}),
+        json!({"timestamp": iso(base_ts + 850), "type": "turn_context", "payload": {"model": "gpt-blame-test", "cwd": rs}}),
+        json!({"timestamp": iso(base_ts + 900), "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "FileChange", "changes": {
+            abs_agent: {"type": "add", "content": "pub fn codex_regular_line_one() -> i32 { 1 }\npub fn codex_regular_line_two() -> i32 { 2 }\n"}
+        }}}}),
+        json!({"timestamp": iso(base_ts + 950), "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "FileChange", "changes": {
+            abs_rename: {"type": "update", "unified_diff": "@@ -3,1 +3,2 @@\n pub fn line_before_rename_three() -> i32 { 12 }\n+pub fn line_after_rename_by_codex() -> i32 { 20 }\n", "move_path": null}
+        }}}}),
+    );
+    fs::write(codex_dir.join("rollout-blame.jsonl"), codex_log).unwrap();
+
+    let (ok, v) = run(&env, &["init", "--repo", &rs]);
+    assert!(ok, "{v}");
+
+    // Helper to check if any blame3.json.zst exists under cache
+    let find_blame_cache = || -> Option<PathBuf> {
+        let cache_root = env.root.join("lib/cache");
+        for entry in fs::read_dir(&cache_root).ok()?.flatten() {
+            let p = entry.path().join("blame3.json.zst");
+            if p.exists() {
+                return Some(p);
+            }
+        }
+        None
+    };
+
+    // 1. Run single-line blame BEFORE any full analyze, with CREDITIA_TIMING=1
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_creditia-core"));
+    cmd.args(["blame", "src/agent.rs:1", "--repo", &rs, "--json"])
+        .env_clear()
+        .envs(&env.vars)
+        .env("PATH", std::env::var("PATH").unwrap())
+        .env("CREDITIA_TIMING", "1");
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("phase=blame_line"), "missing blame_line phase: {stderr}");
+    assert!(!stderr.contains("phase=blame_cache"), "must skip blame_cache: {stderr}");
+    assert!(!stderr.contains("phase=survival"), "must skip survival: {stderr}");
+    assert!(!stderr.contains("phase=summary"), "must skip summary: {stderr}");
+    assert!(!stderr.contains("phase=blame "), "must skip full blame_head: {stderr}");
+
+    // Regression assertions: blame must NOT create blame3.json.zst, credits.json, or library snapshots
+    assert!(find_blame_cache().is_none(), "single-line blame must not create blame3.json.zst");
+    assert!(!repo.join(".creditia/credits.json").exists(), "single-line blame must not write credits.json");
+    {
+        let db = rusqlite::Connection::open(env.root.join("lib/library.sqlite")).unwrap();
+        let snapshots: i64 = db.query_row("select count(*) from snapshots", [], |r| r.get(0)).unwrap();
+        assert_eq!(snapshots, 0, "single-line blame must not save library snapshots");
+    }
+
+    // Verify all 15 JSON fields for regular, renamed (old & new lines), and merged files
+    let v_regular: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v_regular["file"], "src/agent.rs");
+    assert_eq!(v_regular["line"], 1);
+    assert_eq!(v_regular["contributor"], "a:codex/gpt-blame-test");
+    assert_eq!(v_regular["harness"], "codex");
+    assert_eq!(v_regular["model"], "gpt-blame-test");
+    assert!(v_regular["name"].is_null());
+    assert_eq!(v_regular["evidence"], "verified");
+    assert_eq!(v_regular["commit"], &codex_hash[..10]);
+    assert!(v_regular["date"].as_str().is_some_and(|s| s.len() == 10));
+    assert_eq!(v_regular["subject"], "codex edits and rename");
+    assert!(v_regular["unit"].is_string());
+    assert!(v_regular["unitTitle"].is_string());
+    assert_eq!(v_regular["session"], "sess-blame-1");
+    assert!(v_regular["sessionTime"].is_i64());
+    assert!(v_regular["tzOffset"].is_i64());
+
+    let (ok, v_ren1) = run(&env, &["blame", "src/new_name.rs:1", "--repo", &rs]);
+    assert!(ok, "{v_ren1}");
+    assert_eq!(v_ren1["file"], "src/new_name.rs");
+    assert_eq!(v_ren1["line"], 1);
+    assert_eq!(v_ren1["contributor"], "a:claude-code/claude-test");
+    assert_eq!(v_ren1["harness"], "claude-code");
+    assert_eq!(v_ren1["model"], "claude-test");
+    assert_eq!(v_ren1["evidence"], "declared");
+    assert_eq!(v_ren1["commit"], &root_hash[..10]);
+
+    let (ok, v_ren2) = run(&env, &["blame", "src/new_name.rs:4", "--repo", &rs]);
+    assert!(ok, "{v_ren2}");
+    assert_eq!(v_ren2["file"], "src/new_name.rs");
+    assert_eq!(v_ren2["line"], 4);
+    assert_eq!(v_ren2["contributor"], "a:codex/gpt-blame-test");
+    assert_eq!(v_ren2["evidence"], "verified");
+    assert_eq!(v_ren2["commit"], &codex_hash[..10]);
+    assert_eq!(v_ren2["session"], "sess-blame-1");
+
+    let (ok, v_side) = run(&env, &["blame", "src/side.rs:1", "--repo", &rs]);
+    assert!(ok, "{v_side}");
+    assert_eq!(v_side["contributor"], "a:kimi/k3");
+    assert_eq!(v_side["harness"], "kimi");
+    assert_eq!(v_side["model"], "k3");
+    assert_eq!(v_side["evidence"], "declared");
+    assert_eq!(v_side["commit"], &side_hash[..10]);
+
+    // Excluded, generated, binary, out-of-bounds, and missing inputs return not found
+    for target in [
+        "src/generated.rs:1",
+        "src/binary.dat:1",
+        "Cargo.lock:1",
+        "src/agent.rs:0",
+        "src/agent.rs:99",
+        "src/missing.rs:1",
+    ] {
+        let (ok, err) = run(&env, &["blame", target, "--repo", &rs]);
+        assert!(!ok, "expected not found for {target}, got {err}");
+    }
+
+    // Still no blame3.json.zst after all single-line blame calls
+    assert!(find_blame_cache().is_none(), "single-line blame must never create blame3.json.zst");
+
+    // 2. Now run full analyze with CREDITIA_DUMP_LINES and verify exact survival equivalence
+    let dump_path = env.root.join("dump_lines.json");
+    let mut analyze_cmd = Command::new(env!("CARGO_BIN_EXE_creditia-core"));
+    analyze_cmd
+        .args(["analyze", "--repo", &rs, "--json"])
+        .env_clear()
+        .envs(&env.vars)
+        .env("PATH", std::env::var("PATH").unwrap())
+        .env("CREDITIA_DUMP_LINES", &dump_path);
+    let analyze_out = analyze_cmd.output().unwrap();
+    assert!(analyze_out.status.success(), "{}", String::from_utf8_lossy(&analyze_out.stderr));
+
+    // Confirm full analyze DID create blame3.json.zst (validates our cache path check above)
+    assert!(find_blame_cache().is_some(), "full analyze should create blame3.json.zst");
+
+    let dump: Value = serde_json::from_slice(&fs::read(&dump_path).unwrap()).unwrap();
+    let surv_files = dump["survival"].as_array().unwrap();
+    for (path, line_num, blame_v) in [
+        ("src/agent.rs", 1usize, &v_regular),
+        ("src/new_name.rs", 1usize, &v_ren1),
+        ("src/new_name.rs", 4usize, &v_ren2),
+        ("src/side.rs", 1usize, &v_side),
+    ] {
+        let entry = surv_files
+            .iter()
+            .find(|f| f["path"] == path)
+            .unwrap_or_else(|| panic!("missing {path} in full survival dump"));
+        assert_eq!(blame_v["contributor"], entry["who"][line_num - 1], "{path}:{line_num}");
+        assert_eq!(blame_v["evidence"], entry["lv"][line_num - 1], "{path}:{line_num}");
+    }
+    for excluded_path in ["src/generated.rs", "src/binary.dat", "Cargo.lock"] {
+        assert!(
+            !surv_files.iter().any(|f| f["path"] == excluded_path),
+            "{excluded_path} should not appear in full survival dump"
+        );
+    }
+
+    fs::remove_dir_all(env.root).unwrap();
+}
