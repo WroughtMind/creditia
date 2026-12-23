@@ -251,12 +251,12 @@ body.dragging #dock .sizes { display: flex; gap: 2px; padding: 3px; border-radiu
 #dock .sizes button.on { background: var(--ink); color: var(--bg); }
 
 /* ── 聚焦 ── */
-#focus { position: fixed; z-index: 40; inset: 0; display: grid; grid-template-rows: 1fr auto; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: center; padding: 76px 84px 22px; background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(28px) saturate(140%); -webkit-backdrop-filter: blur(28px) saturate(140%); animation: fade var(--dur-2) var(--ease); }
+#focus { position: fixed; z-index: 40; inset: 0; display: grid; grid-template-rows: 1fr auto; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: center; padding: 76px 84px 22px; background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(28px) saturate(140%); -webkit-backdrop-filter: blur(28px) saturate(140%); animation: fade var(--dur-2) var(--ease); touch-action: pan-y; }
 @keyframes fade { from { opacity: 0; } }
 #focus .fhead { position: fixed; top: 0; height: 60px; left: 60px; right: 140px; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; } /* 和顶栏的项目名同一位置 */
 #focus .fhead b { font-size: var(--t-title); font-weight: 600; letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; }
 #focus .fhead span { color: var(--faint); font-size: var(--t-body); overflow: hidden; text-overflow: ellipsis; }
-#focus .big { max-height: calc(100vh - 230px); max-width: min(1100px, 100%); overflow: auto; border-radius: var(--r-2); box-shadow: var(--lift); scrollbar-width: none; transition: opacity var(--dur-2) var(--ease); }
+#focus .big { max-height: calc(100vh - 230px); max-width: min(1100px, 100%); overflow: auto; border-radius: var(--r-2); box-shadow: var(--lift); scrollbar-width: none; transition: opacity var(--dur-2) var(--ease); touch-action: pan-y; }
 #focus .big.loading { opacity: .55; }
 #focus .big .art svg { display: block; width: 100%; height: auto; }
 #focus .art .focus-motion-frame { display: block; position: absolute; inset: 0; width: 100%; height: auto; pointer-events: none; }
@@ -268,10 +268,15 @@ body.dragging #dock .sizes { display: flex; gap: 2px; padding: 3px; border-radiu
 #focus .nav.prev { left: 22px; } #focus .nav.next { right: 22px; }
 #focus .nav:hover { background: var(--glass2); }
 #focus .nav:disabled { opacity: 0; pointer-events: none; }
+#focus .stepper { display: none; align-items: center; gap: 2px; padding: 2px; border-radius: var(--r-pill); margin-top: 14px; }
+#focus .stepper button { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--ink); transition: background var(--dur-1) var(--ease), opacity var(--dur-1) var(--ease); }
+#focus .stepper button:hover:not(:disabled) { background: var(--glass2); }
+#focus .stepper button:disabled { color: var(--faint); opacity: .45; cursor: default; }
+#focus .stepper .pos { font-size: var(--t-small); font-weight: 500; color: var(--soft); font-variant-numeric: tabular-nums; padding: 0 6px; min-width: 44px; text-align: center; white-space: nowrap; }
 #focus .strip { display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: var(--r-pill); margin-top: 18px; max-width: 100%; position: relative; }
 #focus .strip button { border: 0; background: transparent; cursor: pointer; padding: 6px 12px; border-radius: var(--r-pill); color: var(--soft); font-size: var(--t-small); white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; }
 #focus .strip button:hover { background: var(--glass2); color: var(--ink); }
-#focus .strip .vs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 0 1 auto; }
+#focus .strip .vs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 0 1 auto; touch-action: pan-x; }
 #focus .strip > :not(.vs) { flex: none; }
 #focus .strip .vs button.on { background: var(--ink); color: var(--bg); }
 #focus .strip button.mm::after { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; }
@@ -289,7 +294,15 @@ body.dragging #dock .sizes { display: flex; gap: 2px; padding: 3px; border-radiu
 #focus .kits button:disabled { opacity: .3; cursor: default; background: transparent; }
 #focus .kits .divider { grid-column: 1 / -1; height: 1px; margin: 4px 6px; background: var(--edge); }
 #focus > .closer { position: fixed; top: 13px; right: 16px; }
-@media (max-width: 720px) { #focus { padding: 70px 16px 16px; } #focus .nav { display: none; } #focus .fhead { left: 16px; } #focus .kits { width: min(440px, calc(100vw - 32px)); grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  #focus { grid-template-rows: 1fr auto auto; padding: 70px 16px 16px; }
+  #focus .big { max-height: calc(100vh - 260px); }
+  #focus .nav { display: none; }
+  #focus .stepper { display: inline-flex; }
+  #focus .strip { margin-top: 10px; }
+  #focus .fhead { left: 16px; }
+  #focus .kits { width: min(440px, calc(100vw - 32px)); grid-template-columns: 1fr; }
+}
 
 /* 关闭：看得见的按钮，Esc 只是顺带提示的快捷键 */
 .closer { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-pill); cursor: pointer; color: var(--ink); }
