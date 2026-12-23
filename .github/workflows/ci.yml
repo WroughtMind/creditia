@@ -1,4 +1,4 @@
-# Linux verifies the shared core and renderer. macOS builds and tests the GPUI desktop and the website demo.
+# Linux verifies the shared core, renderer, and website demo. macOS builds and tests the GPUI desktop.
 name: ci
 on:
   pull_request:
@@ -93,7 +93,7 @@ jobs:
             packages/cli/package-lock.json
       - run: npm ci
         working-directory: packages/render
-      - run: node --test packaging/*.test.mjs site/*.test.mjs
+      - run: node --test packaging/*.test.mjs
       - name: Exercise shared artwork and export behavior
         id: render-tests
         shell: bash
@@ -203,6 +203,26 @@ jobs:
             ${{ runner.temp }}/creditia-browser-runtime.tar.gz
           retention-days: 3
 
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            packages/render/package-lock.json
+            site/app/package-lock.json
+      - run: npm ci --prefix packages/render
+      - run: npm ci --prefix site/app
+      - name: Verify website helper scripts
+        run: node --test site/*.test.mjs
+      - name: Check the web preview used by the site
+        run: npm test --prefix site/app
+      - name: Build the website demo with Vite
+        run: npm run build --prefix site/app
+
   desktop-macos:
     runs-on: macos-15
     env:
@@ -220,12 +240,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            packages/render/package-lock.json
-            site/app/package-lock.json
+          cache-dependency-path: packages/render/package-lock.json
       - run: npm ci --prefix packages/render
       - name: Build GPUI and verify native contracts
         run: cargo test --manifest-path apps/gpui/Cargo.toml --features visual-test --lib --bins --locked
-      - run: npm ci --prefix site/app
-      - name: Check the web preview used by the site
-        run: npm test --prefix site/app
