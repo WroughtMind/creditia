@@ -10,9 +10,9 @@
 
 ## 正式版本
 
-1. 检查 Rust、渲染器和 CLI 版本，运行 `node packaging/release.mjs check`。确认已公开对应 GPUI 候选并更新 desktop-channel。
-2. 创建匹配版本的 `vX.Y.Z` 标签。release 工作流在五种目标上运行独立核心的分析，并把通过桌面验收的原始安装包复制进正式 Release。它检查候选源码、发行说明、文件哈希和实际桌面代码。
-3. 打开草稿核对文件、校验和和 Homebrew cask，发布正式 Release。官网通过已有的发布资产显示下载。npm 和 Homebrew 继续按各自版本单独发布。
+1. 检查 Rust、渲染器和 CLI 版本及锁文件同步，运行 `node packaging/release.mjs check --tag vX.Y.Z`。确认已公开对应 GPUI 候选并更新 desktop-channel，且仓库已配置用于发布 npm 的 `NPM_TOKEN` Secret。
+2. 创建匹配版本的 `vX.Y.Z` 标签。release 工作流在五种目标上构建并验收独立核心 `creditia-core-<target>`，把通过桌面验收的原始安装包复制进正式 Release，生成 `SHA256SUMS` 与 Homebrew cask，随后发布正式 GitHub Release。
+3. GitHub Release 发布完成后，`publish-npm` 作业会再次运行 `node packaging/release.mjs check`、测试并构建 `packages/cli`、在仓库外对 npm tarball 做冒烟测试，并自动发布同版本的 `creditia` npm 包（带 provenance）。官网通过已有的发布资产显示下载；Homebrew cask 继续单独更新。
 
 ## 回退
 

@@ -1,16 +1,33 @@
 # creditia（CLI）
 
-`creditia` 是面向人和 agent 的命令行入口：分析交给 Rust 核心 `creditia-core`，档案、导出、终端展示在这里完成。
+`creditia` 是面向人和 agent 的完整命令行入口（需要 Node 22.18+）：归因分析交给独立的 Rust 核心 `creditia-core`，档案、终端名片与图形导出在这里完成。
 
-## 安装（开发期）
+## 安装
 
 ```bash
-cargo build --release                    # 产出 target/release/creditia-core
-cd packages/render && npm i              # 渲染器依赖（字体等）
-alias creditia='node ~/projects/creditia/packages/cli/bin/creditia.mjs'
+npm install -g creditia
+# 或直接运行：
+npx creditia analyze && npx creditia fetch
 ```
 
-找核心二进制的顺序：`CREDITIA_CORE` 环境变量 → 仓库 `target/release|debug` → 包内 `bin/<platform>-<arch>/` → `PATH`。
+首次运行分析命令时，`creditia` 会自动下载同版本、匹配当前平台的 `creditia-core` 二进制，对照 GitHub Release 的 `SHA256SUMS` 校验 SHA-256 摘要，并缓存至 `~/.creditia/bin/<version>/`。若校验失败或处于离线环境，CLI 会安全中止并提示手动回退步骤。
+
+查找 `creditia-core` 二进制的顺序：`CREDITIA_CORE` 环境变量 → 仓库 `target/release|debug` → 包内 `bin/<platform>-<arch>/` → 缓存 `~/.creditia/bin/<version>/` → `PATH` → 从 GitHub Releases 下载并校验。
+
+如果只需独立分析核心（例如在临时云容器里运行 `creditia-core hook install --repo .`，不包含图形导出），可使用预构建安装脚本：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/WroughtMind/creditia/main/packaging/install-core.sh | sh
+```
+
+## 开发期安装
+
+```bash
+cargo build --release -p creditia-cli    # 产出 target/release/creditia-core
+npm ci --prefix packages/render          # 渲染器依赖（字体等）
+npm ci --prefix packages/cli
+alias creditia='node ~/projects/creditia/packages/cli/bin/creditia.mjs'
+```
 
 构建 npm 包前，先在仓库根目录运行 `npm ci --prefix packages/render` 和 `npm ci --prefix packages/cli`。CLI 构建会从渲染器的锁定依赖复制 Noto Sans SC、Noto Serif SC 和 Shippori Mincho B1 所需的完整字体文件与许可证，随 npm 包一起提供。安装后可离线渲染。
 
