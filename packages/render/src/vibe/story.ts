@@ -44,7 +44,9 @@ export function personas(r: Replay, lang: Lang) {
   add(r.brandCount >= 5, 'conductor', 'visor', ['多模型混编玩家', 'Multi-Maker Director'], ['多模混编', 'Multi-maker'],
     t(`前后调了 ${r.brandCount} 家厂商的模型一起写代码。`, `Put models from ${r.brandCount} different makers to work on one repo.`));
   add(night > 0 && r.peak !== null && r.peak < 6, 'night', 'lamp', ['凌晨高产夜猫子', 'Midnight Shift Owl'], ['凌晨赶工', 'Night shift'],
-    t(`零点到早上六点之间，一共交了 ${fmt(night)} 次代码。`, `${fmt(night)} commits landed between midnight and 6 AM.`));
+    r.hoursSource === 'sessions'
+      ? t(`零点到早上六点之间，一共开了 ${fmt(night)} 次会话。`, `${fmt(night)} sessions started between midnight and 6 AM.`)
+      : t(`零点到早上六点之间，一共交了 ${fmt(night)} 次代码。`, `${fmt(night)} commits landed between midnight and 6 AM.`));
   add(perPrompt >= 100, 'edict', 'scroll', ['惜字如金的甲方', 'Two-Word Spec Boss'], ['惜字如金', 'Short prompts'],
     t(`平均每发一条提示词，AI 往下写 ${fmt(perPrompt)} 行新增代码。`, `Averaged ${fmt(perPrompt)} AI-written lines per recorded prompt.`));
   add((r.tokens ?? 0) >= 1e6, 'burner', 'laptop', ['Token 消耗大户', 'Heavy Token Burner'], ['Token 大户', 'Token heavy'],
@@ -73,7 +75,7 @@ export function highlights(r: Replay, lang: Lang) {
     { label: t('累计消耗', 'Total usage'), value: shortNumber(r.tokens, lang), detail: t(`记录到 ${number(r.tokens)} 个 Token`, `${number(r.tokens)} recorded tokens`), unit: t('Token', 'tokens'), color: 'orange' },
     { label: t('最晚收工', 'Latest finish'), value: stop, detail: t('按凌晨六点换日，最晚结束的一次会话', 'Latest session end on a 6 AM–6 AM day'), unit: t('单次会话', 'last session'), color: 'violet' },
     { label: t('最长连续', 'Longest streak'), value: r.streak.length ? String(r.streak.length) : '—', detail: r.streak.length ? `${r.streak[0].date} → ${r.streak.at(-1)!.date}` : t('没有按天记录', 'No daily dates'), unit: t('天有提交', 'active days'), color: 'orange' },
-    { label: t('代码留存', 'Retained'), value: pct, detail: t(`${number(r.surviving)} 行至今还在仓库里`, `${number(r.surviving)} lines still in the repo`), unit: t('至今还在', 'still in repo'), color: 'green' },
+    { label: t('代码留存', 'Retained'), value: pct, detail: r.surviving !== null ? t(`${number(r.surviving)} 行至今还在仓库里`, `${number(r.surviving)} lines still in the repo`) : t('仅全生命周期归档可统计留存行', 'Retained lines are only available for full-lifetime archives'), unit: t('至今还在', 'still in repo'), color: 'green' },
     { label: t('AI 参与度', 'AI share'), value: level, detail: t('按 AI 代码占全部新增行的比例分五档', 'Five levels based on AI share of added lines'), unit: t('最高 L5', 'out of L5'), color: 'violet' },
     { label: t('模型阵容', 'Lineup'), value: String(r.modelCount), detail: t(`一共出现 ${r.modelCount} 个具名模型`, `${r.modelCount} named models in the archive`), unit: t('个具名模型', 'named models'), color: 'blue' },
   ];

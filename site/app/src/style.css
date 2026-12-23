@@ -87,10 +87,23 @@ body:has(#welcome:not([hidden])) #project { visibility: hidden; } /* 第一次�
 .tools .seg button:hover { color: var(--ink); }
 .tools .seg button.on { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-weight: 500; } /* 胶囊里不用实心黑块，免得和作品抢 */
 .tools .sep { width: 1px; height: 16px; margin: 0 4px; background: var(--edge); flex: none; }
-#group[hidden] + .sep { display: none; }
+#group[hidden] + .sep, #period[hidden] + .sep { display: none; }
+.period-trigger { height: 30px; padding: 0 11px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--soft); cursor: pointer; font-size: var(--t-small); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+.period-trigger:hover, .period-trigger[aria-expanded="true"], .period-trigger.active { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.period-menu { position: fixed; z-index: 30; top: 54px; right: 16px; width: min(292px, calc(100vw - 32px)); border-radius: var(--r-4); padding: 10px; display: grid; gap: 10px; animation: menuin var(--dur-2) var(--ease); }
+.period-menu .plist { display: flex; flex-wrap: wrap; gap: 5px; }
+.period-menu .plist button { border: 0; padding: 6px 11px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--soft); font-size: var(--t-small); font-weight: 500; cursor: pointer; }
+.period-menu .plist button:hover { color: var(--ink); background: var(--glass2); }
+.period-menu .plist button.on { background: var(--ink); color: var(--bg); }
+.period-menu .pform { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--edge); }
+.period-menu .pform label { display: grid; gap: 3px; font-size: var(--t-meta); color: var(--soft); }
+.period-menu .pform input { border: 1px solid var(--edge); border-radius: var(--r-2); background: var(--glass2); color: var(--ink); padding: 6px 8px; font: var(--t-small) "JetBrains Mono", ui-monospace, monospace; width: 100%; }
+.period-menu .pform .papply { justify-self: start; border: 0; border-radius: var(--r-pill); padding: 6px 12px; background: var(--ink); color: var(--bg); font-size: var(--t-small); font-weight: 600; cursor: pointer; }
+.period-menu .perror { margin: 0; font-size: var(--t-meta); color: #d63031; }
 .round { width: 30px; height: 30px; border-radius: var(--r-pill); border: 0; display: grid; place-items: center; cursor: pointer; background: transparent; color: var(--soft); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .round:hover { background: var(--glass2); color: var(--ink); }
-body.bare #tools > :not(#gear), body.bare #tools > .sep { display: none; } /* 还没有作品：只留设置 */
+body.bare:not(.has-archive) #tools > :not(#gear), body.bare:not(.has-archive) #tools > .sep { display: none; } /* 还没有作品：只留设置 */
+body.bare.has-archive #tools > :not(#gear):not(#period), body.bare.has-archive #tools > .sep { display: none; }
 body.bare #dots { display: none; }
 
 /* ── 中间的状态：屏幕上没有别的东西可看时，* 和一句话放在这里 ── */

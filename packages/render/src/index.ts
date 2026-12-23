@@ -29,3 +29,4 @@ export const exporter = makeExporter(raster);
 export * from './registry.ts';
 export { buildModel, DEFAULTS, type Model, type Options } from './data.ts';
 export { STYLES, styleById } from './styles/index.ts';
+export { sliceCredits, parseDateWindow, availableYears, formatWindowLabel, isValidDate, isValidYear, isSubWindow, isWindowActive, type DateWindow } from './slice.ts';

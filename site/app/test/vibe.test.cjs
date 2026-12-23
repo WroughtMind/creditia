@@ -44,3 +44,31 @@ test('user-supplied markup stays text in titles, SVG lettering and credits',()=>
   assert.doesNotMatch(renderScene(r,initial('en'),art),/<custom>/);
   assert.match(details(r,'en','tools'),/&lt;person&gt;/);
 });
+
+test('slicing a multi-year archive to one calendar year restores the Scene 6 year badge and derives Scene 5 from sessions',()=>{
+  const multi={
+    schemaVersion:0,
+    project:{name:'multi',range:{from:'2025-05-01',to:'2026-08-15'}},
+    tzOffset:8*3600,
+    contributors:[{id:'a:claude-code/claude-opus-5-5',kind:'agent',harness:'claude-code',model:'claude-opus-5-5',roles:['author']}],
+    totals:{linesAdded:500,commits:2,days:2,units:2,sessions:2,tokens:2000000},
+    breakdown:[{contributor:'a:claude-code/claude-opus-5-5',linesAdded:500}],
+    days:[{date:'2025-05-01',by:{'a:claude-code/claude-opus-5-5':200}},{date:'2026-08-15',by:{'a:claude-code/claude-opus-5-5':300}}],
+    sessions:[
+      {contributor:'a:claude-code/claude-opus-5-5',start:Date.parse('2025-05-01T02:00:00Z')/1000,end:Date.parse('2025-05-01T03:00:00Z')/1000,tokens:1000000},
+      {contributor:'a:claude-code/claude-opus-5-5',start:Date.parse('2026-08-15T15:00:00Z')/1000,end:Date.parse('2026-08-15T16:00:00Z')/1000,tokens:1000000},
+    ],
+    units:[{id:'c:1',title:'2025',date:'2025-05-01',commits:['1'],lines:200,shares:[]},{id:'c:2',title:'2026',date:'2026-08-15',commits:['2'],lines:300,shares:[]}],
+    clock:Array.from({length:7},()=>Array(24).fill(1)),
+  };
+  const full=buildReplay(multi);
+  assert.doesNotMatch(renderScene(full,{...initial('en'),scene:6},art),/>2026</);
+  const y2026=buildReplay(multi,true,{from:'2026-01-01',to:'2026-12-31'});
+  assert.equal(y2026.from.slice(0,4),'2026');
+  assert.equal(y2026.to.slice(0,4),'2026');
+  assert.match(renderScene(y2026,{...initial('en'),scene:6},art),/2026/);
+  const s5=renderScene(y2026,{...initial('en'),scene:5},art);
+  assert.match(s5,/sessions/);
+  const noSess=buildReplay({...multi,sessions:undefined},true,{from:'2026-01-01',to:'2026-12-31'});
+  assert.match(renderScene(noSess,{...initial('en'),scene:5},art),/No hourly breakdown/);
+});

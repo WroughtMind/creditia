@@ -1,5 +1,6 @@
 import { esc } from '../../../../packages/render/src/svg.ts';
 import { markSvg } from '../../../../packages/render/src/mark.ts';
+import { availableYears, formatWindowLabel, parseDateWindow, type DateWindow } from '../../../../packages/render/src/slice.ts';
 import { buildReplay, type Lang, type Replay } from '../../../../packages/render/src/vibe/archive.ts';
 import { fillReplay, type ReplayFile } from '../../../../packages/render/src/vibe/document.ts';
 import { posterIds, posterSvg } from '../../../../packages/render/src/vibe/posters.ts';
@@ -13,14 +14,46 @@ const framed = window.parent !== window && new URLSearchParams(location.search).
 const shell = '<!doctype html>\n'+document.documentElement.outerHTML;
 let r: Replay | null = embedded?.replay ?? null, v = initial(embedded?.lang === 'en' ? 'en' : 'zh');
 let includeNames = embedded?.named !== false;
+let sourceRaw: unknown = null, activeWindow: DateWindow | null = null, periodOpen = false, periodError = '';
 let uploadSeq = 0, noticeTimer = 0;
 const screen = $('#screen'), dialog = $<HTMLDialogElement>('#details'), input = $<HTMLInputElement>('#archive-input');
+const periodWrap = $<HTMLElement>('#period-wrap'), periodBtn = $<HTMLButtonElement>('#period-btn'), periodPop = $<HTMLElement>('#period-pop');
 const icon = (path: string) => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="${path}"/></svg>`;
 $('#creditia-mark').innerHTML = markSvg({ size: 23 });
 function status(message: string) {
   const n = $('#notice');
   n.textContent = message; n.hidden = false; clearTimeout(noticeTimer);
   noticeTimer = window.setTimeout(()=>{ n.hidden=true; },4600);
+}
+function renderPeriod() {
+  if (!sourceRaw) { periodWrap.hidden = true; periodPop.hidden = true; periodOpen = false; return; }
+  const t = pick(v.lang);
+  periodWrap.hidden = false;
+  periodBtn.textContent = formatWindowLabel(activeWindow, v.lang) + ' ▾';
+  periodBtn.setAttribute('aria-label', t('选择时间范围', 'Select date range'));
+  periodBtn.setAttribute('aria-expanded', String(periodOpen));
+  periodPop.hidden = !periodOpen;
+  if (!periodOpen) return;
+  const years = availableYears(sourceRaw);
+  const isAll = !activeWindow || (!activeWindow.from && !activeWindow.to);
+  const isYear = (y: string) => activeWindow?.from === `${y}-01-01` && activeWindow?.to === `${y}-12-31`;
+  periodPop.innerHTML = `<div class="period-list" role="group" aria-label="${t('快速选择时间段', 'Quick periods')}">`
+    + `<button type="button" data-act="period-all" aria-pressed="${isAll}">${t('全部时间', 'All time')}</button>`
+    + years.map(y => `<button type="button" data-act="period-year" data-year="${y}" aria-pressed="${isYear(y)}">${y}</button>`).join('')
+    + `</div><form class="period-custom" id="period-form">`
+    + `<label><span>${t('起始日期', 'From')}</span><input type="date" name="from" value="${esc(activeWindow?.from ?? '')}"></label>`
+    + `<label><span>${t('结束日期', 'To')}</span><input type="date" name="to" value="${esc(activeWindow?.to ?? '')}"></label>`
+    + (periodError ? `<p class="period-error" role="alert">${esc(periodError)}</p>` : '')
+    + `<button type="submit" class="period-apply">${t('应用范围', 'Apply range')}</button></form>`;
+}
+function applyPeriod(next: DateWindow | null) {
+  if (!sourceRaw) return;
+  activeWindow = next;
+  periodError = '';
+  periodOpen = false;
+  r = buildReplay(sourceRaw, includeNames, activeWindow);
+  v.trait = 0;
+  paint();
 }
 function paint() {
   const t = pick(v.lang), names = sceneNames(v.lang);
@@ -32,6 +65,7 @@ function paint() {
   $('header [data-act=exit]').hidden = !framed;
   $('header [data-act=exit]').textContent = t('返回','Close');
   for (const lang of ['zh','en']) $(`[data-act=${lang}]`).setAttribute('aria-pressed',String(lang===v.lang));
+  renderPeriod();
   $('footer').hidden = !r;
   if (!r) {
     screen.innerHTML = `<section class="scene upload-view"><img class="toy" src="${art.scroll}" alt=""><h1>${t('项目回顾','Project Replay')}</h1><button class="start" data-act="upload">${t('打开 credits.json','Open credits.json')} <span>→</span></button></section>`;
@@ -90,6 +124,13 @@ function activate(b: HTMLButtonElement) {
   const action=b.dataset.act, t=pick(v.lang);
   switch(action) {
     case 'zh': case 'en': v.lang=action;paint();break;
+    case 'period-toggle': periodOpen=!periodOpen;periodError='';renderPeriod();break;
+    case 'period-all': applyPeriod(null);break;
+    case 'period-year': {
+      const y = b.dataset.year;
+      if (y) applyPeriod(parseDateWindow({ year: y }, v.lang));
+      break;
+    }
     case 'upload': input.click();break;
     case 'prev': move(-1);break;
     case 'next': move(1);break;
@@ -109,7 +150,8 @@ function activate(b: HTMLButtonElement) {
     case 'hour': {
       const h=Number(b.dataset.hour);
       for(const btn of screen.querySelectorAll('.clock-strip button')) {btn.setAttribute('aria-pressed',String(btn===b));btn.classList.toggle('on',btn===b);}
-      $('.hour-detail').textContent=`${time(h*60)}–${time(h*60+59)}　${r?.hours[h]} ${t('次提交','commits')}`;break;
+      const unit = r?.hoursSource === 'sessions' ? t('次会话','sessions') : t('次提交','commits');
+      $('.hour-detail').textContent=`${time(h*60)}–${time(h*60+59)}　${r?.hours[h]} ${unit}`;break;
     }
     case 'trait': v.trait=Number(b.dataset.i);paint();screen.querySelector<HTMLElement>(`[data-act=trait][data-i="${v.trait}"]`)?.focus({preventScroll:true});break;
     case 'bubble': b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));break;
@@ -122,7 +164,21 @@ function activate(b: HTMLButtonElement) {
 document.addEventListener('click',e=>{
   const b=(e.target as Element).closest<HTMLButtonElement>('button[data-act]');
   if(b&&!b.disabled)activate(b);
+  if(periodOpen && !(e.target as Element).closest('#period-wrap')) { periodOpen = false; periodError = ''; renderPeriod(); }
   if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close();}
+});
+periodPop.addEventListener('submit',e=>{
+  e.preventDefault();
+  const form = e.target as HTMLFormElement;
+  const from = (form.elements.namedItem('from') as HTMLInputElement | null)?.value ?? '';
+  const to = (form.elements.namedItem('to') as HTMLInputElement | null)?.value ?? '';
+  try {
+    const next = !from && !to ? null : parseDateWindow({ ...(from ? { from } : {}), ...(to ? { to } : {}) }, v.lang);
+    applyPeriod(next);
+  } catch (err: any) {
+    periodError = err?.message ?? String(err);
+    renderPeriod();
+  }
 });
 input.addEventListener('change',async()=>{
   const file=input.files?.[0], seq=++uploadSeq;
@@ -131,17 +187,23 @@ input.addEventListener('change',async()=>{
   try {
     const raw=JSON.parse(await file.text()), next=buildReplay(raw,includeNames);
     if(seq!==uploadSeq)return;
+    sourceRaw=raw;activeWindow=null;periodOpen=false;periodError='';
     r=next;v=initial(v.lang);$('#notice').hidden=true;paint();
   } catch { if(seq===uploadSeq)status(pick(v.lang)('读不了这份档案，请选择有效的 credits.json。','Could not read this archive. Choose a valid credits.json.')); }
 });
 if(framed) window.addEventListener('message',e=>{
   if(e.source!==window.parent||e.origin!==location.origin||e.data?.type!=='creditia:vibe')return;
-  try{++uploadSeq;includeNames=e.data.named!==false;r=buildReplay(e.data.raw,includeNames);v=initial(e.data.lang==='en'?'en':'zh');paint();}
+  try{
+    ++uploadSeq;includeNames=e.data.named!==false;
+    sourceRaw=e.data.raw;activeWindow=e.data.window??null;periodOpen=false;periodError='';
+    r=buildReplay(sourceRaw,includeNames,activeWindow);v=initial(e.data.lang==='en'?'en':'zh');paint();
+  }
   catch{status(pick(v.lang)('无法读取当前项目档案。','Could not read the current project archive.'));}
 });
 window.addEventListener('keydown',e=>{
   if(dialog.open||e.altKey||e.ctrlKey||e.metaKey||!r)return;
-  if(e.key==='Escape'){if(v.deck){v.deck=false;paint();}else if(framed)window.parent.postMessage('creditia:close-vibe',location.origin);return;}
+  if((e.target as Element)?.closest?.('input,textarea'))return;
+  if(e.key==='Escape'){if(periodOpen){periodOpen=false;periodError='';renderPeriod();return;}if(v.deck){v.deck=false;paint();}else if(framed)window.parent.postMessage('creditia:close-vibe',location.origin);return;}
   if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
   e.preventDefault();const step=e.key==='ArrowRight'?1:-1;
   if(v.deck)poster(step);else move(step);

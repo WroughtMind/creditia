@@ -67,12 +67,13 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   }
   if (scene === 5) {
     if (r.peak === null) return stage(line(t('没有时段记录','No hourly breakdown'))+line(mark(t('这份档案没有按小时统计提交。','Hourly commit counts weren’t recorded here.')))+toy('lamp'));
-    const h = r.peak, night = h < 6, late = h >= 21;
+    const h = r.peak, night = h < 6, late = h >= 21, fromSessions = r.hoursSource === 'sessions';
     const partner = r.roll.partners[h];
+    const unit = fromSessions ? t('次会话','sessions') : t('次提交','commits');
     return stage(line(t(night?'凌晨':late?'夜里':'白天',night?'At':late?'Late at':''))
-      +line(candy(time(h*60),'violet','large-stat'))+line(t('提交最密，一共交了 ','was your busiest hour, with ')+candy(number(r.hours[h]),'pink','inline-stat')+t(' 次。',' commits.'))
+      +line(candy(time(h*60),'violet','large-stat'))+line(t(fromSessions?'最活跃，一共开了 ':'提交最密，一共交了 ','was your busiest hour, with ')+candy(number(r.hours[h]),'pink','inline-stat')+t(fromSessions?' 次会话。':' 次。',fromSessions?' sessions.':' commits.'))
       +line(mark(t(night?'外头都睡了，你还在催 AI 改代码。':late?'白天聊完，晚上才开始真写。':'作息很稳，到点就交活。',night?'Everyone else was asleep; you were still prompting.':late?'Quiet nights got the most code done.':'Steady daytime hours.')),'punch')
-      +toy('lamp','small-toy')+`<div class="clock-strip" aria-label="${t('24 小时提交分布','Commits across 24 hours')}">${r.hours.map((n,i)=>`<button data-act="hour" data-hour="${i}" aria-pressed="${i===h}" aria-label="${time(i*60)} · ${n}" class="${i===h?'on':''}"><i style="--height:${4+30*n/r.hours[h]}px"></i></button>`).join('')}</div><div class="clock-labels"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div><output class="hour-detail" aria-live="polite">${partner ? esc(t(`${entryName(r.roll.entries[partner.index])} 在这个钟点开了 ${partner.starts} 次会话。`,`${entryName(r.roll.entries[partner.index])} started ${partner.starts} sessions during this hour.`)) : `${time(h*60)}–${time(h*60+59)}　${r.hours[h]} ${t('次提交','commits')}`}</output>`, 'midnight');
+      +toy('lamp','small-toy')+`<div class="clock-strip" aria-label="${fromSessions?t('24 小时会话分布','Sessions across 24 hours'):t('24 小时提交分布','Commits across 24 hours')}">${r.hours.map((n,i)=>`<button data-act="hour" data-hour="${i}" aria-pressed="${i===h}" aria-label="${time(i*60)} · ${n}" class="${i===h?'on':''}"><i style="--height:${4+30*n/r.hours[h]}px"></i></button>`).join('')}</div><div class="clock-labels"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div><output class="hour-detail" aria-live="polite">${partner ? esc(t(`${entryName(r.roll.entries[partner.index])} 在这个钟点开了 ${partner.starts} 次会话。`,`${entryName(r.roll.entries[partner.index])} started ${partner.starts} sessions during this hour.`)) : `${time(h*60)}–${time(h*60+59)}　${r.hours[h]} ${unit}`}</output>`, 'midnight');
   }
   if (scene === 6) {
     const traits = personas(r,lang), h = traits[v.trait] ?? headline(r,lang), year = r.from && r.from.slice(0,4)===r.to.slice(0,4) ? r.from.slice(0,4) : '';

@@ -36,10 +36,13 @@ export function creditsBlock(m: Model, maxPerSection = 10, view: View = 'tool'):
   if (view === 'contributor') {
     out.push(T(m, '| 贡献者 | 占比 | 新增行 | 其中 |', '| Contributor | Share | Added | Of which |'), '|---|---:|---:|---|');
     for (const a of m.authors) out.push(`| ${a.name} | ${pct(a.pct)} | +${fmt(a.lines)} | ${authorParts(a)} |`);
+  } else if (!m.all.length && !m.linesAdded) {
+    out.push(T(m, '_所选时间范围内无活动记录。_', '_No activity in the selected date range._'));
   } else {
     const both = m.all.some((a) => a.kind === 'person' || a.kind === 'people');
+    const hasSurviving = m.raw?.totals?.linesSurviving != null || m.linesSurviving > 0 || m.all.some((a) => a.surviving > 0);
     out.push(both ? T(m, '| 工具 / 贡献者 | 模型 | 占比 | 新增行 | 留存行 |', '| Tool / contributor | Models | Share | Added | Retained |') : T(m, '| 工具 | 模型 | 占比 | 新增行 | 留存行 |', '| Tool | Models | Share | Added | Retained |'), '|---|---|---:|---:|---:|');
-    for (const a of m.all) out.push(`| ${a.name} | ${a.models.map((x) => x.name).join(', ') || '—'} | ${pct(a.pct)} | +${fmt(a.lines)} | ${fmt(a.surviving)} |`);
+    for (const a of m.all) out.push(`| ${a.name} | ${a.models.map((x) => x.name).join(', ') || '—'} | ${pct(a.pct)} | +${fmt(a.lines)} | ${hasSurviving ? fmt(a.surviving) : '—'} |`);
   }
   out.push('');
   const hf = handFacts(m);
@@ -217,6 +220,7 @@ export function fetchSegs(m: Model, view: View = 'tool'): Seg[][] {
   };
   // 终端里一行一项，不受版面限制：全部列出
   if (view === 'contributor') for (const a of m.authors) lines.push(bar(a.name, a.pct), [{ text: `  ${authorParts(a)}`, dim: true }]);
+  else if (!m.all.length && !m.linesAdded) lines.push([{ text: T(m, '所选时间范围内无活动记录', 'No activity in the selected date range'), dim: true }]);
   else for (const a of m.all) lines.push([...bar(a.name, a.pct, a.key), { text: a.models[0] ? `  ${a.models[0].name}` : '', dim: true }]);
   lines.push([]);
   lines.push([{ text: T(m, '提交 ', 'commits '), dim: true }, { text: fmt(m.commits) }, { text: T(m, '  行 ', '  lines '), dim: true }, { text: fmt(m.linesAdded) }, { text: m.tokens ? T(m, '  token ', '  tokens ') : '', dim: true }, { text: m.tokens ? compact(m.tokens) : '' }]);
