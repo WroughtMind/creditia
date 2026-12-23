@@ -65,7 +65,11 @@ pub fn main_worktree(repo: &Path) -> Option<std::path::PathBuf> {
 
 /// `.gitattributes` 里标为生成物或第三方的路径（linguist-generated、linguist-vendored、-diff、binary），转成正则
 pub fn generated_patterns(repo: &Path, rev: &str) -> Vec<regex::Regex> {
-    let text = git(repo, &["show", &format!("{rev}:.gitattributes")]);
+    let text = if rev.is_empty() {
+        std::fs::read_to_string(repo.join(".gitattributes")).unwrap_or_default()
+    } else {
+        git(repo, &["show", &format!("{rev}:.gitattributes")])
+    };
     let mut out = vec![];
     for l in text.lines() {
         let l = l.trim();
@@ -262,19 +266,140 @@ pub fn read_history(repo: &Path, rev: &str, range: Option<&str>, paths: Option<&
     Ok((commits, stamps))
 }
 
-/// 暂存区（`git diff --cached`）当成一个还没提交的提交：提交盖章 hook 用它算这次提交里各工具写了几行
-pub fn staged_commit(repo: &Path, email: &str, ts: i64) -> Commit {
-    let diff = Command::new("git")
+/// Git empty tree SHA-1, used when diffing against an unborn HEAD or a root commit.
+pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// Target for building a synthetic commit or unified diff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffTarget<'a> {
+    /// Working tree (staged + unstaged tracked edits) relative to HEAD (or empty tree if unborn).
+    WorkingTree,
+    /// Staged index (`--cached`) relative to HEAD (or empty tree if unborn).
+    Staged,
+    /// Specific commit (`<rev>`) or revision range (`<a>..<b>` / `<a>...<b>`).
+    Rev(&'a str),
+}
+
+fn diff_args(repo: &Path, target: DiffTarget<'_>, unified: usize) -> Result<Vec<String>, String> {
+    let mut args = vec![
+        "-c".to_string(),
+        "core.quotepath=false".to_string(),
+        "diff".to_string(),
+        "-M".to_string(),
+        format!("--unified={unified}"),
+        "--no-color".to_string(),
+        "--no-ext-diff".to_string(),
+        "--no-textconv".to_string(),
+    ];
+    match target {
+        DiffTarget::Staged => {
+            args.push("--cached".to_string());
+        }
+        DiffTarget::WorkingTree => {
+            if resolve_commit(repo, "HEAD").is_some() {
+                args.push("HEAD".to_string());
+            } else {
+                args.push(EMPTY_TREE.to_string());
+            }
+        }
+        DiffTarget::Rev(spec) => {
+            let spec = spec.trim();
+            if spec.is_empty() || spec.starts_with('-') {
+                return Err(format!("invalid revision: {spec}"));
+            }
+            if spec.contains("..") {
+                args.push(spec.to_string());
+            } else {
+                let sha = resolve_commit(repo, spec).ok_or_else(|| format!("cannot resolve revision: {spec}"))?;
+                if let Some(parent) = resolve_commit(repo, &format!("{sha}^")) {
+                    args.push(parent);
+                } else {
+                    args.push(EMPTY_TREE.to_string());
+                }
+                args.push(sha);
+            }
+        }
+    }
+    Ok(args)
+}
+
+/// Run `git diff` for the requested target with the given unified context line count.
+pub fn raw_diff(repo: &Path, target: DiffTarget<'_>, unified: usize) -> Result<Vec<u8>, String> {
+    let args = diff_args(repo, target, unified)?;
+    let out = Command::new("git")
         .arg("-C")
         .arg(repo)
-        .args(["-c", "core.quotepath=false", "diff", "--cached", "-M", "--unified=0", "--no-color", "--no-ext-diff"])
-        .stderr(Stdio::null())
+        .args(&args)
         .output()
-        .map(|o| o.stdout)
-        .unwrap_or_default();
-    let head = format!("@@@C\0staged\0{email}\0\0{ts}\0{ts}\0\0\0\0\0\n");
-    let (mut out, _) = parse_log(head.as_bytes().chain(&diff[..]), 0, None).unwrap_or_default();
-    out.pop().unwrap_or(Commit { hash: "staged".into(), email: email.into(), author_ts: ts, commit_ts: ts, ..Default::default() })
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if stderr.is_empty() { "git diff failed".into() } else { stderr });
+    }
+    Ok(out.stdout)
+}
+
+/// Build a synthetic `Commit` (and optional commit stamps) from working tree, staged index,
+/// single commit, or revision range, preserving `FileAdd.at` line numbers and hunk offsets.
+pub fn diff_commit(repo: &Path, target: DiffTarget<'_>, email: &str, ts: i64) -> Result<(Commit, Stamps), String> {
+    let diff = raw_diff(repo, target, 0)?;
+    let (hash, head) = match target {
+        DiffTarget::Staged => (
+            "staged".to_string(),
+            format!("@@@C\0staged\0{email}\0\0{ts}\0{ts}\0\0\0\0\0\n"),
+        ),
+        DiffTarget::WorkingTree => (
+            "working".to_string(),
+            format!("@@@C\0working\0{email}\0\0{ts}\0{ts}\0\0\0\0\0\n"),
+        ),
+        DiffTarget::Rev(spec) => {
+            let spec = spec.trim();
+            if !spec.contains("..") {
+                let sha = resolve_commit(repo, spec).ok_or_else(|| format!("cannot resolve revision: {spec}"))?;
+                let meta = git(repo, &["log", "-1", &format!("--format={FMT}"), &sha]);
+                let line = meta.lines().next().unwrap_or("").trim();
+                if line.starts_with("@@@C\0") {
+                    (sha, format!("{line}\n"))
+                } else {
+                    (sha.clone(), format!("@@@C\0{sha}\0{email}\0\0{ts}\0{ts}\0\0\0\0\n"))
+                }
+            } else {
+                let log = git(repo, &["log", "--no-merges", "--format=%at%x00%ct%x00%ae", spec]);
+                let mut min_author: Option<i64> = None;
+                let mut max_commit: Option<i64> = None;
+                let mut tip_email: Option<String> = None;
+                for l in log.lines() {
+                    let p: Vec<&str> = l.split('\0').collect();
+                    if p.len() < 3 {
+                        continue;
+                    }
+                    if let Ok(a) = p[0].parse::<i64>() {
+                        min_author = Some(min_author.map_or(a, |m| m.min(a)));
+                    }
+                    if let Ok(c) = p[1].parse::<i64>() {
+                        max_commit = Some(max_commit.map_or(c, |m| m.max(c)));
+                    }
+                    if tip_email.is_none() && !p[2].is_empty() {
+                        tip_email = Some(p[2].to_lowercase());
+                    }
+                }
+                let a_ts = min_author.unwrap_or(ts);
+                let c_ts = max_commit.unwrap_or(ts);
+                let em = tip_email.as_deref().unwrap_or(email);
+                (spec.to_string(), format!("@@@C\0{spec}\0{em}\0\0{a_ts}\0{c_ts}\0\0\0\0\0\n"))
+            }
+        }
+    };
+    let (mut out, stamps) = parse_log(head.as_bytes().chain(&diff[..]), 0, None).map_err(|e| e.to_string())?;
+    let commit = out.pop().unwrap_or(Commit { hash, email: email.into(), author_ts: ts, commit_ts: ts, ..Default::default() });
+    Ok((commit, stamps))
+}
+
+/// 暂存区（`git diff --cached`）当成一个还没提交的提交：提交盖章 hook 用它算这次提交里各工具写了几行
+pub fn staged_commit(repo: &Path, email: &str, ts: i64) -> Commit {
+    diff_commit(repo, DiffTarget::Staged, email, ts)
+        .map(|(c, _)| c)
+        .unwrap_or(Commit { hash: "staged".into(), email: email.into(), author_ts: ts, commit_ts: ts, ..Default::default() })
 }
 
 fn parse_log(mut rd: impl BufRead, total: usize, mut paths: Option<&mut HashSet<String>>) -> std::io::Result<(Vec<Commit>, Stamps)> {
@@ -514,8 +639,14 @@ pub fn versions(repo: &Path, rev: &str, graph: &CommitGraph, ignore: &[String]) 
 /// 历史里出现过的全部路径 + 当前树 + 暂存区和工作区里还没提交的文件，供日志路径映射。
 /// 只认历史的话，agent 新建的文件在提交之前读到的日志里映射不上，日志又按指纹缓存，提交以后也补不回来
 pub fn known_paths(repo: &Path, rev: &str, history: Option<HashSet<String>>) -> HashSet<String> {
-    let mut known = history.or_else(|| history_paths(repo, rev)).unwrap_or_default();
-    known.extend(git(repo, &["ls-tree", "-r", "--name-only", rev]).lines().map(String::from));
+    let mut known = if rev.is_empty() {
+        history.unwrap_or_default()
+    } else {
+        history.or_else(|| history_paths(repo, rev)).unwrap_or_default()
+    };
+    if !rev.is_empty() {
+        known.extend(git(repo, &["ls-tree", "-r", "--name-only", rev]).lines().map(String::from));
+    }
     known.extend(git(repo, &["-c", "core.quotepath=false", "ls-files", "--cached", "--others", "--exclude-standard"]).lines().filter(|l| !l.is_empty()).map(String::from));
     known
 }

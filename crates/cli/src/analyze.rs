@@ -273,13 +273,108 @@ fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &
     Ok((store, st))
 }
 
-/// 暂存区里各工具写了几行（提交盖章 hook 用）：返回 (贡献者 id, 行数) 和暂存区新增的总行数
-pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
-    let cfg = load_config(repo, None);
+pub struct DiffOpts<'a> {
+    pub target: ad::git::DiffTarget<'a>,
+    pub config: Option<&'a Path>,
+    pub level: Option<&'a str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LineAttr {
+    pub line: u32,
+    pub kind: &'static str,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    pub level: Level,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineRange {
+    pub start: u32,
+    pub end: u32,
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub level: Level,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ModelCount {
+    pub model: Option<String>,
+    pub lines: usize,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ToolCount {
+    pub harness: String,
+    pub lines: usize,
+    pub models: Vec<ModelCount>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FileAttr {
+    pub rel: String,
+    pub binary: bool,
+    pub lines: Vec<LineAttr>,
+    pub ranges: Vec<LineRange>,
+    pub total: usize,
+    pub ai: usize,
+    pub human: usize,
+    pub unattributed: usize,
+    pub by: Vec<(String, usize)>,
+}
+
+pub struct DiffAttribution {
+    pub files: Vec<FileAttr>,
+    pub total: usize,
+    pub ai: usize,
+    pub human: usize,
+    pub unattributed: usize,
+    pub by: Vec<(String, usize)>,
+    pub tools: Vec<ToolCount>,
+    pub warnings: Vec<String>,
+    pub skipped_generated: HashSet<String>,
+}
+
+fn build_ranges(lines: &[LineAttr]) -> Vec<LineRange> {
+    let mut ranges: Vec<LineRange> = Vec::new();
+    for l in lines {
+        if let Some(last) = ranges.last_mut() {
+            if l.line == last.end.saturating_add(1)
+                && last.kind == l.kind
+                && last.harness == l.harness
+                && last.model == l.model
+                && last.level == l.level
+            {
+                last.end = l.line;
+                continue;
+            }
+        }
+        ranges.push(LineRange {
+            start: l.line,
+            end: l.line,
+            kind: l.kind,
+            harness: l.harness.clone(),
+            model: l.model.clone(),
+            level: l.level,
+        });
+    }
+    ranges
+}
+
+/// 共享的差异归因辅助函数：支持工作区、暂存区和指定提交/范围，返回逐文件、逐行、行范围与按工具/模型汇总。
+pub fn diff_attribution(repo: &Path, opts: &DiffOpts<'_>) -> Result<DiffAttribution, String> {
+    let mut cfg = load_config(repo, opts.config);
+    if let Some(lv) = opts.level {
+        cfg.level = lv.to_string();
+    }
     let mut lib = Library::open()?;
     let proj = project_of(repo, &cfg, Some(&lib));
     lib.upsert_project(&proj)?;
-    let head = ad::git::git(repo, &["rev-parse", "HEAD"]).trim().to_string();
+    let head = ad::git::resolve_commit(repo, "HEAD").unwrap_or_default();
     // 这次提交的作者和时间：和 git 自己用的一样（认 GIT_AUTHOR_DATE、--date）
     let ident = ad::git::git(repo, &["var", "GIT_AUTHOR_IDENT"]);
     let email = ident.split_once('<').and_then(|(_, r)| r.split_once('>')).map(|(e, _)| e.trim().to_lowercase()).unwrap_or_default();
@@ -287,31 +382,163 @@ pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
     let ident = if ident.trim().is_empty() { ad::git::git(repo, &["-c", "user.name=-", "-c", "user.email=-", "var", "GIT_AUTHOR_IDENT"]) } else { ident };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let ts = ident.rsplit_once('>').and_then(|(_, r)| r.split_whitespace().next()?.parse().ok()).unwrap_or(now);
-    let c = ad::git::staged_commit(repo, &email, ts);
+    let (mut c, stamps) = ad::git::diff_commit(repo, opts.target, &email, ts)?;
+    let generated = ad::git::generated_patterns(repo, &head);
+    let mut skipped_generated = HashSet::new();
+    if !generated.is_empty() {
+        c.files.retain(|f| {
+            let skip = generated.iter().any(|re| re.is_match(&f.rel));
+            if skip {
+                skipped_generated.insert(f.rel.clone());
+            }
+            !skip
+        });
+    }
     let total: usize = c.files.iter().filter(|f| !f.binary).map(|f| f.keys.len()).sum();
     if total == 0 {
-        return Ok((vec![], 0));
+        let mut files: Vec<FileAttr> = c
+            .files
+            .iter()
+            .map(|f| FileAttr {
+                rel: f.rel.clone(),
+                binary: f.binary,
+                lines: vec![],
+                ranges: vec![],
+                total: 0,
+                ai: 0,
+                human: 0,
+                unattributed: 0,
+                by: vec![],
+            })
+            .collect();
+        files.sort_by(|a, b| a.rel.cmp(&b.rel));
+        return Ok(DiffAttribution {
+            files,
+            total: 0,
+            ai: 0,
+            human: 0,
+            unattributed: 0,
+            by: vec![],
+            tools: vec![],
+            warnings: vec![],
+            skipped_generated,
+        });
     }
-    let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &head, None)?;
+    let (store, st) = evidence(repo, &cfg, &mut lib, &proj.id, &head, None)?;
     let idx = Index::build(&store);
     let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
-    let mut eng = Engine::new(&cfg, &idx, &sessions, &[], HashMap::new());
+    let mut eng = Engine::new(&cfg, &idx, &sessions, &[], stamps);
     let a = eng.attribute(&c);
-    let mut by: BTreeMap<String, usize> = BTreeMap::new();
+
+    let mut by_all: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_tool: BTreeMap<String, (usize, BTreeMap<Option<String>, usize>)> = BTreeMap::new();
+    let mut ai_total = 0usize;
+    let mut human_total = 0usize;
+    let mut unattr_total = 0usize;
+    let mut files = Vec::with_capacity(c.files.len());
+
     for (f, lines) in c.files.iter().zip(&a.lines) {
         if f.binary {
+            files.push(FileAttr {
+                rel: f.rel.clone(),
+                binary: true,
+                lines: vec![],
+                ranges: vec![],
+                total: 0,
+                ai: 0,
+                human: 0,
+                unattributed: 0,
+                by: vec![],
+            });
             continue;
         }
-        for x in lines {
+        let mut file_lines = Vec::with_capacity(lines.len());
+        let mut file_by: BTreeMap<String, usize> = BTreeMap::new();
+        let mut f_ai = 0usize;
+        let mut f_human = 0usize;
+        let mut f_unattr = 0usize;
+        for (i, x) in lines.iter().enumerate() {
             let w = &eng.reg.list[x.who];
-            if w.kind == "agent" {
-                *by.entry(w.id.trim_start_matches("a:").to_string()).or_default() += 1;
+            let line_no = f.at.get(i).copied().unwrap_or(0);
+            file_lines.push(LineAttr {
+                line: line_no,
+                kind: w.kind,
+                harness: w.harness.clone(),
+                model: w.model.clone(),
+                level: x.level,
+            });
+            match w.kind {
+                "agent" => {
+                    f_ai += 1;
+                    ai_total += 1;
+                    let key = w.id.trim_start_matches("a:").to_string();
+                    *file_by.entry(key.clone()).or_default() += 1;
+                    *by_all.entry(key).or_default() += 1;
+                    if let Some(h) = &w.harness {
+                        let entry = by_tool.entry(h.clone()).or_insert_with(|| (0, BTreeMap::new()));
+                        entry.0 += 1;
+                        *entry.1.entry(w.model.clone()).or_default() += 1;
+                    }
+                }
+                "human" => {
+                    f_human += 1;
+                    human_total += 1;
+                }
+                _ => {
+                    f_unattr += 1;
+                    unattr_total += 1;
+                }
             }
         }
+        let mut f_by_vec: Vec<(String, usize)> = file_by.into_iter().collect();
+        f_by_vec.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let ranges = build_ranges(&file_lines);
+        files.push(FileAttr {
+            rel: f.rel.clone(),
+            binary: false,
+            total: file_lines.len(),
+            lines: file_lines,
+            ranges,
+            ai: f_ai,
+            human: f_human,
+            unattributed: f_unattr,
+            by: f_by_vec,
+        });
     }
-    let mut v: Vec<(String, usize)> = by.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    Ok((v, total))
+    files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let mut by: Vec<(String, usize)> = by_all.into_iter().collect();
+    by.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+
+    let mut tools: Vec<ToolCount> = by_tool
+        .into_iter()
+        .map(|(harness, (count, models_map))| {
+            let mut models: Vec<ModelCount> = models_map
+                .into_iter()
+                .map(|(model, lines)| ModelCount { model, lines })
+                .collect();
+            models.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.model.cmp(&b.model)));
+            ToolCount { harness, lines: count, models }
+        })
+        .collect();
+    tools.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.harness.cmp(&b.harness)));
+
+    Ok(DiffAttribution {
+        files,
+        total,
+        ai: ai_total,
+        human: human_total,
+        unattributed: unattr_total,
+        by,
+        tools,
+        warnings: st.warnings,
+        skipped_generated,
+    })
+}
+
+/// 暂存区里各工具写了几行（提交盖章 hook 用）：返回 (贡献者 id, 行数) 和暂存区新增的总行数
+pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
+    let res = diff_attribution(repo, &DiffOpts { target: ad::git::DiffTarget::Staged, config: None, level: None })?;
+    Ok((res.by, res.total))
 }
 
 pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
