@@ -1,7 +1,7 @@
 // 作品上的悬停交互：App 和导出的 HTML 用同一份代码。
 // 画面是一张 SVG；交互层是盖在上面的一层透明区域（hits），悬停时显示提示、同一贡献方的区域一起亮起。
 
-export interface HitLike { x: number; y: number; w: number; h: number; k?: string; t: string; d?: string[] }
+interface HitLike { x: number; y: number; w: number; h: number; k?: string; t: string; d?: string[] }
 
 export const INTERACT_CSS = `
 .ct-art{position:relative;display:inline-block;line-height:0}

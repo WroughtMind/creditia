@@ -19,9 +19,9 @@ export function h(type: string, style: Record<string, any> = {}, ...kids: any[])
 export const box = (style: Record<string, any>, ...kids: any[]) => h('div', style, ...kids);
 export const col = (style: Record<string, any>, ...kids: any[]) => h('div', { flexDirection: 'column', ...style }, ...kids);
 export const txt = (style: Record<string, any>, s: string | number) => h('div', style, String(s));
-export const image = (src: string, w: number, hh: number, style: Record<string, any> = {}): Node => ({ type: 'img', props: { src, width: w, height: hh, style } });
+const image = (src: string, w: number, hh: number, style: Record<string, any> = {}): Node => ({ type: 'img', props: { src, width: w, height: hh, style } });
 /** base64 的 data URI；Node 和浏览器端都能用 */
-export function dataUri(svg: string): string {
+function dataUri(svg: string): string {
   if (typeof Buffer !== 'undefined') return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
   const bytes = new TextEncoder().encode(svg);
   let bin = '';
@@ -167,7 +167,7 @@ export function blocks(c: Contributor, t: Theme, rank: number, n = 10, size = 15
 
 /** 名字一行放不下时怎么排：先把括号里的说明（未记录模型）、「· 工具」拆到第二行用小字，主名还放不下再按宽度折行。
  *  按真实字体度量算，所以调用方能事先知道这一行要多高，不靠出图后再量 */
-export interface NameFit { main: string[]; sub?: string }
+interface NameFit { main: string[]; sub?: string }
 export function nameFit(name: string, family: string, weight: number, size: number, maxW: number, letterSpacing = 0): NameFit {
   const f = { family, weight }, track = letterSpacing / size;
   if (measure(name, f, size, track) <= maxW) return { main: [name] };

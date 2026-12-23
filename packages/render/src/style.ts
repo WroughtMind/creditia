@@ -7,10 +7,10 @@ import type { Model } from './data.ts';
 import { SHADES } from './data.ts';
 
 export interface Box { x: number; y: number; w: number; h: number; /** 底板角上装饰（涡卷）伸进内容区的方块边长：标题、图例这类贴角的文字要让开 */ corner?: number }
-export interface Palette {
+interface Palette {
   bg: string; paper: string; ink: string; soft: string; faint: string; line: string; accent: string; accent2: string;
 }
-export interface Fonts { display: FontSpec; body: FontSpec; num: FontSpec; label: FontSpec; mono: FontSpec; script?: FontSpec }
+interface Fonts { display: FontSpec; body: FontSpec; num: FontSpec; label: FontSpec; mono: FontSpec; script?: FontSpec }
 
 export interface Style {
   id: string;
@@ -98,7 +98,7 @@ export function logo(key: string, cx: number, cy: number, size: number, fill: st
 
 // ───────────────────────── 默认实现 ─────────────────────────
 
-export type StyleDef = Omit<Style, 'ground' | 'plate' | 'title' | 'label' | 'num' | 'bar' | 'track' | 'mark' | 'rule' | 'hatch' | 'color' | 'on' | 'prefer' | 'labelUpper' | 'labelTrack' | 'radius' | 'reserve'>
+type StyleDef = Omit<Style, 'ground' | 'plate' | 'title' | 'label' | 'num' | 'bar' | 'track' | 'mark' | 'rule' | 'hatch' | 'color' | 'on' | 'prefer' | 'labelUpper' | 'labelTrack' | 'radius' | 'reserve'>
   & Partial<Pick<Style, 'ground' | 'plate' | 'title' | 'label' | 'num' | 'bar' | 'track' | 'mark' | 'rule' | 'hatch' | 'color' | 'on' | 'prefer' | 'labelUpper' | 'labelTrack' | 'radius' | 'reserve'>>;
 
 export function defineStyle(d: StyleDef): Style {

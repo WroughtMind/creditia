@@ -61,7 +61,7 @@ export const cinema: Style = defineStyle({
 
 const VELVET = '#2B0B12', OX = '#5A1420', G1 = '#F3D98B', G2 = '#B8862E', G3 = '#7A5418';
 /** 金箔渐变 */
-export const goldFill = (s: Scene, name = 'bq-gold') => linear(s, name, [[0, G1], [0.35, '#D9AE52'], [0.55, G2], [0.75, '#E9C979'], [1, G3]], [0, 0, 0.3, 1]);
+const goldFill = (s: Scene, name = 'bq-gold') => linear(s, name, [[0, G1], [0.35, '#D9AE52'], [0.55, G2], [0.75, '#E9C979'], [1, G3]], [0, 0, 0.3, 1]);
 
 /** 涡卷角饰：100×100 的单位里画，按角翻转 */
 function scroll(s: Scene, x: number, y: number, size: number, fx: number, fy: number) {

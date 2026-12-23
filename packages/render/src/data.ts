@@ -13,7 +13,7 @@ export { TOOL_NAMES } from './tool-names.ts';
 
 export type Lang = 'zh' | 'en';
 
-export interface ModelLine { id: string; name: string; lines: number; share: number }
+interface ModelLine { id: string; name: string; lines: number; share: number }
 export interface Agent {
   key: string;
   name: string;
@@ -46,12 +46,12 @@ export interface Agent {
   /** 折叠行（其他、其他贡献者）里的各项：提示框里列出全部 */
   members?: Agent[];
 }
-export interface Person { key: string; name: string; lines: number; pct: number; surviving: number }
+interface Person { key: string; name: string; lines: number; pct: number; surviving: number }
 /** 按贡献者看：一位提交者的提交里，各工具、模型、他本人（没有 AI 记录）和未确认各多少。pct 都是占全部新增行的比例 */
-export interface AuthorPart { key: string; name: string; lines: number; pct: number }
-export interface Author { key: string; name: string; me: boolean; lines: number; pct: number; parts: AuthorPart[] }
+interface AuthorPart { key: string; name: string; lines: number; pct: number }
+interface Author { key: string; name: string; me: boolean; lines: number; pct: number; parts: AuthorPart[] }
 
-export interface Hand {
+interface Hand {
   /** 发出的指令（会话里人发的消息） */
   prompts: number;
   /** 人做的 review */

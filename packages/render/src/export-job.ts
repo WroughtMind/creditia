@@ -3,18 +3,18 @@ import { makeExporter, sized, SIZES, type Art, type Raster, type Deflate } from 
 import { frameDelays, type Animation } from './timeline.ts';
 
 export type GraphicFormat = 'png' | 'svg' | 'pdf' | 'gif' | 'html';
-export type FontMode = 'outline' | 'embed';
-export interface ExportOptions {
+type FontMode = 'outline' | 'embed';
+interface ExportOptions {
   format: GraphicFormat; size?: string; lang?: 'zh' | 'en'; fontMode?: FontMode;
   scale?: number; width?: number; style?: string; piece?: string; reducedMotion?: boolean;
 }
-export interface Exported { bytes: Uint8Array; mime: string; ext: string }
+interface Exported { bytes: Uint8Array; mime: string; ext: string }
 export const encoded = (bytes: Uint8Array) => {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 };
-export const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 export function exportSize(id = 'native'): { w: number; h: number; id: string } {
   const preset = SIZES.find(s => s.id === id);

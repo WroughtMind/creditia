@@ -42,7 +42,7 @@ for (const agent of catalogue.agents) if (BRANDS[agent.harness]) BRANDS[agent.id
 export const BOTS = new Set(['github-actions', 'dependabot', 'renovate']);
 
 /** logo 源。Node 端从磁盘读（index.ts 注册），App / 网页端从内存注册，forms 不碰文件系统。 */
-export interface LogoSource { svg(name: string): string | null }
+interface LogoSource { svg(name: string): string | null }
 // 默认用内置的标志数据（由 assets/logos 生成），Node、浏览器、打包后的 CLI 都能用
 let source: LogoSource | null = { svg: (n) => (LOGOS[n] ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LOGOS[n].vb}"><path d="${LOGOS[n].d}"${LOGOS[n].rule ? ` fill-rule="${LOGOS[n].rule}"` : ''}/></svg>` : null) };
 export function useLogoSource(s: LogoSource) { source = s; }

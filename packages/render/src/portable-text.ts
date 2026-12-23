@@ -18,7 +18,7 @@ export function portableFontBindings(svg: string): { family: string; face: FontF
   }
   return [...bindings.values()];
 }
-export type FontBytes = ReadonlyMap<string, ArrayBuffer | Uint8Array>;
+type FontBytes = ReadonlyMap<string, ArrayBuffer | Uint8Array>;
 const cmaps = new WeakMap<object, (code: number) => boolean>();
 
 /** Read Unicode cmap 4/12 directly; no DOM, platform font lookup or shaping WASM. */

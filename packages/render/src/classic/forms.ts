@@ -1935,7 +1935,7 @@ const TIER_CFG: Record<string, TierCfg> = {
   poster: { head: 'poster', row: 'bar', w: 540, rowH: 64, headH: 148 },
 };
 
-export function tierStyled(m: Model, t: Theme, s: number, withTitle: boolean): Out {
+function tierStyled(m: Model, t: Theme, s: number, withTitle: boolean): Out {
   const cfg = TIER_CFG[t.family]!;
   const W = cfg.w * s;
   const ranked = m.rows.filter((r) => r.key !== 'human');
