@@ -139,6 +139,8 @@ jobs:
 
   web-renderer:
     runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_VERSION: '1.62.1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -154,11 +156,22 @@ jobs:
           npm ci --prefix packages/embed
           npm run build --prefix packages/embed
           node packages/embed/tools/fixtures.mjs ${{ inputs.full_catalog && '--full' || '' }}
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
+      - name: Install Playwright
+        run: npm install --prefix "$RUNNER_TEMP/creditia-browser-qa" --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
+      - name: Install Playwright Chromium and system dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: '"$RUNNER_TEMP/creditia-browser-qa/node_modules/.bin/playwright" install --with-deps chromium'
+      - name: Install Playwright Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: '"$RUNNER_TEMP/creditia-browser-qa/node_modules/.bin/playwright" install-deps chromium'
       - name: Exercise the real browser against native artwork and animation output
-        run: |
-          npm install --prefix "$RUNNER_TEMP/creditia-browser-qa" --no-audit --no-fund playwright@1.62.1
-          "$RUNNER_TEMP/creditia-browser-qa/node_modules/.bin/playwright" install --with-deps chromium
-          CREDITIA_PLAYWRIGHT_MODULES="$RUNNER_TEMP/creditia-browser-qa/node_modules" node packages/embed/tools/browser-acceptance.mjs
+        run: CREDITIA_PLAYWRIGHT_MODULES="$RUNNER_TEMP/creditia-browser-qa/node_modules" node packages/embed/tools/browser-acceptance.mjs
       - name: Seal full browser catalog evidence
         if: inputs.full_catalog
         run: >-
@@ -179,10 +192,10 @@ jobs:
           retention-days: 7
 
       - name: Retain exact renderer dependencies for reproducing failed acceptance
-        if: always()
+        if: failure()
         run: tar -czf "$RUNNER_TEMP/creditia-render-runtime.tar.gz" packages/render/node_modules packages/embed/node_modules
       - name: Retain the exact browser binary for local reproduction
-        if: always()
+        if: failure()
         run: |
           if [ -d "$HOME/.cache/ms-playwright" ]; then
             python - <<'PYTHON'
@@ -195,7 +208,7 @@ jobs:
           PYTHON
           fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with:
           name: creditia-render-debug-runtime
           path: |
