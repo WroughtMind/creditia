@@ -865,7 +865,7 @@ mod tests {
         // 自己的提交，没有证据，但提交时有 codex 会话在跑：只有 loose 才认
         let store = Store::default();
         let idx = Index::build(&store);
-        let sess = vec![Session { src: Src::Codex, id: "s".into(), model: "gpt-x".into(), start: 900, end: 1100, tokens: 0, branch: None, prompts: 1, reviewer: false, has_content: true, provider: None }];
+        let sess = vec![Session { src: Src::Codex, id: "s".into(), model: "gpt-x".into(), start: 900, end: 1100, tokens: 0, input_tokens: None, output_tokens: None, cache_read_tokens: None, cache_write_tokens: None, branch: None, prompts: 1, reviewer: false, has_content: true, provider: None }];
         for (lv, want) in [("strict", Level::Unattributed), ("standard", Level::Unattributed), ("loose", Level::Inferred)] {
             let mut c = cfg();
             c.level = lv.into();

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { creditsBlock, mergeCreditsMd, MARK_START, MARK_END } from '../../render/src/text.ts';
+import { creditsBlock, mergeCreditsMd, fetchSegs, MARK_START, MARK_END } from '../../render/src/text.ts';
 import { buildModel } from '../../render/src/data.ts';
 
 test('help and doc work without graphic engines or font assets', () => {
@@ -90,3 +90,73 @@ test('没有标记时，新块追加在文件末尾', () => {
   assert.ok(s.includes('手写内容'));
   assert.ok(s.indexOf('手写内容') < s.indexOf(MARK_START));
 });
+
+function displayWidth(s: string): number {
+  let w = 0;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const wide = (cp >= 0x2e80 && cp <= 0x9fff)
+      || (cp >= 0xf900 && cp <= 0xfaff)
+      || (cp >= 0xff00 && cp <= 0xff60)
+      || (cp >= 0x3000 && cp <= 0x303f);
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+
+test('fetchSegs displays cost, acceptance rate, and human overrides within 80 columns (en & zh)', () => {
+  const raw = {
+    project: { name: 'pricing-demo', range: { from: '2026-10-01', to: '2026-10-10' } },
+    generatedAt: '2026-10-10T12:00:00Z',
+    totals: {
+      commits: 10,
+      units: 4,
+      linesAdded: 1200,
+      costUsd: 3.6,
+      costSource: 'catalog' as const,
+      acceptanceRate: 0.75,
+      humanOverrides: 2,
+    },
+    breakdown: [
+      { contributor: 'a:claude-code/claude-sonnet-4-5', linesAdded: 900, linesSurviving: 800, byVersion: {}, byEvidence: {}, costUsd: 3.6, costSource: 'catalog' as const, acceptanceRate: 0.75, humanOverrides: 2 },
+      { contributor: 'unattributed', linesAdded: 300, linesSurviving: 300, byVersion: {}, byEvidence: {} },
+    ],
+    contributors: [
+      { id: 'a:claude-code/claude-sonnet-4-5', kind: 'agent' as const, harness: 'claude-code', model: 'claude-sonnet-4-5', roles: ['author'] },
+      { id: 'unattributed', kind: 'unattributed' as const, roles: [] },
+    ],
+    human: { prompts: 8, reviews: 1, overrides: 2 },
+    coverage: [],
+    versions: [],
+    units: [],
+  };
+
+  for (const lang of ['en', 'zh'] as const) {
+    const m = buildModel(raw, lang);
+    const lines = fetchSegs(m).map(row => row.map(seg => seg.text).join(''));
+    const text = lines.join('\n');
+    assert.ok(text.includes('$3.60'), `${lang} missing $3.60:\n${text}`);
+    assert.ok(text.includes('75.0%'), `${lang} missing 75.0%:\n${text}`);
+    assert.ok(text.includes('2'), `${lang} missing overrides 2:\n${text}`);
+    for (const line of lines) {
+      assert.ok(displayWidth(line) <= 80, `${lang} line exceeds 80 cols (${displayWidth(line)}): ${line}`);
+    }
+  }
+
+  // Blended cost gets a ~ prefix
+  const blended = buildModel({
+    ...raw,
+    totals: { ...raw.totals, costUsd: 1.5, costSource: 'blended' as const },
+  }, 'en');
+  const blendedText = fetchSegs(blended).map(row => row.map(seg => seg.text).join('')).join('\n');
+  assert.ok(blendedText.includes('~$1.50'), `blended missing ~$1.50:\n${blendedText}`);
+});
+
+test('fetchSegs omits ROI line for legacy archives without cost/acceptance/overrides', () => {
+  const m = fakeModel();
+  const text = fetchSegs(m).map(row => row.map(seg => seg.text).join('')).join('\n');
+  assert.ok(!text.includes('费用'), text);
+  assert.ok(!text.includes('采纳'), text);
+  assert.ok(!text.includes('覆盖'), text);
+});
+

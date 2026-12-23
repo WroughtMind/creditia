@@ -54,9 +54,14 @@ fn sessions() -> Vec<Sess> {
     out
 }
 
-/// 解析一组 wire.jsonl，返回（起、止、模型、token、prompt 数）
-fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64, String, i64, i64) {
+type SplitTokens = (i64, i64, i64, i64);
+type ParsedWire = (i64, i64, String, i64, Option<SplitTokens>, i64);
+
+/// 解析一组 wire.jsonl，返回（起、止、模型、token、分项 token、prompt 数）
+fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> ParsedWire {
     let (mut start, mut end, mut tokens, mut prompts) = (i64::MAX, 0i64, 0i64, 0i64);
+    let (mut inp_tok, mut out_tok, mut cr_tok, mut cw_tok) = (0i64, 0i64, 0i64, 0i64);
+    let mut has_split = false;
     let mut models: HashMap<String, usize> = HashMap::new();
     let mut model = String::new();
     for w in &s.wires {
@@ -84,7 +89,19 @@ fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64
                 }
                 "usage.record" => {
                     let u = &p["usage"];
-                    tokens += ["inputOther", "output", "inputCacheRead", "inputCacheCreation", "input_tokens", "output_tokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                    let inp = u["inputOther"].as_i64().or_else(|| u["input_tokens"].as_i64());
+                    let out = u["output"].as_i64().or_else(|| u["output_tokens"].as_i64());
+                    let cr = u["inputCacheRead"].as_i64();
+                    let cw = u["inputCacheCreation"].as_i64();
+                    if inp.is_some() || out.is_some() || cr.is_some() || cw.is_some() {
+                        has_split = true;
+                    }
+                    let (inp, out, cr, cw) = (inp.unwrap_or(0), out.unwrap_or(0), cr.unwrap_or(0), cw.unwrap_or(0));
+                    inp_tok += inp;
+                    out_tok += out;
+                    cr_tok += cr;
+                    cw_tok += cw;
+                    tokens += inp + out + cr + cw;
                     if let Some(m) = p["model"].as_str() {
                         if model.is_empty() {
                             model = m.to_string();
@@ -114,7 +131,8 @@ fn parse_wires(s: &Sess, pm: &PathMap, g: &mut FileGroup, id: &str) -> (i64, i64
         }
     }
     let main_model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or(model);
-    (if start == i64::MAX { 0 } else { start }, end, main_model, tokens, prompts)
+    let split = has_split.then_some((inp_tok, out_tok, cr_tok, cw_tok));
+    (if start == i64::MAX { 0 } else { start }, end, main_model, tokens, split, prompts)
 }
 
 pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
@@ -131,9 +149,13 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         }
         let mut g = FileGroup { fp, ..Default::default() };
         let id = s.dir.file_name().map(|x| x.to_string_lossy().trim_start_matches("session_").to_string()).unwrap_or_default();
-        let (start, end, model, tokens, prompts) = parse_wires(&s, pm, &mut g, &id);
+        let (start, end, model, tokens, split, prompts) = parse_wires(&s, pm, &mut g, &id);
         if end > 0 {
-            g.sessions.push(Session { src: Src::Kimi, id, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: !s.wires.is_empty(), provider: None });
+            let (input_tokens, output_tokens, cache_read_tokens, cache_write_tokens) = match split {
+                Some((i, o, cr, cw)) => (Some(i), Some(o), Some(cr), Some(cw)),
+                None => (None, None, None, None),
+            };
+            g.sessions.push(Session { src: Src::Kimi, id, model, start, end, tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, branch: None, prompts, reviewer: false, has_content: !s.wires.is_empty(), provider: None });
         }
         store.groups.insert(gk, g);
     }

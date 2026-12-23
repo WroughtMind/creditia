@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildModel, type Model } from '../../render/src/classic/data.ts';
-import { buildModel as buildTextModel } from '../../render/src/data.ts';
+import { buildModel as buildTextModel, usd } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
@@ -350,10 +350,25 @@ async function main() {
       // 跨项目汇总：作品库里全部项目。--out 写成一份档案（再用 --credits 出任何作品），否则在终端里印一张名片
       const raw = allProjects();
       if (flags.out) return write(flags.out, JSON.stringify(raw, null, 1) + '\n');
-      if (json) return console.log(JSON.stringify({ projects: raw.projects, totals: raw.totals, contributors: raw.breakdown.map((b: any) => ({ id: b.contributor, linesAdded: b.linesAdded })) }));
+      if (json) {
+        return console.log(JSON.stringify({
+          projects: raw.projects,
+          totals: raw.totals,
+          contributors: raw.breakdown.map((b: any) => ({
+            id: b.contributor,
+            linesAdded: b.linesAdded,
+            ...(b.costUsd !== undefined ? { costUsd: b.costUsd, costSource: b.costSource } : {}),
+            ...(b.acceptanceRate !== undefined ? { acceptanceRate: b.acceptanceRate } : {}),
+            ...(b.humanOverrides !== undefined ? { humanOverrides: b.humanOverrides } : {}),
+          })),
+        }));
+      }
       const tm = textModel(raw);
       console.log(ansi(fetchSegs(tm, VIEW(tm))));
-      console.log('\n' + raw.projects.map((p: any) => `  ${p.name}  ${p.range?.from ?? ''} → ${p.range?.to ?? ''}  ${p.linesAdded} ${L('行', 'lines')}`).join('\n'));
+      console.log('\n' + raw.projects.map((p: any) => {
+        const cost = typeof p.costUsd === 'number' && isFinite(p.costUsd) ? `  ${usd(p.costUsd)}` : '';
+        return `  ${p.name}  ${p.range?.from ?? ''} → ${p.range?.to ?? ''}  ${p.linesAdded} ${L('行', 'lines')}${cost}`;
+      }).join('\n'));
       return;
     }
     case 'badge-json': {

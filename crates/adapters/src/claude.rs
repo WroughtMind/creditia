@@ -59,6 +59,8 @@ pub fn legacy_sessions(store: &Store) -> Vec<(String, String)> {
 fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     let mut in_project = false;
     let (sid, mut start, mut end, mut prompts, mut tokens) = (session.to_string(), i64::MAX, 0i64, 0i64, 0i64);
+    let (mut input_tok, mut output_tok, mut cache_read_tok, mut cache_write_tok) = (0i64, 0i64, 0i64, 0i64);
+    let mut has_split = false;
     let mut complete = true;
     let mut models: HashMap<String, usize> = HashMap::new();
     let mut seen_msg: HashSet<String> = HashSet::new();
@@ -126,7 +128,19 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
             }
             if seen_msg.insert(id.to_string()) {
                 let u = &m["usage"];
-                tokens += ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().map(|k| u[*k].as_i64().unwrap_or(0)).sum::<i64>();
+                let inp = u["input_tokens"].as_i64();
+                let out = u["output_tokens"].as_i64();
+                let cw = u["cache_creation_input_tokens"].as_i64();
+                let cr = u["cache_read_input_tokens"].as_i64();
+                if inp.is_some() || out.is_some() || cw.is_some() || cr.is_some() {
+                    has_split = true;
+                }
+                let (inp, out, cw, cr) = (inp.unwrap_or(0), out.unwrap_or(0), cw.unwrap_or(0), cr.unwrap_or(0));
+                input_tok += inp;
+                output_tok += out;
+                cache_write_tok += cw;
+                cache_read_tok += cr;
+                tokens += inp + out + cw + cr;
             }
         }
         *models.entry(model.to_string()).or_default() += 1;
@@ -179,7 +193,23 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     let model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or_default();
     if start <= end {
         let provider = providers.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p);
-        g.sessions.push(Session { src: Src::Claude, id: sid, model, start, end, tokens, branch: None, prompts, reviewer: false, has_content: complete, provider });
+        g.sessions.push(Session {
+            src: Src::Claude,
+            id: sid,
+            model,
+            start,
+            end,
+            tokens,
+            input_tokens: has_split.then_some(input_tok),
+            output_tokens: has_split.then_some(output_tok),
+            cache_read_tokens: has_split.then_some(cache_read_tok),
+            cache_write_tokens: has_split.then_some(cache_write_tok),
+            branch: None,
+            prompts,
+            reviewer: false,
+            has_content: complete,
+            provider,
+        });
     }
 }
 

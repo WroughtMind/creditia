@@ -2543,3 +2543,183 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[test]
+fn offline_pricing_acceptance_and_overrides_from_claude_logs() {
+    use serde_json::json;
+    let env = setup();
+    let rs = env.repo.to_str().unwrap().to_string();
+    let f = env.repo.join("src/app.rs");
+    fs::create_dir_all(f.parent().unwrap()).unwrap();
+
+    // Claude wrote 4 distinct long lines, of which 3 are committed initially and 1 is discarded before commit.
+    let claude_written = [
+        "pub fn pricing_alpha_step() -> i32 { 101 }",
+        "pub fn pricing_beta_step() -> i32 { 202 }",
+        "pub fn pricing_gamma_step() -> i32 { 303 }",
+        "pub fn pricing_discarded_step() -> i32 { 404 }",
+    ]
+    .join("\n")
+        + "\n";
+    let committed_first = [
+        "pub fn pricing_alpha_step() -> i32 { 101 }",
+        "pub fn pricing_beta_step() -> i32 { 202 }",
+        "pub fn pricing_gamma_step() -> i32 { 303 }",
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&f, &committed_first).unwrap();
+    commit(&env.repo, "add claude feature", "me@example.com", "2026-10-05T10:05:00+0800");
+
+    // Follow-up human commit overrides one of the 3 committed AI lines.
+    let committed_second = [
+        "pub fn pricing_alpha_step() -> i32 { 101 }",
+        "pub fn pricing_beta_step() -> i32 { 202 }",
+        "pub fn pricing_gamma_step_human_override() -> i32 { 999 }",
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&f, &committed_second).unwrap();
+    commit(&env.repo, "human override", "me@example.com", "2026-10-05T11:00:00+0800");
+
+    // Write Claude Code JSONL transcript with split token usage.
+    let proj_dir = env.root.join("claude/projects/demo");
+    fs::create_dir_all(&proj_dir).unwrap();
+    let log_lines = [
+        json!({
+            "type": "user",
+            "cwd": rs,
+            "sessionId": "sess-pricing",
+            "timestamp": "2026-10-05T02:00:00Z",
+            "message": { "role": "user", "content": "implement pricing steps" }
+        }),
+        json!({
+            "type": "assistant",
+            "cwd": rs,
+            "sessionId": "sess-pricing",
+            "timestamp": "2026-10-05T02:01:00Z",
+            "message": {
+                "id": "msg_pricing_1",
+                "model": "claude-sonnet-4-5-20250929",
+                "usage": {
+                    "input_tokens": 100000,
+                    "output_tokens": 100000,
+                    "cache_read_input_tokens": 1000000,
+                    "cache_creation_input_tokens": 400000
+                },
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu_1",
+                    "name": "Write",
+                    "input": { "file_path": f.to_str().unwrap(), "content": claude_written }
+                }]
+            }
+        }),
+        json!({
+            "type": "user",
+            "cwd": rs,
+            "sessionId": "sess-pricing",
+            "timestamp": "2026-10-05T02:01:05Z",
+            "message": {
+                "role": "user",
+                "content": [{ "type": "tool_result", "tool_use_id": "tu_1", "is_error": false }]
+            },
+            "toolUseResult": { "type": "create", "content": claude_written }
+        }),
+    ];
+    let log_text = log_lines.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n") + "\n";
+    fs::write(proj_dir.join("sess-pricing.jsonl"), log_text).unwrap();
+
+    run(&env, &["init", "--repo", &rs]);
+    let (ok, out) = run(&env, &["analyze", "--repo", &rs, "--lang", "en"]);
+    assert!(ok, "{out}");
+    assert_eq!(out["costUsd"].as_f64(), Some(3.6), "{out}");
+    assert_eq!(out["costSource"].as_str(), Some("catalog"), "{out}");
+    assert_eq!(out["acceptanceRate"].as_f64(), Some(0.75), "{out}");
+    // 1 discarded before commit + 1 overwritten in follow-up commit = 2 overrides.
+    assert_eq!(out["humanOverrides"].as_u64(), Some(2), "{out}");
+    let summary = out["summary"].as_str().unwrap_or("");
+    assert!(summary.contains("$3.60"), "summary missing USD cost: {summary}");
+    assert!(summary.contains("75.0%"), "summary missing acceptance rate: {summary}");
+    assert!(summary.contains("2"), "summary missing human overrides: {summary}");
+
+    let credits: serde_json::Value = serde_json::from_slice(&fs::read(env.repo.join(".creditia/credits.json")).unwrap()).unwrap();
+    assert_eq!(credits["totals"]["inputTokens"], 100000);
+    assert_eq!(credits["totals"]["outputTokens"], 100000);
+    assert_eq!(credits["totals"]["cacheReadTokens"], 1000000);
+    assert_eq!(credits["totals"]["cacheWriteTokens"], 400000);
+    assert_eq!(credits["totals"]["costUsd"], 3.6);
+    assert_eq!(credits["totals"]["costSource"], "catalog");
+    assert_eq!(credits["totals"]["acceptanceRate"], 0.75);
+    assert_eq!(credits["totals"]["humanOverrides"], 2);
+    assert_eq!(credits["human"]["overrides"], 2);
+
+    let sess = &credits["sessions"][0];
+    assert_eq!(sess["inputTokens"], 100000);
+    assert_eq!(sess["outputTokens"], 100000);
+    assert_eq!(sess["cacheReadTokens"], 1000000);
+    assert_eq!(sess["cacheWriteTokens"], 400000);
+    assert_eq!(sess["costUsd"], 3.6);
+    assert_eq!(sess["costSource"], "catalog");
+    assert_eq!(sess["linesWritten"], 4);
+
+    let claude_bd = credits["breakdown"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["contributor"] == "a:claude-code/claude-sonnet-4-5")
+        .expect("claude breakdown entry");
+    assert_eq!(claude_bd["linesWritten"], 4);
+    assert_eq!(claude_bd["costUsd"], 3.6);
+    assert_eq!(claude_bd["costSource"], "catalog");
+    assert_eq!(claude_bd["acceptanceRate"], 0.75);
+    assert_eq!(claude_bd["humanOverrides"], 2);
+
+    // Also test unknown model completes without error and records costSource = "unknown" and costUsd = null.
+    let env2 = setup();
+    let rs2 = env2.repo.to_str().unwrap().to_string();
+    let f2 = env2.repo.join("src/unknown.rs");
+    fs::create_dir_all(f2.parent().unwrap()).unwrap();
+    let body2 = "pub fn unknown_model_line_one() -> i32 { 7 }\n";
+    fs::write(&f2, body2).unwrap();
+    commit(&env2.repo, "add unknown model file", "me@example.com", "2026-10-06T10:05:00+0800");
+    let proj_dir2 = env2.root.join("claude/projects/demo2");
+    fs::create_dir_all(&proj_dir2).unwrap();
+    let log2 = [
+        json!({
+            "type": "assistant",
+            "cwd": rs2,
+            "sessionId": "sess-unk",
+            "timestamp": "2026-10-06T02:01:00Z",
+            "message": {
+                "id": "msg_unk_1",
+                "model": "mystery-custom-llm-70b",
+                "usage": { "input_tokens": 5000, "output_tokens": 1000 },
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu_u1",
+                    "name": "Write",
+                    "input": { "file_path": f2.to_str().unwrap(), "content": body2 }
+                }]
+            }
+        }),
+        json!({
+            "type": "user",
+            "cwd": rs2,
+            "sessionId": "sess-unk",
+            "timestamp": "2026-10-06T02:01:05Z",
+            "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "tu_u1", "is_error": false }] },
+            "toolUseResult": { "type": "create", "content": body2 }
+        }),
+    ];
+    fs::write(proj_dir2.join("sess-unk.jsonl"), log2.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n") + "\n").unwrap();
+    run(&env2, &["init", "--repo", &rs2]);
+    let (ok2, out2) = run(&env2, &["analyze", "--repo", &rs2]);
+    assert!(ok2, "{out2}");
+    assert!(out2["costUsd"].is_null(), "{out2}");
+    assert_eq!(out2["costSource"].as_str(), Some("unknown"), "{out2}");
+
+    fs::remove_dir_all(env.root).unwrap();
+    fs::remove_dir_all(env2.root).unwrap();
+}
+

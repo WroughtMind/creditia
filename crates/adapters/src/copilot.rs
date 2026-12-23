@@ -110,7 +110,7 @@ impl Read {
             crate::push_text(&mut g.evs, pm, abs, text, src, model, &self.id, *ts);
         }
         if self.start > 0 && (keep || g.evs.len() > before) {
-            g.sessions.push(Session { src, id: self.id, model: self.model, start: self.start, end: self.end, tokens: self.tokens, branch: self.branch, prompts: self.prompts, reviewer: false, has_content: true, provider: None });
+            g.sessions.push(Session { src, id: self.id, model: self.model, start: self.start, end: self.end, tokens: self.tokens, input_tokens: None, output_tokens: None, cache_read_tokens: None, cache_write_tokens: None, branch: self.branch, prompts: self.prompts, reviewer: false, has_content: true, provider: None });
         }
     }
 }
