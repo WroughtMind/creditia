@@ -1,4 +1,5 @@
 use super::chrome::project_date;
+use super::surfaces::heading;
 use super::{CopyArchive, Creditia, Panel, RevealProject};
 use crate::material::{Palette, ShellLabel};
 use crate::ui_controls::{icon_button, row_button, toggle_button};
@@ -407,22 +408,101 @@ impl Creditia {
         muted: Hsla,
         cx: &mut Context<Self>,
     ) -> Div {
-        body = body.child(
+        let p = Palette::of(cx);
+        let section = |label: &'static str, first: bool| -> Div {
             div()
                 .flex()
+                .flex_col()
+                .gap(px(6.))
+                .when(!first, |s| {
+                    s.mt(px(8.)).pt(px(12.)).border_t_1().border_color(p.edge)
+                })
+                .child(heading(label, p).mt(px(0.)))
+        };
+
+        let details_loading =
+            self.details_loading || (self.loading && self.settings_data().is_none());
+        let project_exists = self
+            .settings_current()
+            .is_some_and(|project| project.exists);
+        let other_project = self.settings_id() != self.selected.as_ref();
+
+        if details_loading {
+            body = body.child(
+                div()
+                    .id("project-settings-loading")
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(10.))
+                    .bg(p.selected)
+                    .border_1()
+                    .border_color(p.edge)
+                    .text_size(px(12.))
+                    .text_color(p.soft)
+                    .child(crate::ui_icons::icon("refresh"))
+                    .child(self.text("正在加载项目详情…", "Loading project details…")),
+            );
+        }
+
+        // 1. Overview
+        let mut overview = section(self.text("概览", "Overview"), true);
+        if let Some(project) = self.settings_current() {
+            overview = overview
+                .child(div().text_size(px(15.)).child(project.name.clone()))
+                .when(!project.path.is_empty(), |overview| {
+                    overview.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(muted)
+                            .child(crate::material::short_path(&project.path)),
+                    )
+                });
+            if let Some(stamp) = project.last_analyzed {
+                overview = overview.child(div().text_size(px(12.)).text_color(muted).child(
+                    format!(
+                        "{} {}",
+                        self.text("上次分析", "Last analyzed"),
+                        project_date(stamp, &self.preferences.language)
+                    ),
+                ));
+            }
+        }
+        let analyze_disabled = self.job_busy || self.automatic_job.is_some() || !project_exists;
+        let analyze_tip = if !project_exists {
+            Some(self.text("项目目录不存在", "Project folder is missing"))
+        } else if self.job_busy || self.automatic_job.is_some() {
+            Some(self.text("分析正在进行中", "Analysis is already running"))
+        } else {
+            None
+        };
+        let archive_action_disabled = self.raw.is_none() || other_project;
+        let archive_action_tip = if other_project {
+            Some(self.text(
+                "需先在画布中选中此项目",
+                "Select this project on the canvas first",
+            ))
+        } else if self.raw.is_none() {
+            Some(self.text("分析完成后可用", "Available after analysis completes"))
+        } else {
+            None
+        };
+        overview = overview.child(
+            div()
+                .flex()
+                .flex_wrap()
                 .gap_2()
+                .pt(px(2.))
                 .child(
                     Button::new("analyze")
                         .ghost()
                         .icon(crate::ui_icons::icon("refresh"))
                         .shell_label(self.text("重新分析", "Analyze"))
-                        .disabled(
-                            self.job_busy
-                                || self.automatic_job.is_some()
-                                || self
-                                    .settings_current()
-                                    .is_none_or(|project| !project.exists),
-                        )
+                        .disabled(analyze_disabled)
+                        .when_some(analyze_tip, |button, tip| button.tooltip(tip))
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.start_job_target(None, false, view.settings_id().cloned(), cx)
                         })),
@@ -432,9 +512,8 @@ impl Creditia {
                         .ghost()
                         .icon(crate::ui_icons::icon("copy"))
                         .shell_label(self.text("复制档案", "Copy archive"))
-                        .disabled(
-                            self.raw.is_none() || self.settings_id() != self.selected.as_ref(),
-                        )
+                        .disabled(archive_action_disabled)
+                        .when_some(archive_action_tip, |button, tip| button.tooltip(tip))
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.copy_archive(&CopyArchive, window, cx)
                         })),
@@ -444,35 +523,44 @@ impl Creditia {
                         .ghost()
                         .icon(crate::ui_icons::icon("info"))
                         .shell_label(self.text("证据", "Evidence"))
-                        .disabled(
-                            self.raw.is_none() || self.settings_id() != self.selected.as_ref(),
-                        )
+                        .disabled(archive_action_disabled)
+                        .when_some(archive_action_tip, |button, tip| button.tooltip(tip))
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.open_panel(Panel::Details, window, cx)
                         })),
                 ),
         );
-        if let Some(project) = self.settings_current() {
-            body = body
-                .child(div().text_size(px(15.)).child(project.name.clone()))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(muted)
-                        .child(crate::material::short_path(&project.path)),
-                );
-            if let Some(stamp) = project.last_analyzed {
-                body = body.child(div().text_size(px(12.)).text_color(muted).child(format!(
-                    "{} {}",
-                    self.text("上次分析", "Last analyzed"),
-                    project_date(stamp, &self.preferences.language)
-                )));
-            }
+        if other_project {
+            overview = overview.child(
+                div()
+                    .id("project-settings-inactive-hint")
+                    .test_support()
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "“复制档案”和“证据”仅对当前选中的项目可用，请先在画布中选中此项目。",
+                        "Copy archive and Evidence are only available for the active project. Select this project on the canvas first.",
+                    )),
+            );
         }
-        body = body
+        body = body.child(overview);
+
+        // 2. Display
+        let save_disabled = self.operation_busy
+            || self.settings_data().is_none()
+            || self.sign_loaded_for.as_ref() != self.settings_id();
+        let save_tip = if self.operation_busy {
+            Some(self.text("操作进行中…", "Operation in progress…"))
+        } else if self.settings_data().is_none()
+            || self.sign_loaded_for.as_ref() != self.settings_id()
+        {
+            Some(self.text("正在加载项目详情…", "Loading project details…"))
+        } else {
+            None
+        };
+        let display = section(self.text("显示", "Display"), false)
             .child(
                 div()
-                    .mt_2()
                     .text_size(px(12.))
                     .text_color(muted)
                     .child(self.text("作品署名（可选）", "Artwork signature (optional)")),
@@ -486,16 +574,27 @@ impl Creditia {
             )
             .child(
                 Button::new("save-display")
-                    .shell_label(
-                        self.text("保存署名与姓名设置", "Save signature and name settings"),
-                    )
-                    .disabled(
-                        self.operation_busy
-                            || self.settings_data().is_none()
-                            || self.sign_loaded_for.as_ref() != self.settings_id(),
-                    )
+                    .shell_label(self.text("保存署名", "Save signature"))
+                    .disabled(save_disabled)
+                    .when_some(save_tip, |button, tip| button.tooltip(tip))
                     .on_click(cx.listener(|view, _, _, cx| view.save_project_display(cx))),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "贡献者姓名可见性请在全局“设置 → 通用”中调整。",
+                        "To change contributor name visibility, use global Settings → General.",
+                    )),
             );
+        body = body.child(display);
+
+        // 3. Automation & integrations
+        let mut automation = section(
+            self.text("自动化与集成", "Automation & integrations"),
+            false,
+        );
         let current_auto = self
             .settings_id()
             .and_then(|id| self.preferences.projects.get(id))
@@ -531,7 +630,24 @@ impl Creditia {
                     })),
             );
         }
-        body = body.child(auto);
+        automation = automation
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.ink)
+                    .child(self.text("新提交自动分析", "Auto-analyze new commits")),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(self.text(
+                        "控制此项目是跟随全局设置、自动在后台分析新提交，还是仅手动分析。",
+                        "Choose whether this project follows the global setting, analyzes new commits automatically, or runs manually.",
+                    )),
+            )
+            .child(auto);
         for (which, zh, en) in [
             ("hook", "提交时记录证据", "Record evidence on commit"),
             ("release", "发布时生成作品", "Generate artwork on release"),
@@ -539,9 +655,6 @@ impl Creditia {
             let known = self
                 .settings_data()
                 .is_some_and(|d| d["integrations"][which].is_object());
-            let exists = self
-                .settings_current()
-                .is_some_and(|project| project.exists);
             let on = self
                 .settings_data()
                 .and_then(|d| {
@@ -550,19 +663,30 @@ impl Creditia {
                         .or_else(|| d["integrations"][which]["installed"].as_bool())
                 })
                 .unwrap_or(false);
-            body = body.child(
-                toggle_button(
-                    which,
-                    self.text(zh, en),
-                    on,
-                    !self.operation_busy && known && exists,
-                    cx,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| view.set_integration(which, !on, cx))),
+            let enabled = !self.operation_busy && known && project_exists;
+            let integration_tip = if !project_exists {
+                Some(self.text("项目目录不存在", "Project folder is missing"))
+            } else if self.operation_busy {
+                Some(self.text("操作进行中…", "Operation in progress…"))
+            } else if !known {
+                Some(if details_loading {
+                    self.text("正在加载项目详情…", "Loading project details…")
+                } else {
+                    self.text("接入状态不可用", "Integration status unavailable")
+                })
+            } else {
+                None
+            };
+            automation = automation.child(
+                toggle_button(which, self.text(zh, en), on, enabled, cx)
+                    .when_some(integration_tip, |button, tip| button.tooltip(tip))
+                    .on_click(
+                        cx.listener(move |view, _, _, cx| view.set_integration(which, !on, cx)),
+                    ),
             );
             if let Some(details) = self.settings_data() {
                 if let Some(path) = details["integrations"][which]["path"].as_str() {
-                    body = body.child(
+                    automation = automation.child(
                         div()
                             .text_size(px(11.))
                             .text_color(muted)
@@ -570,7 +694,7 @@ impl Creditia {
                     );
                 }
                 if which == "release" && known {
-                    body = body.child(div().text_size(px(11.)).text_color(muted).child(
+                    automation = automation.child(div().text_size(px(11.)).text_color(muted).child(
                         if details["integrations"][which]["github"] == true {
                             self.text("GitHub 发版工作流", "GitHub release workflow")
                         } else {
@@ -582,7 +706,7 @@ impl Creditia {
         }
         if let Some(details) = self.settings_data() {
             if !details["integrationsError"].is_null() {
-                body = body
+                automation = automation
                     .child(
                         div().text_size(px(12.)).child(
                             crate::ui_reports::error_text(
@@ -602,26 +726,38 @@ impl Creditia {
                     );
             }
             if details["integrations"]["release"]["published"] == true {
-                body = body.child(div().text_size(px(12.)).text_color(muted).child(self.text(
-                    "仓库中已有发布档案",
-                    "Published archive exists in this repository",
-                )));
+                automation = automation.child(div().text_size(px(12.)).text_color(muted).child(
+                    self.text(
+                        "仓库中已有发布档案",
+                        "Published archive exists in this repository",
+                    ),
+                ));
             }
             if details["integrations"]["release"]["installed"] == true
                 && details["integrations"]["hook"]["installed"] != true
             {
-                body = body.child(div().text_size(px(12.)).text_color(muted).child(self.text(
-                    "提交接入可为之后的发布补充证据",
-                    "Enable commit integration to retain evidence for future releases",
-                )));
+                automation = automation.child(div().text_size(px(12.)).text_color(muted).child(
+                    self.text(
+                        "提交接入可为之后的发布补充证据",
+                        "Enable commit integration to retain evidence for future releases",
+                    ),
+                ));
             }
-            body = body.child(div().text_size(px(12.)).text_color(muted).child(format!(
-                "{} {} · {} {}",
-                self.text("证据", "Evidence"),
-                details["evidence"],
-                self.text("会话", "Sessions"),
-                details["sessions"].as_array().map(Vec::len).unwrap_or(0)
-            )));
+        }
+        body = body.child(automation);
+
+        // 4. Evidence & paths
+        let mut evidence_paths = section(self.text("证据与路径", "Evidence & paths"), false);
+        if let Some(details) = self.settings_data() {
+            evidence_paths = evidence_paths.child(div().text_size(px(12.)).text_color(muted).child(
+                format!(
+                    "{} {} · {} {}",
+                    self.text("证据", "Evidence"),
+                    details["evidence"],
+                    self.text("会话", "Sessions"),
+                    details["sessions"].as_array().map(Vec::len).unwrap_or(0)
+                ),
+            ));
             for (index, path) in details["paths"]
                 .as_array()
                 .into_iter()
@@ -637,7 +773,7 @@ impl Creditia {
                 let manual = kind == "manual";
                 let path = path["path"].as_str().unwrap_or("").to_string();
                 let unlink = path.clone();
-                body = body.child(
+                evidence_paths = evidence_paths.child(
                     div()
                         .flex()
                         .items_center()
@@ -657,14 +793,32 @@ impl Creditia {
                 );
             }
         }
-        body = body
+        let archive_io_disabled = self.operation_busy || self.job_busy;
+        let archive_io_tip = archive_io_disabled.then(|| {
+            self.text(
+                "当前有任务正在执行，请稍后再试",
+                "Another operation is currently running",
+            )
+        });
+        let link_disabled = self.operation_busy || !project_exists;
+        let link_tip = if !project_exists {
+            Some(self.text("项目目录不存在", "Project folder is missing"))
+        } else if self.operation_busy {
+            Some(self.text("操作进行中…", "Operation in progress…"))
+        } else {
+            None
+        };
+        let reveal_tip =
+            (!project_exists).then(|| self.text("项目目录不存在", "Project folder is missing"));
+        evidence_paths = evidence_paths
             .child(
                 row_button(
                     "evidence-export",
                     self.text("导出证据档案…", "Export evidence archive…"),
                     "export",
                 )
-                .disabled(self.operation_busy || self.job_busy)
+                .disabled(archive_io_disabled)
+                .when_some(archive_io_tip, |button, tip| button.tooltip(tip))
                 .on_click(cx.listener(|view, _, _, cx| view.export_evidence(cx))),
             )
             .child(
@@ -673,7 +827,8 @@ impl Creditia {
                     self.text("导入证据档案…", "Import evidence archive…"),
                     "folder",
                 )
-                .disabled(self.operation_busy || self.job_busy)
+                .disabled(archive_io_disabled)
+                .when_some(archive_io_tip, |button, tip| button.tooltip(tip))
                 .on_click(cx.listener(|view, _, _, cx| view.import_evidence(cx))),
             )
             .child(
@@ -690,15 +845,15 @@ impl Creditia {
                     }
                     view.open_panel(Panel::Blame, window, cx)
                 })),
-            );
-        body = body
+            )
             .child(
                 row_button(
                     "link-path",
                     self.text("关联目录…", "Link directory…"),
                     "link",
                 )
-                .disabled(self.operation_busy || self.settings_current().is_none_or(|p| !p.exists))
+                .disabled(link_disabled)
+                .when_some(link_tip, |button, tip| button.tooltip(tip))
                 .on_click(cx.listener(|view, _, _, cx| view.link_folder(cx))),
             )
             .child(
@@ -707,27 +862,73 @@ impl Creditia {
                     self.text("打开所在位置", "Reveal folder"),
                     "folder",
                 )
-                .disabled(self.settings_current().is_none_or(|p| !p.exists))
+                .disabled(!project_exists)
+                .when_some(reveal_tip, |button, tip| button.tooltip(tip))
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.reveal_project(&RevealProject, window, cx)
                 })),
+            );
+        body = body.child(evidence_paths);
+
+        // 5. Danger zone
+        let danger_color: Hsla = rgb(if p.dark { 0xF87171 } else { 0xB91C1C }).into();
+        let danger_border: Hsla = rgba(if p.dark { 0xF8717138 } else { 0xDC262633 }).into();
+        let danger_bg: Hsla = rgba(if p.dark { 0xEF444414 } else { 0xDC26260A }).into();
+        let remove_tip = self
+            .operation_busy
+            .then(|| self.text("操作进行中…", "Operation in progress…"));
+        let danger = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .mt(px(10.))
+            .pt(px(12.))
+            .border_t_1()
+            .border_color(p.edge)
+            .child(
+                heading(self.text("危险操作区", "Danger zone"), p)
+                    .mt(px(0.))
+                    .text_color(danger_color),
             )
             .child(
-                row_button(
-                    "remove-project",
-                    if self.remove_confirm {
-                        self.text("确认移除，证据仍保留", "Confirm removal, keep evidence")
-                    } else {
-                        self.text(
-                            "从作品库移除（保留证据）",
-                            "Remove from library (keep evidence)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .p(px(8.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(danger_border)
+                    .bg(danger_bg)
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(muted)
+                            .child(self.text(
+                                "仅从作品库列表移除此项目，已记录的证据与仓库文件不会被删除。",
+                                "Removes this project from your library only. Recorded evidence and repository files are kept.",
+                            )),
+                    )
+                    .child(
+                        row_button(
+                            "remove-project",
+                            if self.remove_confirm {
+                                self.text("确认移除，证据仍保留", "Confirm removal, keep evidence")
+                            } else {
+                                self.text(
+                                    "从作品库移除（保留证据）",
+                                    "Remove from library (keep evidence)",
+                                )
+                            },
+                            "remove",
                         )
-                    },
-                    "remove",
-                )
-                .disabled(self.operation_busy)
-                .on_click(cx.listener(|view, _, _, cx| view.remove_project(cx))),
+                        .text_color(danger_color)
+                        .disabled(self.operation_busy)
+                        .when_some(remove_tip, |button, tip| button.tooltip(tip))
+                        .on_click(cx.listener(|view, _, _, cx| view.remove_project(cx))),
+                    ),
             );
+        body = body.child(danger);
         body
     }
 

@@ -755,6 +755,7 @@ impl Creditia {
             return;
         };
         let selection = id.clone();
+        self.details_loading = true;
         self.details_task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { service::project_details(id) })
@@ -763,6 +764,7 @@ impl Creditia {
                 if view.settings_id() != Some(&selection) {
                     return;
                 }
+                view.details_loading = false;
                 match result {
                     Ok(details) => {
                         if view.selected.as_ref() == Some(&selection) {
@@ -781,6 +783,7 @@ impl Creditia {
                 cx.notify();
             });
         }));
+        cx.notify();
     }
 
     pub(super) fn load_blame(&mut self, cx: &mut Context<Self>) {
@@ -1022,12 +1025,11 @@ impl Creditia {
         };
         let selection = id.clone();
         let sign = self.sign_input.read(cx).value().to_string();
-        let hidden = !self.preferences.named;
         self.operation_busy = true;
         self.operation_task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    service::set_display(id.clone(), hidden, sign)?;
+                    service::set_signature(id.clone(), sign)?;
                     service::project_details(id)
                 })
                 .await;
@@ -1042,7 +1044,7 @@ impl Creditia {
                             view.settings_details = Some(details);
                         }
                         view.show_success(
-                            view.text("显示设置已保存", "Display settings saved").into(),
+                            view.text("署名已保存", "Signature saved").into(),
                             cx,
                         );
                     }
