@@ -53,9 +53,24 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
     const b = burn(r);
     if (b.dollars === null) return stage(line(t('没有 Token 记录','No token total'))+line(mark(t('这份档案没有记录 Token 用量。','Token usage wasn’t recorded in this archive.')))+toy('laptop'));
     const roast = b.coffees ? t(`四舍五入够买 ${number(b.coffees)} 杯冰美式。`,`Roughly ${number(b.coffees)} iced americanos.`) : t('还不到一杯冰美式的钱。','Still less than one iced americano.');
+    const aside = b.mode === 'lines'
+      ? t('按行数粗算，差不多是','roughly estimated from lines at')
+      : b.mode === 'weighted'
+        ? t('按各模型公开输入单价，差不多是','at model list input rates, around')
+        : b.mode === 'mixed'
+          ? t('按模型公开输入单价，差不多是','at model input rates, around')
+          : t(`按 $${pricing.fallbackUsdPerMillion}/M 输入下限算，差不多是`,`at the $${pricing.fallbackUsdPerMillion}/M input floor, around`);
+    const basis = b.mode === 'lines'
+      ? t(`按每行 ${pricing.tokensPerLine} Token 与 $${pricing.fallbackUsdPerMillion}/M 下限粗算`,`Estimated at ${pricing.tokensPerLine} tok/line & $${pricing.fallbackUsdPerMillion}/M floor`)
+      : b.mode === 'weighted'
+        ? t('按各模型公开输入价加权估算','Model-weighted list input rates')
+        : b.mode === 'mixed'
+          ? t(`按模型输入价加权，其余按 $${pricing.fallbackUsdPerMillion}/M 下限估算`,`Model-weighted input rates; rest at $${pricing.fallbackUsdPerMillion}/M floor`)
+          : t(`未匹配到价目表，按 ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M 下限估算`,`Unmatched models at $${pricing.fallbackUsdPerMillion}/M ${pricing.fallbackModel} floor`);
     return stage(line(t('一共跑了 ','Total volume: ')+candy(shortNumber(b.estimatedTokens?r.lines:r.tokens,lang),'orange','inline-stat')+t(b.estimatedTokens?' 行代码，':' Token，',b.estimatedTokens?' lines,':' tokens,'))
-      +line(b.estimatedTokens ? t('按行数粗算，差不多是','roughly estimated from lines at') : t('按公开输入单价算，差不多是','at list input rates, around'),'aside')
-      +line(candy(dollarsText(b.dollars),'pink','large-stat','price'))+line(mark(roast),'punch')+toy('laptop')+hint('price',t('查看折算方式','How this is estimated')),'burn');
+      +line(aside,'aside')
+      +line(candy(dollarsText(b.dollars),'pink','large-stat','price'))+line(mark(roast),'punch')+toy('laptop')
+      +`<p class="note price-basis">${esc(basis)}</p>`+hint('price',t('查看折算方式','How this is estimated')),'burn');
   }
   if (scene === 4) {
     const quiet = r.quiet;
@@ -96,7 +111,20 @@ export function details(r: Replay, lang: Lang, action: string, pi = 0, j = 0) {
   const t = pick(lang);
   if (action === 'price') {
     const b = burn(r);
-    return `<h2>${t('折算说明','Behind the estimate')}</h2><p>${t('按 Haiku 4.5 的公开输入价折算，每百万 Token 计 1 美元；实际费用随模型、输出长度和缓存命中变化。','Estimated at Haiku 4.5’s listed input rate of $1 per million tokens; actual billing varies by model, output tokens and cache hits.')}</p>${b.estimatedTokens?`<p>${t(`档案未记录 Token 总量，这里按每新增一行折合 ${pricing.tokensPerLine} 个 Token 粗算。`,`Token total wasn’t recorded; estimated here at ${pricing.tokensPerLine} tokens per added line.`)}</p>`:''}<p>${t('冰美式按每杯 4 美元取整。','Iced americanos are rounded at $4 per cup.')}</p><a href="${pricing.source}" target="_blank" rel="noopener noreferrer">${t('查看参考单价','Reference pricing')} ↗</a>`;
+    const rateText = (usd: number) => '$' + usd.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '/M';
+    const summary = b.estimatedTokens
+      ? t(`档案未记录 Token 总量，这里按每新增一行折合 ${pricing.tokensPerLine} 个 Token，并以 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 的下限费率粗算。`, `Token total wasn’t recorded; estimated here at ${pricing.tokensPerLine} tokens per added line using the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
+      : b.mode === 'weighted'
+        ? t(`按各模型已记录 Token 与参考价目表中的公开输入单价加权折算；未识别或未归属 Token 按 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 下限计。`, `Weighted by recorded per-model tokens using reference list input rates; unrecognized or unattributed tokens fall back to the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
+        : b.mode === 'mixed'
+          ? t(`已识别模型按参考价目表中的公开输入单价折算，其余未识别或未归属 Token 按 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 下限计。`, `Recognized models use reference list input rates; remaining unrecognized or unattributed tokens use the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
+          : t(`归档未匹配到价目表中的模型，按 ${pricing.fallbackModel} 的公开输入价每百万 $${pricing.fallbackUsdPerMillion} 下限折算。`, `No archive models matched the reference rate table; estimated at ${pricing.fallbackModel}’s listed input floor of $${pricing.fallbackUsdPerMillion} per million tokens.`);
+    const breakdown = b.rows.length
+      ? `<h3>${t('按模型明细','Per-model rates')}</h3><dl class="price-table">${b.rows.map(row =>
+        `<dt>${esc(row.model || t('未归属 / 其他','Unattributed / other'))}<small>${(row.share * 100).toFixed(1)}% · ${esc(rateText(row.usdPerMillion))}${row.fallback ? ` (${t('下限','floor')})` : ''}</small></dt><dd>${esc(dollarsText(row.dollars))}</dd>`
+      ).join('')}</dl>`
+      : '';
+    return `<h2>${t('折算说明','Behind the estimate')}</h2><p>${esc(summary)}</p>${breakdown}<p>${esc(t(`参考价目表日期：${pricing.effectiveDate}。归档未拆分输入、输出与缓存 Token，实际费用会随输出占比和缓存命中变化。`, `Reference rate table as of ${pricing.effectiveDate}. Archives do not split input, output, and cached tokens; actual billing varies by output mix and cache hits.`))}</p><p>${esc(t(`冰美式按每杯 ${pricing.usdPerCoffee} 美元取整。`, `Iced americanos are rounded at $${pricing.usdPerCoffee} per cup.`))}</p><a href="${pricing.source}" target="_blank" rel="noopener noreferrer">${t('查看参考单价','Reference pricing')} ↗</a>`;
   }
   if (action === 'model') {
     const row = r.roll.groups[pi].rows[j], entry = r.roll.entries[row.index];
