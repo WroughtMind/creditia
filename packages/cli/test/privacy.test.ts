@@ -74,3 +74,117 @@ test('publish：不能问的时候有可疑内容就不写；--hide 掉那一类
     assert.equal(pub.files[0].path, 'src/a.rs');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('publish：--hide titles 不会抑制 project.name 风险；隐藏 project 或提供 --project-name 后才允许写入', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-pub-proj-'));
+  try {
+    spawnSync('git', ['-C', dir, 'init', '-q']);
+    const src = path.join(dir, 'in.json');
+    const riskyProject = {
+      ...raw,
+      project: { name: 'ops@corp.internal', repos: ['https://github.com/acme/demo.git'] },
+    };
+    writeFileSync(src, JSON.stringify(riskyProject));
+    const bin = path.join(import.meta.dirname, '../src/cli.ts');
+    const run = (...a: string[]) => spawnSync(process.execPath, [bin, 'publish', '--credits', src, '--repo', dir, '--lang', 'en', ...a], { encoding: 'utf8', env: { ...process.env, CREDITIA_CORE: '/nonexistent' } });
+    const out = path.join(dir, 'credits.json');
+
+    const blocked = run('--hide', 'titles');
+    assert.notEqual(blocked.status, 0, 'project.name risk must not be suppressed by --hide titles');
+    assert.match(blocked.stderr, /project name/i);
+    assert.ok(!existsSync(out));
+
+    const aliased = run('--hide', 'titles', '--project-name', 'Internal API', '--json');
+    assert.equal(aliased.status, 0, aliased.stderr);
+    const pub = JSON.parse(readFileSync(out, 'utf8'));
+    assert.equal(pub.project.name, 'Internal API');
+    assert.equal(pub.units[0].title, 'PR #3');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe、pack、export、board 支持 --hide、--project-name 和 --safe-share，并在仍有风险时输出 stderr 警告', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-share-redact-'));
+  try {
+    spawnSync('git', ['-C', dir, 'init', '-q']);
+    const src = path.join(dir, 'in.json');
+    const archive = {
+      schemaVersion: 0,
+      project: {
+        name: 'secret-client@corp.internal',
+        repos: ['https://github.com/acme/secret-client.git'],
+        range: { from: '2026-09-01', to: '2026-09-05' },
+      },
+      totals: { commits: 5, units: 2, linesAdded: 300, linesSurviving: 260, days: 3, tokens: 50000, sessions: 2 },
+      contributors: [
+        { id: 'h:bob', kind: 'human', name: 'Bob Private' },
+        { id: 'a:codex/gpt-5-codex', kind: 'agent', harness: 'codex', model: 'gpt-5-codex' },
+      ],
+      authors: [{ id: 'h:bob', name: 'Bob Private', me: true, linesAdded: 300, by: { 'a:codex/gpt-5-codex': 240, 'h:bob': 60 } }],
+      directors: [{ id: 'h:bob', name: 'Bob Private' }],
+      breakdown: [
+        { contributor: 'a:codex/gpt-5-codex', linesAdded: 240, linesSurviving: 210 },
+        { contributor: 'h:bob', linesAdded: 60, linesSurviving: 50 },
+      ],
+      units: [
+        { id: 'pr:7', title: 'Secret commit sk-ant-abcdefghijklmnopqrstuvwx', commits: ['abcdef123456'], date: '2026-09-02', lines: 200 },
+        { id: 'c:2', title: 'Touch /Users/bob/secret-work', commits: ['1234567890ab'], date: '2026-09-03', lines: 100 },
+      ],
+      files: [
+        { path: 'src/billing/secret-file.ts', lines: 120, by: { 'a:codex/gpt-5-codex': 100, 'h:bob': 20 } },
+        { path: 'src/auth/private-sso.ts', lines: 100, by: { 'a:codex/gpt-5-codex': 80, 'h:bob': 20 } },
+        { path: 'src/ops/internal-deploy.ts', lines: 80, by: { 'a:codex/gpt-5-codex': 60, 'h:bob': 20 } },
+      ],
+      days: [
+        { date: '2026-09-01', by: { 'a:codex/gpt-5-codex': 120 } },
+        { date: '2026-09-02', by: { 'a:codex/gpt-5-codex': 120 } },
+      ],
+      sessions: [{ contributor: 'a:codex/gpt-5-codex', start: 1788224400, end: 1788228000, tokens: 50000, prompts: 4 }],
+      clock: Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d === 2 && h === 3 ? 6 : 0))),
+    };
+    writeFileSync(src, JSON.stringify(archive));
+    const bin = path.join(import.meta.dirname, '../src/cli.ts');
+    const run = (...a: string[]) => spawnSync(process.execPath, [bin, ...a, '--credits', src, '--repo', dir, '--lang', 'en'], { encoding: 'utf8', env: { ...process.env, CREDITIA_CORE: '/nonexistent' } });
+
+    const forbidden = ['secret-client', 'corp.internal', 'Bob Private', 'Secret commit', 'secret-file.ts', 'private-sso.ts', 'internal-deploy.ts', '03:00'];
+
+    // Unredacted export emits localized risk warning on stderr
+    const warnExport = run('export', '--piece', 'mosaic', '--style', 'ink', '--format', 'svg', '--out', path.join(dir, 'warn.svg'));
+    assert.equal(warnExport.status, 0, warnExport.stderr);
+    assert.match(warnExport.stderr, /note:/i);
+
+    // Redacted vibe HTML
+    const vibeOut = path.join(dir, 'vibe.html');
+    const vibeRes = run('vibe', '--hide', 'project,titles,paths,people,hours', '--project-name', 'Internal API', '--out', vibeOut);
+    assert.equal(vibeRes.status, 0, vibeRes.stderr);
+    assert.doesNotMatch(vibeRes.stderr, /note:/i);
+    const vibeDoc = readFileSync(vibeOut, 'utf8');
+    assert.ok(vibeDoc.includes('Internal API'));
+    for (const s of forbidden) assert.ok(!vibeDoc.includes(s), `vibe HTML leaked ${s}`);
+
+    // Redacted pack HTML
+    const packOut = path.join(dir, 'pack.html');
+    const packRes = run('pack', '--style', 'ink', '--safe-share', '--project-name', 'Internal API', '--out', packOut);
+    assert.equal(packRes.status, 0, packRes.stderr);
+    assert.doesNotMatch(packRes.stderr, /note:/i);
+    const packDoc = readFileSync(packOut, 'utf8');
+    assert.ok(packDoc.includes('Internal API'));
+    for (const s of forbidden) assert.ok(!packDoc.includes(s), `pack HTML leaked ${s}`);
+
+    // Redacted export (mosaic HTML with interactive tooltips)
+    const expOut = path.join(dir, 'mosaic.html');
+    const expRes = run('export', '--piece', 'mosaic', '--style', 'ink', '--format', 'html', '--hide', 'project,titles,paths,people,hours', '--project-name', 'Internal API', '--out', expOut);
+    assert.equal(expRes.status, 0, expRes.stderr);
+    assert.doesNotMatch(expRes.stderr, /note:/i);
+    const expDoc = readFileSync(expOut, 'utf8');
+    for (const s of forbidden) assert.ok(!expDoc.includes(s), `export HTML leaked ${s}`);
+
+    // Redacted board HTML
+    const boardOut = path.join(dir, 'board.html');
+    const boardRes = run('board', '--style', 'ink', '--pieces', 'share,mosaic,codemap,clock', '--hide', 'project,titles,paths,people,hours', '--project-name', 'Internal API', '--out', boardOut);
+    assert.equal(boardRes.status, 0, boardRes.stderr);
+    assert.doesNotMatch(boardRes.stderr, /note:/i);
+    const boardDoc = readFileSync(boardOut, 'utf8');
+    assert.ok(boardDoc.includes('Internal API'));
+    for (const s of forbidden) assert.ok(!boardDoc.includes(s), `board HTML leaked ${s}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
