@@ -310,7 +310,7 @@ pub fn detect_config(repo: &Path) -> Config {
     c.remotes = remotes.clone();
     // 主导者：把 (名字, 邮箱) 聚成"同一个人"——同名、同邮箱、同 GitHub 登录名（123+login@users.noreply）、
     // 名字等于某个邮箱的用户名，都视为同一人；提交最多的那个人是主导者，收集 TA 用过的全部邮箱
-    let log = ad::git::git(repo, &["log", "--format=%aN%x00%aE", &c.branch]);
+    let log = ad::git::git(repo, &["log", "--format=%aN%x00%aE", "--end-of-options", &c.branch]);
     let mut pairs: Vec<(String, String)> = vec![];
     let mut count: HashMap<(String, String), usize> = HashMap::new();
     for l in log.lines() {

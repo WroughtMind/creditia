@@ -171,10 +171,11 @@ pub fn head(project_id: String) -> Res<String> {
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
     let rev = |r: &str| -> String {
+        let commit = format!("{r}^{{commit}}");
         let mut c = Command::new("git");
         c.arg("-C")
             .arg(&p.path)
-            .args(["rev-parse", "--verify", "-q", r]);
+            .args(["rev-parse", "--verify", "-q", "--end-of-options", &commit]);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
