@@ -9,6 +9,7 @@ import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
+import { CoreDownloadError, downloadVerifiedCore } from './core.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
@@ -160,20 +161,55 @@ function corePath(): string | null {
   const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', [exeName], { encoding: 'utf8' });
   return which.status === 0 ? which.stdout.split('\n')[0].trim() : null;
 }
-/** 第一次用分析功能时，从 GitHub Releases 下载对应平台的核心（只下一次） */
+/** 第一次用分析功能时，从 GitHub Releases 下载对应平台的核心并校验固定 SHA-256（只下一次） */
 async function ensureCore(): Promise<string> {
   const found = corePath();
   if (found) return found;
   const target = TARGETS[`${process.platform}-${process.arch}`];
   if (!target) die(L(`这个平台（${process.platform}-${process.arch}）没有预编译的核心；请从源码 cargo build --release，再设置 CREDITIA_CORE`, `no prebuilt core for this platform (${process.platform}-${process.arch}); build it with cargo build --release and set CREDITIA_CORE`));
   const url = `https://github.com/WroughtMind/creditia/releases/download/v${VERSION}/creditia-core-${target}${process.platform === 'win32' ? '.exe' : ''}`;
-  if (!json) console.error(L(`第一次运行，下载分析核心：${url}`, `First run: downloading the analysis core: ${url}`));
-  const res = await fetch(url);
-  if (!res.ok) die(L(`下载失败（${res.status}）：${url}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`, `download failed (${res.status}): ${url}\nYou can build it with cargo build --release and set CREDITIA_CORE`));
   const out = cachedCore();
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, new Uint8Array(await res.arrayBuffer()), { mode: 0o755 });
-  return out;
+  const manifestPath = path.join(HERE, '../core-checksums.json');
+  try {
+    return await downloadVerifiedCore({
+      version: VERSION,
+      target,
+      url,
+      destPath: out,
+      manifestPath,
+      onDownloadStart: (u) => {
+        if (!json) console.error(L(`第一次运行，下载分析核心：${u}`, `First run: downloading the analysis core: ${u}`));
+      },
+    });
+  } catch (err: any) {
+    if (err instanceof CoreDownloadError) {
+      if (err.code === 'checksum-missing') {
+        die(L(
+          `当前版本（v${VERSION}）缺少目标平台 ${target} 的固定 SHA-256 校验和，已拒绝下载；请重新安装正式发布包，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
+          `missing pinned SHA-256 checksum for v${VERSION} (${target}), refusing to download; reinstall a release package, or build from source with cargo build --release and set CREDITIA_CORE`,
+        ));
+      }
+      if (err.code === 'checksum-mismatch') {
+        die(L(
+          `分析核心 SHA-256 校验失败（${url}）：期望 ${err.details.expected}，实际 ${err.details.actual}；已中止安装。请稍后重试，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
+          `SHA-256 checksum mismatch for ${url}: expected ${err.details.expected}, got ${err.details.actual}; installation aborted. Retry later, or build from source with cargo build --release and set CREDITIA_CORE`,
+        ));
+      }
+      if (err.code === 'download-failed') {
+        const status = err.details.status ? `（${err.details.status}）` : '';
+        const statusEn = err.details.status ? ` (${err.details.status})` : '';
+        die(L(
+          `下载失败${status}：${url}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
+          `download failed${statusEn}: ${url}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
+        ));
+      }
+      die(L(
+        `校验或安装分析核心失败：${err.message}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
+        `failed to verify or install analysis core: ${err.message}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
+      ));
+    }
+    throw err;
+  }
 }
 let coreBin: string | null = null;
 function core(args: string[], inherit = true): { code: number; out: string } {

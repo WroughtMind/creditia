@@ -13,6 +13,7 @@
   "files": [
     "bin",
     "dist",
+    "core-checksums.json",
     "README.md"
   ],
   "scripts": {
