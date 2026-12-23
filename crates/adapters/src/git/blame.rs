@@ -20,6 +20,16 @@ pub struct HeadBlame {
     pub cache_changed: bool,
 }
 
+/// Targeted blame output for a single file (whole file or one/more line ranges).
+#[derive(Default, Debug)]
+pub struct BlameRangeResult {
+    pub blame: BlameFile,
+    /// 1-based final line number in the target file at `rev` for each entry in `blame.lines`.
+    pub line_numbers: Vec<usize>,
+    /// Source line text (without trailing newline) for each entry in `blame.lines`.
+    pub source_lines: Vec<String>,
+}
+
 /// 存活代码：HEAD 上每一行来自哪个提交。只 blame 文本文件；按 blob 缓存
 /// HEAD 上每个文本文件的 blame（按 blob 缓存）。几个线程从同一个队列里取文件；
 /// 跑的过程中每隔一分钟调一次 `save`，第一次分析大仓库时中途取消，下次接着跑
@@ -758,66 +768,168 @@ fn blame_key(line: &str, ext: &str, hasher: &LineHasher, normalized: &mut String
 }
 
 fn blame_file(repo: &Path, rev: &str, path: &str) -> BlameFile {
-    let Some(path) = git_path_arg(path) else {
-        return BlameFile::default();
+    blame_file_ranges(repo, rev, path, &[])
+        .map(|r| r.blame)
+        .unwrap_or_default()
+}
+
+/// Verify `path` exists as a regular blob at `rev` and return its line count.
+pub fn file_line_count(repo: &Path, rev: &str, path: &str) -> Result<usize, String> {
+    let Some(path_arg) = git_path_arg(path) else {
+        return Err(creditia_core::tr!("无效路径：{path}", "invalid path: {path}"));
     };
-    let Ok(output) = Command::new("git")
+    let tree_out = Command::new("git")
         .arg("-C")
         .arg(repo)
-        .args([
-            "-c",
-            "core.quotepath=false",
-            "blame",
-            "--porcelain",
-            rev,
-            "--",
-        ])
-        .arg(path)
+        .args(["-c", "core.quotepath=false", "ls-tree", rev, "--"])
+        .arg(&path_arg)
         .output()
-    else {
-        return BlameFile::default();
+        .map_err(|e| e.to_string())?;
+    if !tree_out.status.success() {
+        let err = String::from_utf8_lossy(&tree_out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            creditia_core::tr!("无法在 {rev} 读取 {path}", "cannot read {path} at {rev}")
+        } else {
+            err
+        });
+    }
+    let tree = String::from_utf8_lossy(&tree_out.stdout);
+    let blob = tree
+        .lines()
+        .find_map(|line| {
+            let (meta, _) = line.split_once('\t')?;
+            let (mode, blob) = meta.split_once(" blob ")?;
+            regular(mode).then_some(blob)
+        })
+        .ok_or_else(|| {
+            creditia_core::tr!(
+                "在版本 {rev} 中未找到文件：{path}",
+                "file not found at {rev}: {path}"
+            )
+        })?;
+    let blob_out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["cat-file", "blob", blob])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !blob_out.status.success() {
+        let err = String::from_utf8_lossy(&blob_out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            creditia_core::tr!("无法读取文件：{path}", "cannot read file: {path}")
+        } else {
+            err
+        });
+    }
+    Ok(String::from_utf8_lossy(&blob_out.stdout).lines().count())
+}
+
+/// Run targeted `git blame --porcelain` on a single file for either the whole file
+/// (when `ranges` is empty) or the requested 1-based inclusive `(start, end)` ranges.
+/// When `ranges` is non-empty, lines are returned in the exact order of `ranges`.
+pub fn blame_file_ranges(
+    repo: &Path,
+    rev: &str,
+    path: &str,
+    ranges: &[(usize, usize)],
+) -> Result<BlameRangeResult, String> {
+    let Some(path_arg) = git_path_arg(path) else {
+        return Err(creditia_core::tr!("无效路径：{path}", "invalid path: {path}"));
     };
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(repo)
+        .args(["-c", "core.quotepath=false", "blame", "--porcelain"]);
+    for &(start, end) in ranges {
+        cmd.arg("-L").arg(format!("{start},{end}"));
+    }
+    cmd.arg(rev).arg("--").arg(path_arg);
+    let output = cmd.output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            creditia_core::tr!("git blame 失败：{path}", "git blame failed for {path}")
+        } else {
+            err
+        });
+    }
     let out = String::from_utf8_lossy(&output.stdout);
-    let mut res = BlameFile::default();
-    let (mut commit, mut file, mut orig) = ("", "", 0u32);
+    struct ParsedLine {
+        commit: String,
+        rel: String,
+        key: u32,
+        orig: u32,
+        final_line: usize,
+        text: String,
+    }
+    let mut parsed: Vec<ParsedLine> = Vec::new();
+    let (mut commit, mut file, mut orig, mut final_line) = ("", "", 0u32, 0usize);
     let mut filenames = HashMap::new();
-    let mut commits = HashMap::new();
-    let mut paths = HashMap::new();
+    let mut path_hashers: HashMap<&str, (String, LineHasher)> = HashMap::new();
     let mut normalized = String::new();
     for line in out.lines() {
         if let Some(code) = line.strip_prefix('\t') {
             let rel = filenames.get(commit).copied().unwrap_or(file);
-            let (ri, ext, hasher) = paths.entry(rel).or_insert_with(|| {
-                let index = res.rels.len() as u32;
-                res.rels.push(rel.to_string());
-                (index, ext_of(rel), LineHasher::new(rel))
-            });
-            let ci = commits.entry(commit).or_insert_with(|| {
-                let index = res.commits.len() as u32;
-                res.commits.push(commit.to_string());
-                index
-            });
-            res.lines.push([
-                *ci,
-                *ri,
-                blame_key(code, ext, hasher, &mut normalized),
+            let (ext, hasher) = path_hashers
+                .entry(rel)
+                .or_insert_with(|| (ext_of(rel), LineHasher::new(rel)));
+            let key = blame_key(code, ext, hasher, &mut normalized);
+            parsed.push(ParsedLine {
+                commit: commit.to_string(),
+                rel: rel.to_string(),
+                key,
                 orig,
-            ]);
+                final_line,
+                text: code.to_string(),
+            });
         } else if let Some(f) = line.strip_prefix("filename ") {
             file = f;
             filenames.insert(commit, file);
         } else if let Some((h, positions)) = line.split_once(' ') {
             if h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
                 commit = h;
-                orig = positions
-                    .split(' ')
-                    .next()
-                    .and_then(|x| x.parse().ok())
-                    .unwrap_or(0);
+                let mut parts = positions.split(' ');
+                orig = parts.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                final_line = parts.next().and_then(|x| x.parse().ok()).unwrap_or(0);
             }
         }
     }
-    res
+
+    let mut result = BlameRangeResult::default();
+    let mut commits: HashMap<String, u32> = HashMap::new();
+    let mut rels: HashMap<String, u32> = HashMap::new();
+    let mut push_entry = |entry: &ParsedLine| {
+        let ci = *commits.entry(entry.commit.clone()).or_insert_with(|| {
+            let idx = result.blame.commits.len() as u32;
+            result.blame.commits.push(entry.commit.clone());
+            idx
+        });
+        let ri = *rels.entry(entry.rel.clone()).or_insert_with(|| {
+            let idx = result.blame.rels.len() as u32;
+            result.blame.rels.push(entry.rel.clone());
+            idx
+        });
+        result.blame.lines.push([ci, ri, entry.key, entry.orig]);
+        result.line_numbers.push(entry.final_line);
+        result.source_lines.push(entry.text.clone());
+    };
+
+    if ranges.is_empty() {
+        for entry in &parsed {
+            push_entry(entry);
+        }
+    } else {
+        let by_line: HashMap<usize, &ParsedLine> =
+            parsed.iter().map(|e| (e.final_line, e)).collect();
+        for &(start, end) in ranges {
+            for ln in start..=end {
+                if let Some(entry) = by_line.get(&ln) {
+                    push_entry(entry);
+                }
+            }
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -1099,5 +1211,42 @@ mod tests {
         }
         eprintln!("checked {checked} fast files ({edited} edited) against Git blame");
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn targeted_blame_ranges_preserve_order_and_source_lines() {
+        let repo = Repo::new();
+        repo.write("src/demo.rs", "line 1\nline 2\nline 3\nline 4\nline 5\n");
+        let c1 = repo.save(&[]);
+        repo.write("src/demo.rs", "line 1\nline 2 edited\nline 3\nline 4\nline 5 edited\n");
+        let c2 = repo.save(&[&c1]);
+
+        assert_eq!(file_line_count(&repo.0, &c2, "src/demo.rs").unwrap(), 5);
+        assert!(file_line_count(&repo.0, &c2, "src/missing.rs").is_err());
+
+        let full = blame_file_ranges(&repo.0, &c2, "src/demo.rs", &[]).unwrap();
+        assert_eq!(full.line_numbers, vec![1, 2, 3, 4, 5]);
+        assert_eq!(
+            full.source_lines,
+            vec!["line 1", "line 2 edited", "line 3", "line 4", "line 5 edited"]
+        );
+        let commits: Vec<&str> = full.blame.iter().map(|l| l.commit).collect();
+        assert_eq!(commits, vec![c1.as_str(), c2.as_str(), c1.as_str(), c1.as_str(), c2.as_str()]);
+
+        // Out-of-order multi-range request preserves requested order.
+        let multi = blame_file_ranges(&repo.0, &c2, "src/demo.rs", &[(4, 5), (1, 2)]).unwrap();
+        assert_eq!(multi.line_numbers, vec![4, 5, 1, 2]);
+        assert_eq!(
+            multi.source_lines,
+            vec!["line 4", "line 5 edited", "line 1", "line 2 edited"]
+        );
+        let multi_commits: Vec<&str> = multi.blame.iter().map(|l| l.commit).collect();
+        assert_eq!(multi_commits, vec![c1.as_str(), c2.as_str(), c1.as_str(), c2.as_str()]);
+
+        // Earlier revision still sees original line 2.
+        let older = blame_file_ranges(&repo.0, &c1, "src/demo.rs", &[(2, 2)]).unwrap();
+        assert_eq!(older.line_numbers, vec![2]);
+        assert_eq!(older.source_lines, vec!["line 2"]);
+        assert_eq!(older.blame.get(0).unwrap().commit, c1.as_str());
     }
 }

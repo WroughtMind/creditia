@@ -18,7 +18,6 @@ pub struct Opts {
     pub fresh: bool,
     pub github: bool,
     pub out: Option<PathBuf>,
-    pub blame: Option<(String, usize)>,
     /// 用仓库外的配置文件（测试、不想往仓库里写的时候）
     pub config: Option<PathBuf>,
     /// 覆盖配置里的口径：strict / standard / loose
@@ -39,7 +38,49 @@ pub struct Report {
     pub tier: String,
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
-    pub blame: Option<Value>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineRange {
+    pub start: usize,
+    pub end: Option<usize>,
+}
+
+pub struct BlameOpts {
+    pub file: String,
+    pub ranges: Vec<LineRange>,
+    pub rev: String,
+    pub config: Option<PathBuf>,
+    pub level: Option<String>,
+}
+
+pub struct BlameLineInfo {
+    pub line: usize,
+    pub commit: String,
+    pub contributor: String,
+    pub kind: &'static str,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    pub name: Option<String>,
+    pub evidence: Level,
+    pub date: Option<String>,
+    pub subject: Option<String>,
+    pub unit: Option<String>,
+    pub unit_title: Option<String>,
+    pub session: Option<String>,
+    pub session_time: Option<i64>,
+    pub text: String,
+}
+
+pub struct BlameReport {
+    pub file: String,
+    pub rev: String,
+    pub ranges: Vec<(usize, usize)>,
+    pub total_lines: usize,
+    pub tz_offset: i64,
+    pub hide_names: bool,
+    pub lines: Vec<BlameLineInfo>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -542,35 +583,6 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     phase("dump");
 
-    // ---- 逐行溯源
-    let mut blame_out = None;
-    if let Some((fpath, ln)) = &opts.blame {
-        let mut i = 0;
-        for (path, lines) in &blame {
-            if path == fpath {
-                if let Some(b) = lines.get(ln.saturating_sub(1)) {
-                    let a = surv[i + ln - 1];
-                    let w = &eng.reg.list[a.who];
-                    let c = commit_by_hash.get(b.commit);
-                    let ev = idx.get(b.rel, b.key).and_then(|v| {
-                        let ts = c.map(|c| c.author_ts).unwrap_or(0);
-                        v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
-                    });
-                    let unit = units.iter().find(|u| u.commits.iter().any(|x| x == b.commit));
-                    blame_out = Some(json!({
-                        "file": fpath, "line": ln, "contributor": w.id, "harness": w.harness, "model": w.model, "name": w.name,
-                        "evidence": a.level, "commit": &b.commit[..10.min(b.commit.len())], "date": c.map(|c| date_local(c.author_ts)),
-                        "subject": c.map(|c| if cfg.privacy.hide_titles { String::new() } else { c.subject.clone() }),
-                        "unit": unit.map(|u| u.id.clone()), "unitTitle": unit.map(|u| if cfg.privacy.hide_titles { String::new() } else { u.title.clone() }),
-                        "session": ev.map(|e| e.session.clone()), "sessionTime": ev.map(|e| e.ts), "tzOffset": creditia_core::util::offset(),
-                    }));
-                }
-                break;
-            }
-            i += lines.len();
-        }
-    }
-
     // ---- 汇总
     let reg = &eng.reg;
     let seg_of = |ts: i64| -> String {
@@ -850,13 +862,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     // ---- 写出
     let out = opts.out.clone().unwrap_or(repo.join(".creditia/credits.json"));
-    if opts.blame.is_none() {
-        if let Some(d) = out.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display()))?;
-        lib.save_snapshot(&proj.id, &head, &generated_at, &credits.to_string())?;
+    if let Some(d) = out.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
+    std::fs::write(&out, serde_json::to_string(&credits).unwrap()).map_err(|e| creditia_core::tr!("写入 {} 失败：{e}", "couldn't write {}: {e}", out.display()))?;
+    lib.save_snapshot(&proj.id, &head, &generated_at, &credits.to_string())?;
     if head_blame.cache_changed || !packed {
         save_cache(&blame_path, &bc)?;
     }
@@ -884,5 +894,257 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if timing {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
-    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: blame_out })
+    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings })
+}
+
+/// Fast single-file / line-range blame: runs targeted `git blame --porcelain` on only the
+/// requested file and ranges, reuses cached/incremental commit attribution via `engine::survival`,
+/// and skips repository-wide `blame_head`, summary aggregation, `credits.json`, and library snapshots.
+pub fn blame(repo: &Path, opts: &BlameOpts) -> Result<BlameReport, String> {
+    let target_head = ad::git::resolve_commit(repo, &opts.rev).ok_or_else(|| {
+        if ad::git::resolve_commit(repo, "HEAD").is_none() {
+            creditia_core::tr!("仓库没有提交", "the repository has no commits")
+        } else {
+            creditia_core::tr!("无法解析版本：{}", "cannot resolve revision: {}", opts.rev)
+        }
+    })?;
+    let total_lines = ad::git::file_line_count(repo, &target_head, &opts.file)?;
+
+    let resolved_ranges: Vec<(usize, usize)> = if opts.ranges.is_empty() {
+        if total_lines == 0 {
+            vec![]
+        } else {
+            vec![(1, total_lines)]
+        }
+    } else {
+        let mut out = Vec::with_capacity(opts.ranges.len());
+        for r in &opts.ranges {
+            if r.start == 0 {
+                return Err(creditia_core::tr!(
+                    "行号必须大于 0",
+                    "line number must be greater than 0"
+                ));
+            }
+            if total_lines == 0 {
+                return Err(creditia_core::tr!(
+                    "文件 {} 为空（共 0 行），无法查询第 {} 行",
+                    "file {} is empty (0 lines); cannot blame line {}",
+                    opts.file,
+                    r.start
+                ));
+            }
+            let end = r.end.unwrap_or(total_lines);
+            if r.start > end {
+                return Err(creditia_core::tr!(
+                    "行范围倒置：{}-{}",
+                    "inverted line range: {}-{}",
+                    r.start,
+                    end
+                ));
+            }
+            if r.start > total_lines || end > total_lines {
+                return Err(creditia_core::tr!(
+                    "行号超出范围：{}-{}（文件 {} 共 {} 行）",
+                    "line range out of bounds: {}-{} (file {} has {} lines)",
+                    r.start,
+                    end,
+                    opts.file,
+                    total_lines
+                ));
+            }
+            out.push((r.start, end));
+        }
+        out
+    };
+
+    let mut cfg = load_config(repo, opts.config.as_deref());
+    if let Some(lv) = &opts.level {
+        cfg.level = lv.clone();
+    }
+    if total_lines == 0 {
+        return Ok(BlameReport {
+            file: opts.file.clone(),
+            rev: target_head,
+            ranges: resolved_ranges,
+            total_lines: 0,
+            tz_offset: creditia_core::util::offset(),
+            hide_names: cfg.display.hide_names,
+            lines: vec![],
+            warnings: vec![],
+        });
+    }
+
+    let git_ranges: &[(usize, usize)] = if opts.ranges.is_empty() {
+        &[]
+    } else {
+        &resolved_ranges
+    };
+    let targeted = ad::git::blame_file_ranges(repo, &target_head, &opts.file, git_ranges)?;
+
+    let mut lib = Library::open()?;
+    let proj = project_of(repo, &cfg, Some(&lib));
+    lib.upsert_project(&proj)?;
+    let cache = cache_dir(&proj.id);
+    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+
+    // ---- git：提交（优先复用缓存，或增量更新；对不相关分支的 --rev 不覆盖主缓存）
+    let commits_path = cache.join("commits.json.zst");
+    let (mut cc, packed): (CommitCache, _) = load_cache(&commits_path);
+    if cc.version != COMMIT_CACHE_VERSION {
+        cc = CommitCache { version: COMMIT_CACHE_VERSION, ..Default::default() };
+    }
+    let complete = ad::git::git(repo, &["rev-parse", "--is-shallow-repository"]).trim() == "false";
+    let standard_paths = complete && ad::git::git(repo, &[
+        "config", "--name-only", "--get-regexp", r"^diff\.(renames|renamelimit)$|^log\.(diffmerges|showroot)$",
+    ]).is_empty();
+
+    let covered_by_cache = cc.head.as_deref().is_some_and(|h| {
+        h == target_head || ad::git::git_ok(repo, &["merge-base", "--is-ancestor", &target_head, h])
+    });
+    if !covered_by_cache {
+        let base = cc.head.as_deref().filter(|h| {
+            ad::git::git_ok(repo, &["merge-base", "--is-ancestor", h, &target_head])
+        });
+        let preserve_existing_cache = cc.head.is_some() && base.is_none();
+        let mut paths_changed = false;
+        if base.is_none() {
+            cc.commits.clear();
+            cc.stamps.clear();
+            cc.paths = standard_paths.then(HashSet::new);
+        }
+        if !standard_paths {
+            paths_changed = cc.paths.take().is_some();
+        }
+        let range = base.map(|b| format!("{b}..{target_head}"));
+        let (new_commits, new_stamps) =
+            ad::git::read_history(repo, &target_head, range.as_deref(), cc.paths.as_mut())?;
+        if standard_paths && cc.paths.is_none() {
+            cc.paths = ad::git::history_paths(repo, &target_head);
+            paths_changed = cc.paths.is_some();
+        }
+        cc.commits.extend(new_commits);
+        let gen = ad::git::generated_patterns(repo, &target_head);
+        let gen_hit = |rel: &str| gen.iter().any(|re| re.is_match(rel));
+        let mut skipped_generated = 0usize;
+        if !gen.is_empty() {
+            for c in cc.commits.iter_mut() {
+                let before = c.files.len();
+                c.files.retain(|f| !gen_hit(&f.rel));
+                skipped_generated += before - c.files.len();
+            }
+        }
+        cc.stamps.extend(new_stamps);
+        let head_changed = cc.head.as_deref() != Some(target_head.as_str());
+        cc.head = Some(target_head.clone());
+        if !preserve_existing_cache && (head_changed || paths_changed || !packed || skipped_generated > 0) {
+            save_cache(&commits_path, &cc)?;
+        }
+    }
+
+    // 时区设置与 analyze::run 保持一致
+    {
+        let mine = cfg.director_emails();
+        let mut n: HashMap<i64, usize> = HashMap::new();
+        for c in cc.commits.iter().filter(|c| mine.contains(&c.email)) {
+            *n.entry(c.tz).or_default() += 1;
+        }
+        if n.is_empty() {
+            for c in &cc.commits {
+                *n.entry(c.tz).or_default() += 1;
+            }
+        }
+        if let Some((tz, _)) = n.into_iter().max_by_key(|&(tz, k)| (k, std::cmp::Reverse(tz))) {
+            creditia_core::util::set_offset(tz);
+        }
+    }
+
+    // ---- PR 元数据（仅读本地缓存，不联网）与单元
+    let prs_path = cache.join("prs.json");
+    let prs: Vec<PrMeta> = load_json::<Vec<Value>>(&prs_path)
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect();
+    let (units, _graph) = ad::git::units(repo, &target_head, &prs);
+    let recovered = ad::squash::recover(repo, &cache, &cc.commits, &prs, &cfg, false);
+
+    // ---- 证据与归因
+    let (store, st) = evidence(repo, &cfg, &mut lib, &proj.id, &target_head, cc.paths.clone())?;
+    let idx = Index::build(&store);
+    let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
+    let mut eng = Engine::new(&cfg, &idx, &sessions, &units, cc.stamps.clone());
+    eng.squash_declarations = recovered.declarations;
+    if complete {
+        eng.set_history(&cc.commits);
+    }
+    let mut attrs: HashMap<String, CommitAttr> = HashMap::new();
+    let mut order: Vec<&Commit> = cc.commits.iter().collect();
+    order.sort_by_key(|c| (c.commit_ts, c.author_ts));
+    for c in order {
+        attrs.insert(c.hash.clone(), eng.attribute(c));
+    }
+
+    let commit_by_hash: HashMap<&str, &Commit> = cc.commits.iter().map(|c| (c.hash.as_str(), c)).collect();
+    let unattr = eng.reg.unattributed();
+    let single_file = [(opts.file.clone(), targeted.blame)];
+    let surv = engine::survival(&single_file, &commit_by_hash, &attrs, unattr);
+    let blame_file = &single_file[0].1;
+
+    let mut lines = Vec::with_capacity(blame_file.len());
+    for (i, b) in blame_file.iter().enumerate() {
+        let a = surv[i];
+        let w = &eng.reg.list[a.who];
+        let c = commit_by_hash.get(b.commit);
+        let ev = idx.get(b.rel, b.key).and_then(|v| {
+            let ts = c.map(|c| c.author_ts).unwrap_or(0);
+            v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
+        });
+        let unit = units.iter().find(|u| u.commits.iter().any(|x| x == b.commit));
+        let display_name = w
+            .name
+            .as_ref()
+            .filter(|_| !cfg.display.hide_names)
+            .map(|n| cfg.display_name(n));
+        let subject = c.map(|c| {
+            if cfg.privacy.hide_titles {
+                String::new()
+            } else {
+                c.subject.clone()
+            }
+        });
+        let unit_title = unit.map(|u| {
+            if cfg.privacy.hide_titles {
+                String::new()
+            } else {
+                u.title.clone()
+            }
+        });
+        lines.push(BlameLineInfo {
+            line: targeted.line_numbers.get(i).copied().unwrap_or(i + 1),
+            commit: b.commit[..10.min(b.commit.len())].to_string(),
+            contributor: w.id.clone(),
+            kind: w.kind,
+            harness: w.harness.clone(),
+            model: w.model.clone(),
+            name: display_name,
+            evidence: a.level,
+            date: c.map(|c| date_local(c.author_ts)),
+            subject,
+            unit: unit.map(|u| u.id.clone()),
+            unit_title,
+            session: ev.map(|e| e.session.clone()),
+            session_time: ev.map(|e| e.ts),
+            text: targeted.source_lines.get(i).cloned().unwrap_or_default(),
+        });
+    }
+
+    Ok(BlameReport {
+        file: opts.file.clone(),
+        rev: target_head,
+        ranges: resolved_ranges,
+        total_lines,
+        tz_offset: creditia_core::util::offset(),
+        hide_names: cfg.display.hide_names,
+        lines,
+        warnings: st.warnings,
+    })
 }

@@ -123,6 +123,7 @@ mod tests {
             pos: vec![],
             flags: flags.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
             switches: vec![],
+            ranges: vec![],
         }
     }
 

@@ -2543,3 +2543,216 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[test]
+fn blame_file_ranges_rev_privacy_and_guardrails() {
+    use serde_json::json;
+    let env = setup();
+    let repo = env.repo.canonicalize().unwrap();
+    let rs = repo.display().to_string();
+    let base = 1_789_603_200_i64;
+    let d = |t: i64| format!("@{t} +0000");
+
+    // Commit 0: Me initializes repo so detect_config identifies Me as the director (2 commits vs Alice's 1).
+    fs::write(repo.join("README.md"), "# blame test\n").unwrap();
+    commit_as(&repo, "init repo", "Me", "me@example.com", &d(base - 120));
+
+    // Commit 1: Alice writes initial 3 lines + an old file that will later be deleted.
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(
+        repo.join("src/app.rs"),
+        "pub fn alpha_initial_line() -> i32 { 1 }\npub fn beta_initial_line() -> i32 { 2 }\npub fn gamma_initial_line() -> i32 { 3 }\n",
+    )
+    .unwrap();
+    fs::write(repo.join("src/old.rs"), "pub fn deleted_later_fn() -> i32 { 0 }\n").unwrap();
+    let c1 = commit_as(&repo, "Secret initial title", "Alice Example", "alice@example.com", &d(base));
+
+    // Commit 2: Codex edits line 2 and appends lines 4-5, and deletes src/old.rs.
+    let c2_file = concat!(
+        "pub fn alpha_initial_line() -> i32 { 1 }\n",
+        "pub fn beta_codex_rewrite() -> i32 { 20 }\n",
+        "pub fn gamma_initial_line() -> i32 { 3 }\n",
+        "pub fn delta_codex_added() -> i32 { 40 }\n",
+        "pub fn epsilon_codex_added() -> i32 { 50 }\n",
+    );
+    fs::write(repo.join("src/app.rs"), c2_file).unwrap();
+    fs::remove_file(repo.join("src/old.rs")).unwrap();
+    let c2 = commit_as(&repo, "Codex feature commit", "Me", "me@example.com", &d(base + 120));
+
+    // Write Codex session log + state_5.sqlite matching commit 2's added lines.
+    let codex_base = env.root.join("codex");
+    let codex_dir = codex_base.join("sessions/2026/09/17");
+    fs::create_dir_all(&codex_dir).unwrap();
+    let rollout = codex_dir.join("rollout-2026-09-17T00-01-00-codex-s1.jsonl");
+    let codex_db = rusqlite::Connection::open(codex_base.join("state_5.sqlite")).unwrap();
+    codex_db.execute_batch("create table threads(id text primary key, rollout_path text not null, created_at integer not null, updated_at integer not null, source text not null default '', model_provider text not null default '', cwd text not null, title text not null default '', sandbox_policy text not null default '', approval_mode text not null default '', tokens_used integer not null default 0, has_user_event integer not null default 0, archived integer not null default 0, archived_at integer, git_sha text, git_branch text, git_origin_url text, model text);").unwrap();
+    codex_db.execute(
+        "insert into threads(id,rollout_path,created_at,updated_at,cwd,tokens_used,git_branch,model) values(?1,?2,?3,?4,?5,?6,?7,?8)",
+        rusqlite::params!["codex-s1", rollout.display().to_string(), base + 60, base + 90, rs, 1000, "main", "gpt-5-codex"],
+    ).unwrap();
+    drop(codex_db);
+    let abs_app = repo.join("src/app.rs").display().to_string();
+    let unified_diff = concat!(
+        "@@ -1,3 +1,5 @@\n",
+        " pub fn alpha_initial_line() -> i32 { 1 }\n",
+        "-pub fn beta_initial_line() -> i32 { 2 }\n",
+        "+pub fn beta_codex_rewrite() -> i32 { 20 }\n",
+        " pub fn gamma_initial_line() -> i32 { 3 }\n",
+        "+pub fn delta_codex_added() -> i32 { 40 }\n",
+        "+pub fn epsilon_codex_added() -> i32 { 50 }\n",
+    );
+    let codex_rows = [
+        json!({"timestamp":"2026-09-17T00:01:00.000Z","type":"turn_context","payload":{"model":"gpt-5-codex","cwd":rs}}),
+        json!({"timestamp":"2026-09-17T00:01:05.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","changes":{abs_app:{"type":"update","unified_diff":unified_diff,"move_path":null}}}}}),
+    ];
+    fs::write(
+        &rollout,
+        codex_rows.iter().map(|r| r.to_string()).collect::<Vec<_>>().join("\n") + "\n",
+    )
+    .unwrap();
+
+    // Helper to run without --json and capture stdout/stderr/exit code.
+    let run_text = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_creditia-core"))
+            .args(args)
+            .env_clear()
+            .envs(&env.vars)
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("CREDITIA_LANG", "en")
+            .output()
+            .unwrap()
+    };
+
+    // 1. Full-file blame WITHOUT running `analyze` first.
+    let (ok, v) = run(&env, &["blame", "src/app.rs", "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert_eq!(v["file"], "src/app.rs");
+    assert_eq!(v["rev"], c2);
+    assert_eq!(v["totalLines"], 5);
+    assert_eq!(v["ranges"], json!([{"start": 1, "end": 5}]));
+    let lines = v["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 5, "{v}");
+    assert_eq!(lines[0]["line"], 1);
+    assert_eq!(lines[0]["name"], "Alice Example");
+    assert_eq!(lines[0]["text"], "pub fn alpha_initial_line() -> i32 { 1 }");
+    assert_eq!(lines[1]["line"], 2);
+    assert_eq!(lines[1]["harness"], "codex");
+    assert_eq!(lines[1]["model"], "gpt-5-codex");
+    assert_eq!(lines[1]["evidence"], "verified");
+    assert_eq!(lines[1]["session"], "codex-s1");
+    assert_eq!(lines[1]["text"], "pub fn beta_codex_rewrite() -> i32 { 20 }");
+    assert_eq!(lines[3]["harness"], "codex");
+    assert_eq!(lines[4]["line"], 5);
+
+    // Guardrails: blame must NOT create .creditia/credits.json, library snapshots, or blame3.json.zst.
+    assert!(!repo.join(".creditia/credits.json").exists(), "blame must not write credits.json");
+    let db = rusqlite::Connection::open(env.root.join("lib/library.sqlite")).unwrap();
+    let snap_count: i64 = db.query_row("select count(*) from snapshots", [], |r| r.get(0)).unwrap();
+    assert_eq!(snap_count, 0, "blame must not write library snapshots");
+    let cache_has_blame3 = fs::read_dir(env.root.join("lib/cache"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.path().join("blame3.json.zst").exists());
+    assert!(!cache_has_blame3, "blame must skip repository-wide blame_head");
+
+    // Terminal output for full-file blame has 5 aligned lines with source code.
+    let out = run_text(&["blame", "src/app.rs", "--repo", &rs]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let out_lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(out_lines.len(), 5, "{stdout}");
+    assert!(out_lines[0].contains("Alice Example") && out_lines[0].contains("alpha_initial_line"), "{stdout}");
+    assert!(out_lines[1].contains("codex/gpt-5-codex") && out_lines[1].contains("verified") && out_lines[1].contains("beta_codex_rewrite"), "{stdout}");
+
+    // 2. Colon range syntax: src/app.rs:2-4
+    let (ok, v) = run(&env, &["blame", "src/app.rs:2-4", "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert_eq!(v["ranges"], json!([{"start": 2, "end": 4}]));
+    let nums: Vec<u64> = v["lines"].as_array().unwrap().iter().map(|l| l["line"].as_u64().unwrap()).collect();
+    assert_eq!(nums, vec![2, 3, 4]);
+
+    // 3. Single -L, single-line -L n,n, open-ended -L start,, and multiple -L in requested order.
+    let (ok, v) = run(&env, &["blame", "-L", "4,5", "-L", "1,1", "src/app.rs", "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert_eq!(v["ranges"], json!([{"start": 4, "end": 5}, {"start": 1, "end": 1}]));
+    let nums: Vec<u64> = v["lines"].as_array().unwrap().iter().map(|l| l["line"].as_u64().unwrap()).collect();
+    assert_eq!(nums, vec![4, 5, 1]);
+
+    let (ok, v) = run(&env, &["blame", "-L", "4,", "src/app.rs", "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert_eq!(v["ranges"], json!([{"start": 4, "end": 5}]));
+    let nums: Vec<u64> = v["lines"].as_array().unwrap().iter().map(|l| l["line"].as_u64().unwrap()).collect();
+    assert_eq!(nums, vec![4, 5]);
+
+    // 4. Legacy single-line syntax: src/app.rs:2
+    let (ok, v) = run(&env, &["blame", "src/app.rs:2", "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert_eq!(v["file"], "src/app.rs");
+    assert_eq!(v["line"], 2);
+    assert_eq!(v["harness"], "codex");
+    assert_eq!(v["model"], "gpt-5-codex");
+    assert_eq!(v["evidence"], "verified");
+    assert!(v.get("lines").is_none(), "legacy single-line should keep flat object format: {v}");
+    let out = run_text(&["blame", "src/app.rs:2", "--repo", &rs]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("src/app.rs:2") && stdout.contains("written by") && stdout.contains("codex"), "{stdout}");
+
+    // 5. --rev <ref>: blame older commit (including a file deleted at HEAD).
+    let (ok, v) = run(&env, &["blame", "src/app.rs", "--rev", &c1, "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert_eq!(v["rev"], c1);
+    assert_eq!(v["totalLines"], 3);
+    assert_eq!(v["lines"][1]["text"], "pub fn beta_initial_line() -> i32 { 2 }");
+    assert_eq!(v["lines"][1]["name"], "Alice Example");
+
+    let (ok, v) = run(&env, &["blame", "src/old.rs", "--rev", "HEAD~1", "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert_eq!(v["totalLines"], 1);
+    assert_eq!(v["lines"][0]["text"], "pub fn deleted_later_fn() -> i32 { 0 }");
+
+    // 6. Privacy config: hideTitles + display.hideNames in both JSON and terminal output.
+    fs::create_dir_all(repo.join(".creditia")).unwrap();
+    fs::write(
+        repo.join(".creditia/config.json"),
+        json!({
+            "name": "privacy-test",
+            "repo": rs,
+            "branch": "main",
+            "privacy": { "hideTitles": true },
+            "display": { "hideNames": true }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let (ok, v) = run(&env, &["blame", "src/app.rs", "--repo", &rs]);
+    assert!(ok, "{v}");
+    assert!(v["lines"][0]["name"].is_null(), "hideNames must omit human name in JSON: {v}");
+    assert_eq!(v["lines"][0]["subject"], "", "hideTitles must hide commit subject in JSON: {v}");
+    assert_eq!(v["lines"][0]["unitTitle"], "", "hideTitles must hide unitTitle in JSON: {v}");
+    let out = run_text(&["blame", "src/app.rs", "--repo", &rs]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!stdout.contains("Alice Example"), "hideNames must hide human name in terminal: {stdout}");
+    assert!(stdout.contains("other contributors"), "{stdout}");
+
+    // 7. Error cases must exit with code 1.
+    for bad in [
+        vec!["blame", "src/app.rs:abc", "--repo", &rs],
+        vec!["blame", "src/app.rs:0", "--repo", &rs],
+        vec!["blame", "src/app.rs:4-2", "--repo", &rs],
+        vec!["blame", "src/app.rs:99", "--repo", &rs],
+        vec!["blame", "src/app.rs:2-99", "--repo", &rs],
+        vec!["blame", "-L", "4,2", "src/app.rs", "--repo", &rs],
+        vec!["blame", "-L", "1,99", "src/app.rs", "--repo", &rs],
+        vec!["blame", "src/missing.rs", "--repo", &rs],
+        vec!["blame", "src/app.rs", "--rev", "no-such-ref", "--repo", &rs],
+    ] {
+        let (ok, v) = run(&env, &bad);
+        assert!(!ok && v["error"].is_string(), "expected error for {bad:?}, got {v}");
+    }
+
+    drop(db);
+    fs::remove_dir_all(env.root).unwrap();
+}
