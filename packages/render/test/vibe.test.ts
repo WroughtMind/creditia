@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildReplay } from '../src/vibe/archive.ts';
 import { splitModel, material, logoSvg } from '../src/vibe/models.ts';
-import { highlights, personas, headline, burn, toys, type ToyArt } from '../src/vibe/story.ts';
+import { highlights, personas, headline, burn, pricing, toys, type ToyArt } from '../src/vibe/story.ts';
 import { posterSvg, posterIds } from '../src/vibe/posters.ts';
 import { fillReplay } from '../src/vibe/document.ts';
 
@@ -46,8 +46,69 @@ test('empty archives, explicit zero, missing metrics and a lines-based estimate 
   const r=buildReplay(sparse);assert.equal(r.peak,null);assert.equal(r.quiet,null);assert.deepEqual(r.streak,[]);
   assert.equal(r.lines,null);assert.equal(r.tokens,null);assert.equal(burn(r).dollars,null);assert.equal(headline(r,'en').id,'opening');
   assert.equal(burn(buildReplay({...sparse,totals:{tokens:0,linesAdded:1000}})).dollars,0);
-  assert.deepEqual(burn(buildReplay({...sparse,totals:{linesAdded:1000}})),{estimatedTokens:true,dollars:.02,coffees:0});
+  assert.deepEqual(burn(buildReplay({...sparse,totals:{linesAdded:1000}})),{estimatedTokens:true,dollars:.02,coffees:0,rows:[],matchedShare:0,usedFallback:true,mode:'lines'});
   assert.throws(()=>buildReplay({}));assert.throws(()=>buildReplay({...sparse,schemaVersion:2}));
+});
+
+test('buildReplay retains per-model session tokens and burn applies model-weighted rates with $1/M fallback',()=>{
+  const rCreditia = buildReplay(creditia), bCreditia = burn(rCreditia);
+  assert.ok(rCreditia.modelTokens.length > 0);
+  assert.equal(rCreditia.modelTokens.reduce((sum,m)=>sum+m.tokens,0), creditia.totals.tokens);
+  assert.equal(bCreditia.estimatedTokens, false);
+  assert.equal(bCreditia.mode, 'mixed');
+  assert.ok(bCreditia.dollars! > creditia.totals.tokens / 1e6 * pricing.fallbackUsdPerMillion);
+  assert.ok(bCreditia.matchedShare > 0.5 && bCreditia.matchedShare < 1);
+  assert.equal(bCreditia.usedFallback, true);
+
+  const rCatnap = buildReplay(catnap), bCatnap = burn(rCatnap);
+  assert.equal(rCatnap.modelTokens.reduce((sum,m)=>sum+m.tokens,0), catnap.totals.tokens);
+  assert.equal(bCatnap.mode, 'mixed');
+  assert.ok(bCatnap.dollars! > catnap.totals.tokens / 1e6 * pricing.fallbackUsdPerMillion);
+  const opusRow = bCatnap.rows.find(row => row.model === 'Claude Opus 5.5');
+  assert.ok(opusRow && !opusRow.fallback && opusRow.usdPerMillion === pricing.rates['claude:opus'].usdPerMillion);
+
+  // Pure frontier multi-model archive: 100% matched, no fallback.
+  const frontier = buildReplay({
+    ...sparse,
+    totals: { tokens: 3e6 },
+    contributors: [
+      { id: 'a:claude-code/claude-opus-4-6', kind: 'agent', harness: 'claude-code', model: 'claude-opus-4-6', family: 'anthropic', roles: ['author'] },
+      { id: 'a:claude-code/claude-sonnet-4-6', kind: 'agent', harness: 'claude-code', model: 'claude-sonnet-4-6', family: 'anthropic', roles: ['author'] },
+    ],
+    sessions: [
+      { contributor: 'a:claude-code/claude-opus-4-6', start: 1, end: 2, tokens: 1e6 },
+      { contributor: 'a:claude-code/claude-sonnet-4-6', start: 3, end: 4, tokens: 2e6 },
+    ],
+  });
+  const bFrontier = burn(frontier);
+  assert.equal(bFrontier.mode, 'weighted');
+  assert.equal(bFrontier.usedFallback, false);
+  assert.equal(bFrontier.matchedShare, 1);
+  assert.equal(bFrontier.dollars, 1 * 5 + 2 * 3);
+  assert.equal(bFrontier.coffees, Math.round(11 / pricing.usdPerCoffee));
+
+  // Unrecognized model + unattributed remainder cleanly fall back to $1/M.
+  const unknown = buildReplay({
+    ...sparse,
+    totals: { tokens: 2e6 },
+    sessions: [{ contributor: 'a:tool/indigo-7-xl', start: 1, end: 2, tokens: 1.5e6 }],
+  });
+  const bUnknown = burn(unknown);
+  assert.equal(bUnknown.mode, 'fallback');
+  assert.equal(bUnknown.usedFallback, true);
+  assert.equal(bUnknown.matchedShare, 0);
+  assert.equal(bUnknown.dollars, 2);
+  assert.equal(bUnknown.rows.length, 2);
+  assert.equal(bUnknown.rows[1].model, '');
+  assert.equal(bUnknown.rows[1].tokens, 0.5e6);
+
+  // Archive omitting sessions still works and falls back to $1/M.
+  const noSessions = buildReplay({ ...sparse, totals: { tokens: 4e6 } });
+  assert.deepEqual(noSessions.modelTokens, []);
+  const bNoSessions = burn(noSessions);
+  assert.equal(bNoSessions.mode, 'fallback');
+  assert.equal(bNoSessions.usedFallback, true);
+  assert.equal(bNoSessions.dollars, 4);
 });
 
 test('agent sessions honor archive time zone, dates are consecutive across year boundaries, and zero-line days are active',()=>{

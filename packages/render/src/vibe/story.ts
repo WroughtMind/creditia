@@ -1,5 +1,8 @@
 import { fmt } from '../data.ts';
 import type { Replay, Lang } from './archive.ts';
+import { lookupModelRate, pricing, type RateKey } from './pricing.ts';
+
+export { lookupModelRate, pricing, type ModelRate, type RateKey } from './pricing.ts';
 
 export const toys = ['scroll', 'visor', 'lamp', 'stamp', 'laptop', 'gamepad', 'pencils', 'trophy'] as const;
 export type Toy = typeof toys[number];
@@ -22,12 +25,97 @@ export function span(r: Replay) {
   return r.from === r.to ? r.from.replaceAll('-', '.') : [r.from, end].filter(Boolean).join(' — ').replaceAll('-', '.');
 }
 
-// A fixed, reproducible comparison since archives do not split input, output and cached tokens.
-export const pricing = { usdPerMillion: 1, tokensPerLine: 20, usdPerCoffee: 4, source: 'https://platform.claude.com/docs/en/models/haiku-4-5/overview' };
-export function burn(r: Replay) {
-  const volume = r.tokens ?? (r.lines === null ? null : r.lines * pricing.tokensPerLine);
-  const dollars = volume === null ? null : volume / 1e6 * pricing.usdPerMillion;
-  return { estimatedTokens: r.tokens === null, dollars, coffees: dollars === null ? null : Math.round(dollars / pricing.usdPerCoffee) };
+export interface BurnRow {
+  model: string;
+  tokens: number;
+  share: number;
+  usdPerMillion: number;
+  dollars: number;
+  fallback: boolean;
+  rateKey: RateKey | null;
+}
+
+export interface BurnEstimate {
+  estimatedTokens: boolean;
+  dollars: number | null;
+  coffees: number | null;
+  rows: BurnRow[];
+  matchedShare: number;
+  usedFallback: boolean;
+  mode: 'none' | 'lines' | 'weighted' | 'mixed' | 'fallback';
+}
+
+export function burn(r: Replay): BurnEstimate {
+  if (r.tokens === null) {
+    if (r.lines === null) {
+      return { estimatedTokens: true, dollars: null, coffees: null, rows: [], matchedShare: 0, usedFallback: false, mode: 'none' };
+    }
+    const volume = r.lines * pricing.tokensPerLine;
+    const dollars = volume / 1e6 * pricing.fallbackUsdPerMillion;
+    return {
+      estimatedTokens: true,
+      dollars,
+      coffees: Math.round(dollars / pricing.usdPerCoffee),
+      rows: [],
+      matchedShare: 0,
+      usedFallback: volume > 0,
+      mode: 'lines',
+    };
+  }
+  if (r.tokens === 0) {
+    return { estimatedTokens: false, dollars: 0, coffees: 0, rows: [], matchedShare: 0, usedFallback: false, mode: 'fallback' };
+  }
+  const entries = (r.modelTokens ?? []).filter(m => m.tokens > 0);
+  const sessionTotal = entries.reduce((sum, m) => sum + m.tokens, 0);
+  const scale = sessionTotal > r.tokens ? r.tokens / sessionTotal : 1;
+  const rows: BurnRow[] = [];
+  let matchedTokens = 0;
+  let fallbackTokens = 0;
+  for (const entry of entries) {
+    const tokens = entry.tokens * scale;
+    const matched = lookupModelRate(entry.model, entry.family);
+    const usdPerMillion = matched ? matched.rate.usdPerMillion : pricing.fallbackUsdPerMillion;
+    const fallback = !matched;
+    if (fallback) fallbackTokens += tokens;
+    else matchedTokens += tokens;
+    rows.push({
+      model: entry.model,
+      tokens,
+      share: tokens / r.tokens,
+      usdPerMillion,
+      dollars: tokens / 1e6 * usdPerMillion,
+      fallback,
+      rateKey: matched ? matched.key : null,
+    });
+  }
+  rows.sort((a, b) => b.dollars - a.dollars || b.tokens - a.tokens || a.model.localeCompare(b.model));
+  const attributed = sessionTotal * scale;
+  const unattributed = Math.max(0, r.tokens - attributed);
+  if (unattributed > 0.5) {
+    fallbackTokens += unattributed;
+    rows.push({
+      model: '',
+      tokens: unattributed,
+      share: unattributed / r.tokens,
+      usdPerMillion: pricing.fallbackUsdPerMillion,
+      dollars: unattributed / 1e6 * pricing.fallbackUsdPerMillion,
+      fallback: true,
+      rateKey: null,
+    });
+  }
+  const dollars = rows.reduce((sum, row) => sum + row.dollars, 0);
+  const matchedShare = matchedTokens / r.tokens;
+  const usedFallback = fallbackTokens > 0;
+  const mode = matchedTokens > 0 ? (usedFallback ? 'mixed' : 'weighted') : 'fallback';
+  return {
+    estimatedTokens: false,
+    dollars,
+    coffees: Math.round(dollars / pricing.usdPerCoffee),
+    rows,
+    matchedShare,
+    usedFallback,
+    mode,
+  };
 }
 export const dollarsText = (n: number) => n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 2 : 0 });
 export const autopilot = (r: Replay) => r.lines && r.agents.length ? `L${Math.min(5, Math.ceil(5 * r.agentLines / r.lines))}` : '—';

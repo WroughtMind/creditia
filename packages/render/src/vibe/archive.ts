@@ -11,6 +11,7 @@ export interface RollEntry {
 }
 export interface Appearance { index: number; lines: number | null; sessions: number | null }
 export interface Period { date: string; rows: Appearance[] }
+export interface ModelTokens { model: string; family: string; tokens: number }
 const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const count = (n: unknown) => validCount(n) ? n : 0;
 const sum = (by: Record<string, number>) => Object.values(by).reduce((a, b) => a + count(b), 0);
@@ -151,6 +152,24 @@ function sharedFile(raw: Archive) {
   return best;
 }
 
+function sessionModelTokens(raw: Archive, contributors: Map<string, Contributor>): ModelTokens[] {
+  const totals = new Map<string, ModelTokens>();
+  for (const s of raw.sessions ?? []) {
+    if (!validCount(s.tokens) || s.tokens <= 0) continue;
+    const id = typeof s.contributor === 'string' ? s.contributor : '';
+    const c = contributors.get(id);
+    if (c?.kind === 'human' || c?.kind === 'unattributed' || id === 'unattributed' || id.startsWith('h:')) continue;
+    const [, ...tail] = id.replace(/^a:/, '').split('/');
+    const rawModel = c?.model || (id.startsWith('a:') ? tail.join('/') : '');
+    if (!rawModel) continue;
+    const parsed = splitModel(rawModel, c?.family || '');
+    const existing = totals.get(parsed.name);
+    if (existing) existing.tokens += s.tokens;
+    else totals.set(parsed.name, { model: parsed.name, family: c?.family || (parsed.brand === 'unknown' ? '' : parsed.brand), tokens: s.tokens });
+  }
+  return [...totals.values()].sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
+}
+
 export function buildReplay(input: unknown, named = true) {
   const raw = input as Archive;
   if (!raw || typeof raw !== 'object' || typeof raw.project?.name !== 'string' ||
@@ -196,11 +215,12 @@ export function buildReplay(input: unknown, named = true) {
   const work = units.reduce<typeof units[number] | null>((a, b) => !a || count(b.lines) > count(a.lines) ? b : a, null);
   const namedModels = roll.entries.filter(e => e.model);
   const tokens = validCount(raw.totals?.tokens) ? raw.totals.tokens : null;
+  const modelTokens = sessionModelTokens(raw, contributors);
   return {
     name: raw.project.name, from, to, commits: validCount(raw.totals?.commits) ? raw.totals.commits : null,
     activeDays: validCount(raw.totals?.days) ? raw.totals.days : days.length || null,
     lines, surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
-    tokens, prompts: count(raw.human?.prompts), agents, agentLines, directors: [...directors], humans,
+    tokens, modelTokens, prompts: count(raw.human?.prompts), agents, agentLines, directors: [...directors], humans,
     humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak,
     modelCount: new Set(namedModels.map(e => splitModel(e.model, e.family).name)).size,
     brandCount: new Set(namedModels.map(e => splitModel(e.model, e.family).brand).filter(b => b !== 'unknown')).size,

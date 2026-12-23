@@ -40,6 +40,8 @@ mark{background:none;color:inherit;padding:0 .065em;-webkit-box-decoration-break
 .toy.small-toy{height:70px;width:76px;margin-top:8px}
 .note,.hour-detail,.day-detail,.detail-link,.roll-controls,.cover-meta,.clock-labels{font-size:13px;font-weight:550;letter-spacing:0;color:var(--muted)}
 .note{line-height:1.55;max-width:440px;margin:16px auto 0;overflow-wrap:anywhere;text-wrap:balance}
+.burn .price-basis{margin:10px auto 0;font-size:12px;line-height:1.4;max-width:460px}
+.burn .detail-link{margin-top:8px}
 .detail-link{font-size:12px;margin-top:14px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#bcbac4}
 .detail-link span{color:var(--blue)}
 .cover-composition{display:inline-block;position:relative;max-width:100%}
@@ -119,6 +121,10 @@ dialog p,dialog a,dialog dl{font-size:13px;line-height:1.55;margin:7px 0;overflo
 dialog a{color:#163fc8}
 dialog dl{display:grid;grid-template-columns:1fr auto;gap:6px 10px}
 dialog dd{margin:0;font-variant-numeric:tabular-nums;font-weight:700}
+.price-table{margin-top:9px}
+.price-table dt{display:flex;flex-direction:column;gap:1px}
+.price-table dt small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.price-table dd{align-self:center}
 .dismiss{position:absolute;top:12px;right:12px;width:29px;height:29px;background:#efedf3;border-radius:50%;font-size:19px}
 .agent-bars>div{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:12px;margin:11px 0}
 .agent-bars i{height:6px;border-radius:6px;grid-column:1/-1;background:linear-gradient(90deg,#852ee0 var(--pct),#ebe8f0 var(--pct))}
