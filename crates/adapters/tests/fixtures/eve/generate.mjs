@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
-import { pathToFileURL, fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 const [src, modules] = process.argv.slice(2);
 if (!src || !modules) throw new Error('Usage: node generate.mjs <pinned Eve source directory> <node_modules with devalue 6.0.3 and @opentelemetry/otlp-transformer 0.214.0>');
 const { stringify } = await import(pathToFileURL(path.join(modules, 'devalue/src/stringify.js')));
@@ -36,7 +36,7 @@ const sandbox={
 };
 const files=await applyPatchToSandbox({patchText:nativePatch,patchRoot:directory,sandbox,sessionId:'eve-session'});
 if(await fs.readFile(directory+'/patched.ts','utf8')!==patchText)throw Error('Native patch mismatch');
-const target=path.dirname(fileURLToPath(import.meta.url));
+const target=import.meta.dirname;
 const before={kind:'channel:github',state:{owner:'creditia-fixtures',repo:'native-eve',repositoryId:178,checkoutPath:null}};
 const after={...before,state:{...before.state,checkoutPath:'/app/repository'}};
 const input=[{sessionState:{version:2,sessionId:'eve-session'},serializedContext:{'eve.channel':before,'eve.bundle':{source:{kind:'disk',appRoot:'__EVE_BUNDLE_ROOT__'}}},history:[]}];

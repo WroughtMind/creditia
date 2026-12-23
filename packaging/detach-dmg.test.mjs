@@ -4,9 +4,8 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('./detach-dmg.sh', import.meta.url));
+const script = path.resolve(import.meta.dirname, './detach-dmg.sh');
 function detach(outcomes) {
   const dir = mkdtempSync(path.join(tmpdir(), 'creditia-detach-'));
   try {

@@ -5,9 +5,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const repo = path.resolve(import.meta.dirname, '../..');
 const require = createRequire(path.join(repo, 'packages/render/package.json'));
 const { Resvg } = require('@resvg/resvg-js');
 const args = process.argv.slice(2);

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const execute = promisify(execFile);
@@ -14,7 +14,7 @@ import * as classic from '../../src/classic/index.ts';
 import { variantsOf } from '../../src/classic/art.ts';
 import { BRIDGED, isBridged } from '../../src/classic/bridge.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const root = path.resolve(import.meta.dirname, '../../../..');
 const args = process.argv.slice(2);
 const argument = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const [shard, shards] = (argument('--shard') ?? '1/1').split('/').map(Number);

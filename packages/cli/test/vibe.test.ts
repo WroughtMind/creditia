@@ -4,8 +4,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-const file = (p: string) => fileURLToPath(new URL(p,import.meta.url));
+const file = (p: string) => path.resolve(import.meta.dirname, p);
 const cli=file('../bin/creditia.mjs'), archive=file('../../render/fixtures/catnap.json');
 
 test('creditia vibe writes an offline bilingual player, one retina PNG, or the complete six-file poster deck',async()=>{

@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-const source = path.dirname(fileURLToPath(import.meta.url));
+const source = import.meta.dirname;
 const root = path.resolve(source, '../../../..');
 const { build } = await import(pathToFileURL(root + '/site/app/node_modules/vite/dist/node/index.js'));
 const dir = root + '/output/playwright/.motion-preview-cache';

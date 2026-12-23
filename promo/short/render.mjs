@@ -9,9 +9,8 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve, extname, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const root = resolve(here, '../..');
 const require = createRequire(join(resolve(process.env.PLAYWRIGHT_DIR ?? join(here, '..')), 'noop.js'));
 const { chromium } = require('playwright');

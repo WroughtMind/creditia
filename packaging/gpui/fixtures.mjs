@@ -4,10 +4,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { renderRequest } from '../../packages/render/src/native-protocol.ts';
 
-const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
+const repo=path.resolve(import.meta.dirname,'../..');
 const args=Object.fromEntries(process.argv.slice(2).reduce((out,x,i,a)=>i%2?out:[...out,[x.replace(/^--/,''),a[i+1]]],[]));
 const output=path.resolve(args.output??'evidence/fixtures');
 const fixture=path.resolve(args.fixture??path.join(repo,'packages/render/fixtures/catnap.json'));
