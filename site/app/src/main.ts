@@ -927,6 +927,7 @@ function closeTop() {
   const kits = $('#focus').querySelector('.kits');
   if (kits) { kits.remove(); return; }
   if (closeFocus) return closeFocus();
+  if (!$('#tools-menu').hidden) return closeToolsMenu();
   if (!$('#menu').hidden) return closeMenu();
   if ($('#dots').querySelector('.styles')) return closeStyles();
   closeFormats();
@@ -1340,7 +1341,7 @@ function wireRoam() {
     setView(b.dataset.v as 'wall' | 'roam');
   };
   addEventListener('keydown', (e) => {
-    if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden) return;
+    if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden || !$('#tools-menu').hidden) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (d) { e.preventDefault(); glide(roam.x + d[0] * pitch(), roam.y + d[1] * innerHeight * 0.6); }
@@ -1414,6 +1415,8 @@ function applyLang() {
   $('#booster-pack').textContent = L('纪念卡包', 'Card Pack');
   const gear = $('#gear');
   gear.title = `${L('设置', 'Settings')} (${MOD},)`; gear.setAttribute('aria-label', L('设置', 'Settings'));
+  const more = $('#tools-more');
+  if (more) { more.title = L('更多操作', 'More actions'); more.setAttribute('aria-label', L('更多操作', 'More actions')); }
   $('#project').setAttribute('aria-label', L('切换项目', 'Switch project'));
   $('#project').title = `${L('切换项目', 'Switch project')} (${MOD}K)`;
   $('#dots').setAttribute('aria-label', L('风格', 'Styles'));
@@ -1443,12 +1446,59 @@ function wireTop() {
     location.assign('./pack.html?' + params);
   };
   $('#gear').onclick = () => settings();
+  const more = $('#tools-more');
+  if (more) more.onclick = () => toggleToolsMenu();
+  addEventListener('resize', () => { if (innerWidth > 720 && !$('#tools-menu')?.hidden) closeToolsMenu(); });
+}
+let toolsMenuOff: ((e: Event) => void) | null = null;
+function closeToolsMenu() {
+  const menu = $('#tools-menu'), btn = $('#tools-more');
+  if (menu) menu.hidden = true;
+  btn?.setAttribute('aria-expanded', 'false');
+  if (toolsMenuOff) { document.removeEventListener('click', toolsMenuOff); toolsMenuOff = null; }
+}
+function toggleToolsMenu() {
+  const menu = $('#tools-menu'), btn = $('#tools-more');
+  if (!menu || !btn) return;
+  if (!menu.hidden) return closeToolsMenu();
+  closeMenu(); closeFocus?.(); closeSheet(); closeStyles();
+  btn.setAttribute('aria-expanded', 'true');
+  const sections: string[] = [];
+  if (!$('#vibe-open').hidden) {
+    sections.push(`<button class="tm-item vibe-open" data-tm="vibe" role="menuitem"><span aria-hidden="true">▶</span><span>${L('项目回顾', 'Replay')}</span></button>`);
+  }
+  if (state.raw && hasModels(state.raw)) {
+    const now = groupOf(state.raw);
+    const name = { tool: L('按工具', 'By tool'), model: L('按模型', 'By model') };
+    sections.push(`<div class="seg tm-group" role="group" aria-label="${L('分组', 'Group by')}">${(['tool', 'model'] as const).map((g) => `<button type="button" data-tm-group="${g}" class="${g === now ? 'on' : ''}" aria-pressed="${g === now}">${name[g]}</button>`).join('')}</div>`);
+  }
+  sections.push(`<button class="tm-item" data-tm="pack" role="menuitem">${L('纪念卡包', 'Card Pack')}</button>`);
+  menu.innerHTML = sections.join('<i class="tm-sep" aria-hidden="true"></i>');
+  menu.hidden = false;
+  menu.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    const gb = t.closest<HTMLElement>('[data-tm-group]');
+    if (gb) {
+      closeToolsMenu();
+      void pickGroup(gb.dataset.tmGroup as GroupPref);
+      return;
+    }
+    const act = t.closest<HTMLElement>('[data-tm]')?.dataset.tm;
+    if (!act) return;
+    closeToolsMenu();
+    if (act === 'vibe') $('#vibe-open').click();
+    else if (act === 'pack') $('#booster-pack').click();
+  };
+  toolsMenuOff = (e: Event) => {
+    if (!menu.contains(e.target as Node) && !btn.contains(e.target as Node)) closeToolsMenu();
+  };
+  setTimeout(() => { if (toolsMenuOff) document.addEventListener('click', toolsMenuOff); }, 0);
 }
 /** 换界面语言：顶栏、风格条、导出坞和墙上的字一起换 */
 async function setLang(l: 'zh' | 'en') {
   if (l === state.lang) return;
   state.lang = l; store.set('lang', l);
-  applyLang(); renderDock(); renderDots(); closeMenu();
+  applyLang(); renderDock(); renderDots(); closeMenu(); closeToolsMenu();
   if (!$('#sheet').hidden && sheetRedraw) sheetRedraw();
   welcomeDraw?.();
   syncStatus();
@@ -1513,9 +1563,9 @@ function closeMenu() { $('#menu').hidden = true; $('#project').setAttribute('ari
 function toggleMenu() {
   const menu = $('#menu'), pill = $('#project');
   if (!menu.hidden) return closeMenu();
-  closeFocus?.(); closeSheet();
+  closeToolsMenu(); closeFocus?.(); closeSheet();
   pill.setAttribute('aria-expanded', 'true');
-  menu.style.left = `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
+  menu.style.left = innerWidth <= 720 ? '' : `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
   menu.hidden = false;
   menu.innerHTML = `<label class="q">${icon('search', 14)}<input id="q" placeholder="${L('搜索项目', 'Search projects')}" autocomplete="off" spellcheck="false"></label>
     <div class="list" id="plist" role="listbox" aria-label="${L('项目', 'Projects')}"></div>
@@ -1913,14 +1963,14 @@ function projectSettings(p0: any, armRemove = false) {
 type Tab = 'general' | 'export' | 'data' | 'about';
 let settingsTab: Tab = 'general';
 async function settings(tab: Tab = settingsTab) {
-  closeMenu();
+  closeMenu(); closeToolsMenu();
   settingsTab = tab;
   const el = $('#sheet');
   el.hidden = false; plugProject = null;
   sheetRedraw = () => void settings(settingsTab);
   const tabs: [Tab, string, string][] = [['general', 'gear', L('通用', 'General')], ['export', 'export', L('导出', 'Export')], ['data', 'folder', L('数据', 'Data')], ['about', 'info', L('关于', 'About')]];
   el.innerHTML = `<div class="panel glass wide" role="dialog" aria-label="${L('设置', 'Settings')}">
-    <nav class="nav"><h2>${L('设置', 'Settings')}</h2>${tabs.map(([id, ic, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}" aria-current="${id === tab}">${icon(ic)}${esc(n)}</button>`).join('')}</nav>
+    <nav class="nav"><h2>${L('设置', 'Settings')}</h2><div class="tabs">${tabs.map(([id, ic, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}" aria-current="${id === tab}">${icon(ic)}${esc(n)}</button>`).join('')}</div></nav>
     <div class="body">${closeBtn()}<div class="sec"></div></div>
   </div>`;
   const sec = el.querySelector('.sec') as HTMLElement;
