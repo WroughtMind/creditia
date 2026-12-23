@@ -232,6 +232,10 @@ mod tests {
         writer.flush().unwrap();
         assert!(!writer.has_error());
         assert!(writer.take_error().is_none());
+        // `flush` returns as soon as the write state settles, before the worker
+        // invokes `notify()` outside the lock; dropping joins the worker thread
+        // so both notifications are guaranteed to have completed.
+        drop(writer);
         assert_eq!(notifications.load(Ordering::SeqCst), 2);
     }
 
