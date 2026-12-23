@@ -1,4 +1,6 @@
-use super::chrome::style_dot;
+use super::chrome::{
+    SHORTCUT_CATALOG, ShortcutSection, format_shortcut_key, platform_modifier, style_dot,
+};
 use super::{CopyArchive, Creditia, OpenProject, Panel, Tween};
 use crate::material::{Palette, ShellLabel};
 use crate::ui_controls::{choice_button, icon_button, row_button};
@@ -287,8 +289,10 @@ impl Creditia {
             Panel::Settings => self.text("设置", "Settings"),
             Panel::Project => self.text("项目设置", "Project settings"),
             Panel::Details => self.text("归因与证据", "Attribution & evidence"),
+            Panel::Shortcuts => self.text("键盘快捷键", "Keyboard shortcuts"),
         };
         let muted = cx.theme().muted_foreground;
+        let palette = Palette::of(cx);
         let body = div().flex().flex_col().gap(px(6.)).text_size(px(13.));
         let body = match panel {
             Panel::Projects => self.render_project_library(body, muted, cx),
@@ -300,8 +304,8 @@ impl Creditia {
             Panel::Settings => body.child(self.settings_content(cx)),
             Panel::Project => self.render_project_settings(body, muted, cx),
             Panel::Details => self.render_details_panel(body, muted, cx),
+            Panel::Shortcuts => self.render_shortcuts_panel(body, palette),
         };
-        let palette = Palette::of(cx);
         let openness = self.panel_tween.map(Tween::value).unwrap_or(1.);
         let window_height = self.viewport_size.1 + 60.;
         let window_width = self.viewport_size.0;
@@ -316,6 +320,7 @@ impl Creditia {
             Panel::Exports => 460.,
             Panel::Pieces => 400.,
             Panel::Settings => 720.,
+            Panel::Shortcuts => 580.,
             _ => 560.,
         };
         let width = desired_width.min((window_width - 40.).max(1.));
@@ -326,6 +331,7 @@ impl Creditia {
             Panel::Projects => window_height - 72.,
             Panel::Exports => window_height - 88.,
             Panel::Settings => (window_height * 0.86).min(560.),
+            Panel::Shortcuts => (window_height * 0.86).min(640.),
             _ => window_height * 0.86,
         }
         .max(1.);
@@ -751,6 +757,78 @@ impl Creditia {
                         view.copy_archive(&CopyArchive, window, cx)
                     })),
             );
+        }
+        body
+    }
+
+    fn render_shortcuts_panel(&self, mut body: Div, palette: Palette) -> Div {
+        let modifier = platform_modifier();
+        for (section_index, section) in ShortcutSection::ALL.into_iter().enumerate() {
+            let entries: Vec<_> = SHORTCUT_CATALOG
+                .iter()
+                .filter(|entry| entry.section == section)
+                .collect();
+            if entries.is_empty() {
+                continue;
+            }
+            body = body.child(
+                div()
+                    .mt(px(if section_index == 0 { 4. } else { 14. }))
+                    .mb(px(2.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.faint)
+                    .child(section.label(&self.preferences.language)),
+            );
+            for entry in entries {
+                let mut keys = div().flex().items_center().gap(px(4.)).flex_shrink_0();
+                let visible: Vec<_> = entry
+                    .bindings
+                    .iter()
+                    .filter(|binding| binding.visible_in_overlay)
+                    .collect();
+                for (index, binding) in visible.iter().enumerate() {
+                    if index > 0 {
+                        keys = keys.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(palette.faint)
+                                .child("/"),
+                        );
+                    }
+                    keys = keys.child(
+                        div()
+                            .px(px(7.))
+                            .py(px(2.))
+                            .rounded(px(6.))
+                            .bg(palette.selected)
+                            .border_1()
+                            .border_color(palette.edge)
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.ink)
+                            .child(format_shortcut_key(binding.key(modifier), modifier)),
+                    );
+                }
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
+                        .py(px(7.))
+                        .border_b_1()
+                        .border_color(palette.edge)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_color(palette.ink)
+                                .child(entry.label(&self.preferences.language)),
+                        )
+                        .child(keys),
+                );
+            }
         }
         body
     }
