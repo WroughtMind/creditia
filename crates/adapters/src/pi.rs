@@ -136,9 +136,6 @@ pub(crate) fn read_jsonl(path: &Path) -> Vec<Value> {
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
 }
-pub(crate) fn abs(cwd: &str, path: &str) -> String {
-    crate::harness_paths::target(path, cwd)
-}
 fn text(v: &Value) -> String {
     v.as_str().map(str::to_string).unwrap_or_else(|| {
         v.as_array()
@@ -379,7 +376,7 @@ pub(crate) fn parse(src: Src, rows: &[Value], pm: &PathMap) -> FileGroup {
                 crate::push_text(
                     &mut g.evs,
                     pm,
-                    &abs(cwd, &p),
+                    &crate::harness_paths::target(&p, cwd),
                     &s,
                     src,
                     &call.model,

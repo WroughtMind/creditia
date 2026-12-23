@@ -166,7 +166,7 @@ fn parse_v2(c: &Connection, pm: &PathMap, native: &HashSet<(Src, String)>) -> Fi
                 crate::push_text(
                     &mut g.evs,
                     pm,
-                    &crate::pi::abs(cwd, p),
+                    &crate::harness_paths::target(p, cwd),
                     &text,
                     executor,
                     model,

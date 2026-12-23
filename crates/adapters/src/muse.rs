@@ -103,7 +103,7 @@ fn write(out: &mut FileGroup, pm: &PathMap, cwd: &str, sid: &str, c: &Call) {
         crate::push_text(
             &mut out.evs,
             pm,
-            &crate::pi::abs(cwd, &path),
+            &crate::harness_paths::target(&path, cwd),
             &text,
             Src::Muse,
             "",

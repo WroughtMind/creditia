@@ -157,47 +157,6 @@ struct Parsed {
     user_messages: HashSet<String>,
     active: bool,
 }
-fn absolute(cwd: &str, p: &str) -> Option<String> {
-    let p = crate::file_uri_path(p).replace('\\', "/");
-    let rooted = p.starts_with('/') || p.as_bytes().get(1) == Some(&b':');
-    let full = if rooted {
-        p
-    } else if cwd.is_empty() {
-        return None;
-    } else {
-        format!("{}/{p}", cwd.replace('\\', "/").trim_end_matches('/'))
-    };
-    let unc = full.starts_with("//");
-    let drive = full.as_bytes().get(1) == Some(&b':');
-    let floor = if unc {
-        2
-    } else if drive {
-        1
-    } else {
-        0
-    };
-    let mut parts = Vec::new();
-    for part in full.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.len() <= floor {
-                    return None;
-                }
-                parts.pop();
-            }
-            _ => parts.push(part),
-        }
-    }
-    let prefix = if unc {
-        "//"
-    } else if full.starts_with('/') {
-        "/"
-    } else {
-        ""
-    };
-    Some(format!("{prefix}{}", parts.join("/")))
-}
 fn task_edits(content: &Value, cwd: &str) -> Result<Vec<(String, Vec<Edit>)>, String> {
     let content = json(content)?;
     let messages = content
@@ -286,7 +245,7 @@ fn task_edits(content: &Value, cwd: &str) -> Result<Vec<(String, Vec<Edit>)>, St
             if path.is_empty() {
                 continue;
             }
-            let Some(path) = absolute(cwd, path) else {
+            let Some(path) = crate::harness_paths::lexical_resolve(cwd, path) else {
                 continue;
             };
             if path.is_empty() {
@@ -364,7 +323,7 @@ fn parse_db(db: &Connection) -> Result<Vec<Parsed>, String> {
             let id = s(&row, "project_id");
             let p = s(&row, "absolute_path");
             if !id.is_empty() {
-                if let Some(path) = absolute("", p) {
+                if let Some(path) = crate::harness_paths::lexical_resolve("", p) {
                     projects.entry(id.into()).or_default().insert(path);
                 }
             }
@@ -755,16 +714,16 @@ mod tests {
     #[test]
     fn historical_path_resolution_preserves_project_boundary() {
         assert_eq!(
-            absolute("/repo", "src/../a.rs").as_deref(),
+            crate::harness_paths::lexical_resolve("/repo", "src/../a.rs").as_deref(),
             Some("/repo/a.rs")
         );
         assert_eq!(
-            absolute("C:\\repo", "a.rs").as_deref(),
+            crate::harness_paths::lexical_resolve("C:\\repo", "a.rs").as_deref(),
             Some("C:/repo/a.rs")
         );
-        let outside = absolute("/repo", "../other/a.rs").unwrap();
+        let outside = crate::harness_paths::lexical_resolve("/repo", "../other/a.rs").unwrap();
         assert!(!pm().in_project(&outside));
-        assert!(absolute("", "a.rs").is_none());
+        assert!(crate::harness_paths::lexical_resolve("", "a.rs").is_none());
     }
     #[test]
     fn missing_execution_time_and_selection_model_stay_unknown() {
