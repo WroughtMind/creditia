@@ -133,6 +133,18 @@ impl ExportPreview {
     }
 }
 
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+fn clipboard_png_item(bytes: Vec<u8>) -> Result<ClipboardItem, String> {
+    if bytes.len() < PNG_SIGNATURE.len() || &bytes[..PNG_SIGNATURE.len()] != PNG_SIGNATURE {
+        return Err("Invalid PNG image data".into());
+    }
+    Ok(ClipboardItem::new_image(&Image::from_bytes(
+        ImageFormat::Png,
+        bytes,
+    )))
+}
+
 fn export_text(format: ExportFormat, bytes: Vec<u8>) -> Result<String, String> {
     let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     Ok(if format == ExportFormat::Md {
@@ -166,6 +178,11 @@ impl Creditia {
         if self.export_animation() {
             self.stop_playback(cx);
         }
+        if let Some(cancel) = self.export_copy_cancellation.take() {
+            cancel.cancel();
+        }
+        self.export_copy_task = None;
+        self.export_copy_busy = false;
         self.export_open = false;
         self.export_formats_open = false;
         self.export_preview.clear(cx);
@@ -566,19 +583,26 @@ impl Creditia {
                 .on_click(cx.listener(|view, _, _, cx| view.play(false, cx))),
             );
         }
-        if !format.visual() {
-            dock = dock.child(
-                icon_button("export-copy", "copy", self.text("复制", "Copy"))
-                    .rounded(px(10.))
-                    .disabled(self.export_preview.text.is_none() || self.export_prompt_busy)
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if let Some(text) = &view.export_preview.text {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                            view.show_success(view.text("已复制", "Copied").into(), cx);
-                        }
-                    })),
-            );
-        }
+        let copy_disabled = if format.visual() {
+            self.export_unavailable_reason("png").is_some()
+                || self.export_prompt_busy
+                || self.export_copy_busy
+        } else {
+            self.export_preview.text.is_none() || self.export_prompt_busy
+        };
+        dock = dock.child(
+            icon_button("export-copy", "copy", self.text("复制", "Copy"))
+                .rounded(px(10.))
+                .disabled(copy_disabled)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if format.visual() {
+                        view.copy_export_image(format, cx);
+                    } else if let Some(text) = &view.export_preview.text {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        view.show_success(view.text("已复制", "Copied").into(), cx);
+                    }
+                })),
+        );
         let unavailable = !self.can_export() || !self.export_history_writable();
         dock = dock.child(
             Button::new("export-primary")
@@ -933,6 +957,50 @@ impl Creditia {
         }
     }
 
+    fn copy_export_image(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
+        if self.export_copy_busy
+            || self.export_prompt_busy
+            || self.export_unavailable_reason("png").is_some()
+        {
+            return;
+        }
+        let mut request = match self.export_request_format("png") {
+            Ok(request) => request,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
+        request["transparent"] = json!(self.transparent && format.transparency());
+        let cancel = renderer::Cancellation::default();
+        self.export_copy_cancellation = Some(cancel.clone());
+        self.export_copy_busy = true;
+        self.export_copy_task = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let output = renderer::request(request, cancel)?;
+                    let bytes = renderer::decode_export(&output, "png")?;
+                    clipboard_png_item(bytes)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.export_copy_busy = false;
+                view.export_copy_task = None;
+                view.export_copy_cancellation = None;
+                match result {
+                    Ok(item) => {
+                        cx.write_to_clipboard(item);
+                        view.show_success(view.text("已复制", "Copied").into(), cx);
+                    }
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
     fn export_artwork(&mut self, _: &ExportArtwork, _: &mut Window, cx: &mut Context<Self>) {
         if !self.can_export() || !self.export_history_writable() {
             return;
@@ -1208,7 +1276,8 @@ impl Creditia {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExportFormat, export_text};
+    use super::{ExportFormat, clipboard_png_item, export_text};
+    use gpui_kit::{ClipboardEntry, ImageFormat};
     #[test]
     fn text_preview_and_copy_share_the_exact_markdown_document() {
         let text = export_text(ExportFormat::Md, b"catnap\n".to_vec()).unwrap();
@@ -1218,5 +1287,21 @@ mod tests {
             export_text(ExportFormat::Json, b"{\"project\":\"catnap\"}\n".to_vec()).unwrap(),
             "{\"project\":\"catnap\"}\n"
         );
+    }
+
+    #[test]
+    fn visual_clipboard_item_requires_valid_png_signature() {
+        let png_bytes = b"\x89PNG\r\n\x1a\nfake-ihdr".to_vec();
+        let item = clipboard_png_item(png_bytes.clone()).unwrap();
+        assert_eq!(item.entries.len(), 1);
+        match &item.entries[0] {
+            ClipboardEntry::Image(image) => {
+                assert_eq!(image.format(), ImageFormat::Png);
+                assert_eq!(image.bytes(), png_bytes.as_slice());
+            }
+            other => panic!("expected image clipboard entry, got {other:?}"),
+        }
+        assert!(clipboard_png_item(Vec::new()).is_err());
+        assert!(clipboard_png_item(b"<svg/>".to_vec()).is_err());
     }
 }

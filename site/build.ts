@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { buildModel, STYLES, styleById, art, exporter, raster, frames } from '../packages/render/src/index.ts';
+import { buildModel, STYLES, styleById, art, exporter, raster, frames, SITE_ORIGIN, injectSocialMeta } from '../packages/render/src/index.ts';
 import { PIECES } from '../packages/render/src/registry.ts';
 import { makeExporter } from '../packages/render/src/export.ts';
 import { creditsBlock, fetchSegs } from '../packages/render/src/text.ts';
@@ -53,9 +53,36 @@ if (hasApp) {
     credits: { catnap: sample },
     doctor: [{ id: 'claude-code', ok: true }, { id: 'codex', ok: true }, { id: 'cursor', ok: true }],
   };
-  for (const page of ['index.html', 'pack.html']) {
+  const appMeta: Record<string, { title: string; description: string; url: string }> = {
+    'index.html': {
+      title: 'creditia — 交互展墙',
+      description: '在浏览器里直接试用 creditia 归属展墙、二十六种视觉风格与多格式导出。',
+      url: 'app/',
+    },
+    'pack.html': {
+      title: 'Creditia · 纪念卡包',
+      description: '拆开项目纪念卡包：四张 AI 归属纪念卡与七枚透明贴纸。',
+      url: 'app/pack.html',
+    },
+    'vibe.html': {
+      title: '项目回顾 · Creditia',
+      description: '浏览项目的 AI 编程协作回顾、关键数据贴纸与分享海报。',
+      url: 'app/vibe.html',
+    },
+  };
+  for (const page of ['index.html', 'pack.html', 'vibe.html']) {
     const f = path.join(OUT, 'app', page);
-    writeFileSync(f, readFileSync(f, 'utf8').replace('<head>', () => `<head>\n<script>window.__CREDITIA_DEMO__ = ${JSON.stringify(demo).replace(/</g, '\\u003c')};</script>`));
+    if (!existsSync(f)) continue;
+    let content = readFileSync(f, 'utf8');
+    if (page !== 'vibe.html') {
+      content = content.replace('<head>', () => `<head>\n<script>window.__CREDITIA_DEMO__ = ${JSON.stringify(demo).replace(/</g, '\\u003c')};</script>`);
+    }
+    content = injectSocialMeta(content, {
+      ...appMeta[page],
+      image: 'assets/og-zh.png',
+      baseUrl: SITE_ORIGIN,
+    });
+    writeFileSync(f, content);
   }
   cpSync(path.join(ROOT, 'packaging/icons/128x128@2x.png'), path.join(OUT, 'assets/app-icon.png'));
   console.log('✓ app');
