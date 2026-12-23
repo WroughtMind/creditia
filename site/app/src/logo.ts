@@ -10,7 +10,8 @@ import ring from '../../../packages/render/assets/creditia/logo-ring.svg?raw';
 import color from '../../../packages/render/assets/creditia/logo-color.svg?raw';
 import mono from '../../../packages/render/assets/creditia/logo.svg?raw';
 
-const inline = (svg: string) => svg.trim().replaceAll('#0E0E0E', 'currentColor').replace('<svg ', '<svg aria-hidden="true" ');
+const inline = (svg: string) =>
+  svg.trim().replaceAll('#0E0E0E', 'currentColor').replace('<svg ', '<svg aria-hidden="true" ');
 export const DEFAULT_LOGO = 'star';
 export const LOGOS: Record<string, { svg: string; name: [string, string] }> = {
   star: { svg: inline(star), name: ['星号', 'Asterisk'] },

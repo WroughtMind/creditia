@@ -15,18 +15,27 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
   const t = o.t ?? 1;
   const ag = m.agents.filter((a) => a.kind === 'agent' && a.lines > 0);
   if (!ag.length) return null;
-  const W = 1080, M = 40, pad = 64;
+  const W = 1080,
+    M = 40,
+    pad = 64;
   // 全部份额直接列出；小份额保留名字，放不下就换行。
   const authors = st.id === 'capsule' ? authorNames(m) : '';
-  const items = m.all.filter((a) => a.lines > 0 && (st.id !== 'capsule' || !isHumanRow(a))).map((a) => ({ a, name: a.name, p: a.pct, w: 0 }));
+  const items = m.all
+    .filter((a) => a.lines > 0 && (st.id !== 'capsule' || !isHumanRow(a)))
+    .map((a) => ({ a, name: a.name, p: a.pct, w: 0 }));
   // 先在最宽的内容区里排好几行，再定画布高度
-  const FS = 22, GAP = 40, maxW = W - M * 2 - pad * 2 - 40;
+  const FS = 22,
+    GAP = 40,
+    maxW = W - M * 2 - pad * 2 - 40;
   const lines: { w: number; it: typeof items }[] = [{ w: 0, it: [] }];
   for (const it of items) {
     const w = 14 + 12 + measure(it.name, st.f.body, FS) * 1.05 + 12 + measure(pct(it.p), st.f.num, FS) * 1.05;
     const cur = lines[lines.length - 1];
     if (cur.it.length && cur.w + GAP + w > maxW) lines.push({ w, it: [it] });
-    else { cur.w += (cur.it.length ? GAP : 0) + w; cur.it.push(it); }
+    else {
+      cur.w += (cur.it.length ? GAP : 0) + w;
+      cur.it.push(it);
+    }
     it.w = w;
   }
   const SZ = 460;
@@ -35,24 +44,55 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
   const cx = c.x + c.w / 2;
   let y = c.y + 70;
   // 各材质独立处理花瓣动作，最终瓣长由份额决定。
-  const petals = sharePetals(ag.map((a) => ({ tool: a.key, lines: a.lines, color: colorOf(st, a) })), st.c.faint)
-    .map((p) => ({ ...p, len: (p.len ?? 1), opacity: (p.opacity ?? 1) }));
+  const petals = sharePetals(
+    ag.map((a) => ({ tool: a.key, lines: a.lines, color: colorOf(st, a) })),
+    st.c.faint,
+  ).map((p) => ({ ...p, len: p.len ?? 1, opacity: p.opacity ?? 1 }));
   const transform = `translate(${+(cx - SZ / 2).toFixed(2)} ${y}) scale(${+(SZ / 24).toFixed(4)})`;
   const paths = markPaths({ petals });
   if (st.id === 'capsule') {
     const cy = y + SZ / 2;
-    s.add(circle(cx, cy, SZ * .51, { fill: '#F4EDFF' }),
-      el('ellipse', { cx, cy, rx: SZ * .63, ry: SZ * .22, transform: `rotate(-22 ${cx} ${cy})`, fill: 'none', stroke: '#B399E8', strokeWidth: 2 }));
-    glint(s, cx - SZ * .48, cy + SZ * .22, 17); glint(s, cx + SZ * .45, cy - SZ * .27, 21);
+    s.add(
+      circle(cx, cy, SZ * 0.51, { fill: '#F4EDFF' }),
+      el('ellipse', {
+        cx,
+        cy,
+        rx: SZ * 0.63,
+        ry: SZ * 0.22,
+        transform: `rotate(-22 ${cx} ${cy})`,
+        fill: 'none',
+        stroke: '#B399E8',
+        strokeWidth: 2,
+      }),
+    );
+    glint(s, cx - SZ * 0.48, cy + SZ * 0.22, 17);
+    glint(s, cx + SZ * 0.45, cy - SZ * 0.27, 21);
     const faces = paths.match(/<path\b[^>]*\/>/g) ?? [];
     petals.forEach((petal, i) => {
       const at = i / petals.length;
       // Use the full petal set to preserve polar spacing and the original head radius.
       const face = faces[i];
       const d = /\bd="([^"]+)"/.exec(face)![1];
-      materialEnter(s, st, phase(t, at * .43, .49 + at * .43), { x: cx - SZ / 2, y, w: SZ, h: SZ }, () =>
-        s.add(g({ transform, opacity: petal.opacity }, path(d, { transform: 'translate(.12 .29)', fill: st.c.ink, stroke: st.c.ink, strokeWidth: .12 }),
-          path(d, { fill: candyFill(s, petal.color), stroke: st.c.ink, strokeWidth: .11, strokeLinejoin: 'round' }))), 'data');
+      materialEnter(
+        s,
+        st,
+        phase(t, at * 0.43, 0.49 + at * 0.43),
+        { x: cx - SZ / 2, y, w: SZ, h: SZ },
+        () =>
+          s.add(
+            g(
+              { transform, opacity: petal.opacity },
+              path(d, { transform: 'translate(.12 .29)', fill: st.c.ink, stroke: st.c.ink, strokeWidth: 0.12 }),
+              path(d, {
+                fill: candyFill(s, petal.color),
+                stroke: st.c.ink,
+                strokeWidth: 0.11,
+                strokeLinejoin: 'round',
+              }),
+            ),
+          ),
+        'data',
+      );
     });
   } else if (t >= 1) s.add(`<g transform="${transform}">${paths}</g>`);
   else if (st.id === 'ink') {
@@ -66,18 +106,32 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
     (paths.match(/<path\b[^>]*\/>/g) ?? []).forEach((p, i) => {
       // 星号是绕中轴排的瓣，成对揭幕从顶瓣向两侧展开，不把列表的中间项当作画面中心。
       const pair = Math.min(i, petals.length - i) / Math.max(1, Math.floor(petals.length / 2));
-      const scan = (1 - Math.cos(i / petals.length * Math.PI * 2)) / 2;
-      const order = st.id === 'grimoire' ? i / Math.max(1, petals.length - 1) : st.id === 'crt' ? scan
-        : ['cinema', 'playbill', 'gala', 'baroque', 'pastel', 'glass'].includes(st.id) ? pair
-        : materialOrder(st, i, petals.length, st.id === 'manuscript' ? 1 : petals.length);
+      const scan = (1 - Math.cos((i / petals.length) * Math.PI * 2)) / 2;
+      const order =
+        st.id === 'grimoire'
+          ? i / Math.max(1, petals.length - 1)
+          : st.id === 'crt'
+            ? scan
+            : ['cinema', 'playbill', 'gala', 'baroque', 'pastel', 'glass'].includes(st.id)
+              ? pair
+              : materialOrder(st, i, petals.length, st.id === 'manuscript' ? 1 : petals.length);
       const k = styleProgress(st, t, order * 0.35, 0.62 + order * 0.35);
-      const points = polygonPoints(p), scale = SZ / 24;
-      const minX = Math.min(...points.map(([x]) => x)), minY = Math.min(...points.map(([, y]) => y));
-      const bounds = { x: cx - SZ / 2 + minX * scale, y: y + minY * scale,
-        w: (Math.max(...points.map(([x]) => x)) - minX) * scale, h: (Math.max(...points.map(([, y]) => y)) - minY) * scale };
+      const points = polygonPoints(p),
+        scale = SZ / 24;
+      const minX = Math.min(...points.map(([x]) => x)),
+        minY = Math.min(...points.map(([, y]) => y));
+      const bounds = {
+        x: cx - SZ / 2 + minX * scale,
+        y: y + minY * scale,
+        w: (Math.max(...points.map(([x]) => x)) - minX) * scale,
+        h: (Math.max(...points.map(([, y]) => y)) - minY) * scale,
+      };
       const draw = () => drawGroup(s, { transform }, () => s.add(p));
-      const a = -Math.PI / 2 + i / petals.length * Math.PI * 2;
-      if (k >= 1) { draw(); return; }
+      const a = -Math.PI / 2 + (i / petals.length) * Math.PI * 2;
+      if (k >= 1) {
+        draw();
+        return;
+      }
       if (['cyber', 'neon'].includes(st.id)) {
         // markPaths 输出的是封闭折线路径，按实际线段求周长，resvg 无须支持 pathLength。
         const length = points.reduce((sum, [x, y], j) => {
@@ -86,13 +140,28 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
         }, 0);
         const d = /\bd="([^"]+)"/.exec(p)![1];
         const fill = /\bfill="([^"]+)"/.exec(p)![1];
-        materialEnter(s, st, k, bounds, () => drawGroup(s, { transform }, () => {
-        drawGroup(s, { opacity: phase(k, 0.56, 0.9) }, () => s.add(p));
-        s.add(path(d, { fill: 'none', stroke: fill, strokeWidth: 0.1,
-          strokeOpacity: petals[i].opacity * (1 - phase(k, 0.85, 1)),
-          strokeDasharray: length, strokeDashoffset: length * (1 - phase(k, 0, 0.64)),
-          visibility: k <= 0 ? 'hidden' : undefined }));
-        }), 'mark');
+        materialEnter(
+          s,
+          st,
+          k,
+          bounds,
+          () =>
+            drawGroup(s, { transform }, () => {
+              drawGroup(s, { opacity: phase(k, 0.56, 0.9) }, () => s.add(p));
+              s.add(
+                path(d, {
+                  fill: 'none',
+                  stroke: fill,
+                  strokeWidth: 0.1,
+                  strokeOpacity: petals[i].opacity * (1 - phase(k, 0.85, 1)),
+                  strokeDasharray: length,
+                  strokeDashoffset: length * (1 - phase(k, 0, 0.64)),
+                  visibility: k <= 0 ? 'hidden' : undefined,
+                }),
+              );
+            }),
+          'mark',
+        );
       } else if (['film', 'broadsheet', 'woodblock', 'grimoire'].includes(st.id)) {
         // 乳剂、网线、木纹在每瓣的真实轮廓内成像，不把瓣长当作播放进度。
         materialReveal(s, st, k, bounds, 'up', draw);
@@ -102,22 +171,63 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
       } else if (st.id === 'cinema') {
         // 完整金瓣像镜头光圈绕花心转开；左右对称，瓣长始终是贡献的真值。
         const turn = (i === 0 ? -12 : i <= petals.length / 2 ? -18 : 18) * (1 - k);
-        drawGroup(s, { transform }, () => drawGroup(s, { transform: `rotate(${r(turn)} 12 12)`, opacity: phase(k, 0, 0.14), visibility: k <= 0 ? 'hidden' : undefined }, () => s.add(p)));
+        drawGroup(s, { transform }, () =>
+          drawGroup(
+            s,
+            {
+              transform: `rotate(${r(turn)} 12 12)`,
+              opacity: phase(k, 0, 0.14),
+              visibility: k <= 0 ? 'hidden' : undefined,
+            },
+            () => s.add(p),
+          ),
+        );
       } else if (st.id === 'playbill') {
         // 台翼按瓣所在的左右方位送入整片纸，顶瓣从上方归位；不裁开数据形状。
         const dx = i === 0 ? 0 : (i <= petals.length / 2 ? 2.4 : -2.4) * (1 - k);
         const dy = i === 0 ? -2 * (1 - k) : 0;
-        drawGroup(s, { transform }, () => drawGroup(s, { transform: `translate(${r(dx)} ${r(dy)})`, opacity: phase(k, 0, 0.14), visibility: k <= 0 ? 'hidden' : undefined }, () => s.add(p)));
+        drawGroup(s, { transform }, () =>
+          drawGroup(
+            s,
+            {
+              transform: `translate(${r(dx)} ${r(dy)})`,
+              opacity: phase(k, 0, 0.14),
+              visibility: k <= 0 ? 'hidden' : undefined,
+            },
+            () => s.add(p),
+          ),
+        );
       } else if (st.id === 'meadow') {
         // 花瓣从花心轻轻舒展，保留每瓣的完整形状与份额；不是整张卡片上浮。
         const turn = (i % 2 ? -1 : 1) * 7 * (1 - k) ** 2;
-        materialEnter(s, st, k, bounds, () => drawGroup(s, { transform }, () => drawGroup(s, { transform: `rotate(${r(turn)} 12 12)`, visibility: k <= 0 ? 'hidden' : undefined }, () => s.add(p))), 'data');
+        materialEnter(
+          s,
+          st,
+          k,
+          bounds,
+          () =>
+            drawGroup(s, { transform }, () =>
+              drawGroup(s, { transform: `rotate(${r(turn)} 12 12)`, visibility: k <= 0 ? 'hidden' : undefined }, () =>
+                s.add(p),
+              ),
+            ),
+          'data',
+        );
       } else if (st.id === 'cutout') {
         const rest = 1 - k;
         // 每瓣是一张完整纸片，绕自身落位，保持轮廓和面积不变。
         const px = points.reduce((sum, point) => sum + point[0], 0) / points.length;
         const py = points.reduce((sum, point) => sum + point[1], 0) / points.length;
-        drawGroup(s, { transform }, () => drawGroup(s, { transform: `translate(${r(Math.cos(a) * 3.2 * rest)} ${r(-2.2 * rest)}) rotate(${r((i % 2 ? -14 : 14) * rest)} ${r(px)} ${r(py)})`, visibility: k <= 0 ? 'hidden' : undefined }, () => s.add(p)));
+        drawGroup(s, { transform }, () =>
+          drawGroup(
+            s,
+            {
+              transform: `translate(${r(Math.cos(a) * 3.2 * rest)} ${r(-2.2 * rest)}) rotate(${r((i % 2 ? -14 : 14) * rest)} ${r(px)} ${r(py)})`,
+              visibility: k <= 0 ? 'hidden' : undefined,
+            },
+            () => s.add(p),
+          ),
+        );
       } else materialEnter(s, st, k, bounds, draw, 'mark');
     });
   }
@@ -144,7 +254,12 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
     st.label(s, authors, cx, y, { anchor: 'middle', size: 19, maxW: c.w - pad * 2 });
     y += 45;
   }
-  st.label(s, [summary(m), range(m)].filter(Boolean).join(' · '), cx, y, { anchor: 'middle', size: 15, fill: st.c.soft, maxW: c.w - pad * 2 });
+  st.label(s, [summary(m), range(m)].filter(Boolean).join(' · '), cx, y, {
+    anchor: 'middle',
+    size: 15,
+    fill: st.c.soft,
+    maxW: c.w - pad * 2,
+  });
   return s;
 }
 

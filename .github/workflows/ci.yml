@@ -17,6 +17,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/render/package-lock.json
+            packages/cli/package-lock.json
+            packages/embed/package-lock.json
+            site/app/package-lock.json
+      - name: Install Biome and run lint/format check
+        run: |
+          npm ci
+          npm run lint
+      - name: Install TypeScript package dependencies
+        run: |
+          npm ci --prefix packages/render
+          npm ci --prefix packages/cli
+          npm ci --prefix packages/embed
+          npm ci --prefix site/app
+      - name: Run strict TypeScript typecheck across all packages
+        run: npm run typecheck
+
   command-windows:
     runs-on: windows-latest
     steps:

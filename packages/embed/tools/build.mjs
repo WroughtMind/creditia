@@ -12,17 +12,24 @@ const require = createRequire(join(render, 'package.json'));
 const out = join(root, 'dist');
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'fonts'), { recursive: true });
-await build({ entryPoints: [join(root, 'src/creditia-card.ts')], bundle: true,
-  format: 'esm', platform: 'browser', target: 'es2022', minify: true,
-  nodePaths: [join(render, 'node_modules')], outfile: join(out, 'creditia-card.js') });
+await build({
+  entryPoints: [join(root, 'src/creditia-card.ts')],
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'es2022',
+  minify: true,
+  nodePaths: [join(render, 'node_modules')],
+  outfile: join(out, 'creditia-card.js'),
+});
 copyFileSync(require.resolve('satori/layout.wasm'), join(out, 'layout.wasm'));
-const specs = new Map([...CLASSIC_FONTS, ...FONTS].map(f => [`${f.family}|${f.weight}|${!!f.italic}`, f]));
+const specs = new Map([...CLASSIC_FONTS, ...FONTS].map((f) => [`${f.family}|${f.weight}|${!!f.italic}`, f]));
 const manifest = [];
 const packages = new Set();
 for (const face of specs.values()) {
   const pkg = dirname(require.resolve(`@expo-google-fonts/${face.pkg}/package.json`));
   const dir = join(pkg, face.dir);
-  const file = readdirSync(dir).find(f => f.endsWith('.ttf') && (!!face.italic === f.includes('Italic')));
+  const file = readdirSync(dir).find((f) => f.endsWith('.ttf') && !!face.italic === f.includes('Italic'));
   if (!file) throw new Error(`Missing font ${face.family} ${face.weight}`);
   const data = readFileSync(join(dir, file));
   const hash = createHash('sha256').update(data).digest('hex');
@@ -31,7 +38,7 @@ for (const face of specs.values()) {
   manifest.push({ family: face.family, weight: face.weight, italic: !!face.italic, file: name, sha256: hash });
   if (!packages.has(face.pkg)) {
     packages.add(face.pkg);
-    for (const license of readdirSync(pkg).filter(f => /^(OFL|LICENSE|COPYING)/i.test(f))) {
+    for (const license of readdirSync(pkg).filter((f) => /^(OFL|LICENSE|COPYING)/i.test(f))) {
       copyFileSync(join(pkg, license), join(out, 'fonts', `${face.pkg}-${license}`));
     }
   }

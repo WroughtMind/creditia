@@ -25,8 +25,11 @@ test('help and doc work without graphic engines or font assets', () => {
   const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
   const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
-  const run = (...args: string[]) => execFileSync(process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
+  const run = (...args: string[]) =>
+    execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], {
+      cwd,
+      encoding: 'utf8',
+    });
   try {
     assert.match(run('--help'), /creditia </);
     run('doc', '--credits', fixture, '--out', 'CREDITS.md');
@@ -42,7 +45,13 @@ function fakeModel() {
     generatedAt: '2025-09-01T12:00:00+08:00',
     totals: { commits: 1240, units: 355, linesAdded: 357916 },
     breakdown: [
-      { contributor: 'a:codex/gpt-5.6-sol', linesAdded: 312045, linesSurviving: 97531, byVersion: { 'v0.1.0': 100 }, byEvidence: {} },
+      {
+        contributor: 'a:codex/gpt-5.6-sol',
+        linesAdded: 312045,
+        linesSurviving: 97531,
+        byVersion: { 'v0.1.0': 100 },
+        byEvidence: {},
+      },
       { contributor: 'unattributed', linesAdded: 45871, linesSurviving: 12240, byVersion: {}, byEvidence: {} },
     ],
     contributors: [
@@ -53,7 +62,16 @@ function fakeModel() {
     coverage: [{ from: '2025-03-01', to: '2025-03-31', best: 'inferred' }],
     versions: [{ tag: 'v0.1.0', date: '2025-04-02' }],
     units: [
-      { id: 'pr:12', title: '修一个并发 bug (#12)', date: '2025-03-28', version: 'v0.1.0', commits: ['x'], areas: ['core'], lines: 40, shares: [{ contributor: 'a:codex/gpt-5.6-sol', share: 1, evidence: 'verified' }] },
+      {
+        id: 'pr:12',
+        title: '修一个并发 bug (#12)',
+        date: '2025-03-28',
+        version: 'v0.1.0',
+        commits: ['x'],
+        areas: ['core'],
+        lines: 40,
+        shares: [{ contributor: 'a:codex/gpt-5.6-sol', share: 1, evidence: 'verified' }],
+      },
     ],
   });
 }

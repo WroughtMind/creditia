@@ -5,7 +5,10 @@ export function straightRgba(pixels: Uint8Array): Uint8Array {
   for (let i = 0; i < out.length; i += 4) {
     const alpha = out[i + 3];
     if (alpha === 255) continue;
-    if (!alpha) { out[i] = out[i + 1] = out[i + 2] = 0; continue; }
+    if (!alpha) {
+      out[i] = out[i + 1] = out[i + 2] = 0;
+      continue;
+    }
     // Match tiny-skia's PNG demultiply operation order exactly. Multiplying
     // by (255 / alpha) moves some half-integer values across the rounding edge.
     const a = alpha / 255;

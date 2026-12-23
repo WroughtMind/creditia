@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [ -z "$STAGED" ]; then
+  exit 0
+fi
+
+JS_TS_FILES=()
+while IFS= read -r file; do
+  case "$file" in
+    packages/*.ts|packages/*.tsx|packages/*.js|packages/*.mjs|packages/*.cjs|\
+    site/*.ts|site/*.tsx|site/*.js|site/*.mjs|site/*.cjs)
+      if [ -f "$file" ]; then
+        JS_TS_FILES+=("$file")
+      fi
+      ;;
+  esac
+done <<< "$STAGED"
+
+if [ "${#JS_TS_FILES[@]}" -gt 0 ]; then
+  if [ ! -x "$ROOT/node_modules/.bin/biome" ]; then
+    echo "pre-commit: biome not found. Run 'npm ci' at the repository root first." >&2
+    exit 1
+  fi
+  echo "pre-commit: running biome check on ${#JS_TS_FILES[@]} staged file(s)..."
+  "$ROOT/node_modules/.bin/biome" check "${JS_TS_FILES[@]}"
+fi
+
+CHECK_ALL=0
+CHECK_CLI=0
+CHECK_EMBED=0
+CHECK_SITE_APP=0
+
+while IFS= read -r file; do
+  case "$file" in
+    *.ts|*.tsx|tsconfig.base.json|*/tsconfig.json)
+      case "$file" in
+        tsconfig.base.json|packages/schema/*|packages/render/*)
+          CHECK_ALL=1
+          ;;
+        packages/cli/*)
+          CHECK_CLI=1
+          ;;
+        packages/embed/*)
+          CHECK_EMBED=1
+          ;;
+        site/app/*)
+          CHECK_SITE_APP=1
+          ;;
+      esac
+      ;;
+  esac
+done <<< "$STAGED"
+
+run_typecheck() {
+  local pkg="$1"
+  echo "pre-commit: running tsc --noEmit in $pkg..."
+  npm run typecheck --prefix "$pkg"
+}
+
+if [ "$CHECK_ALL" -eq 1 ]; then
+  run_typecheck packages/render
+  run_typecheck packages/cli
+  run_typecheck packages/embed
+  run_typecheck site/app
+else
+  [ "$CHECK_CLI" -eq 1 ] && run_typecheck packages/cli
+  [ "$CHECK_EMBED" -eq 1 ] && run_typecheck packages/embed
+  [ "$CHECK_SITE_APP" -eq 1 ] && run_typecheck site/app
+fi
