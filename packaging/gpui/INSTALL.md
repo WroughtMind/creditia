@@ -79,7 +79,16 @@ To validate runtime discovery without opening a window, run
 
 ## Support evidence
 
-Report the commit and target from `package-info.json`, system version, graphics
-driver, and the failing action. Do not attach private agent logs or archives
+When troubleshooting local setup, hooks, or scheduled collection, run
+`creditia-core doctor` (or `creditia-core doctor --fix` to repair drifted hooks,
+shims, schedules, and corrupt caches automatically).
+
+Before filing a bug report, generate a redacted diagnostic archive with
+`creditia-core doctor bundle` (written with `0600` permissions on Unix; pass
+`--out <file>` or `--redact-rules <file>` as needed). The bundle packages
+structured doctor checks, redacted config and git metadata, schedule summary,
+version info, and `package-info.json` without including raw agent logs, prompts,
+diffs, or `library.sqlite`. Include the bundle along with your graphics driver
+and the failing action, and do not attach private agent logs or raw archives
 without reviewing their contents. The automated native screenshots, package
 smoke report and shared-renderer comparison are separate acceptance records.

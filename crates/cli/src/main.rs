@@ -2,6 +2,7 @@
 //! 退出码：0 成功，1 失败，2 部分成功（有警告）。
 
 mod analyze;
+mod doctor;
 mod schedule;
 mod agents;
 
@@ -36,7 +37,7 @@ fn parse_args() -> Args {
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
                 a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named") {
+            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "fix") {
                 a.flags.insert(k.into(), raw[i + 1].clone());
                 i += 1;
             } else {
@@ -75,7 +76,9 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   collect   [--repo P | --all]     只采集证据进证据库
   agents    [--agent ID] [--tier tier1|tier2]  agent 的入口、读取范围与 skill 安装命令
   run       --agent ID -- <命令>   在指定 agent 身份下启动命令（不自动安装 hook）
-  doctor                           检查各数据源
+  doctor    [--repo P] [--fix] [--force|--yes]     检查环境、配置、hook 与定时任务，可选自动修复
+  doctor bundle [--repo P] [--out F] [--redact-rules F]
+                                                   生成 0600 权限的脱敏诊断 zip 包
   capture   --harness H [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
   blame     <路径>:<行号> [--repo P]  这一行是谁写的
@@ -108,7 +111,9 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   collect   [--repo P | --all]     only collect evidence into the library
   agents    [--agent ID] [--tier tier1|tier2]  agent catalogue, history scope and skill installation
   run       --agent ID -- <cmd>    run with an explicit agent identity (no hook installation)
-  doctor                           check every data source
+  doctor    [--repo P] [--fix] [--force|--yes]     check sources, config, hooks, and schedule; optionally auto-fix
+  doctor bundle [--repo P] [--out F] [--redact-rules F]
+                                                   write a 0600 redacted diagnostic zip bundle
   capture   --harness H [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
   blame     <path>:<line> [--repo P]  which tool and model wrote this line
@@ -156,13 +161,19 @@ fn main() {
     }
     let json = a.on("json");
     creditia_core::progress::init();
-    refresh_shim(false);
+    if a.cmd != "doctor" {
+        refresh_shim(false);
+    }
+    let mut explicit_exit: Option<i32> = None;
     let r: R<(Value, Vec<String>)> = match a.cmd.as_str() {
         "discover" => cmd_discover(&a),
         "init" => cmd_init(&a),
         "analyze" | "update" => cmd_analyze(&a),
         "collect" => cmd_collect(&a),
-        "doctor" => cmd_doctor(&a),
+        "doctor" => doctor::cmd(&a).map(|(v, w, code)| {
+            explicit_exit = Some(code);
+            (v, w)
+        }),
         "agents" => agents::list(&a),
         "blame" => cmd_blame(&a),
         "stamp" => cmd_stamp(&a),
@@ -203,7 +214,8 @@ fn main() {
             } else {
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
             }
-            std::process::exit(if warnings.is_empty() { 0 } else { 2 });
+            let exit_code = explicit_exit.unwrap_or(if warnings.is_empty() { 0 } else { 2 });
+            std::process::exit(exit_code);
         }
         Err(e) => {
             if json {
@@ -548,47 +560,6 @@ fn cmd_collect(a: &Args) -> R<(Value, Vec<String>)> {
     Ok((json!({ "collected": out, "summary": summary }), warnings))
 }
 
-// ───────────────────────── doctor ─────────────────────────
-
-fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
-    let hs = ad::doctor_all();
-    let git_ok = std::process::Command::new("git").arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
-    let gh_ok = std::process::Command::new("gh").args(["auth", "status"]).output().map(|o| o.status.success()).unwrap_or(false);
-    let lib = Library::open().ok();
-    let lib_path = lib.as_ref().map(|l| l.path().display().to_string()).unwrap_or_default();
-    let n_proj = lib.as_ref().and_then(|l| l.projects().ok()).map(|p| p.len()).unwrap_or(0);
-    let mut lines = vec![];
-    for h in &hs {
-        if matches!(h.scope,ad::registry::ReadScope::Capture)&&!h.readable {
-            lines.push(format!("{:<15} {}",h.source,tr!("需开启采集", "capture required")));
-            continue;
-        }
-        // 没装的工具：只说没找到，不列格式说明和打开失败的原文
-        if !h.readable && !h.unsupported && !std::path::Path::new(&h.path).exists() {
-            lines.push(format!("{:<15} {}", h.source, tr!("未找到", "not found")));
-            continue;
-        }
-        lines.push(format!(
-            "{:<15} {}  {}{}{}",
-            h.source,
-            if h.readable && matches!(h.scope, ad::registry::ReadScope::Sessions) { tr!("仅会话信息", "sessions only") }
-            else if h.readable { tr!("可读", "readable") } else if h.unsupported { tr!("待接编辑格式", "edit format unconfirmed") } else { tr!("不可读", "unreadable") },
-            if h.records > 0 { tr!("{} 条", "{} records", h.records) } else { String::new() },
-            match (&h.earliest, &h.latest) {
-                (Some(a), Some(b)) => format!("  {a} → {b}"),
-                _ => String::new(),
-            },
-            if h.note.is_empty() { String::new() } else { format!("  {}", h.note) }
-        ));
-    }
-    lines.push(format!("{:<15} {}", "git", if git_ok { tr!("可用", "available") } else { tr!("未找到", "not found") }));
-    lines.push(format!("{:<15} {}", "gh", if gh_ok { tr!("已登录", "signed in") } else { tr!("未登录或未安装（PR 元数据会缺少分支名）", "not signed in or not installed (PR metadata will lack branch names)") }));
-    lines.push(format!("{:<15} {lib_path}  {}", tr!("本地项目库", "library"), if creditia_core::i18n::en() { format!("{n_proj} project{}", if n_proj == 1 { "" } else { "s" }) } else { format!("{n_proj} 个项目") }));
-    // 没装的工具不算问题；装了却读不了才警告
-    let warnings: Vec<String> = hs.iter().filter(|h| !h.readable && !h.unsupported && !matches!(h.scope,ad::registry::ReadScope::Capture) && std::path::Path::new(&h.path).exists()).map(|h| tr!("{} 不可读：{}", "{} unreadable: {}", h.source, h.path)).collect();
-    Ok((json!({ "sources": hs, "git": git_ok, "gh": gh_ok, "library": { "path": lib_path, "projects": n_proj }, "summary": lines.join("\n") }), warnings))
-}
-
 // ───────────────────────── blame ─────────────────────────
 
 fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
@@ -645,10 +616,10 @@ fn cmd_stamp(a: &Args) -> R<(Value, Vec<String>)> {
     Ok((json!({ "stamp": v, "path": p, "summary": tr!("下一次提交将盖章：{}", "the next commit will be stamped: {}", v) }), vec![]))
 }
 
-const HOOK_MARK: &str = "# creditia-stamp";
+pub(crate) const HOOK_MARK: &str = "# creditia-stamp";
 
 /// prepare-commit-msg 的位置：设了 core.hooksPath 的仓库（husky 之类）用它指的目录
-fn hook_path(repo: &Path) -> R<PathBuf> {
+pub(crate) fn hook_path(repo: &Path) -> R<PathBuf> {
     git_dir(repo)?;
     let d = ad::git::git(repo, &["rev-parse", "--git-path", "hooks"]).trim().to_string();
     let p = PathBuf::from(&d);
@@ -657,7 +628,7 @@ fn hook_path(repo: &Path) -> R<PathBuf> {
 
 /// hook 里的那一行。核心的位置会变（App 挪了位置、npm 升级换了目录），所以依次试：
 /// 数据目录里的固定入口（每次运行核心都会把它指向自己）、装 hook 时的核心、PATH 里的 creditia-core
-fn hook_line() -> R<String> {
+pub(crate) fn hook_line() -> R<String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let shim = shim_path();
     Ok(format!(
@@ -668,13 +639,13 @@ fn hook_line() -> R<String> {
 }
 
 /// 固定入口：数据目录下的 bin/creditia-core，指向最近运行过的核心
-fn shim_path() -> PathBuf {
+pub(crate) fn shim_path() -> PathBuf {
     creditia_store::data_dir().join("bin").join(if cfg!(windows) { "creditia-core.exe" } else { "creditia-core" })
 }
 
 /// 让固定入口指向正在运行的这个核心。Unix 上是符号链接；Windows 上不做（hook 里还有另外两个候选）。
 /// 没装过 hook 的电脑上不创建（force 为假时只更新已有的）
-fn refresh_shim(force: bool) {
+pub(crate) fn refresh_shim(force: bool) {
     #[cfg(unix)]
     {
         let Ok(exe) = std::env::current_exe() else { return };
@@ -705,7 +676,7 @@ fn upgrade_hook(repo: &Path) {
     let _ = std::fs::write(&hook, out.join("\n") + "\n");
 }
 
-fn hook_installed(repo: &Path) -> bool {
+pub(crate) fn hook_installed(repo: &Path) -> bool {
     hook_path(repo).ok().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| t.contains(HOOK_MARK))
 }
 
@@ -762,9 +733,9 @@ fn hook_set(repo: &Path, act: Option<&str>) -> R<Value> {
 
 // ───────────────────────── release：跟着发版走 ─────────────────────────
 
-const RELEASE_MARK: &str = "# creditia-release";
+pub(crate) const RELEASE_MARK: &str = "# creditia-release";
 
-fn workflow_path(repo: &Path) -> PathBuf {
+pub(crate) fn workflow_path(repo: &Path) -> PathBuf {
     repo.join(".github/workflows/creditia.yml")
 }
 
