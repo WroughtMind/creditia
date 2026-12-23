@@ -10,6 +10,7 @@ import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, 
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
+import { parseDateWindow, sliceCredits, type DateWindow } from '../../render/src/slice.ts';
 import type { Look } from './graphics.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -42,9 +43,25 @@ const GROUP = (): 'auto' | 'tool' | 'model' => { const g = (flags.group ?? 'auto
 /** 按工具（默认）还是按贡献者看：--by tool|contributor。按贡献者要档案里有提交者明细，旧档案提示重新分析，不拿别的数据凑 */
 const VIEW = (m: { authors: unknown[] }): View => {
   if (!(flags.by ?? 'tool').toLowerCase().startsWith('contrib')) return 'tool';
-  if (!m.authors.length) die(L('档案里没有按贡献者的明细：重新分析一次（creditia analyze）再看', 'the credits have no per-contributor details: run creditia analyze again'));
+  if (!m.authors.length) {
+    if (activeWindow) die(L('按时间范围筛选时不支持 --by contributor（按贡献者明细为全生命周期统计）', '--by contributor is unavailable with date filtering (per-contributor totals are lifetime-only)'));
+    die(L('档案里没有按贡献者的明细：重新分析一次（creditia analyze）再看', 'the credits have no per-contributor details: run creditia analyze again'));
+  }
   return 'contributor';
 };
+let activeWindow: DateWindow | null = null;
+function resolveDateWindow(): DateWindow | null {
+  if (!on.has('year') && !on.has('from') && !on.has('to') && flags.year === undefined && flags.from === undefined && flags.to === undefined) return null;
+  try {
+    return parseDateWindow({
+      year: on.has('year') ? '' : flags.year,
+      from: on.has('from') ? '' : flags.from,
+      to: on.has('to') ? '' : flags.to,
+    }, LANG());
+  } catch (e: any) {
+    die(e?.message ?? String(e));
+  }
+}
 
 const USAGE_ZH = `用法：creditia <命令> [选项]
 
@@ -88,6 +105,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
                  --check 只检查不写；看起来像密钥、邮箱、本机路径的内容要 --yes 才写
 
 任何展示命令都可以加 --credits FILE，直接用一份现成的档案（CI 里没有 agent 日志，用的就是仓库里公开的 credits.json）
+任何展示命令（export、vibe、pack、summary、board、site、doc、fetch）都可以加 --year YYYY 或 --from YYYY-MM-DD / --to YYYY-MM-DD 按时间范围切片
 任何展示命令都可以加 --group tool|model：按工具还是按模型分行（默认按工具，模型列在工具下面）
 doc、fetch、summary、export --format md 可以加 --by contributor：按贡献者看（每位提交者的提交里各工具、未确认各多少）
 作品和文字默认写其他贡献者的 git 名字；--no-names 这次不写（一直不写：配置 display.hideNames）
@@ -137,6 +155,7 @@ Credits and pieces
                  secret, email or local path needs --yes
 
 Every display command takes --credits FILE to use an existing credits file (CI has no agent logs; it uses the public credits.json in the repository)
+Display commands (export, vibe, pack, summary, board, site, doc, fetch) accept --year YYYY or --from YYYY-MM-DD / --to YYYY-MM-DD to slice by date range
 Every display command takes --group tool|model: one row per tool or per model (default per tool, with its models listed under it)
 doc, fetch, summary and export --format md take --by contributor: one row per committer (how much of their commits each tool wrote, and what is unattributed)
 Pieces and text name other contributors by their git name; --no-names hides them this once (always: display.hideNames in the config)
@@ -206,31 +225,36 @@ function repoOf(): string {
   return common.endsWith('/.git') || common === '.git' ? path.dirname(path.resolve(top, common)) : top;
 }
 /** 档案从哪来：--credits 指定的文件 → 本机分析结果 .creditia/credits.json（必要时现场分析）→ 仓库根目录公开的 credits.json */
-function loadCredits(repo: string, refresh = false): any {
-  if (on.has('all-projects')) return allProjects();
+function loadCredits(repo: string, refresh = false, window: DateWindow | null = activeWindow): any {
+  if (on.has('all-projects')) return allProjects(window);
+  let raw: any;
   if (flags.credits) {
     const f = path.resolve(flags.credits);
     if (!existsSync(f)) die(L(`没有 ${f}`, `no such file: ${f}`));
-    return JSON.parse(readFileSync(f, 'utf8'));
+    raw = JSON.parse(readFileSync(f, 'utf8'));
+  } else {
+    const pub = path.join(repo, 'credits.json');
+    const p = path.join(repo, '.creditia/credits.json');
+    if (!existsSync(p) && !refresh && existsSync(pub)) raw = JSON.parse(readFileSync(pub, 'utf8'));
+    else {
+      if (refresh || !existsSync(p)) {
+        const r = core(['update', '--repo', repo, '--json'], false);
+        if (r.code === 1) die(L('分析失败', 'analysis failed'));
+      }
+      if (!existsSync(p)) die(L(`没有 ${p}；先运行 creditia analyze`, `no ${p}; run creditia analyze first`));
+      raw = JSON.parse(readFileSync(p, 'utf8'));
+    }
   }
-  const pub = path.join(repo, 'credits.json');
-  const p = path.join(repo, '.creditia/credits.json');
-  if (!existsSync(p) && !refresh && existsSync(pub)) return JSON.parse(readFileSync(pub, 'utf8'));
-  if (refresh || !existsSync(p)) {
-    const r = core(['update', '--repo', repo, '--json'], false);
-    if (r.code === 1) die(L('分析失败', 'analysis failed'));
-  }
-  if (!existsSync(p)) die(L(`没有 ${p}；先运行 creditia analyze`, `no ${p}; run creditia analyze first`));
-  return JSON.parse(readFileSync(p, 'utf8'));
+  return window ? sliceCredits(raw, window) : raw;
 }
 /** 作品库里全部项目并成一份档案（跨项目汇总）。格式和单个项目一样，每种作品都能画 */
-function allProjects(): any {
+function allProjects(window: DateWindow | null = activeWindow): any {
   const r = core(['all-credits', '--json'], false);
   let v: any = null;
   try { v = JSON.parse(r.out); } catch { /* 下面报错 */ }
   const parts = (v?.projects ?? []).map((p: any) => ({ name: p.name, raw: p.credits }));
   if (!parts.length) die(L('本地项目库中暂无已分析的项目；请先在项目目录运行 creditia analyze', 'no analyzed projects in the library yet; run creditia analyze in a project first'));
-  return mergeCredits(parts, LANG());
+  return mergeCredits(parts, LANG(), window);
 }
 /** 现成的档案，没有就是 null（不现场分析）：CI 里写 PR 评论、Release 说明用，没有档案时改读提交盖章 */
 function existingCredits(repo: string): any | null {
@@ -288,10 +312,12 @@ function write(out: string | undefined, data: string | Uint8Array) {
 
 // ───────────────────────── 命令 ─────────────────────────
 const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
+const SLICE_CMDS = new Set(['export', 'vibe', 'pack', 'summary', 'board', 'site', 'doc', 'fetch']);
 
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
   if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
+  if (SLICE_CMDS.has(cmd)) activeWindow = resolveDateWindow();
   if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);

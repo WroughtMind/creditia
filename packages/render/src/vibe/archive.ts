@@ -1,5 +1,6 @@
 import type { Credits, Contributor } from '../../../schema/types.ts';
 import { tzOf } from '../data.ts';
+import { sliceCredits, type DateWindow } from '../slice.ts';
 import { TOOL_NAMES } from '../tool-names.ts';
 import { splitModel } from './models.ts';
 
@@ -151,13 +152,14 @@ function sharedFile(raw: Archive) {
   return best;
 }
 
-export function buildReplay(input: unknown, named = true) {
-  const raw = input as Archive;
-  if (!raw || typeof raw !== 'object' || typeof raw.project?.name !== 'string' ||
-    raw.schemaVersion !== undefined && raw.schemaVersion !== 0) throw new Error('Invalid Creditia archive');
+export function buildReplay(input: unknown, named = true, window?: DateWindow | null) {
+  const source = input as Archive;
+  if (!source || typeof source !== 'object' || typeof source.project?.name !== 'string' ||
+    source.schemaVersion !== undefined && source.schemaVersion !== 0) throw new Error('Invalid Creditia archive');
   for (const key of ['contributors', 'breakdown', 'units', 'days', 'files', 'clock', 'authors', 'sessions', 'directors'] as const) {
-    if (raw[key] != null && !Array.isArray(raw[key])) throw new Error('Invalid Creditia archive');
+    if (source[key] != null && !Array.isArray(source[key])) throw new Error('Invalid Creditia archive');
   }
+  const raw = sliceCredits(source, window) as Archive;
   const contributors = new Map((raw.contributors ?? []).map(c => [c.id, c]));
   const toolLines = new Map<string, number>();
   let attributed = 0, humanLines = 0, unknownLines = 0, botLines = 0;
@@ -189,7 +191,22 @@ export function buildReplay(input: unknown, named = true) {
     for (const a of authors.values()) if (a.me && a.name) directors.add(a.name);
   }
   const humans = named ? [...new Set([...(raw.authors ?? []), ...(raw.contributors ?? []).filter((c: Contributor) => c.kind === 'human')].map(c => c.name).filter((n): n is string => !!n && !directors.has(n)))] : [];
-  const hours = Array.from({ length: 24 }, (_, h) => (raw.clock ?? []).reduce((n, weekday) => n + count(weekday?.[h]), 0));
+  const clockHours = Array.from({ length: 24 }, (_, h) => (raw.clock ?? []).reduce((n, weekday) => n + count(weekday?.[h]), 0));
+  let hours = clockHours;
+  let hoursSource: 'commits' | 'sessions' | null = clockHours.some(Boolean) ? 'commits' : null;
+  if (!hoursSource && Array.isArray(raw.sessions)) {
+    const offset = tzOf(raw);
+    const sessionHours = Array<number>(24).fill(0);
+    for (const s of raw.sessions) {
+      if (s.review || !(s.start > 0 && validCount(s.start))) continue;
+      const at = new Date((s.start + offset) * 1000);
+      if (Number.isFinite(at.getTime())) sessionHours[at.getUTCHours()]++;
+    }
+    if (sessionHours.some(Boolean)) {
+      hours = sessionHours;
+      hoursSource = 'sessions';
+    }
+  }
   const peak = hours.some(Boolean) ? hours.indexOf(Math.max(...hours)) : null;
   const titleOf = (title: string) => title?.split(/\s+Creditia-(?:Harness|Model|Lines):/i)[0]?.trim() ?? '';
   const units = (raw.units ?? []).filter(u => titleOf(u.title));
@@ -201,7 +218,7 @@ export function buildReplay(input: unknown, named = true) {
     activeDays: validCount(raw.totals?.days) ? raw.totals.days : days.length || null,
     lines, surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
     tokens, prompts: count(raw.human?.prompts), agents, agentLines, directors: [...directors], humans,
-    humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak,
+    humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, hoursSource, peak,
     modelCount: new Set(namedModels.map(e => splitModel(e.model, e.family).name)).size,
     brandCount: new Set(namedModels.map(e => splitModel(e.model, e.family).brand).filter(b => b !== 'unknown')).size,
     shared: sharedFile(raw), work: work ? { title: titleOf(work.title), date: day(work.date), lines: validCount(work.lines) ? work.lines : null } : null,

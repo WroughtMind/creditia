@@ -5,6 +5,7 @@ import { buildModel, type Model } from '../../../packages/render/src/classic/dat
 import { nameOf, resolveGroup, buildModel as buildText } from '../../../packages/render/src/data.ts';
 import { MODEL_VARIANTS } from '../../../packages/render/src/registry.ts';
 import { mergeCredits } from '../../../packages/render/src/merge.ts';
+import { availableYears, formatWindowLabel, isWindowActive, parseDateWindow, sliceCredits, type DateWindow } from '../../../packages/render/src/slice.ts';
 // CREDITS.md 和命令行 creditia doc 用同一份生成代码
 import { creditsBlock, mergeCreditsMd } from '../../../packages/render/src/text.ts';
 import { FORMATS, SIZES, type Art } from '../../../packages/render/src/export.ts';
@@ -89,7 +90,8 @@ const store = {
   },
 };
 const state = {
-  projects: [] as any[], current: null as any, raw: null as any, model: null as Model | null,
+  projects: [] as any[], current: null as any, raw: null as any, fullRaw: null as any, fullParts: null as { name: string; raw: any }[] | null,
+  period: null as DateWindow | null, model: null as Model | null,
   style: kitById(store.get('theme') ?? '') ?? KITS[0],
   lang: (store.get('lang') as 'zh' | 'en') ?? 'zh',
   /** 切项目的序号：慢的旧请求回来时如果已经切走，就丢弃 */
@@ -304,7 +306,8 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
+  state.raw = null; state.fullRaw = null; state.fullParts = null; state.period = null;
+  state.model = null; $('#vibe-open').hidden = true; $('#period').hidden = true; $('#period-menu').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -317,15 +320,17 @@ async function openProject(p: any) {
   loading = { name: p.name, t0: Date.now() };
   syncStatus();
   setTimeout(syncStatus, 320);
-  let raw: any;
-  try { raw = await creditsOf(p); }
+  let loadedRaw: any;
+  try { loadedRaw = await creditsOf(p); }
   catch (e: any) {
     if (seq !== state.openSeq) return;
     if (e?.code !== 'no_credits') return empty(() => [L('读不到这个项目', 'Cannot read this project'), errText(e)], true, true);
     return empty(() => [L('这个项目还没分析过', 'Not analyzed yet'), '', `cd ${p.path} && creditia analyze`], true);
   }
   if (seq !== state.openSeq) return; // 已经切到别的项目
-  state.raw = raw;
+  state.fullRaw = loadedRaw;
+  state.fullParts = typeof mergedPartsOf === 'function' ? mergedPartsOf(loadedRaw) : null;
+  state.raw = loadedRaw;
   $('#empty').hidden = true; emptyView = null;
   setGroup(groupPref()); setNamed(namesOn());
   rebuildModel();
@@ -337,24 +342,53 @@ async function openProject(p: any) {
 // 整面墙照常画，按工具 / 按模型也照常切。读不到档案的项目跳过
 const ALL_ID = '__all__';
 const allProject = () => ({ id: ALL_ID, all: true, name: L('全部项目', 'All projects'), path: '', exists: true });
+const mergedPartsMap = new WeakMap<object, { name: string; raw: any }[]>();
+const mergedPartsOf = (raw: any) => (raw && typeof raw === 'object' ? mergedPartsMap.get(raw) ?? null : null);
 async function creditsOf(p: any): Promise<any> {
   if (!p.all) return api('credits', { projectId: p.id });
   const got = await Promise.all(state.projects.map((x) => api('credits', { projectId: x.id }).then((raw: any) => ({ name: x.name, raw }), () => null)));
   const parts = got.filter((x): x is { name: string; raw: any } => !!x);
   if (!parts.length) throw { code: 'no_credits' };
-  return mergeCredits(parts, state.lang);
+  const merged = mergeCredits(parts, state.lang);
+  mergedPartsMap.set(merged, parts);
+  return merged;
+}
+function deriveActiveRaw(): any {
+  if (state.current?.all && state.fullParts) return mergeCredits(state.fullParts, state.lang, state.period);
+  if (!state.fullRaw) return null;
+  return state.period ? sliceCredits(state.fullRaw, state.period) : state.fullRaw;
 }
 /** 全局默认在设置里；每个项目可以单独开、关，没单独设就跟着默认 */
 const autoDefault = () => store.get('autofresh') !== 'off';
 const autoOwn = (id: string) => { const v = store.get('autofresh.' + id); return v === 'on' || v === 'off' ? v : null; };
 /** 换一份档案，墙上原地换 */
 async function swapRaw(raw: any) {
-  state.raw = raw;
+  state.fullRaw = raw;
+  state.fullParts = mergedPartsOf(raw);
+  state.raw = deriveActiveRaw();
   rebuildModel();
+  await paintOrEmpty();
+}
+function isEmptyPeriodModel(m: Model | null): boolean {
+  return !!m && isWindowActive(state.period) && !m.linesAdded && !m.commits && !m.activeDays;
+}
+async function paintOrEmpty() {
+  if (isEmptyPeriodModel(state.model)) {
+    empty(() => [
+      L('所选时间范围内无活动记录', 'No activity in this date range'),
+      formatWindowLabel(state.period, state.lang),
+      '',
+      { label: L('切回全部时间', 'Back to all time'), run: () => void applyPeriod(null) },
+    ], true, false);
+    return;
+  }
+  $('#empty').hidden = true;
+  emptyView = null;
   await paint();
 }
 function rebuildModel() {
   $('#vibe-open').hidden = !state.raw;
+  if (typeof renderPeriod === 'function') renderPeriod();
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -364,7 +398,7 @@ function rebuildModel() {
   const m = state.model;
   $('#pname').textContent = m.project || state.current?.name;
   const petals = petalsOf(m);
-  if (state.current?.id) store.set('mark.full.' + state.current.id, JSON.stringify(petals));
+  if (state.current?.id && !(state.period && (state.period.from || state.period.to))) store.set('mark.full.' + state.current.id, JSON.stringify(petals));
   mark.set(petals);
   renderGroup();
   renderPlugs();
@@ -379,6 +413,86 @@ async function loadPlugs(p: any) {
   try { const r = await api('integrations', { projectId: p.id }); if (p === plugProject) plugs = r; }
   catch { if (p === plugProject) plugs = null; }
   renderPlugs();
+}
+
+// ───────────────────────── 时间范围 ─────────────────────────
+function renderPeriod() {
+  const btn = $('#period');
+  if (!state.fullRaw) { btn.hidden = true; closePeriodMenu(); return; }
+  btn.hidden = false;
+  btn.textContent = formatWindowLabel(state.period, state.lang) + ' ▾';
+  btn.classList.toggle('active', isWindowActive(state.period));
+  btn.title = L('按时间范围筛选', 'Filter by date range');
+  btn.setAttribute('aria-label', L('时间范围', 'Date range'));
+}
+let periodError = '';
+function closePeriodMenu() {
+  const menu = $('#period-menu');
+  if (!menu) return;
+  menu.hidden = true;
+  periodError = '';
+  $('#period')?.setAttribute('aria-expanded', 'false');
+}
+async function applyPeriod(next: DateWindow | null) {
+  if (!state.fullRaw) return;
+  closeFocus?.();
+  closePeriodMenu();
+  state.period = next;
+  state.raw = deriveActiveRaw();
+  state.arts.clear();
+  roamReset();
+  rebuildModel();
+  await paintOrEmpty();
+}
+function togglePeriodMenu() {
+  const menu = $('#period-menu'), btn = $('#period');
+  if (!menu.hidden) return closePeriodMenu();
+  if (!state.fullRaw) return;
+  closeFocus?.(); closeSheet(); closeMenu();
+  periodError = '';
+  const draw = () => {
+    const years = availableYears(state.fullRaw);
+    const isAll = !isWindowActive(state.period);
+    const isYear = (y: string) => state.period?.from === `${y}-01-01` && state.period?.to === `${y}-12-31`;
+    menu.innerHTML = `<div class="plist" role="group" aria-label="${L('快捷时间范围', 'Quick date ranges')}">`
+      + `<button type="button" data-p="all" class="${isAll ? 'on' : ''}" aria-pressed="${isAll}">${L('全部时间', 'All time')}</button>`
+      + years.map((y) => `<button type="button" data-p="year" data-year="${y}" class="${isYear(y) ? 'on' : ''}" aria-pressed="${isYear(y)}">${y}</button>`).join('')
+      + `</div><form class="pform">`
+      + `<label><span>${L('起始日期', 'From')}</span><input type="date" name="from" value="${esc(state.period?.from ?? '')}"></label>`
+      + `<label><span>${L('结束日期', 'To')}</span><input type="date" name="to" value="${esc(state.period?.to ?? '')}"></label>`
+      + (periodError ? `<p class="perror" role="alert">${esc(periodError)}</p>` : '')
+      + `<button type="submit" class="papply">${L('应用范围', 'Apply range')}</button></form>`;
+  };
+  draw();
+  const rect = btn.getBoundingClientRect();
+  menu.style.right = `${Math.max(16, Math.round(innerWidth - rect.right))}px`;
+  menu.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  menu.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-p]');
+    if (!b) return;
+    if (b.dataset.p === 'all') return void applyPeriod(null);
+    if (b.dataset.p === 'year' && b.dataset.year) return void applyPeriod(parseDateWindow({ year: b.dataset.year }, state.lang));
+  };
+  menu.onsubmit = (e) => {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement;
+    const from = (form.elements.namedItem('from') as HTMLInputElement | null)?.value ?? '';
+    const to = (form.elements.namedItem('to') as HTMLInputElement | null)?.value ?? '';
+    try {
+      const next = !from && !to ? null : parseDateWindow({ ...(from ? { from } : {}), ...(to ? { to } : {}) }, state.lang);
+      void applyPeriod(next);
+    } catch (err: any) {
+      periodError = err?.message ?? String(err);
+      draw();
+    }
+  };
+  setTimeout(() => document.addEventListener('click', function off(e) {
+    if (!menu.contains(e.target as Node) && !btn.contains(e.target as Node)) {
+      closePeriodMenu();
+      document.removeEventListener('click', off);
+    }
+  }), 0);
 }
 /** 名字说清楚它做什么，下面一行说会改到哪里 */
 const PLUG_TEXT = {
@@ -927,6 +1041,7 @@ function closeTop() {
   const kits = $('#focus').querySelector('.kits');
   if (kits) { kits.remove(); return; }
   if (closeFocus) return closeFocus();
+  if (!$('#period-menu').hidden) return closePeriodMenu();
   if (!$('#menu').hidden) return closeMenu();
   if ($('#dots').querySelector('.styles')) return closeStyles();
   closeFormats();
@@ -1352,6 +1467,7 @@ function applyView() {
   const on = view() === 'roam' && !!state.model && $('#empty').hidden;
   document.querySelectorAll<HTMLElement>('#view button').forEach((b) => b.classList.toggle('on', b.dataset.v === view()));
   // 没有作品（空作品库、第一次打开）：只留语言和设置，风格条也收起来
+  document.body.classList.toggle('has-archive', !!state.fullRaw);
   document.body.classList.toggle('bare', !$('#empty').hidden || !$('#welcome').hidden);
   const was = document.body.classList.contains('roam');
   document.body.classList.toggle('roam', on);
@@ -1425,7 +1541,8 @@ function applyLang() {
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
 }
 function wireTop() {
-  $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
+  $('#period').onclick = () => togglePeriodMenu();
+  $('#vibe-open').onclick = () => { if (state.fullRaw ?? state.raw) openVibe(state.fullRaw ?? state.raw, state.lang, namesOn(), state.period); };
   const pill = $('#project');
   pill.onclick = () => toggleMenu();
   pill.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMenu(); } };
@@ -1440,6 +1557,8 @@ function wireTop() {
     if (!state.raw || !state.current) return toast(L('请先打开项目档案', 'Open a project archive first'));
     const params = new URLSearchParams({ project: state.current.id, style: state.style.id, lang: state.lang, group: groupPref(), named: String(namesOn()) });
     if (state.current.all) for (const p of state.projects) params.append('member', p.id);
+    if (state.period?.from) params.set('from', state.period.from);
+    if (state.period?.to) params.set('to', state.period.to);
     location.assign('./pack.html?' + params);
   };
   $('#gear').onclick = () => settings();
@@ -1448,11 +1567,16 @@ function wireTop() {
 async function setLang(l: 'zh' | 'en') {
   if (l === state.lang) return;
   state.lang = l; store.set('lang', l);
-  applyLang(); renderDock(); renderDots(); closeMenu();
+  applyLang(); renderDock(); renderDots(); closeMenu(); closePeriodMenu();
   if (!$('#sheet').hidden && sheetRedraw) sheetRedraw();
   welcomeDraw?.();
   syncStatus();
-  if (state.raw) { rebuildModel(); await paint(); }
+  if (state.fullRaw) {
+    if (state.current?.all && state.fullParts) state.fullRaw = mergeCredits(state.fullParts, state.lang);
+    state.raw = deriveActiveRaw();
+    rebuildModel();
+    await paintOrEmpty();
+  }
   else if (emptyView && !$('#empty').hidden) empty(emptyView, !!state.current, emptyErr);
 }
 function setView(v: 'wall' | 'roam') {
@@ -1649,7 +1773,7 @@ async function removeProject(p: any) {
   if (state.current?.id === p.id || state.current?.all) {
     const next = state.projects[0];
     if (next) await openProject(next);
-    else { state.current = null; state.raw = null; state.model = null; $('#board').innerHTML = ''; $('#pname').textContent = 'creditia'; welcome(); }
+    else { state.current = null; state.raw = null; state.fullRaw = null; state.fullParts = null; state.period = null; state.model = null; $('#period').hidden = true; $('#board').innerHTML = ''; $('#pname').textContent = 'creditia'; welcome(); }
   }
 }
 

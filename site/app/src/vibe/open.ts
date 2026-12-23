@@ -1,11 +1,13 @@
-export function openVibe(raw: unknown, lang: string, named: boolean) {
+import type { DateWindow } from '../../../../packages/render/src/slice.ts';
+
+export function openVibe(raw: unknown, lang: string, named: boolean, window: DateWindow | null = null) {
   const dialog = document.createElement('dialog'), frame = document.createElement('iframe');
   const title = lang === 'en' ? 'Project Replay' : '项目回顾';
   dialog.className = 'vibe-theater'; dialog.setAttribute('aria-label',title);
   frame.title = title; frame.src = new URL('vibe.html?project',document.baseURI).href;
   function reply(e: MessageEvent) {
     if (e.source !== frame.contentWindow || e.origin !== location.origin) return;
-    if (e.data === 'creditia:vibe-ready') frame.contentWindow?.postMessage({type:'creditia:vibe',raw,lang,named},location.origin);
+    if (e.data === 'creditia:vibe-ready') frame.contentWindow?.postMessage({type:'creditia:vibe',raw,lang,named,window},location.origin);
     if (e.data === 'creditia:close-vibe') dialog.close();
   }
   window.addEventListener('message',reply);

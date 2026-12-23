@@ -21,6 +21,17 @@ header{padding:24px clamp(18px,3.2vw,49px) 8px;min-width:0}
 .language button[aria-pressed=true]{color:#fff;background:#17161b}
 .header-end{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
 .bar-button{min-height:31px;padding:6px 11px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;white-space:nowrap}
+.period-wrap{position:relative;flex:none}
+.period-btn{font-variant-numeric:tabular-nums}
+.period-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:10;width:min(264px,calc(100vw - 28px));padding:10px;border-radius:16px;border:1px solid #e5e4e8;background:rgba(255,255,255,.98);box-shadow:0 14px 40px #20152c1f,0 2px 8px #20152c10;display:grid;gap:8px;text-align:left}
+.period-list{display:flex;flex-wrap:wrap;gap:5px}
+.period-list button{padding:5px 10px;border-radius:100px;border:1px solid #e5e4e8;background:#fff;font-size:12px;font-weight:600;color:#393840}
+.period-list button[aria-pressed=true]{background:#17161b;color:#fff;border-color:#17161b}
+.period-custom{display:grid;gap:6px;padding-top:8px;border-top:1px solid #ecebf0}
+.period-custom label{display:grid;gap:2px;font-size:11px;font-weight:600;color:var(--muted)}
+.period-custom input{font:600 12px/1.2 ui-monospace,SFMono-Regular,monospace;padding:6px 8px;border-radius:8px;border:1px solid #dedde4;background:#fff;color:#17161b;width:100%}
+.period-custom .period-apply{padding:6px 10px;border-radius:100px;background:#17161b;color:#fff;font-size:12px;font-weight:650;justify-self:start}
+.period-error{margin:0;font-size:11px;color:#c92a2a;font-weight:600}
 header svg.icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7}
 main{min-height:0;overflow-y:auto;overflow-x:hidden;display:grid;align-items:safe center;text-align:center;position:relative}
 .scene{width:min(100%,810px);margin:auto;padding:19px 22px;perspective:1100px;letter-spacing:-.025em;line-height:1.16;font-size:clamp(28px,3.18vw,46px);font-weight:800;animation:arrive .32s ease-out both}
