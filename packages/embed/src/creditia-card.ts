@@ -1,6 +1,7 @@
 // Browser embedding shares the desktop artwork, layout and animation requests.
 import { styleById } from '../../render/src/styles/index.ts';
 import { INTERACT_CSS, mountHits } from '../../render/src/interact.ts';
+import { a11yLabels, createStatusRegion } from '../../render/src/a11y.ts';
 import type { Art } from '../../render/src/export.ts';
 import { timeAt, type Animation } from '../../render/src/timeline.ts';
 import { renderWeb } from './backend.ts';
@@ -26,6 +27,7 @@ class CreditiaCard extends HTMLElement {
   private media = matchMedia('(prefers-reduced-motion: reduce)');
   private artRoot: HTMLDivElement | null = null;
   private control: HTMLButtonElement | null = null;
+  private statusRegion: HTMLElement | null = null;
   private activity = () => { this.lastTick = 0; this.schedule(); };
   private reduced = () => {
     this.lastTick = 0;
@@ -37,6 +39,8 @@ class CreditiaCard extends HTMLElement {
     } else { this.updateControl(); this.schedule(); }
   };
   connectedCallback() {
+    this.ensureStyles();
+    this.ensureStatusRegion();
     this.observer = new IntersectionObserver(entries => {
       this.visible = entries[0]?.isIntersecting ?? false; this.activity();
     });
@@ -84,9 +88,29 @@ class CreditiaCard extends HTMLElement {
       named: this.hasAttribute('named') && this.getAttribute('named') !== 'false', sign: this.getAttribute('sign') || '',
     };
   }
+  private ensureStyles() {
+    const doc = this.ownerDocument;
+    if (!doc.getElementById('creditia-interact')) {
+      const css = doc.createElement('style'); css.id = 'creditia-interact';
+      css.textContent = INTERACT_CSS + '\ncreditia-card{display:block}creditia-card>.ct-play{margin-top:8px;font:inherit;padding:4px 12px;cursor:pointer}creditia-card>.ct-status{display:block}';
+      doc.head.appendChild(css);
+    }
+  }
+  private ensureStatusRegion(): HTMLElement {
+    if (!this.statusRegion) this.statusRegion = createStatusRegion(this.ownerDocument);
+    if (this.statusRegion.parentNode !== this) this.appendChild(this.statusRegion);
+    return this.statusRegion;
+  }
+  private clearContent() {
+    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+    for (const node of [...this.childNodes]) {
+      if (node !== this.statusRegion) node.remove();
+    }
+  }
   private async load() {
     const version = ++this.generation;
     this.loading?.abort(); this.stop(); this.raw = null; this.source = null;
+    this.ensureStatusRegion().textContent = '';
     const abort = this.loading = new AbortController(); this.setAttribute('aria-busy', 'true');
     try {
       const response = await fetch(this.getAttribute('src') || '/.creditia/credits.json', { signal: abort.signal });
@@ -102,26 +126,23 @@ class CreditiaCard extends HTMLElement {
   private async paint() {
     if (!this.raw || !this.isConnected) return;
     const version = ++this.generation;
-    this.removeAttribute('role');
+    const status = this.ensureStatusRegion();
+    status.textContent = '';
     this.stop(); this.animation = null; this.elapsed = 0; this.index = -1;
     this.setAttribute('aria-busy', 'true'); const request = this.selection();
     try {
       const result = await renderWeb({ ...request, op: 'render' });
       if (version !== this.generation || !this.isConnected) return;
       if (!result.art) {
-        this.off?.(); this.off = null; this.artRoot = null; this.control = null;
-        this.textContent = this.language() === 'zh' ? '这份档案没有该作品所需的数据' : 'This archive has no data for this artwork';
+        this.clearContent();
+        status.textContent = a11yLabels(this.language()).emptyArchive;
         this.setAttribute('aria-busy', 'false');
         this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: null } })); return;
       }
-      if (!document.getElementById('creditia-interact')) {
-        const css = document.createElement('style'); css.id = 'creditia-interact';
-        css.textContent = INTERACT_CSS + '\ncreditia-card{display:block}creditia-card>.ct-play{margin-top:8px;font:inherit;padding:4px 12px;cursor:pointer}';
-        document.head.appendChild(css);
-      }
-      this.off?.(); this.replaceChildren();
+      this.ensureStyles();
+      this.clearContent();
       this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
-      this.artRoot.style.width = '100%'; this.appendChild(this.artRoot);
+      this.artRoot.style.width = '100%'; this.insertBefore(this.artRoot, status);
       this.control = null; this.show(result.displayArt ?? result.art); this.setAttribute('aria-busy', 'false');
       this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: result.art } }));
       if (this.hasAttribute('animated')) {
@@ -131,7 +152,7 @@ class CreditiaCard extends HTMLElement {
           this.animation = {...sequence,frames:sequence.displayFrames ?? sequence.frames}; this.paused = false;
           this.control = document.createElement('button'); this.control.className = 'ct-play'; this.control.type = 'button';
           this.control.onclick = () => this.paused ? this.play() : this.pause();
-          this.appendChild(this.control); this.updateControl(); this.schedule();
+          this.insertBefore(this.control, status); this.updateControl(); this.schedule();
           this.dispatchEvent(new CustomEvent('creditia-animation-ready', { detail: {
             timeline: sequence.timeline, frameCount: sequence.frames.length } }));
         } catch (error) { this.dispatchEvent(new CustomEvent('creditia-animation-error', { detail: error })); }
@@ -145,8 +166,9 @@ class CreditiaCard extends HTMLElement {
     this.off = mountHits(this.artRoot, art.hits, art.w, art.h);
   }
   private fail(error: unknown) {
-    this.off?.(); this.off = null; this.setAttribute('aria-busy', 'false'); this.setAttribute('role', 'status');
-    this.textContent = this.language() === 'zh' ? '作品加载失败' : 'Unable to load artwork';
+    this.clearContent();
+    this.setAttribute('aria-busy', 'false');
+    this.ensureStatusRegion().textContent = a11yLabels(this.language()).loadError;
     this.dispatchEvent(new CustomEvent('creditia-error', { detail: error }));
   }
   private stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.lastTick = 0; }
@@ -166,8 +188,8 @@ class CreditiaCard extends HTMLElement {
     if (!this.control) return;
     this.control.disabled = this.media.matches || !this.animation || this.animation.frames.length < 2;
     this.control.hidden = this.control.disabled;
-    this.control.textContent = this.paused ? (this.language() === 'zh' ? '播放' : 'Play') : (this.language() === 'zh' ? '暂停' : 'Pause');
-    this.control.setAttribute('aria-pressed', String(!this.paused));
+    const labels = a11yLabels(this.language());
+    this.control.textContent = this.paused ? labels.play : labels.pause;
   }
   play() { this.paused = false; this.lastTick = 0; this.updateControl(); this.schedule(); }
   pause() { this.paused = true; this.stop(); this.updateControl(); }

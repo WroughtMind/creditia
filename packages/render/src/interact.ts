@@ -17,6 +17,7 @@ export const INTERACT_CSS = `
 .ct-tip.on{opacity:1;transform:none}
 .ct-tip b{display:block;font-weight:600;font-size:13px;margin-bottom:3px}
 .ct-tip span{display:block;color:rgba(245,245,244,.72)}
+@media (forced-colors: active){.ct-hit.on{outline:2px solid Highlight}.ct-hit.kin{outline:1px dashed CanvasText}.ct-tip{border:1px solid CanvasText}}
 `;
 
 /** 提示框跟着指针，靠近窗口边缘时翻到另一侧 */
