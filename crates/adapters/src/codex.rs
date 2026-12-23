@@ -55,8 +55,16 @@ fn threads(base: &Path) -> Result<Vec<Thread>, String> {
     Ok(rows)
 }
 
+#[cfg(test)]
+thread_local! {
+    static WALKDIR_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// 会话文件索引：文件名 → 实际路径（可能已压缩、已归档）
 fn rollout_files(base: &Path) -> HashMap<String, PathBuf> {
+    #[cfg(test)]
+    WALKDIR_CALLS.with(|c| c.set(c.get() + 1));
+
     let mut files = HashMap::new();
     for dir in ["sessions", "archived_sessions"] {
         for e in walkdir::WalkDir::new(base.join(dir)).into_iter().flatten() {
@@ -70,11 +78,15 @@ fn rollout_files(base: &Path) -> HashMap<String, PathBuf> {
 }
 
 pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
-    let rows = histories::all(&mut st.warnings);
-    // Reparse once to join background commands with their final poll receipts.
+    scan_roots(&histories::roots(), store, pm, st);
+}
+
+fn scan_roots(roots: &[PathBuf], store: &mut Store, pm: &PathMap, st: &mut Stats) {
+    let (rows, mut index) = histories::all_in(roots, Some(pm), &mut st.warnings);
+    // Evict older codex cache formats (including rollout-v4) on upgrade.
     store
         .groups
-        .retain(|key, _| !key.starts_with("codex:") || key.starts_with("codex:rollout-v4:"));
+        .retain(|key, _| !key.starts_with("codex:") || key.starts_with("codex:rollout-v5:"));
     let (mut missing, mut found) = (0, 0);
     for (t, file) in rows
         .into_iter()
@@ -82,37 +94,62 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     {
         let file = file.as_ref();
         let reviewer = t.model == "codex-auto-review";
-        let gk = format!("codex:rollout-v4:{}", t.id);
-        let (data, fp) = if let Some(f) = file {
-            match segments::snapshot(f, &t.id) {
-                Ok((data, fp)) => (Some(data), fp),
+        let single_key = format!("codex:rollout-v5:single:{}", t.id);
+        let paged_key = format!("codex:rollout-v5:paged:{}", t.id);
+        let (gk, stale_key, snap_rows, fp) = if let Some(f) = file {
+            let file_fp = fingerprint(f);
+            if file_fp != (0, 0)
+                && store
+                    .groups
+                    .get(&single_key)
+                    .is_some_and(|g| g.fp == file_fp)
+            {
+                found += 1;
+                continue;
+            }
+            if store.groups.contains_key(&paged_key) {
+                if let Ok(Some(lfp)) = segments::lineage_fingerprint(f, &t.id, &mut index) {
+                    if lfp != (0, 0) && store.groups.get(&paged_key).is_some_and(|g| g.fp == lfp) {
+                        found += 1;
+                        continue;
+                    }
+                }
+            }
+            match segments::snapshot(f, &t.id, &mut index) {
+                Ok(snap) => {
+                    found += 1;
+                    let (gk, stale) = if snap.paged {
+                        (paged_key, single_key)
+                    } else {
+                        (single_key, paged_key)
+                    };
+                    (gk, stale, Some(snap.rows), snap.fp)
+                }
                 Err(e) => {
                     st.warnings.push(format!("codex: {}: {e}", f.display()));
                     continue;
                 }
             }
         } else {
-            (None, (0, 0))
+            missing += 1;
+            if store
+                .groups
+                .get(&single_key)
+                .is_some_and(|g| g.fp == (0, 0))
+            {
+                continue;
+            }
+            (single_key, paged_key, None, (0, 0))
         };
-        if file.is_some() {
-            found += 1
-        } else {
-            missing += 1
-        }
-        if store.groups.get(&gk).map(|g| g.fp == fp).unwrap_or(false) {
-            continue;
-        }
         let mut g = FileGroup {
             fp,
             ..Default::default()
         };
         let mut prompts = 0;
         let mut provider: Option<String> = None;
-        if let Some(data) = data {
-            if data
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .and_then(|line| serde_json::from_str::<Value>(line).ok())
+        if let Some(snap_rows) = snap_rows {
+            if snap_rows
+                .first()
                 .is_some_and(|row| row["type"] == "session_meta" && row["payload"]["id"] == t.id)
             {
                 g.reconciled_sessions.push((Src::Codex, t.id.clone()));
@@ -126,47 +163,44 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             let mut command_ids = std::collections::HashSet::new();
             let mut running: HashMap<u64, String> = HashMap::new();
             let mut polls: HashMap<String, (u64, String)> = HashMap::new();
-            for line in data.lines() {
-                if line.contains("\"task_started\"") {
+            for o in snap_rows {
+                let p = &o["payload"];
+                let row_type = o["type"].as_str().unwrap_or("");
+                let payload_type = p["type"].as_str().unwrap_or("");
+                if row_type == "task_started" || payload_type == "task_started" {
                     prompts += 1;
                 }
-                if provider.is_none() && line.contains("\"session_meta\"") {
-                    if let Ok(o) = serde_json::from_str::<Value>(line) {
-                        provider = o["payload"]["model_provider"]
+                if row_type == "session_meta" {
+                    if provider.is_none() {
+                        provider = p["model_provider"]
                             .as_str()
                             .filter(|p| !p.is_empty())
                             .map(String::from);
                     }
-                }
-                if line.contains("\"session_meta\"") {
-                    if let Ok(row) = serde_json::from_str::<Value>(line) {
-                        if row["type"] == "session_meta" && row["payload"]["id"] == t.id {
-                            if let Some(cwd) = row["payload"]["cwd"].as_str() {
-                                execution.cwd = cwd.into();
-                            }
+                    if p["id"] == t.id {
+                        if let Some(cwd) = p["cwd"].as_str() {
+                            execution.cwd = cwd.into();
                         }
                     }
-                }
-                let is_ctx = line.contains("\"turn_context\"");
-                let is_call = line.contains("\"function_call")
-                    || line.contains("\"local_shell_call")
-                    || line.contains("\"custom_tool_call");
-                if !line.contains("\"FileChange\"")
-                    && !line.contains("\"CommandExecution\"")
-                    && !line.contains("\"patch_apply_end\"")
-                    && !is_ctx
-                    && !is_call
-                {
                     continue;
                 }
-                let Ok(o) = serde_json::from_str::<Value>(line) else {
-                    continue;
-                };
-                let p = &o["payload"];
-                if o["type"] == "turn_context" {
+                if row_type == "turn_context" {
                     if let Some(m) = p["model"].as_str() {
                         cur_model = m.to_string();
                     }
+                    continue;
+                }
+                let is_call = matches!(
+                    payload_type,
+                    "function_call"
+                        | "function_call_output"
+                        | "local_shell_call"
+                        | "custom_tool_call"
+                        | "custom_tool_call_output"
+                );
+                let is_patch_end = payload_type == "patch_apply_end";
+                let is_item_completed = payload_type == "item_completed";
+                if !is_call && !is_patch_end && !is_item_completed {
                     continue;
                 }
                 let ts = o["timestamp"]
@@ -176,21 +210,22 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 // Native event and response_item can describe the same call
                 // on opposite sides of a second boundary. Prefer the native
                 // completion once; do not persist two sets of line evidence.
-                if p["type"] == "patch_apply_end" {
+                if is_patch_end {
                     patches.remove(p["call_id"].as_str().unwrap_or(""));
                 }
-                histories::patch_receipt(p, &mut patches, &mut g, pm, &execution, &cur_model, ts);
-                if p["type"] == "item_completed" {
-                    histories::command_patch(&p["item"], &mut g, pm, &execution, &cur_model, ts);
-                }
-                // shell 调用：命令原文（heredoc、脚本里的新文本）作为它提到的文件的候选证据；退出码非 0 的不算
                 if is_call {
-                    let ts = o["timestamp"]
-                        .as_str()
-                        .and_then(parse_iso)
-                        .unwrap_or(t.start);
-                    match p["type"].as_str() {
-                        Some("function_call") | Some("local_shell_call") => {
+                    histories::patch_receipt(
+                        p,
+                        &mut patches,
+                        &mut g,
+                        pm,
+                        &execution,
+                        &cur_model,
+                        ts,
+                    );
+                    // shell 调用：命令原文（heredoc、脚本里的新文本）作为它提到的文件的候选证据；退出码非 0 的不算
+                    match payload_type {
+                        "function_call" | "local_shell_call" => {
                             if let Some((cmd, wd)) = shell_call(p, &execution.cwd) {
                                 let id = p["call_id"].as_str().unwrap_or("").to_string();
                                 command_ids.insert(id.clone());
@@ -218,7 +253,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                                 }
                             }
                         }
-                        Some("function_call_output") => {
+                        "function_call_output" => {
                             let id = p["call_id"].as_str().unwrap_or("");
                             let poll = polls
                                 .remove(id)
@@ -249,10 +284,13 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                     }
                     continue;
                 }
+                if is_item_completed {
+                    histories::command_patch(&p["item"], &mut g, pm, &execution, &cur_model, ts);
+                }
                 let it = &p["item"];
-                let changes = if p["type"] == "patch_apply_end" && p["success"] == true {
+                let changes = if is_patch_end && p["success"] == true {
                     &p["changes"]
-                } else if p["type"] == "item_completed"
+                } else if is_item_completed
                     && it["type"] == "FileChange"
                     && !matches!(
                         it["status"].as_str(),
@@ -330,6 +368,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             has_content: file.is_some(),
             provider,
         });
+        store.groups.remove(&stale_key);
         store.groups.insert(gk, g);
     }
     st.notes.push(creditia_core::tr!(
@@ -340,7 +379,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let rows = histories::all(&mut vec![]);
+    let (rows, _) = histories::all(None, &mut vec![]);
     let mut m: HashMap<String, Activity> = HashMap::new();
     for (t, _) in rows {
         let cwd = histories::cwd(&t.cwd);
@@ -362,7 +401,7 @@ pub fn discover() -> Vec<Activity> {
 
 pub fn doctor() -> Health {
     let mut warnings = vec![];
-    let rows = histories::all(&mut warnings);
+    let (rows, _) = histories::all(None, &mut warnings);
     let have = rows.iter().filter(|(_, f)| f.is_some()).count();
     Health {
         source: "codex".into(),
@@ -451,6 +490,154 @@ pub(crate) fn call_failed(out: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn temp_codex_fixture(tag: &str) -> (PathBuf, PathBuf, PathBuf, PathMap) {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "creditia-codex-unit-{tag}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let repo = root.join("repo");
+        let codex_home = root.join("codex");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(codex_home.join("sessions")).unwrap();
+        let repo_str = repo.display().to_string();
+        let pm = PathMap {
+            known: ["a.rs".into()].into_iter().collect(),
+            markers: vec![format!("{repo_str}/")],
+            excludes: vec![],
+        };
+        (root, repo, codex_home, pm)
+    }
+
+    fn write_rollout_file(path: &Path, text: &str, compressed: bool) {
+        if compressed {
+            let encoded = zstd::stream::encode_all(text.as_bytes(), 0).unwrap();
+            fs::write(path, encoded).unwrap();
+        } else {
+            fs::write(path, text).unwrap();
+        }
+    }
+
+    fn init_threads_db(codex_home: &Path) -> rusqlite::Connection {
+        let db = rusqlite::Connection::open(codex_home.join("state_5.sqlite")).unwrap();
+        db.execute_batch(
+            "create table threads(
+                id text,
+                rollout_path text,
+                created_at integer,
+                updated_at integer,
+                tokens_used integer,
+                model text,
+                git_branch text,
+                cwd text,
+                git_origin_url text
+            );",
+        )
+        .unwrap();
+        db
+    }
+
+    fn insert_thread(db: &rusqlite::Connection, id: &str, rollout: &Path, cwd: &Path) {
+        db.execute(
+            "insert into threads values(?1,?2,1793016000,1793016001,100,'codex-test','main',?3,'')",
+            rusqlite::params![id, rollout.display().to_string(), cwd.display().to_string()],
+        )
+        .unwrap();
+    }
+
+    fn sample_transcript(id: &str, cwd: &Path, line_body: &str) -> String {
+        let rows = [
+            json!({
+                "type": "session_meta",
+                "timestamp": "2026-10-26T12:00:00Z",
+                "payload": {
+                    "id": id,
+                    "cwd": cwd,
+                    "timestamp": "2026-10-26T12:00:00Z",
+                    "originator": "codex_cli_rs",
+                    "cli_version": "0.149.1",
+                    "model_provider": "openai"
+                }
+            }),
+            json!({
+                "type": "event_msg",
+                "timestamp": "2026-10-26T12:00:00Z",
+                "payload": { "type": "task_started" }
+            }),
+            json!({
+                "type": "turn_context",
+                "timestamp": "2026-10-26T12:00:00Z",
+                "payload": { "model": "codex-test" }
+            }),
+            json!({
+                "type": "response_item",
+                "timestamp": "2026-10-26T12:00:00Z",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "call_id": "write-a",
+                    "name": "apply_patch",
+                    "input": format!("*** Begin Patch\n*** Add File: a.rs\n+{line_body}\n*** End Patch")
+                }
+            }),
+            json!({
+                "type": "response_item",
+                "timestamp": "2026-10-26T12:00:01Z",
+                "payload": {
+                    "type": "custom_tool_call_output",
+                    "call_id": "write-a",
+                    "output": "Success. Updated the following files:\nA a.rs\n"
+                }
+            }),
+        ];
+        rows.into_iter().map(|v| v.to_string() + "\n").collect()
+    }
+
+    fn paginated_segment(id: &str, cwd: &Path, base: Option<Value>, body_rows: &[Value]) -> String {
+        let start = base
+            .as_ref()
+            .and_then(|b| b["end_ordinal_exclusive"].as_u64())
+            .unwrap_or(0);
+        let mut all = vec![json!({
+            "type": "session_meta",
+            "timestamp": "2026-10-26T12:00:00Z",
+            "payload": {
+                "id": id,
+                "cwd": cwd,
+                "timestamp": "2026-10-26T12:00:00Z",
+                "originator": "codex_cli_rs",
+                "cli_version": "0.149.1",
+                "history_mode": "paginated",
+                "history_base": base.unwrap_or(Value::Null)
+            }
+        })];
+        all.extend_from_slice(body_rows);
+        all.into_iter()
+            .enumerate()
+            .map(|(i, mut r)| {
+                r["ordinal"] = json!(start + i as u64);
+                r.to_string() + "\n"
+            })
+            .collect()
+    }
+
+    fn base_ref(id: &str, text: &str) -> Value {
+        let last: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        json!({
+            "thread_id": id,
+            "end_ordinal_exclusive": last["ordinal"].as_u64().unwrap() + 1,
+            "end_byte_offset": text.len()
+        })
+    }
+
+    fn reset_counters() {
+        WALKDIR_CALLS.with(|c| c.set(0));
+        segments::SNAPSHOT_CALLS.with(|c| c.set(0));
+    }
 
     #[test]
     fn shell_calls_and_exit_codes() {
@@ -481,5 +668,348 @@ mod tests {
             "Process exited with code 1\nOutput: nope"
         )));
         assert!(!call_failed(&json!("Exit code: 0\nWall time: 1s")));
+    }
+
+    #[test]
+    fn unchanged_rollout_hits_metadata_cache_without_reparsing_and_evicts_v4() {
+        let (root, repo, codex_home, pm) = temp_codex_fixture("single-hit");
+        let plain = codex_home.join("sessions/rollout-plain.jsonl");
+        let zst = codex_home.join("sessions/rollout-zst.jsonl.zst");
+        write_rollout_file(
+            &plain,
+            &sample_transcript("t-plain", &repo, "let plain_cached_line = 1;"),
+            false,
+        );
+        write_rollout_file(
+            &zst,
+            &sample_transcript("t-zst", &repo, "let zst_cached_line = 2;"),
+            true,
+        );
+        let db = init_threads_db(&codex_home);
+        insert_thread(&db, "t-plain", &plain, &repo);
+        insert_thread(&db, "t-zst", &zst, &repo);
+        drop(db);
+
+        let mut store = Store::default();
+        store
+            .groups
+            .insert("codex:rollout-v4:legacy".into(), FileGroup::default());
+
+        reset_counters();
+        let mut st = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st);
+        assert_eq!(WALKDIR_CALLS.with(|c| c.get()), 1);
+        assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 2);
+        assert!(!store.groups.contains_key("codex:rollout-v4:legacy"));
+        assert_eq!(
+            store.groups["codex:rollout-v5:single:t-plain"].fp,
+            fingerprint(&plain)
+        );
+        assert_eq!(
+            store.groups["codex:rollout-v5:single:t-zst"].fp,
+            fingerprint(&zst)
+        );
+        assert_eq!(store.groups["codex:rollout-v5:single:t-plain"].evs.len(), 1);
+        assert_eq!(
+            store.groups["codex:rollout-v5:single:t-plain"].sessions[0].prompts,
+            1
+        );
+        assert_eq!(
+            store.groups["codex:rollout-v5:single:t-plain"].sessions[0]
+                .provider
+                .as_deref(),
+            Some("openai")
+        );
+
+        // Warm scan: unchanged rollouts must hit metadata cache with 0 snapshot calls.
+        reset_counters();
+        let mut st2 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st2);
+        assert_eq!(WALKDIR_CALLS.with(|c| c.get()), 1);
+        assert_eq!(
+            segments::SNAPSHOT_CALLS.with(|c| c.get()),
+            0,
+            "unchanged non-paginated rollouts must not call segments::snapshot"
+        );
+        assert!(st2.warnings.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn paginated_chain_reuses_single_walkdir_and_hits_lineage_metadata_cache() {
+        let (root, repo, codex_home, pm) = temp_codex_fixture("paged-chain");
+        let body: Vec<Value> = sample_transcript("paged-1", &repo, "let paged_chain_line = 7;")
+            .lines()
+            .skip(1)
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+
+        // Build a 3-hop chain: hop0 -> hop1 (.zst) -> leaf
+        let hop0_path = codex_home.join("sessions/rollout-2026-10-26T12-00-00-hop0.jsonl");
+        let hop0 = paginated_segment("paged-1", &repo, None, &body[..1]);
+        write_rollout_file(&hop0_path, &hop0, false);
+
+        let hop1_path = codex_home.join("sessions/rollout-2026-10-26T12-00-01-hop1.jsonl.zst");
+        let hop1 = paginated_segment(
+            "paged-1",
+            &repo,
+            Some(base_ref("hop0", &hop0)),
+            &body[1..3],
+        );
+        write_rollout_file(&hop1_path, &hop1, true);
+
+        let leaf_path = codex_home.join("sessions/rollout-2026-10-26T12-00-02-paged-1.jsonl");
+        let leaf = paginated_segment(
+            "paged-1",
+            &repo,
+            Some(base_ref("hop1", &hop1)),
+            &body[3..],
+        );
+        write_rollout_file(&leaf_path, &leaf, false);
+
+        let db = init_threads_db(&codex_home);
+        insert_thread(&db, "paged-1", &leaf_path, &repo);
+        drop(db);
+
+        let mut store = Store::default();
+        reset_counters();
+        let mut st = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st);
+        assert_eq!(
+            WALKDIR_CALLS.with(|c| c.get()),
+            1,
+            "must run WalkDir only once per root regardless of history_base depth"
+        );
+        assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 1);
+        assert!(st.warnings.is_empty(), "{:?}", st.warnings);
+        let g = &store.groups["codex:rollout-v5:paged:paged-1"];
+        assert_eq!(g.evs.len(), 1);
+        assert_eq!(g.reconciled_sessions, vec![(Src::Codex, "paged-1".into())]);
+
+        // Warm scan hits lineage metadata cache with 0 snapshot calls and 1 WalkDir.
+        reset_counters();
+        let mut st2 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st2);
+        assert_eq!(WALKDIR_CALLS.with(|c| c.get()), 1);
+        assert_eq!(
+            segments::SNAPSHOT_CALLS.with(|c| c.get()),
+            0,
+            "unchanged paginated chain must hit metadata lineage cache"
+        );
+
+        // Mutating an ancestor invalidates the paged cache even though leaf is untouched.
+        let mut modified_body = body[1..3].to_vec();
+        modified_body[1]["payload"]["input"] = json!(
+            "*** Begin Patch\n*** Add File: a.rs\n+let paged_chain_line_updated = 999;\n*** End Patch"
+        );
+        let hop1_changed = paginated_segment(
+            "paged-1",
+            &repo,
+            Some(base_ref("hop0", &hop0)),
+            &modified_body,
+        );
+        write_rollout_file(&hop1_path, &hop1_changed, true);
+        let leaf_updated = paginated_segment(
+            "paged-1",
+            &repo,
+            Some(base_ref("hop1", &hop1_changed)),
+            &body[3..],
+        );
+        write_rollout_file(&leaf_path, &leaf_updated, false);
+
+        reset_counters();
+        let mut st3 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st3);
+        assert_eq!(WALKDIR_CALLS.with(|c| c.get()), 1);
+        assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 1);
+        assert!(st3.warnings.is_empty(), "{:?}", st3.warnings);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn foreign_orphaned_rollouts_stop_after_first_line() {
+        let (root, repo, codex_home, pm) = temp_codex_fixture("foreign-orphan");
+        let foreign_repo = root.join("other-project");
+        fs::create_dir_all(&foreign_repo).unwrap();
+
+        let foreign_header = json!({
+            "type": "session_meta",
+            "timestamp": "2026-10-26T12:00:00Z",
+            "payload": {
+                "id": "foreign-1",
+                "cwd": foreign_repo,
+                "timestamp": "2026-10-26T12:00:00Z",
+                "originator": "codex_cli_rs",
+                "cli_version": "0.149.1"
+            }
+        });
+        // Line 2 is intentionally invalid JSON; early stop after line 1 must not read or warn on it.
+        let foreign_body = format!("{foreign_header}\n{{not-valid-json\n");
+        write_rollout_file(
+            &codex_home.join("sessions/foreign-plain.jsonl"),
+            &foreign_body,
+            false,
+        );
+        write_rollout_file(
+            &codex_home.join("sessions/foreign-zst.jsonl.zst"),
+            &foreign_body,
+            true,
+        );
+
+        let mut store = Store::default();
+        let mut st = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st);
+        assert!(
+            st.warnings.is_empty(),
+            "foreign orphaned rollouts must stop after line 1 without parsing body: {:?}",
+            st.warnings
+        );
+        assert!(store.groups.is_empty());
+
+        // Contrast: an in-project orphaned rollout with invalid line 2 must warn and be skipped.
+        let local_header = json!({
+            "type": "session_meta",
+            "timestamp": "2026-10-26T12:00:00Z",
+            "payload": {
+                "id": "local-broken",
+                "cwd": repo,
+                "timestamp": "2026-10-26T12:00:00Z",
+                "originator": "codex_cli_rs",
+                "cli_version": "0.149.1"
+            }
+        });
+        write_rollout_file(
+            &codex_home.join("sessions/local-broken.jsonl"),
+            &format!("{local_header}\n{{broken\n"),
+            false,
+        );
+        let mut st2 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st2);
+        assert_eq!(st2.warnings.len(), 1);
+        assert!(store.groups.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn synthetic_200_in_project_and_200_foreign_orphans_warm_scan_skips_reparse() {
+        let (root, repo, codex_home, pm) = temp_codex_fixture("synthetic-200x200");
+        let foreign_repo = root.join("foreign-repo");
+        fs::create_dir_all(&foreign_repo).unwrap();
+        let db = init_threads_db(&codex_home);
+
+        // 200 in-project rollouts: 100 plain, 50 .zst, 50 2-hop paginated chains.
+        for i in 0..100 {
+            let id = format!("plain-{i:03}");
+            let path = codex_home.join(format!("sessions/rollout-{id}.jsonl"));
+            write_rollout_file(
+                &path,
+                &sample_transcript(&id, &repo, &format!("let in_proj_plain_{i} = {i};")),
+                false,
+            );
+            insert_thread(&db, &id, &path, &repo);
+        }
+        for i in 0..50 {
+            let id = format!("zst-{i:03}");
+            let path = codex_home.join(format!("sessions/rollout-{id}.jsonl.zst"));
+            write_rollout_file(
+                &path,
+                &sample_transcript(&id, &repo, &format!("let in_proj_zst_{i} = {i};")),
+                true,
+            );
+            insert_thread(&db, &id, &path, &repo);
+        }
+        for i in 0..50 {
+            let id = format!("paged-{i:03}");
+            let base_id = format!("pagedbase-{i:03}");
+            let body: Vec<Value> =
+                sample_transcript(&id, &repo, &format!("let in_proj_paged_{i} = {i};"))
+                    .lines()
+                    .skip(1)
+                    .map(|l| serde_json::from_str(l).unwrap())
+                    .collect();
+            let base_path = codex_home.join(format!("sessions/rollout-base-{base_id}.jsonl"));
+            let base_text = paginated_segment(&id, &repo, None, &body[..3]);
+            write_rollout_file(&base_path, &base_text, false);
+
+            let leaf_path = codex_home.join(format!("sessions/rollout-leaf-{id}.jsonl"));
+            let leaf_text =
+                paginated_segment(&id, &repo, Some(base_ref(&base_id, &base_text)), &body[3..]);
+            write_rollout_file(&leaf_path, &leaf_text, false);
+            insert_thread(&db, &id, &leaf_path, &repo);
+        }
+        drop(db);
+
+        // 200 foreign orphaned rollouts (100 plain + 100 .zst) with large bodies.
+        let filler_row = json!({
+            "type": "event_msg",
+            "timestamp": "2026-10-26T12:00:01Z",
+            "payload": { "type": "note", "body": "x".repeat(512) }
+        })
+        .to_string();
+        for i in 0..200 {
+            let id = format!("foreign-{i:03}");
+            let compressed = i >= 100;
+            let ext = if compressed { "jsonl.zst" } else { "jsonl" };
+            let path = codex_home.join(format!("sessions/orphan-{id}.{ext}"));
+            let mut text = json!({
+                "type": "session_meta",
+                "timestamp": "2026-10-26T12:00:00Z",
+                "payload": {
+                    "id": id,
+                    "cwd": foreign_repo,
+                    "timestamp": "2026-10-26T12:00:00Z",
+                    "originator": "codex_cli_rs",
+                    "cli_version": "0.149.1"
+                }
+            })
+            .to_string();
+            text.push('\n');
+            for _ in 0..20 {
+                text.push_str(&filler_row);
+                text.push('\n');
+            }
+            write_rollout_file(&path, &text, compressed);
+        }
+
+        let mut store = Store::default();
+        reset_counters();
+        let t_cold = std::time::Instant::now();
+        let mut st_cold = Stats::default();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut st_cold,
+        );
+        let cold_ms = t_cold.elapsed().as_secs_f64() * 1000.0;
+        assert!(st_cold.warnings.is_empty(), "{:?}", st_cold.warnings);
+        assert_eq!(WALKDIR_CALLS.with(|c| c.get()), 1);
+        assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 200);
+        assert_eq!(store.groups.len(), 200);
+        let cold_evs: usize = store.groups.values().map(|g| g.evs.len()).sum();
+        assert_eq!(cold_evs, 200);
+
+        reset_counters();
+        let t_warm = std::time::Instant::now();
+        let mut st_warm = Stats::default();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut st_warm,
+        );
+        let warm_ms = t_warm.elapsed().as_secs_f64() * 1000.0;
+        assert!(st_warm.warnings.is_empty(), "{:?}", st_warm.warnings);
+        assert_eq!(WALKDIR_CALLS.with(|c| c.get()), 1);
+        assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 0);
+        assert_eq!(store.groups.len(), 200);
+        let warm_evs: usize = store.groups.values().map(|g| g.evs.len()).sum();
+        assert_eq!(warm_evs, 200);
+        eprintln!("codex 200+200 scan: cold={cold_ms:.2}ms warm={warm_ms:.2}ms");
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

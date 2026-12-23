@@ -4,6 +4,9 @@ use super::*;
 pub(super) use crate::harness_paths::{cwd, target};
 use crate::harness_paths::{directories, mcpjam_sessions};
 use std::collections::{BTreeMap, HashSet};
+use std::io::{BufRead, BufReader};
+
+pub(super) type RolloutIndex = HashMap<PathBuf, HashMap<String, PathBuf>>;
 
 pub(super) fn roots() -> Vec<PathBuf> {
     let mut out = vec![source_dir(Src::Codex)];
@@ -20,37 +23,52 @@ pub(super) fn roots() -> Vec<PathBuf> {
     out
 }
 
-/// Reconciliation needs a complete snapshot, including rows the edit parser
-/// does not use. A read/decode error or interrupted JSON row is not an empty
-/// history and must leave previously collected evidence available.
-pub(super) fn read_rollout(path: &Path) -> Result<String, String> {
-    let raw = std::fs::read(path).map_err(|e| e.to_string())?;
-    let bytes = if path.extension().is_some_and(|ext| ext == "zst") {
-        zstd::stream::decode_all(&raw[..]).map_err(|e| e.to_string())?
+pub(super) fn open_reader(path: &Path) -> Result<Box<dyn BufRead>, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    if path.extension().is_some_and(|ext| ext == "zst") {
+        let decoder = zstd::stream::Decoder::new(file).map_err(|e| e.to_string())?;
+        Ok(Box::new(BufReader::new(decoder)))
     } else {
-        raw
-    };
-    let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-    if text.trim().is_empty() {
-        return Err("empty rollout snapshot".into());
+        Ok(Box::new(BufReader::new(file)))
     }
-    for (index, line) in text.lines().enumerate() {
-        if !line.trim().is_empty() {
-            serde_json::from_str::<Value>(line)
-                .map_err(|e| format!("invalid rollout row {}: {e}", index + 1))?;
-        }
-    }
-    Ok(text)
 }
 
-pub(super) fn all(warnings: &mut Vec<String>) -> Vec<(Thread, Option<PathBuf>)> {
+pub(super) fn read_first_line(reader: &mut dyn BufRead) -> Result<Option<(usize, String)>, String> {
+    let mut line = String::new();
+    let mut index = 0usize;
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Ok(None);
+        }
+        index += 1;
+        if !line.trim().is_empty() {
+            return Ok(Some((index, line)));
+        }
+    }
+}
+
+pub(super) fn all(
+    pm: Option<&PathMap>,
+    warnings: &mut Vec<String>,
+) -> (Vec<(Thread, Option<PathBuf>)>, RolloutIndex) {
+    all_in(&roots(), pm, warnings)
+}
+
+pub(super) fn all_in(
+    roots: &[PathBuf],
+    pm: Option<&PathMap>,
+    warnings: &mut Vec<String>,
+) -> (Vec<(Thread, Option<PathBuf>)>, RolloutIndex) {
     let mut selected: BTreeMap<String, (Thread, Option<PathBuf>, bool, bool)> = BTreeMap::new();
-    for base in roots() {
-        let files = rollout_files(&base);
+    let mut index: RolloutIndex = HashMap::new();
+    for base in roots {
+        let files = rollout_files(base);
         let mut indexed = HashSet::new();
         let mut rows = vec![];
         if base.join("state_5.sqlite").exists() {
-            match threads(&base) {
+            match threads(base) {
                 Ok(threads) => {
                     for thread in threads {
                         let name = Path::new(&thread.rollout)
@@ -75,10 +93,12 @@ pub(super) fn all(warnings: &mut Vec<String>) -> Vec<(Thread, Option<PathBuf>)> 
             .collect();
         orphaned.sort_by_key(|(name, _)| *name);
         for (_, path) in orphaned {
-            if let Some(t) = header(path, warnings) {
+            if let Some(t) = header(path, pm, warnings) {
                 rows.push((t, Some(path.clone()), false));
             }
         }
+        let key = base.canonicalize().unwrap_or_else(|_| base.clone());
+        index.insert(key, files);
         let referenced: HashSet<_> = rows
             .iter()
             .filter_map(|(t, _, _)| t.base.as_ref().map(|base| (t.id.clone(), base.clone())))
@@ -117,27 +137,59 @@ pub(super) fn all(warnings: &mut Vec<String>) -> Vec<(Thread, Option<PathBuf>)> 
             }
         }
     }
-    selected.into_values().map(|(t, f, _, _)| (t, f)).collect()
+    (
+        selected.into_values().map(|(t, f, _, _)| (t, f)).collect(),
+        index,
+    )
 }
-fn header(path: &Path, warnings: &mut Vec<String>) -> Option<Thread> {
-    let data = match read_rollout(path) {
-        Ok(data) => data,
+
+/// Reconciliation needs a complete snapshot, including rows the edit parser
+/// does not use. A read/decode error or interrupted JSON row is not an empty
+/// history and must leave previously collected evidence available.
+fn header(path: &Path, pm: Option<&PathMap>, warnings: &mut Vec<String>) -> Option<Thread> {
+    let mut reader = match open_reader(path) {
+        Ok(reader) => reader,
         Err(e) => {
             warnings.push(format!("codex: {}: {e}", path.display()));
             return None;
         }
     };
-    let mut lines = data.lines().filter(|l| !l.trim().is_empty());
-    let first: Value = serde_json::from_str(lines.next()?).ok()?;
+    let (mut line_no, first_line) = match read_first_line(&mut *reader) {
+        Ok(Some(first)) => first,
+        Ok(None) => {
+            warnings.push(format!("codex: {}: empty rollout snapshot", path.display()));
+            return None;
+        }
+        Err(e) => {
+            warnings.push(format!("codex: {}: {e}", path.display()));
+            return None;
+        }
+    };
+    let first: Value = match serde_json::from_str(&first_line) {
+        Ok(v) => v,
+        Err(e) => {
+            warnings.push(format!(
+                "codex: {}: invalid rollout row {line_no}: {e}",
+                path.display()
+            ));
+            return None;
+        }
+    };
     let m = &first["payload"];
     let id = m["id"].as_str().filter(|s| !s.is_empty())?;
-    let cwd = m["cwd"]
+    let raw_cwd = m["cwd"]
         .as_str()
         .filter(|s| Path::new(s).is_absolute() || s.as_bytes().get(1) == Some(&b':'))?;
     if first["type"] != "session_meta"
         || m["originator"] == "agentprotocol" && m["cli_version"].as_str().is_none_or(str::is_empty)
     {
         return None; // a cross-agent conversion is not proof that Codex ran it
+    }
+    let origin = m["git"]["repository_url"].as_str().unwrap_or("");
+    if let Some(pm) = pm {
+        if !pm.in_project(&cwd(raw_cwd)) && !pm.in_project(origin) {
+            return None;
+        }
     }
     let start = m["timestamp"]
         .as_str()
@@ -151,13 +203,36 @@ fn header(path: &Path, warnings: &mut Vec<String>) -> Option<Thread> {
         tokens: 0,
         model: String::new(),
         branch: m["git"]["branch"].as_str().map(String::from),
-        cwd: cwd.into(),
-        origin: m["git"]["repository_url"].as_str().unwrap_or("").into(),
+        cwd: raw_cwd.into(),
+        origin: origin.into(),
         base: m["history_base"]["thread_id"].as_str().map(String::from),
     };
-    for line in lines {
-        let Ok(row) = serde_json::from_str::<Value>(line) else {
+    let mut buf = String::new();
+    loop {
+        buf.clear();
+        let n = match reader.read_line(&mut buf) {
+            Ok(n) => n,
+            Err(e) => {
+                warnings.push(format!("codex: {}: {e}", path.display()));
+                return None;
+            }
+        };
+        if n == 0 {
+            break;
+        }
+        line_no += 1;
+        if buf.trim().is_empty() {
             continue;
+        }
+        let row: Value = match serde_json::from_str(&buf) {
+            Ok(row) => row,
+            Err(e) => {
+                warnings.push(format!(
+                    "codex: {}: invalid rollout row {line_no}: {e}",
+                    path.display()
+                ));
+                return None;
+            }
         };
         t.end = t.end.max(
             row["timestamp"]
