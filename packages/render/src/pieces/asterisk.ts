@@ -9,7 +9,7 @@ import { markPaths, sharePetals } from '../mark.ts';
 import { candyFill, glint } from '../styles/capsule.ts';
 import { authorNames, isHumanRow } from './capsule.ts';
 import { circle, el, g } from '../svg.ts';
-import { colorOf, tip, canvas, range, summary, type PieceOpts } from './common.ts';
+import { T, colorOf, tip, canvas, range, summary, type PieceOpts } from './common.ts';
 
 export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
   const t = o.t ?? 1;
@@ -30,7 +30,8 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
     it.w = w;
   }
   const SZ = 460;
-  const innerH = 70 + Math.round(SZ * 0.86) + 104 + 56 + lines.length * 46 + 34 + 30 + 60 + (authors ? 45 : 0);
+  const caption = T(m, '花瓣长度代表各 AI 工具的新增行占比', 'Petal length encodes AI tool share of added lines');
+  const innerH = 70 + Math.round(SZ * 0.86) + 104 + 90 + lines.length * 46 + 34 + 30 + 60 + (authors ? 45 : 0);
   const { s, c } = canvas(m, st, W, innerH, M);
   const cx = c.x + c.w / 2;
   let y = c.y + 70;
@@ -124,7 +125,9 @@ export function asterisk(m: Model, st: Style, o: PieceOpts): Scene | null {
   s.hit(cx - SZ / 2, y, SZ, SZ, { t: m.project || 'Untitled', d: ag.map((a) => `${a.name} ${pct(a.pct)}`) });
   y += SZ * 0.86 + 104; // 星号下面两瓣只伸到画框的 86%
   st.title(s, m.project || 'Untitled', cx, y, 60, 'middle', { maxW: c.w - pad * 2 });
-  y += 56;
+  y += 38;
+  s.text(caption, cx, y, { font: st.f.body, size: 16, fill: st.c.soft, anchor: 'middle', maxW: c.w - pad * 2 });
+  y += 52;
   for (const ln of lines) {
     let x = cx - ln.w / 2;
     for (const it of ln.it) {

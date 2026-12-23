@@ -30,9 +30,9 @@ function effort(m: Model): EffortItem[] {
   if (m.sessions) items.push({ k: T(m, '会话', 'Sessions'), v: fmt(m.sessions) });
   if (m.tokens) items.push({ k: 'Token', v: compact(m.tokens) });
   if (h.prompts) items.push({ k: T(m, '提示词', 'Prompts'), v: fmt(h.prompts) });
-  items.push({ k: T(m, '提交', 'Commits'), v: fmt(m.commits), metric: 'commits' });
-  if (h.written) items.push({ k: T(m, '新增', 'Added'), v: T(m, `${fmt(h.written)} 行`, `${fmt(h.written)} lines`) });
-  items.push({ k: T(m, '提交', 'Committed'), v: T(m, `${fmt(m.linesAdded)} 行`, `${fmt(m.linesAdded)} lines`), metric: 'lines' });
+  items.push({ k: T(m, '提交次数', 'Commits'), v: fmt(m.commits), metric: 'commits' });
+  if (h.written) items.push({ k: T(m, '本地新增', 'Added'), v: T(m, `${fmt(h.written)} 行`, `${fmt(h.written)} lines`), d: T(m, '本机 AI 会话记录的新增行', 'Written in local AI sessions') });
+  items.push({ k: T(m, '提交行数', 'Committed'), v: T(m, `${fmt(m.linesAdded)} 行`, `${fmt(m.linesAdded)} lines`), d: h.written ? T(m, 'Git 全部提交累计新增行', 'Total added across all Git commits') : undefined, metric: 'lines' });
   if (m.linesSurviving) items.push({ k: T(m, '留存', 'Retained'), v: T(m, `${fmt(m.linesSurviving)} 行`, `${fmt(m.linesSurviving)} lines`) });
   return items;
 }
@@ -51,7 +51,7 @@ function slip(m: Model, st: Style, itemized: boolean, o: PieceOpts): Scene {
   const list = st.id === 'capsule' ? m.tools.flatMap(a => a.members ?? [a]).filter(a => a.kind === 'agent')
     : itemized ? m.tools : m.rows;
   const subs = (a: Agent) => { if (!itemized) return []; const q = segsOf(m, st, a); return q.length > 1 ? q : []; };
-  const inner = 250 + items.length * lh + 60 + list.reduce((h, a) => h + 40 + subs(a).length * 30, 0) + 250;
+  const inner = 250 + items.length * lh + items.filter((it) => it.d).length * 16 + 60 + list.reduce((h, a) => h + 40 + subs(a).length * 30, 0) + 250;
   const { s, c } = canvas(m, st, W, inner, 40);
   // 热敏纸：上下锯齿边
   const px = c.x + 30, pw = c.w - 60, py = c.y + 10, ph = c.h - 20;
@@ -81,7 +81,7 @@ function slip(m: Model, st: Style, itemized: boolean, o: PieceOpts): Scene {
     print(y + (it.d ? 22 : 0) + 12, it.d ? 64 : 42, () => {
       s.text(it.k, x0, y, { font: st.f.body, size: 19, fill: st.c.soft });
       st.num(s, it.v, x1, y, 22, 'end');
-      if (it.d) s.text(it.d, x1, y + 22, { font: mono, size: 12, fill: st.c.faint, anchor: 'end' });
+      if (it.d) s.text(it.d, x1, y + 22, { font: /[^\x00-\x7F]/.test(it.d) ? st.f.body : mono, size: 12, fill: st.c.faint, anchor: 'end', maxW: x1 - x0 });
       s.hit(x0 - 8, y - 28, x1 - x0 + 16, 40, { t: it.k, d: [it.v, ...(it.d ? [it.d] : [])] });
     });
     y += it.d ? lh + 16 : lh;
@@ -205,15 +205,28 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
     x += w;
   }));
   // 图例：色块 + 标志 + 名字 + 占比，按各自的宽度从左往右排，色块和上面条里的颜色一一对应
-  const top = m.rows.filter((a) => a.kind === 'agent').slice(0, 4);
+  const agents = m.rows.filter((a) => a.kind === 'agent');
+  const top = agents.slice(0, 4);
+  const moreText = (k: number) => T(m, `等 ${k} 个`, `+${k} more`);
+  const itemW = (a: Agent) => 14 + 10 + 26 + 8 + measure(a.name, st.f.display, 22) * 1.06 + 14 + measure(pct(a.pct), st.f.num, 22) * 1.06;
+  const badgeW = (k: number) => measure(moreText(k), st.f.body, 18) * 1.06 + 24;
+  const avail = x1 - x0;
+  let shownCount = 0;
+  for (let n = top.length; n >= 0; n--) {
+    let used = 0;
+    for (let i = 0; i < n; i++) used += itemW(top[i]) + (i ? 40 : 0);
+    const rem = agents.length - n;
+    const totalW = used + (rem > 0 ? (n > 0 ? 32 : 0) + badgeW(rem) : 0);
+    if (totalW <= avail) { shownCount = n; break; }
+  }
+  const shown = top.slice(0, shownCount);
+  const remaining = agents.length - shown.length;
   let lx = x0;
   const ly = c.y + c.h - 110;
-  for (const [i, a] of top.entries()) {
+  for (const [i, a] of shown.entries()) {
     // 有的风格字体比度量表宽一点，留出余量
-    const nw = measure(a.name, st.f.display, 22) * 1.06, pw = measure(pct(a.pct), st.f.num, 22) * 1.06;
-    const w = 14 + 10 + 26 + 8 + nw + 14 + pw;
-    if (lx + w > x1) break;
-    const start = 0.48 + materialOrder(st, i, top.length, top.length) * 0.18;
+    const w = itemW(a);
+    const start = 0.48 + materialOrder(st, i, Math.max(1, shown.length), Math.max(1, shown.length)) * 0.18;
     materialEnter(s, st, styleProgress(st, t, start, start + 0.3), { x: lx, y: ly - 30, w, h: 44 }, () => {
     st.bar(s, lx, ly - 15, 14, 14, colorOf(st, a), a.rank);
     st.mark(s, a.key, lx + 24 + 13, ly - 8, 24);
@@ -222,6 +235,17 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
     s.hit(lx, ly - 30, w, 44, tip(m, a));
     });
     lx += w + 40;
+  }
+  if (remaining > 0) {
+    const label = moreText(remaining);
+    const bw2 = badgeW(remaining);
+    const bx = shown.length ? lx - 8 : x0;
+    const hidden = agents.slice(shown.length);
+    materialEnter(s, st, styleProgress(st, t, 0.66, 0.96), { x: bx, y: ly - 24, w: bw2, h: 34 }, () => {
+      s.add(rect(bx, ly - 24, bw2, 34, { fill: 'none', stroke: st.c.soft, strokeOpacity: 0.4, strokeWidth: 1.2, rx: Math.min(st.radius, 12) }));
+      s.text(label, bx + bw2 / 2, ly - 1, { font: st.f.body, size: 18, fill: st.c.soft, anchor: 'middle' });
+      s.hit(bx, ly - 24, bw2, 34, { t: label, d: hidden.map((a) => `${a.name} ${pct(a.pct)}`) });
+    });
   }
   s.text(summary(m), x0 + kx, c.y + c.h - 50, { font: st.f.body, size: 17, fill: st.c.soft });
   const hf = handFacts(m)[0];
