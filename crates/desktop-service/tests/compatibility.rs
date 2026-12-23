@@ -685,3 +685,37 @@ fn explicit_background_cancel_waits_for_a_new_head_despite_forced_refresh() {
     }
     assert!(!service::analysis_running());
 }
+
+#[test]
+fn clear_analysis_status_removes_recoverable_state_and_preserves_running_task() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let _fixture = Fixture::new("clear-analysis-status");
+
+    for state in ["interrupted", "failed"] {
+        service::edit_app_settings(|settings| {
+            settings["tasks"]["analysis"] = json!({
+                "id": "task-1",
+                "state": state,
+                "repo": "/tmp/repo",
+                "lang": "en",
+            });
+        })
+        .unwrap();
+        assert_eq!(service::analysis_status()["state"], state);
+        service::clear_analysis_status().unwrap();
+        assert!(service::analysis_status().is_null());
+        assert!(service::recover_interrupted_analysis().unwrap().is_null());
+    }
+
+    service::edit_app_settings(|settings| {
+        settings["tasks"]["analysis"] = json!({
+            "id": "task-live",
+            "state": "running",
+            "repo": "/tmp/repo",
+            "lang": "en",
+        });
+    })
+    .unwrap();
+    service::clear_analysis_status().unwrap();
+    assert_eq!(service::analysis_status()["state"], "running");
+}

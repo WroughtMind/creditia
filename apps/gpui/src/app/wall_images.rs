@@ -1,4 +1,4 @@
-use super::{Creditia, PendingImage};
+use super::{Creditia, ErrorAction, PendingImage};
 use crate::ui_model::{Artwork, Rect, TileSpec, texture_width};
 use crate::{native_preview, renderer};
 use gpui_kit::*;
@@ -40,7 +40,7 @@ impl Creditia {
                         view.rebuild_tiles(cx);
                         view.restore_pending_view();
                     }
-                    Err(error) => view.error = Some(error),
+                    Err(error) => view.set_error(error, ErrorAction::ReloadCatalog),
                 }
                 cx.notify();
             });

@@ -2,8 +2,8 @@
 
 use super::chrome::{logo_image, style_dot};
 use super::{
-    CancelAnalysis, CancelExport, Creditia, CycleAppearance, ExportStage, Panel, ToggleLanguage,
-    ToggleMotion,
+    CancelAnalysis, CancelExport, Creditia, CycleAppearance, ErrorAction, ErrorFeedback,
+    ExportStage, Panel, ToggleLanguage, ToggleMotion,
 };
 use crate::material::{Palette, ShellLabel};
 use crate::ui_controls::{icon_button, row_button, toggle_button, value_button};
@@ -61,6 +61,80 @@ fn logo_preview(id: &str) -> Arc<Image> {
 }
 
 impl Creditia {
+    pub(super) fn set_error(&mut self, message: impl Into<String>, action: ErrorAction) {
+        self.error = Some(ErrorFeedback {
+            message: message.into(),
+            action,
+        });
+    }
+
+    pub(super) fn schedule_notice_dismiss(&mut self, cx: &mut Context<Self>) {
+        self.notice_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |view, cx| {
+                view.notice = None;
+                view.notice_task = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn show_notice(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        self.notice = Some(message.into());
+        self.schedule_notice_dismiss(cx);
+        cx.notify();
+    }
+
+    pub(super) fn clear_notice(&mut self) {
+        self.notice = None;
+        self.notice_task = None;
+    }
+
+    pub(super) fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        self.clear_notice();
+        cx.notify();
+    }
+
+    pub(super) fn dismiss_analysis_recovery(&mut self, cx: &mut Context<Self>) {
+        self.pending_analysis = serde_json::Value::Null;
+        if !self.fixture {
+            self.dismiss_analysis_task = Some(cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_spawn(async { service::clear_analysis_status() })
+                    .await;
+                if let Err(error) = result {
+                    let _ = this.update(cx, |view, cx| {
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::None,
+                        );
+                        cx.notify();
+                    });
+                }
+            }));
+        }
+        cx.notify();
+    }
+
+    fn run_error_action(&mut self, action: ErrorAction, cx: &mut Context<Self>) {
+        match action {
+            ErrorAction::None => {}
+            ErrorAction::RefreshLibrary => self.refresh(cx),
+            ErrorAction::ReloadExportHistory => self.reload_export_history(cx),
+            ErrorAction::ReloadArchive(id) => self.select(id, cx),
+            ErrorAction::ReloadAllProjects => self.show_all_projects(cx),
+            ErrorAction::ReloadCatalog => self.load_catalog(cx),
+            ErrorAction::ReloadDetails => self.fetch_details(cx),
+        }
+    }
+
+    fn dismiss_button(&self, id: &'static str) -> Button {
+        icon_button(id, "close", self.text("关闭", "Close"))
+            .w(px(24.))
+            .h(px(24.))
+            .flex_shrink_0()
+    }
+
     pub(super) fn show_success(&mut self, message: String, cx: &mut Context<Self>) {
         self.success_notice = Some(message);
         self.success_notice_task = Some(cx.spawn(async move |this, cx| {
@@ -111,12 +185,14 @@ impl Creditia {
     pub(super) fn general_feedback(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
         if let Some(error) = &self.error {
-            let history_error = self.export_history_error.as_ref() == Some(error);
+            let action = error.action.clone();
+            let history_error = action == ErrorAction::ReloadExportHistory;
             let pending = self
                 .export_queue
                 .jobs()
                 .iter()
                 .any(|job| job.state.pending());
+            let retry_action = (action != ErrorAction::None).then_some(action);
             rows.push(
                 self.feedback_surface(
                     div()
@@ -126,25 +202,35 @@ impl Creditia {
                         .items_center()
                         .gap(px(8.))
                         .min_w_0()
-                        .child(div().flex_1().min_w_0().truncate().child(error.clone()))
                         .child(
-                            Button::new("retry")
-                                .ghost()
-                                .shell_label(if history_error {
-                                    self.text("重新读取导出记录", "Reload export history")
-                                } else {
-                                    self.text("重试", "Retry")
-                                })
-                                .disabled(history_error && pending)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.error = None;
-                                    if history_error {
-                                        view.reload_export_history(cx);
-                                    } else {
-                                        view.refresh(cx);
-                                    }
-                                })),
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(error.message.clone()),
                         )
+                        .when_some(retry_action, |row, action| {
+                            row.child(
+                                Button::new("retry")
+                                    .ghost()
+                                    .shell_label(if history_error {
+                                        self.text("重新读取导出记录", "Reload export history")
+                                    } else {
+                                        self.text("重试", "Retry")
+                                    })
+                                    .disabled(history_error && pending)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.error = None;
+                                        view.run_error_action(action.clone(), cx);
+                                    })),
+                            )
+                        })
+                        .child(self.dismiss_button("dismiss-error").on_click(cx.listener(
+                            |view, _, _, cx| {
+                                view.error = None;
+                                cx.notify();
+                            },
+                        )))
                         .into_any_element(),
                     cx,
                 ),
@@ -154,7 +240,7 @@ impl Creditia {
             && self.automatic_job.is_none()
             && matches!(
                 self.pending_analysis["state"].as_str(),
-                Some("interrupted" | "failed" | "cancelled")
+                Some("interrupted" | "failed")
             )
         {
             rows.push(
@@ -174,23 +260,34 @@ impl Creditia {
                                     view.start_job_mode(None, true, cx)
                                 })),
                         )
+                        .child(
+                            self.dismiss_button("dismiss-analysis-recovery")
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.dismiss_analysis_recovery(cx);
+                                })),
+                        )
                         .into_any_element(),
                     cx,
                 ),
             );
         }
-        if let Some(notice) = self
-            .notice
-            .as_ref()
-            .filter(|notice| self.error.as_ref() != Some(notice))
-        {
+        if let Some(notice) = self.notice.as_ref().filter(|notice| {
+            self.error.as_ref().map(|error| &error.message) != Some(notice)
+        }) {
             rows.push(
                 self.feedback_surface(
                     div()
                         .id("notice")
                         .test_support()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
                         .min_w_0()
-                        .child(notice.clone())
+                        .child(div().flex_1().min_w_0().truncate().child(notice.clone()))
+                        .child(
+                            self.dismiss_button("dismiss-notice")
+                                .on_click(cx.listener(|view, _, _, cx| view.dismiss_notice(cx))),
+                        )
                         .into_any_element(),
                     cx,
                 ),
@@ -298,6 +395,12 @@ impl Creditia {
                                     })),
                             )
                         })
+                        .child(self.dismiss_button("dismiss-export-failure").on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.failed_export = None;
+                                cx.notify();
+                            }),
+                        ))
                         .into_any_element(),
                     cx,
                 ),

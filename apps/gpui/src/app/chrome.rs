@@ -1,8 +1,8 @@
 use super::{
     Analyze, CancelAnalysis, CancelCurrent, CancelExport, CloseWindow, CopyArchive, Creditia,
-    CycleAppearance, ExportArtwork, ExportHistory, Fixture, FocusArtwork, FullScreen, HideApp,
-    HideOthers, MinimizeWindow, NextLayout, NextPiece, NextStyle, OpenProject, Panel, Play,
-    PreviousLayout, PreviousPiece, PreviousStyle, ProjectSettings, Quit, Refresh, Replay,
+    CycleAppearance, ErrorAction, ExportArtwork, ExportHistory, Fixture, FocusArtwork, FullScreen,
+    HideApp, HideOthers, MinimizeWindow, NextLayout, NextPiece, NextStyle, OpenProject, Panel,
+    Play, PreviousLayout, PreviousPiece, PreviousStyle, ProjectSettings, Quit, Refresh, Replay,
     ResetZoom, RevealProject, Roam, Settings, ShowAll, SwitchProject, ToggleLanguage, ToggleMotion,
     Wall, ZoomIn, ZoomOut, write_performance_event,
 };
@@ -177,13 +177,14 @@ impl Creditia {
         }
     }
 
-    pub(super) fn update_platform_chrome(&mut self, window: &mut Window) {
+    pub(super) fn update_platform_chrome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.fixture {
             if crate::platform_ui::dynamic_logo_supported()
                 && let Err(error) = self.platform_ui.apply_logo(window, &self.preferences.logo)
                 && self.platform_error.as_ref() != Some(&error)
             {
                 self.notice = Some(error.clone());
+                self.schedule_notice_dismiss(cx);
                 self.platform_error = Some(error);
             }
             if crate::platform_ui::progress_supported() {
@@ -204,6 +205,7 @@ impl Creditia {
                     && self.platform_error.as_ref() != Some(&error)
                 {
                     self.notice = Some(error.clone());
+                    self.schedule_notice_dismiss(cx);
                     self.platform_error = Some(error);
                 }
             }
@@ -992,7 +994,7 @@ fn open_creditia_window(
                     }
                 };
                 if let Some(error) = font_error {
-                    view.error = Some(error);
+                    view.set_error(error, ErrorAction::None);
                 }
                 view
             })

@@ -290,6 +290,22 @@ pub fn analysis_status() -> Value {
     crate::app_settings()["tasks"]["analysis"].clone()
 }
 
+/// Clears a persisted non-running analysis status so a dismissed recovery banner
+/// does not reappear on the next launch.
+pub fn clear_analysis_status() -> Res<()> {
+    crate::edit_app_settings(|settings| {
+        if let Some(tasks) = settings.get_mut("tasks").and_then(Value::as_object_mut) {
+            let is_running = tasks
+                .get("analysis")
+                .and_then(|task| task["state"].as_str())
+                == Some("running");
+            if !is_running {
+                tasks.remove("analysis");
+            }
+        }
+    })
+}
+
 /// A task persisted as running after its owning process vanished is recoverable.
 /// Checking the OS lease avoids marking a second live desktop's task interrupted.
 pub fn recover_interrupted_analysis() -> Res<Value> {

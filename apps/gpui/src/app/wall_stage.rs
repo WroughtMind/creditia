@@ -1,6 +1,6 @@
 use super::chrome::{analysis_fraction, telemetry_enabled};
 use super::export::ExportFormat;
-use super::{Creditia, DragState, OpenProject, Panel, Playback, Tile};
+use super::{Creditia, DragState, ErrorAction, OpenProject, Panel, Playback, Tile};
 use crate::Language;
 use crate::live_mark::MarkStatus;
 use crate::material::{Palette, ShellLabel};
@@ -914,7 +914,7 @@ impl Creditia {
                     }
                     Err(error) => {
                         view.backdrop_error = Some(error.clone());
-                        view.error = Some(error);
+                        view.set_error(error, ErrorAction::None);
                     }
                 }
                 cx.notify();

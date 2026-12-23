@@ -77,6 +77,21 @@ enum ExportStage {
     Rendering,
     Writing,
 }
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum ErrorAction {
+    None,
+    RefreshLibrary,
+    ReloadExportHistory,
+    ReloadArchive(String),
+    ReloadAllProjects,
+    ReloadCatalog,
+    ReloadDetails,
+}
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct ErrorFeedback {
+    pub(super) message: String,
+    pub(super) action: ErrorAction,
+}
 enum JobEvent {
     Progress(Value),
     Finished(Result<Value, service::Fail>),
@@ -281,15 +296,17 @@ pub struct Creditia {
     loading: bool,
     activity_since: Option<Instant>,
     activity_task: Option<Task<()>>,
-    error: Option<String>,
+    error: Option<ErrorFeedback>,
     warnings: Vec<String>,
     notice: Option<String>,
+    notice_task: Option<Task<()>>,
     success_notice: Option<String>,
     success_notice_task: Option<Task<()>>,
     progress: Option<Value>,
     job_busy: bool,
     cancelling: bool,
     pending_analysis: Value,
+    dismiss_analysis_task: Option<Task<()>>,
     automatic_job: Option<(String, u64)>,
     analysis_cancellation: Option<service::AnalysisCancellation>,
     list_generation: u64,
@@ -444,7 +461,7 @@ impl Creditia {
                             if let Some(error) =
                                 view.preference_writer.as_ref().and_then(|w| w.take_error())
                             {
-                                view.error = Some(error);
+                                view.set_error(error, ErrorAction::None);
                                 cx.notify();
                             }
                         })
@@ -531,12 +548,14 @@ impl Creditia {
             error: None,
             warnings: vec![],
             notice: None,
+            notice_task: None,
             success_notice: None,
             success_notice_task: None,
             progress: None,
             job_busy: false,
             cancelling: false,
             pending_analysis: Value::Null,
+            dismiss_analysis_task: None,
             automatic_job: None,
             analysis_cancellation: None,
             list_generation: 0,
@@ -703,12 +722,13 @@ impl Creditia {
             }
             "loading" => view.loading = true,
             "error" => {
-                view.error = Some(if fixture.message.is_empty() {
+                let message = if fixture.message.is_empty() {
                     view.text("无法读取项目档案", "Unable to read project archive")
                         .into()
                 } else {
                     fixture.message
-                })
+                };
+                view.set_error(message, ErrorAction::RefreshLibrary);
             }
             "analyzing" => {
                 view.job_busy = true;
@@ -727,7 +747,7 @@ impl Creditia {
                 view.progress = Some(json!({"stage":"logs","done":2,"total":5}));
                 view.activity_since = Some(Instant::now() - Duration::from_secs(3));
                 if !fixture.message.is_empty() {
-                    view.error = Some(fixture.message);
+                    view.set_error(fixture.message, ErrorAction::RefreshLibrary);
                 }
             }
             _ => {}
@@ -821,7 +841,7 @@ impl Creditia {
             "export_open": self.export_open,
             "preview_generation": self.preview_generation,
             "preview_busy": self.preview_busy,
-            "error": self.error,
+            "error": self.error.as_ref().map(|error| &error.message),
             "reduced_motion": self.reduced_motion,
             "preview_style": self.focus_styles.as_ref().is_some_and(|styles| styles.current != styles.original),
             "playing": self.playback.as_ref().is_some_and(|p| p.playing && !p.suspended),
@@ -1073,7 +1093,7 @@ impl Render for Creditia {
             && self.activity_age() >= Duration::from_secs(2);
         self.animate_roam(window);
         self.compute_layout(width.max(300.), (height - 60.).max(1.), cx);
-        self.update_platform_chrome(window);
+        self.update_platform_chrome(window, cx);
         if let Some(background) = &self.background {
             background.set_active(window.is_window_active() && self.window_visible);
         }
@@ -1234,6 +1254,8 @@ impl Render for Creditia {
             })
             .when(!in_export, |root| root.child(controls))
             .child(export)
+            .children(ghost)
+            .children(modal)
             .child(
                 div()
                     .absolute()
@@ -1247,8 +1269,6 @@ impl Render for Creditia {
                     .children(general_feedback)
                     .children(export_feedback),
             )
-            .children(ghost)
-            .children(modal)
     }
 }
 
@@ -1361,5 +1381,286 @@ mod input_tests {
         for modifier in ["cmd", "ctrl"] {
             assert_eq!(key_bindings(modifier).len(), 34);
         }
+    }
+}
+
+#[cfg(all(test, feature = "visual-test"))]
+mod feedback_tests {
+    use super::{Creditia, ErrorAction, Fixture, Panel};
+    use crate::{Appearance, Language};
+    use gpui_kit::test::TestWindowExt;
+    use gpui_kit::{
+        AppContext, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions, px, size,
+    };
+    use serde_json::json;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    fn minimal_fixture() -> Fixture {
+        Fixture {
+            raw: json!({
+                "project": { "name": "Creditia" },
+                "contributors": [],
+            }),
+            catalog: json!({
+                "styles": [{
+                    "id": "minimal-light",
+                    "name": "Minimal",
+                    "en": "Minimal",
+                    "pieces": [],
+                }],
+            }),
+            artworks: vec![],
+            language: Language::En,
+            appearance: Appearance::Light,
+            reduced_motion: true,
+            state: String::new(),
+            message: String::new(),
+            progress: json!(null),
+            projects: vec![],
+            person: String::new(),
+            blame: None,
+        }
+    }
+
+    fn open_fixture(cx: &mut TestAppContext) -> (gpui_kit::AnyWindowHandle, Entity<Creditia>) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Default::default(),
+                        size: size(px(1000.), px(700.)),
+                    })),
+                    show: false,
+                    focus: false,
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| Creditia::fixture(minimal_fixture(), window, cx)),
+            )
+        })
+        .expect("fixture window opens")
+    }
+
+    fn render(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            window.render_frame(cx);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn blame_validation_error_renders_above_modal_without_retry_and_dismisses_cleanly(
+        cx: &mut TestAppContext,
+    ) {
+        let (handle, view) = open_fixture(cx);
+        render(cx, handle);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.open_panel(Panel::Blame, window, cx);
+                view.blame_line
+                    .update(cx, |input, cx| input.set_value("0", window, cx));
+                view.load_blame(cx);
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).panel == Some(Panel::Blame));
+            assert!(window.find("feedback-error").visible());
+            assert!(
+                window.try_find("retry").is_none(),
+                "non-retryable validation errors must not render a Retry button"
+            );
+            assert!(window.find("dismiss-error").visible());
+
+            window.click("dismiss-error", cx);
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).error.is_none());
+            assert!(window.try_find("feedback-error").is_none());
+            assert!(
+                view.read(cx).panel == Some(Panel::Blame),
+                "dismissing a banner above a modal must keep the modal open"
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn retryable_error_shows_retry_button_and_dismisses(cx: &mut TestAppContext) {
+        let (handle, view) = open_fixture(cx);
+        render(cx, handle);
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                view.set_error("Export history unreadable", ErrorAction::ReloadExportHistory);
+                cx.notify();
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(window.find("feedback-error").visible());
+            assert!(window.find("retry").visible());
+            assert!(window.find("dismiss-error").visible());
+
+            window.click("dismiss-error", cx);
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).error.is_none());
+            assert!(window.try_find("feedback-error").is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn analysis_recovery_skips_cancelled_and_dismisses_interrupted(cx: &mut TestAppContext) {
+        let (handle, view) = open_fixture(cx);
+        render(cx, handle);
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                view.pending_analysis = json!({"state": "cancelled", "repo": "/tmp/repo"});
+                cx.notify();
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(
+                window.try_find("analysis-recovery").is_none(),
+                "user-cancelled analysis must not pin analysis-recovery"
+            );
+
+            view.update(cx, |view, cx| {
+                view.pending_analysis = json!({"state": "interrupted", "repo": "/tmp/repo"});
+                cx.notify();
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(window.find("analysis-recovery").visible());
+            assert!(window.find("resume-analysis").visible());
+            assert!(window.find("dismiss-analysis-recovery").visible());
+
+            window.click("dismiss-analysis-recovery", cx);
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).pending_analysis.is_null());
+            assert!(window.try_find("analysis-recovery").is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn notice_supports_manual_and_timed_auto_dismiss(cx: &mut TestAppContext) {
+        let (handle, view) = open_fixture(cx);
+        render(cx, handle);
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                view.show_notice("Manual notice", cx);
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(window.find("notice").visible());
+            assert!(window.find("dismiss-notice").visible());
+
+            window.click("dismiss-notice", cx);
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).notice.is_none());
+            assert!(window.try_find("notice").is_none());
+
+            view.update(cx, |view, cx| {
+                view.show_notice("Timed notice", cx);
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, _| {
+            assert!(window.find("notice").visible());
+        })
+        .unwrap();
+
+        cx.background_executor
+            .advance_clock(Duration::from_secs(5));
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).notice.is_none());
+            assert!(window.try_find("notice").is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn export_failure_banner_supports_dismiss(cx: &mut TestAppContext) {
+        let (handle, view) = open_fixture(cx);
+        render(cx, handle);
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                let request = json!({
+                    "version": 1,
+                    "id": "failed-export",
+                    "op": "export",
+                    "raw": { "project": { "name": "Creditia" } },
+                    "format": "png",
+                    "style": "minimal-light",
+                    "piece": "asterisk",
+                    "size": "native",
+                    "lang": "en",
+                });
+                let _ = view
+                    .export_queue
+                    .enqueue(request, PathBuf::from("/tmp/out.png"), "out.png".into())
+                    .unwrap();
+                let started = view.export_queue.start_next().unwrap();
+                view.export_queue
+                    .finish(started.id, started.attempt, Err("disk full".into()));
+                view.failed_export = Some(started.id);
+                cx.notify();
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(window.find("export-failure").visible());
+            assert!(window.find("retry-failed-export").visible());
+            assert!(window.find("dismiss-export-failure").visible());
+
+            window.click("dismiss-export-failure", cx);
+        })
+        .unwrap();
+        render(cx, handle);
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).failed_export.is_none());
+            assert!(window.try_find("export-failure").is_none());
+        })
+        .unwrap();
     }
 }

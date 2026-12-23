@@ -1,6 +1,6 @@
 //! Export controls replace the bottom dock; the artwork stays on its canvas.
 
-use super::{CancelExport, Creditia, ExportArtwork, ExportStage, Panel};
+use super::{CancelExport, Creditia, ErrorAction, ExportArtwork, ExportStage, Panel};
 use crate::material::{Palette, ShellLabel};
 use crate::ui_controls::icon_button;
 use crate::ui_model::Rect;
@@ -764,7 +764,7 @@ impl Creditia {
             {
                 self.export_size = "native".into();
             }
-            self.notice = None;
+            self.clear_notice();
         }
         self.hover = None;
         cx.notify();
@@ -846,7 +846,7 @@ impl Creditia {
             Ok(value) => value,
             Err(error) => {
                 self.export_history_error = Some(error.to_string());
-                self.error = Some(error.to_string());
+                self.set_error(error.to_string(), ErrorAction::ReloadExportHistory);
                 return;
             }
         };
@@ -854,7 +854,7 @@ impl Creditia {
             Ok(queue) => self.export_queue = queue,
             Err(error) => {
                 self.export_history_error = Some(error.clone());
-                self.error = Some(error);
+                self.set_error(error, ErrorAction::ReloadExportHistory);
                 return;
             }
         }
@@ -876,7 +876,7 @@ impl Creditia {
                             .and_then(|journal| journal.take_error())
                         {
                             view.export_history_error = Some(error.clone());
-                            view.error = Some(error);
+                            view.set_error(error, ErrorAction::ReloadExportHistory);
                             cx.notify();
                         }
                     })
@@ -940,7 +940,7 @@ impl Creditia {
         let snapshot = match self.export_request() {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                self.error = Some(error);
+                self.set_error(error, ErrorAction::None);
                 cx.notify();
                 return;
             }
@@ -948,7 +948,7 @@ impl Creditia {
         let directory = match service::default_export_dir() {
             Ok(directory) => directory,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.set_error(error.to_string(), ErrorAction::None);
                 cx.notify();
                 return;
             }
@@ -972,11 +972,11 @@ impl Creditia {
                             view.persist_exports();
                             view.pump_exports(cx);
                         }
-                        Err(error) => view.error = Some(error),
+                        Err(error) => view.set_error(error, ErrorAction::None),
                     },
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => view.error = Some(error.to_string()),
-                    Err(error) => view.error = Some(error.to_string()),
+                    Ok(Err(error)) => view.set_error(error.to_string(), ErrorAction::None),
+                    Err(error) => view.set_error(error.to_string(), ErrorAction::None),
                 }
                 cx.notify();
             });
@@ -1076,7 +1076,7 @@ impl Creditia {
                 self.persist_exports();
                 self.pump_exports(cx);
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => self.set_error(error, ErrorAction::None),
         }
         cx.notify();
     }

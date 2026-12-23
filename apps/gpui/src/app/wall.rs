@@ -1,4 +1,6 @@
-use super::{Creditia, FocusStyles, FocusTransition, Panel, Playback, Tile, ViewBookmark};
+use super::{
+    Creditia, ErrorAction, FocusStyles, FocusTransition, Panel, Playback, Tile, ViewBookmark,
+};
 use crate::ui_model::{
     Artwork, Rect, TileSpec, Viewport, default_variant, focused_rect, masonry, swap_variant,
     texture_width, wall_tiles,
@@ -153,7 +155,7 @@ impl Creditia {
                 match crate::roam::RoamLayout::new(style, &prefs.variants) {
                     Ok(layout) => self.roam_layout = Some(layout),
                     Err(error) => {
-                        self.error = Some(error);
+                        self.set_error(error, ErrorAction::None);
                         return;
                     }
                 }
@@ -580,7 +582,10 @@ impl Creditia {
                                     .collect(),
                             );
                             if view.all_archives.is_empty() {
-                                view.error = Some("No project archives are available".into());
+                                view.set_error(
+                                    "No project archives are available",
+                                    ErrorAction::None,
+                                );
                             } else {
                                 if let Some(cancel) = view.preview_cancellation.take() {
                                     cancel.cancel();
@@ -595,7 +600,7 @@ impl Creditia {
                                 view.select_piece(piece, cx);
                             }
                         }
-                        Err(error) => view.error = Some(error.to_string()),
+                        Err(error) => view.set_error(error.to_string(), ErrorAction::None),
                     }
                     cx.notify();
                 });
