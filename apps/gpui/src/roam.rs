@@ -256,7 +256,8 @@ impl RoamLayout {
             span: 1,
         }
     }
-    pub fn geometry_entries(&self) -> usize {
+    #[cfg(test)]
+    fn geometry_entries(&self) -> usize {
         self.prefixes
             .iter()
             .map(|prefix| prefix.offsets.len())
