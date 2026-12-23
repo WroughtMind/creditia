@@ -6,7 +6,7 @@ use creditia_core::config::Config;
 use creditia_core::engine::{self, Engine};
 use creditia_core::model::{area, vendor, BlameFile, Commit, CommitAttr, FileGroup, Index, Level, PathMap, PrMeta, Session, Src, Store, STORE_VERSION, UNATTR};
 use creditia_core::util::{date_at, date_local, now_iso, week_at};
-use creditia_store::{cache_dir, load_json, save_json, Library, Project};
+use creditia_store::{cache_dir, load_json, safe_project_id, save_json, Library, Project};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
@@ -122,7 +122,7 @@ fn analysis_head(repo: &Path, revision: &str) -> Result<String, String> {
 /// 根提交相同但远程地址完全不同的（fork）分开记
 pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>) -> Project {
     let (root, remotes) = ad::git::identity(repo);
-    let base = if root.is_empty() { cfg.name.clone() } else { root[..12.min(root.len())].to_string() };
+    let base = if root.is_empty() { safe_project_id(&cfg.name) } else { root[..12.min(root.len())].to_string() };
     let mut id = base.clone();
     if !root.is_empty() {
         let same: Vec<Project> = lib.and_then(|l| l.project_identities().ok()).unwrap_or_default().into_iter().filter(|p| p.root_commit == root).collect();
@@ -331,6 +331,8 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     }
     let mut lib = Library::open()?;
     let proj = project_of(repo, &cfg, Some(&lib));
+    // ---- git：提交（增量）
+    let head = analysis_head(repo, &cfg.branch)?;
     lib.upsert_project(&proj)?;
     register_paths(&lib, &proj.id, repo, opts.invoked.as_deref());
     let cache = cache_dir(&proj.id);
@@ -339,9 +341,6 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     }
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let mut warnings = vec![];
-
-    // ---- git：提交（增量）
-    let head = analysis_head(repo, &cfg.branch)?;
     phase("setup");
     let commits_path = cache.join("commits.json.zst");
     let (mut cc, packed): (CommitCache, _) = load_cache(&commits_path);
@@ -885,4 +884,41 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
     Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: blame_out })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_of;
+    use creditia_core::config::Config;
+    use std::process::Command;
+
+    #[test]
+    fn project_of_sanitizes_empty_repo_fallback_id() {
+        let dir = std::env::temp_dir().join(format!("creditia-project-of-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = Command::new("git").arg("-C").arg(&dir).args(["init", "-q"]).status().unwrap();
+        assert!(status.success());
+
+        for name in ["", ".", "..", "/tmp/canary_abs", "../../canary_rel", "..\\..\\canary_win", "C:\\evil", "foo/bar"] {
+            let cfg = Config { name: name.to_string(), ..Default::default() };
+            let proj = project_of(&dir, &cfg, None);
+            assert!(proj.root_commit.is_empty());
+            assert_eq!(proj.name, name);
+            assert!(!proj.id.is_empty());
+            assert_ne!(proj.id, ".");
+            assert_ne!(proj.id, "..");
+            assert!(
+                proj.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+                "unsafe project id {:?} for name {:?}",
+                proj.id,
+                name
+            );
+        }
+
+        let safe_cfg = Config { name: "safe_repo-1".to_string(), ..Default::default() };
+        assert_eq!(project_of(&dir, &safe_cfg, None).id, "safe_repo-1");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

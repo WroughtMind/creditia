@@ -2543,3 +2543,59 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[test]
+fn empty_repo_traversal_name_cannot_escape_cache_or_export_paths() {
+    let env = setup();
+    let rs = env.repo.to_str().unwrap();
+    fs::create_dir_all(env.repo.join(".creditia")).unwrap();
+
+    // 1. Absolute path name + analyze --fresh must not delete canary outside CREDITIA_HOME/cache
+    let canary_abs = env.root.join("canary_abs");
+    fs::create_dir_all(&canary_abs).unwrap();
+    let marker = canary_abs.join("marker.txt");
+    fs::write(&marker, "keep-me").unwrap();
+    fs::write(
+        env.repo.join(".creditia/config.json"),
+        serde_json::json!({ "name": canary_abs.to_str().unwrap(), "repo": ".", "branch": "HEAD" }).to_string(),
+    )
+    .unwrap();
+    let (ok, v) = run(&env, &["analyze", "--repo", rs, "--fresh"]);
+    assert!(!ok && v["error"].is_string(), "empty repo should fail analysis: {v}");
+    assert!(marker.exists(), "canary file outside cache must remain intact");
+    assert!(!env.root.join("lib/cache").exists(), "cache dir must not be created when analysis_head fails");
+
+    // 2. Relative traversal name + analyze must not create directories outside CREDITIA_HOME/cache
+    fs::write(
+        env.repo.join(".creditia/config.json"),
+        serde_json::json!({ "name": "../../canary_rel_created", "repo": ".", "branch": "HEAD" }).to_string(),
+    )
+    .unwrap();
+    let (ok, v) = run(&env, &["analyze", "--repo", rs]);
+    assert!(!ok && v["error"].is_string(), "empty repo should fail analysis: {v}");
+    assert!(!env.root.join("canary_rel_created").exists(), "relative traversal must not create directory outside cache");
+    assert!(!env.root.join("lib/cache").exists(), "cache dir must not be created when analysis_head fails");
+
+    // 3. Default evidence export filename must stay within the current directory
+    let export_cwd = env.root.join("export_dir/nested");
+    fs::create_dir_all(&export_cwd).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_creditia-core"))
+        .current_dir(&export_cwd)
+        .args(["evidence", "export", "--repo", rs, "--json"])
+        .env_clear()
+        .envs(&env.vars)
+        .env("PATH", std::env::var("PATH").unwrap())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "evidence export failed: {}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let exported = PathBuf::from(v["path"].as_str().unwrap());
+    assert_eq!(exported.components().count(), 1, "default export path must be a single filename: {}", exported.display());
+    let exported_name = exported.file_name().unwrap().to_str().unwrap();
+    assert!(exported_name.starts_with("creditia-evidence-proj-") && exported_name.ends_with(".json"), "unexpected export filename: {exported_name}");
+    assert!(export_cwd.join(&exported).exists(), "exported file should exist in cwd");
+    assert!(!env.root.join("canary_rel_created").exists());
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+

@@ -23,9 +23,31 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// 将项目 ID 规范化为文件系统安全的单段名称（仅含 ASCII 字母数字、`-`、`_`，非空且不超长）。
+/// 含路径分隔符、`.`/`..`、盘符、空字节或其他不安全字符时映射为确定性十六进制哈希。
+pub fn safe_project_id(project: &str) -> String {
+    if !project.is_empty()
+        && project.len() <= 128
+        && project.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        project.to_string()
+    } else {
+        format!("proj-{:016x}", fnv1a_64(project.as_bytes()))
+    }
+}
+
 /// 每个项目的分析缓存目录（提交、证据分组、blame）
 pub fn cache_dir(project: &str) -> PathBuf {
-    data_dir().join("cache").join(project)
+    data_dir().join("cache").join(safe_project_id(project))
 }
 
 #[derive(serde::Serialize, Debug, Clone)]
@@ -758,5 +780,47 @@ mod tests {
         std::fs::write(&p, "not json").unwrap();
         let bad: Vec<i32> = load_json(&p);
         assert!(bad.is_empty());
+    }
+
+    #[test]
+    fn safe_project_id_and_cache_dir_enforce_cache_boundary() {
+        // Normal commit-hash, fork, and safe slug IDs stay unchanged.
+        for safe in ["0e75065b4de6", "0e75065b4de6-1a2b3c", "demo_project-1"] {
+            assert_eq!(safe_project_id(safe), safe);
+        }
+
+        let cache_root = data_dir().join("cache");
+        let overlong = "a".repeat(200);
+        let unsafe_inputs = [
+            "",
+            ".",
+            "..",
+            "/tmp/canary_abs",
+            "../../canary_rel",
+            "..\\..\\canary_win",
+            "a/b",
+            "a\\b",
+            "C:\\Users\\evil",
+            "C:evil",
+            "foo\0bar",
+            "示例项目",
+            overlong.as_str(),
+        ];
+        for raw in unsafe_inputs {
+            let sanitized = safe_project_id(raw);
+            assert!(!sanitized.is_empty(), "empty sanitized id for {raw:?}");
+            assert!(sanitized.starts_with("proj-"), "expected hashed id for {raw:?}, got {sanitized:?}");
+            assert!(
+                sanitized.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+                "unsafe chars in {sanitized:?} for {raw:?}"
+            );
+            // Deterministic across calls
+            assert_eq!(sanitized, safe_project_id(raw));
+
+            let dir = cache_dir(raw);
+            assert_ne!(dir, cache_root, "cache_dir must never return cache root for {raw:?}");
+            assert_eq!(dir.parent(), Some(cache_root.as_path()), "cache_dir escaped cache root for {raw:?}: {}", dir.display());
+            assert_eq!(dir.file_name().and_then(|s| s.to_str()), Some(sanitized.as_str()));
+        }
     }
 }
