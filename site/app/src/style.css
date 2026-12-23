@@ -88,6 +88,8 @@ body:has(#welcome:not([hidden])) #project { visibility: hidden; } /* 第一次�
 .tools .seg button.on { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-weight: 500; } /* 胶囊里不用实心黑块，免得和作品抢 */
 .tools .sep { width: 1px; height: 16px; margin: 0 4px; background: var(--edge); flex: none; }
 #group[hidden] + .sep { display: none; }
+.tools .tool-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--soft); font-size: var(--t-small); white-space: nowrap; cursor: pointer; transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+.tools .tool-btn:hover { background: var(--glass2); color: var(--ink); }
 .round { width: 30px; height: 30px; border-radius: var(--r-pill); border: 0; display: grid; place-items: center; cursor: pointer; background: transparent; color: var(--soft); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .round:hover { background: var(--glass2); color: var(--ink); }
 body.bare #tools > :not(#gear), body.bare #tools > .sep { display: none; } /* 还没有作品：只留设置 */
@@ -448,8 +450,7 @@ body.roam #top::before { opacity: 1; }
   .mk.bloom path, .mk.bloom, .lm.shake { animation: none; } .mk.spin path { animation-duration: 2.5s; scale: 1; }
   .pstat, #center .box, .tile, .tile.placed { transition-duration: 0s; animation-duration: 0s; }
 }
-#tools .vibe-open { display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border-radius:20px; white-space:nowrap; font-size:12px; font-weight:650; color:var(--ink, #201d21); }
-#tools .vibe-open[hidden] { display:none; }
-.vibe-open span:first-child { color:#8242db; font-size:10px; }
+.vibe-open span:first-child { color: var(--soft); font-size: var(--t-meta); transition: color var(--dur-1) var(--ease); }
+.vibe-open:hover span:first-child { color: var(--ink); }
 .vibe-theater { position:fixed; inset:0; margin:0; padding:0; width:100%; height:100%; max-width:none; max-height:none; border:0; background:#fff; }
 .vibe-theater iframe { display:block; width:100%; height:100%; border:0; }
