@@ -2543,3 +2543,83 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
         fs::remove_dir_all(env.root).unwrap();
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn cli_setup_queries_git_identity_and_worktrees_at_most_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let env = setup();
+    fs::write(env.repo.join("README.md"), "# repo meta test\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-10-01T12:00:00+0800");
+    git(&env.repo, &["remote", "add", "origin", "https://github.com/acme/demo.git"]);
+
+    let orig_path = std::env::var("PATH").unwrap();
+    let real_git = orig_path
+        .split(':')
+        .map(|d| Path::new(d).join("git"))
+        .find(|p| p.is_file())
+        .expect("git binary must exist on PATH");
+
+    let bin_dir = env.root.join("fake-bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let log_path = env.root.join("git-invocations.log");
+    let wrapper = bin_dir.join("git");
+    fs::write(
+        &wrapper,
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CREDITIA_GIT_LOG\"\nexec \"$CREDITIA_REAL_GIT\" \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let wrapped_path = format!("{}:{orig_path}", bin_dir.display());
+    let rs = env.repo.to_str().unwrap();
+
+    let run_logged = |label: &str, args: &[&str]| -> serde_json::Value {
+        fs::write(&log_path, "").unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_creditia-core"))
+            .args(args)
+            .arg("--json")
+            .env_clear()
+            .envs(&env.vars)
+            .env("PATH", &wrapped_path)
+            .env("CREDITIA_GIT_LOG", &log_path)
+            .env("CREDITIA_REAL_GIT", &real_git)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&o.stdout);
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{label}: non-JSON output: {stdout}\n{stderr}"));
+        assert!(o.status.code() != Some(1), "{label}: command failed: {v}");
+
+        let log = fs::read_to_string(&log_path).unwrap();
+        let count = |needle: &str| log.lines().filter(|l| l.contains(needle)).count();
+        let rev_list = count("rev-list --max-parents=0 HEAD");
+        let remote_v = count("remote -v");
+        let worktrees = count("worktree list --porcelain");
+        assert!(rev_list <= 1, "{label}: expected rev-list --max-parents=0 HEAD <= 1, got {rev_list}\nlog:\n{log}");
+        assert!(remote_v <= 1, "{label}: expected remote -v <= 1, got {remote_v}\nlog:\n{log}");
+        assert!(worktrees <= 1, "{label}: expected worktree list --porcelain <= 1, got {worktrees}\nlog:\n{log}");
+        v
+    };
+
+    // 1. Zero-config repository: no .creditia/config.json
+    run_logged("zero-config analyze", &["analyze", "--repo", rs]);
+    run_logged("zero-config collect", &["collect", "--repo", rs]);
+    run_logged("zero-config init", &["init", "--repo", rs]);
+
+    // 2. Partial-config repository: config exists with empty name/remotes/markers/exclude_markers
+    let cfg_path = env.repo.join(".creditia/config.json");
+    fs::write(&cfg_path, r#"{"branch":"main","name":"","remotes":[],"markers":[],"excludeMarkers":[]}"#).unwrap();
+    run_logged("partial-config analyze", &["analyze", "--repo", rs]);
+    run_logged("partial-config collect", &["collect", "--repo", rs]);
+    run_logged("partial-config init --force", &["init", "--force", "--repo", rs]);
+
+    // 3. Partial-config repository with custom remotes and empty markers/exclude_markers
+    fs::write(&cfg_path, r#"{"branch":"main","name":"custom","remotes":["github.com/custom-org/custom-repo"],"markers":[],"excludeMarkers":[]}"#).unwrap();
+    run_logged("custom-remotes analyze", &["analyze", "--repo", rs]);
+    run_logged("custom-remotes collect", &["collect", "--repo", rs]);
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+
