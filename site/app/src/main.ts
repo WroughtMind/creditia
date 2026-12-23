@@ -20,9 +20,16 @@ import { LOGOS, DEFAULT_LOGO, logoSvg } from './logo.ts';
 import { markPaths, sharePetals, type Petal } from '../../../packages/render/src/mark.ts';
 import { icon } from './icons.ts';
 import { LiveMark, fly, BRAND, GHOST as UNREAD } from './live-mark.ts';
+import { resolveCapabilities, type Capabilities } from './capabilities.ts';
 
 /** 官网上的演示：页面先放好样例档案（window.__CREDITIA_DEMO__），导出的文件交给外层页面摆到「桌面」上 */
 const demo = (window as any).__CREDITIA_DEMO__ as { projects: any[]; credits: Record<string, any>; doctor: any[] } | undefined;
+const caps: Capabilities = resolveCapabilities({
+  demo: !!demo,
+  dev: !!(import.meta as any).env?.DEV,
+  search: location.search,
+  simulateDesktop: !!(window as any).__CREDITIA_DESKTOP__,
+});
 const devCollect = { on: true, running: false, every: 3600, last: { at: Math.floor(Date.now() / 1000) - 1260, projects: 3, failed: 0, newEvidence: 128 } as any, agent: { supported: true, on: false } };
 const devPlugs: Plugs = {
   hook: { installed: false, decided: null, path: '.git/hooks/prepare-commit-msg' },
@@ -1460,12 +1467,12 @@ function setView(v: 'wall' | 'roam') {
   if (view() === 'wall' && wallStale) void paint();
 }
 
-type Cmd = { id: string; key: string; run: () => unknown };
-const canAnalyze = (p: any) => !!p && !p.all && p.exists !== false && !analyzing;
+type Cmd = { id: string; key: string; enabled?: () => boolean; run: () => unknown };
+const canAnalyze = (p: any) => (typeof caps === 'undefined' || caps.reanalyze) && !!p && !p.all && p.exists !== false && !analyzing;
 const CMDS: Cmd[] = [
   { id: 'switch', key: 'K', run: () => toggleMenu() },
-  { id: 'add', key: 'O', run: () => { closeMenu(); return addProject(); } },
-  { id: 'reanalyze', key: 'R', run: () => { if (canAnalyze(state.current)) return reanalyze(state.current); } },
+  { id: 'add', key: 'O', enabled: () => typeof caps === 'undefined' || caps.addFolder, run: () => { if (typeof caps !== 'undefined' && !caps.addFolder) return; closeMenu(); return addProject(); } },
+  { id: 'reanalyze', key: 'R', enabled: () => typeof caps === 'undefined' || caps.reanalyze, run: () => { if (canAnalyze(state.current)) return reanalyze(state.current); } },
   { id: 'project', key: 'I', run: () => { if (state.current && !state.current.all) projectSettings(state.current); } },
   { id: 'settings', key: ',', run: () => settings() },
   { id: 'wall', key: '1', run: () => setView('wall') },
@@ -1487,7 +1494,7 @@ function wireKeys() {
   addEventListener('keydown', (e) => {
     if (e.altKey || e.shiftKey || !(OS === 'mac' ? e.metaKey : e.ctrlKey)) return;
     const c = CMDS.find((x) => x.key === e.key.toUpperCase());
-    if (!c || !$('#welcome').hidden && c.id !== 'add' && c.id !== 'settings') return;
+    if (!c || (c.enabled && !c.enabled()) || !$('#welcome').hidden && c.id !== 'add' && c.id !== 'settings') return;
     e.preventDefault(); e.stopPropagation();
     void c.run();
   }, true);
@@ -1516,10 +1523,11 @@ function toggleMenu() {
   closeFocus?.(); closeSheet();
   pill.setAttribute('aria-expanded', 'true');
   menu.style.left = `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   menu.hidden = false;
   menu.innerHTML = `<label class="q">${icon('search', 14)}<input id="q" placeholder="${L('搜索项目', 'Search projects')}" autocomplete="off" spellcheck="false"></label>
     <div class="list" id="plist" role="listbox" aria-label="${L('项目', 'Projects')}"></div>
-    <div class="foot"><button id="add" ${analyzing ? 'disabled' : ''}>${icon('addFolder')}${L('添加文件夹…', 'Add folder…')}<kbd>${MOD}O</kbd></button></div>`;
+    ${c.addFolder ? `<div class="foot"><button id="add" ${analyzing ? 'disabled' : ''}>${icon('addFolder')}${L('添加文件夹…', 'Add folder…')}<kbd>${MOD}O</kbd></button></div>` : ''}`;
   const day = (t: number) => new Date(t * 1000).toLocaleDateString(state.lang === 'zh' ? 'zh-CN' : 'en-US');
   const more = (id: string) => `<button class="more" data-more="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${L('更多', 'More')}" title="${L('更多', 'More')}">${icon('more')}</button>`;
   const renderedRows = new WeakMap<HTMLElement, string>();
@@ -1581,7 +1589,7 @@ function toggleMenu() {
   const markKb = () => items().forEach((x, j) => { x.classList.toggle('kb', j === kb); if (j === kb) x.scrollIntoView({ block: 'nearest' }); });
   redrawMenu = draw;
   draw();
-  if (!demo && found === null) void discover().then(() => redrawMenu?.(), e => toast(errText(e), 6000));
+  if (c.discoverProjects && found === null) void discover().then(() => redrawMenu?.(), e => toast(errText(e), 6000));
   void fillMarks();
   const q = $('#q') as HTMLInputElement;
   q.oninput = () => { kb = -1; closeRowMenu(); draw(); };
@@ -1604,7 +1612,8 @@ function toggleMenu() {
     if (p && p !== state.current) openProject(p);
   };
   $('#plist').onscroll = closeRowMenu;
-  $('#add').onclick = () => { closeMenu(); addProject(); };
+  const addBtn = menu.querySelector<HTMLElement>('#add');
+  if (addBtn) addBtn.onclick = () => { closeMenu(); addProject(); };
   setTimeout(() => document.addEventListener('click', function off(e) { if (!menu.contains(e.target as Node) && !pill.contains(e.target as Node)) { closeMenu(); document.removeEventListener('click', off); } }), 0);
 }
 function closeRowMenu() {
@@ -1616,11 +1625,12 @@ function rowMenu(btn: HTMLElement) {
   const open = btn.getAttribute('aria-expanded') === 'true';
   closeRowMenu();
   if (open) return;
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   const p = state.projects.find((x) => x.id === btn.dataset.more); if (!p) return;
   const menu = $('#menu'), box = document.createElement('div');
   box.className = 'rowmenu glass'; box.setAttribute('role', 'menu');
-  box.innerHTML = `<button data-r="re" role="menuitem" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh')}${L('重新分析', 'Re-analyze')}${p === state.current ? `<kbd>${MOD}R</kbd>` : ''}</button>
-    <button data-r="open" role="menuitem" disabled>${icon('folder')}${esc(revealLabel())}</button>
+  box.innerHTML = `${c.reanalyze ? `<button data-r="re" role="menuitem" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh')}${L('重新分析', 'Re-analyze')}${p === state.current ? `<kbd>${MOD}R</kbd>` : ''}</button>` : ''}
+    ${c.revealFolder ? `<button data-r="open" role="menuitem" disabled>${icon('folder')}${esc(revealLabel())}</button>` : ''}
     <button data-r="settings" role="menuitem">${icon('info')}${L('项目设置…', 'Project settings…')}${p === state.current ? `<kbd>${MOD}I</kbd>` : ''}</button>
     <i class="sep"></i>
     <button data-r="remove" role="menuitem">${icon('remove')}${L('从作品库移除…', 'Remove from library…')}</button>`;
@@ -1635,7 +1645,7 @@ function rowMenu(btn: HTMLElement) {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]'); if (!b || b.disabled) return;
     closeRowMenu(); closeMenu();
     const r = b.dataset.r;
-    if (r === 're') void reanalyze(p);
+    if (r === 're') { if (c.reanalyze) void reanalyze(p); }
     else projectSettings(p, r === 'remove');
   };
 }
@@ -1844,10 +1854,11 @@ const dayOf = (t: number) => new Date(t * 1000).toLocaleString(state.lang === 'z
 // 一个项目自己的事都在这里：分析、有新提交时要不要自动跟上、两项接入、关联的路径、从作品库移除
 function projectSettings(p0: any, armRemove = false) {
   closeMenu();
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   const el = $('#sheet');
   el.hidden = false;
   let p = p0, armed = armRemove, busy = '', plugFailed = false;
-  plugProject = p; plugs = null;
+  plugProject = c.integrations ? p : null; plugs = null;
   const draw = () => {
     const own = autoOwn(p.id), paths: string[] = [...new Set([p.path, ...(p.paths ?? [])])];
     const seg = ([['', L(`跟随默认（${autoDefault() ? '开' : '关'}）`, `Default (${autoDefault() ? 'on' : 'off'})`)], ['on', L('自动跟上', 'Catch up')], ['off', L('不自动', 'Off')]] as const)
@@ -1855,21 +1866,23 @@ function projectSettings(p0: any, armRemove = false) {
     el.innerHTML = `<div class="panel glass" role="dialog" aria-label="${L('项目设置', 'Project settings')}">
       <div class="head"><span class="pm">${markEl(markOf(p.id) ?? UNREAD)}</span><div class="who"><h2>${esc(p.name)}</h2><small title="${esc(p.path)}">${esc(short(p.path))}</small></div>${closeBtn()}</div>
       <h3>${L('分析', 'Analysis')}</h3>
-      <div class="row kv"><span class="k">${L('上次分析', 'Last analyzed')}</span><span class="v grow">${p.exists === false ? L('项目目录已经不在了', 'The project folder is gone') : p.lastAnalyzed ? esc(dayOf(p.lastAnalyzed)) : L('还没分析过', 'Not analyzed yet')}</span><button class="mini" data-x="re" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh', 14)}${L('重新分析', 'Re-analyze')}</button></div>
-      <div class="row kv"><span class="k">${L('有新提交时', 'On new commits')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('有新提交时', 'On new commits')}">${seg}</div></div>
-      <h3>${L('接入', 'Integrations')}</h3>
+      <div class="row kv"><span class="k">${L('上次分析', 'Last analyzed')}</span><span class="v grow">${p.exists === false ? L('项目目录已经不在了', 'The project folder is gone') : p.lastAnalyzed ? esc(dayOf(p.lastAnalyzed)) : L('还没分析过', 'Not analyzed yet')}</span>${c.reanalyze ? `<button class="mini" data-x="re" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh', 14)}${L('重新分析', 'Re-analyze')}</button>` : ''}</div>
+      ${c.gitWatch ? `<div class="row kv"><span class="k">${L('有新提交时', 'On new commits')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('有新提交时', 'On new commits')}">${seg}</div></div>` : ''}
+      ${c.integrations ? `<h3>${L('接入', 'Integrations')}</h3>
       <div class="mplugs" id="mplugs" hidden></div>
-      <p class="note" id="plugwait">${p.exists === false ? L('项目目录不在了，接入暂时改不了', "The folder is gone, so integrations can't be changed") : plugFailed ? `${L('读不到接入的状态', "Couldn't read the integrations")} <button class="mini" data-x="plugs-retry">${L('重试', 'Retry')}</button>` : L('读取中…', 'Loading…')}</p>
+      <p class="note" id="plugwait">${p.exists === false ? L('项目目录不在了，接入暂时改不了', "The folder is gone, so integrations can't be changed") : plugFailed ? `${L('读不到接入的状态', "Couldn't read the integrations")} <button class="mini" data-x="plugs-retry">${L('重试', 'Retry')}</button>` : L('读取中…', 'Loading…')}</p>` : ''}
       <h3>${L('路径', 'Paths')}</h3>
       <p>${L('日志里这些路径下的改动也算这个项目：worktree、搬家前的旧目录、别处的克隆。', 'Changes under these paths in tool logs count for this project: worktrees, old locations, other clones.')}</p>
-      ${paths.map((x) => `<div class="row"><span class="v path" title="${esc(x)}">${esc(short(x))}</span>${x === p.path ? `<span class="tag">${L('主目录', 'Main')}</span>` : p.pathKinds?.[x] === 'manual' ? `<button class="mini" data-x="unlink" data-path="${esc(x)}" ${busy ? 'disabled' : ''}>${L('取消关联', 'Unlink')}</button>` : `<span class="tag">${L('自动发现', 'Auto-detected')}</span>`}</div>`).join('')}
-      <div class="row"><button class="mini" data-x="link" ${busy || p.exists === false ? 'disabled' : ''}>${icon('link', 14)}${L('关联一个文件夹…', 'Link a folder…')}</button></div>
+      ${paths.map((x) => `<div class="row"><span class="v path" title="${esc(x)}">${esc(short(x))}</span>${x === p.path ? `<span class="tag">${L('主目录', 'Main')}</span>` : c.linkFolder && p.pathKinds?.[x] === 'manual' ? `<button class="mini" data-x="unlink" data-path="${esc(x)}" ${busy ? 'disabled' : ''}>${L('取消关联', 'Unlink')}</button>` : `<span class="tag">${L('自动发现', 'Auto-detected')}</span>`}</div>`).join('')}
+      ${c.linkFolder ? `<div class="row"><button class="mini" data-x="link" ${busy || p.exists === false ? 'disabled' : ''}>${icon('link', 14)}${L('关联一个文件夹…', 'Link a folder…')}</button></div>` : ''}
       <h3>${L('作品库', 'Library')}</h3>
       <div class="row"><span class="k">${L('从作品库移除', 'Remove from library')}</span><button class="mini danger${armed ? ' armed' : ''}" data-x="remove">${icon('remove', 14)}${armed ? L('确认移除', 'Confirm remove') : L('移除', 'Remove')}</button></div>
       <p class="note">${L('只从列表里拿掉。分析记录和缓存都留在本机，再加回来不用从头分析；仓库里的文件不会动。', "Only takes it off the list. Its analysis and caches stay on this computer, so adding it back is quick; nothing in the repo changes.")}</p>
     </div>`;
-    renderPlugs();
-    if (plugs) el.querySelector('#plugwait')?.remove();
+    if (c.integrations) {
+      renderPlugs();
+      if (plugs) el.querySelector('#plugwait')?.remove();
+    }
   };
   sheetRedraw = draw;
   draw();
@@ -1878,24 +1891,26 @@ function projectSettings(p0: any, armRemove = false) {
     await loadPlugs(p);
     if (plugProject === p && sheetRedraw === draw) { plugFailed = !plugs; draw(); }
   };
-  if (p.exists !== false && !p.all) void readPlugs();
-  const refresh = async () => { state.projects = await api('projects').catch(() => state.projects); p = state.projects.find((x) => x.id === p.id) ?? p; if (sheetRedraw === draw) plugProject = p; if (state.current?.id === p.id) state.current = p; };
+  if (c.integrations && p.exists !== false && !p.all) void readPlugs();
+  const refresh = async () => { state.projects = await api('projects').catch(() => state.projects); p = state.projects.find((x) => x.id === p.id) ?? p; if (sheetRedraw === draw) plugProject = c.integrations ? p : null; if (state.current?.id === p.id) state.current = p; };
   el.onclick = async (e) => {
     const t = e.target as HTMLElement;
     if (e.target === el || t.closest('[data-act="close"]')) return closeSheet();
     const b = t.closest<HTMLButtonElement>('[data-x]'); if (!b || b.disabled) return;
     const x = b.dataset.x;
-    if (x === 'plugs-retry') return void readPlugs();
+    if (x === 'plugs-retry') { if (c.integrations) return void readPlugs(); return; }
     if (x !== 'remove' && armed) { armed = false; draw(); }
     try {
-      if (x === 're') { closeSheet(); return void reanalyze(p); }
+      if (x === 're') { if (!c.reanalyze) return; closeSheet(); return void reanalyze(p); }
       if (x === 'auto') {
+        if (!c.gitWatch) return;
         store.set('autofresh.' + p.id, b.dataset.v!);
         draw();
       } else if (x === 'remove') {
         if (!armed) { armed = true; return draw(); }
         closeSheet(); return void removeProject(p);
       } else if (x === 'link' || x === 'unlink') {
+        if (!c.linkFolder) return;
         const path = x === 'link' ? await api('pick_folder') : b.dataset.path;
         if (!path) return;
         busy = x; draw();
@@ -1914,11 +1929,18 @@ type Tab = 'general' | 'export' | 'data' | 'about';
 let settingsTab: Tab = 'general';
 async function settings(tab: Tab = settingsTab) {
   closeMenu();
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
+  if (tab === 'data' && !c.localData) tab = 'general';
   settingsTab = tab;
   const el = $('#sheet');
   el.hidden = false; plugProject = null;
   sheetRedraw = () => void settings(settingsTab);
-  const tabs: [Tab, string, string][] = [['general', 'gear', L('通用', 'General')], ['export', 'export', L('导出', 'Export')], ['data', 'folder', L('数据', 'Data')], ['about', 'info', L('关于', 'About')]];
+  const tabs: [Tab, string, string][] = [
+    ['general', 'gear', L('通用', 'General')],
+    ['export', 'export', L('导出', 'Export')],
+    ...(c.localData ? [['data', 'folder', L('数据', 'Data')] as [Tab, string, string]] : []),
+    ['about', 'info', L('关于', 'About')],
+  ];
   el.innerHTML = `<div class="panel glass wide" role="dialog" aria-label="${L('设置', 'Settings')}">
     <nav class="nav"><h2>${L('设置', 'Settings')}</h2>${tabs.map(([id, ic, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}" aria-current="${id === tab}">${icon(ic)}${esc(n)}</button>`).join('')}</nav>
     <div class="body">${closeBtn()}<div class="sec"></div></div>
@@ -1933,17 +1955,17 @@ async function settings(tab: Tab = settingsTab) {
   if (tab === 'general') {
     sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
       <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文'], ['en', 'English']] as const).map(([v, n]) => `<button data-lang="${v}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-      <div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>
-      <div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>`;
+      ${c.appIcon ? `<div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>` : ''}
+      ${c.gitWatch ? `<div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>` : ''}`;
     sec.onclick = async (e) => {
       const t = e.target as HTMLElement;
       const lb = t.closest<HTMLElement>('[data-lang]'); if (lb) return void setLang(lb.dataset.lang as 'zh' | 'en');
-      if (t.closest('[data-fresh]')) {
+      if (c.gitWatch && t.closest('[data-fresh]')) {
         store.set('autofresh', autoDefault() ? 'off' : 'on');
         void settings('general');
         return;
       }
-      const lg = t.closest<HTMLElement>('[data-logo]');
+      const lg = c.appIcon ? t.closest<HTMLElement>('[data-logo]') : null;
       if (lg) {
         store.set('logo', lg.dataset.logo!);
         sec.querySelectorAll<HTMLElement>('[data-logo]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.logo === lg.dataset.logo)));
@@ -1965,7 +1987,7 @@ async function settings(tab: Tab = settingsTab) {
         }
       } catch (err) { toast(errText(err), 5000); }
     };
-  } else if (tab === 'data') {
+  } else if (tab === 'data' && c.localData) {
     sec.innerHTML = `<h3>${L('本地项目库', 'Library')}</h3><div class="row kv" id="crow" hidden></div>
       <h3>${L('AI 工具', 'AI tools')}</h3><div id="doc"><p>${L('检查中…', 'Checking…')}</p></div>`;
     const ago = (t: number) => {
