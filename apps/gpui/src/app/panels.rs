@@ -25,6 +25,8 @@ impl Creditia {
         if panel == Panel::Project {
             self.settings_project = self.selected.clone();
             self.settings_details = None;
+            self.details_loading = false;
+            self.details_task = None;
         }
         if self.panel == Some(panel) && !self.panel_closing {
             self.close_panel(window, cx);
@@ -80,6 +82,8 @@ impl Creditia {
         if let Some(cancel) = self.row_mark_cancellation.take() {
             cancel.cancel();
         }
+        self.details_loading = false;
+        self.details_task = None;
         if self.reduced_motion {
             self.panel = None;
             self.panel_tween = None;

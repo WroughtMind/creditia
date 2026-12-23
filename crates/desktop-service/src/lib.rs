@@ -214,6 +214,11 @@ pub fn set_display(project_id: String, hide_names: bool, sign: String) -> Res<()
     Ok(())
 }
 
+pub fn set_signature(project_id: String, sign: String) -> Res<()> {
+    set_project_config(project_id, json!({"display":{"sign":sign}}))?;
+    Ok(())
+}
+
 /// 核心二进制：和 App 一起打包（sidecar 同目录），开发时用 PATH 里的
 pub fn core_bin() -> PathBuf {
     if let Ok(p) = std::env::var("CREDITIA_CORE") {

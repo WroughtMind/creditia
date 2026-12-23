@@ -333,6 +333,7 @@ pub struct Creditia {
     animation_busy: bool,
     panel: Option<Panel>,
     details: Option<Value>,
+    details_loading: bool,
     details_task: Option<Task<()>>,
     report_task: Option<Task<()>>,
     collect: Value,
@@ -580,6 +581,7 @@ impl Creditia {
             animation_busy: false,
             panel: None,
             details: None,
+            details_loading: false,
             details_task: None,
             report_task: None,
             collect: Value::Null,
@@ -851,6 +853,7 @@ impl Creditia {
             "hover": self.hover.as_ref().map(|hit| &hit.t),
             "batch": self.batch_results
         });
+        state["details_loading"] = json!(self.details_loading);
         state["animation_busy"] = json!(self.animation_busy);
         state["export_format"] = json!(self.export_format);
         state["panel_closing"] = json!(self.panel_closing);
