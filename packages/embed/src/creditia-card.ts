@@ -1,5 +1,5 @@
 // Browser embedding shares the desktop artwork, layout and animation requests.
-import { styleById } from '../../render/src/styles/index.ts';
+import { DEFAULT_STYLE, resolveStyle } from '../../render/src/style-resolver.ts';
 import { INTERACT_CSS, mountHits } from '../../render/src/interact.ts';
 import type { Art } from '../../render/src/export.ts';
 import { timeAt, type Animation } from '../../render/src/timeline.ts';
@@ -9,7 +9,7 @@ import { renderWeb } from './backend.ts';
 export interface ArtworkSource { raw: unknown; projects?: unknown[]; person?: string; blame?: unknown }
 
 class CreditiaCard extends HTMLElement {
-  static observedAttributes = ['src', 'piece', 'form', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
+  static observedAttributes = ['src', 'piece', 'form', 'style', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
   private raw: unknown;
   private source: ArtworkSource | null = null;
   private generation = 0;
@@ -71,17 +71,22 @@ class CreditiaCard extends HTMLElement {
     if (this.isConnected) { if (source) void this.paint(); else void this.load(); }
   }
   private selection() {
-    const style = this.getAttribute('theme') || 'minimal', group = this.getAttribute('group');
+    const explicitStyle = this.getAttribute('style') || this.getAttribute('theme') || undefined;
+    const explicitRenderer = this.getAttribute('renderer');
+    const rendererHint = explicitRenderer === 'classic' || explicitRenderer === 'svg' ? explicitRenderer : undefined;
+    const resolved = resolveStyle(explicitStyle, rendererHint);
+    const group = this.getAttribute('group');
     return {
       raw: this.raw, ...(this.source?.projects ? { projects: this.source.projects } : {}),
       ...(this.source?.person ? { person: this.source.person } : {}),
       ...(this.source?.blame ? { blame: this.source.blame } : {}),
-      style, renderer: this.getAttribute('renderer') || (styleById(style) ? 'svg' : 'classic'),
+      style: resolved?.id ?? explicitStyle ?? DEFAULT_STYLE,
+      ...(resolved ? { renderer: resolved.renderer } : explicitRenderer ? { renderer: explicitRenderer } : {}),
       piece: this.getAttribute('piece') || this.getAttribute('form') || 'tier',
       ...(this.getAttribute('variant') ? { variant: this.getAttribute('variant') } : {}),
       lang: this.language(), group: group === 'tool' || group === 'model' ? group : 'auto',
       transparent: this.hasAttribute('transparent') && this.getAttribute('transparent') !== 'false',
-      named: this.hasAttribute('named') && this.getAttribute('named') !== 'false', sign: this.getAttribute('sign') || '',
+      named: this.getAttribute('named') !== 'false', sign: this.getAttribute('sign') || '',
     };
   }
   private async load() {

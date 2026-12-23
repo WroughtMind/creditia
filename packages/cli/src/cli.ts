@@ -57,11 +57,11 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   agents    [--agent ID] [--tier tier1|tier2]  agent 的入口与支持范围
   run       --agent ID -- <命令>    在指定 agent 身份下启动命令
   doctor                            检查各数据源
-  capture   --harness H -- <ACP agent 命令> [参数]   按需采集 ACP 成功编辑
+  capture   --agent ID -- <ACP agent 命令> [参数]   按需采集 ACP 成功编辑
   blame     <路径>:<行号>           这一行是谁写的
   paths | link <路径> | unlink <路径>   一个项目的多处路径
   whoami                            当前在哪个 agent 里运行
-  stamp     --harness H [--model M] 给下一次提交盖章
+  stamp     --agent ID [--model M]  给下一次提交盖章
   hook      install|uninstall|status   提交盖章：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
   release   install|uninstall|status   跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
   schedule  install|uninstall|status   每小时把各项目的新记录收进作品库：工具会清理旧日志，收进来的证据不会跟着没
@@ -105,11 +105,11 @@ Analysis (Rust core, all local, never calls a model)
   agents    [--agent ID] [--tier tier1|tier2]  agent entry points and support scope
   run       --agent ID -- <command> run with an explicit agent identity
   doctor                            check every data source
-  capture   --harness H -- <ACP agent command> [args]   opt-in capture of completed ACP edits
+  capture   --agent ID -- <ACP agent command> [args]   opt-in capture of completed ACP edits
   blame     <path>:<line>           which tool and model wrote this line
   paths | link <path> | unlink <path>   one project in several places
   whoami                            which agent this is running in
-  stamp     --harness H [--model M] stamp the next commit
+  stamp     --agent ID [--model M]  stamp the next commit
   hook      install|uninstall|status   commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
   release   install|uninstall|status   release credits: write .github/workflows/creditia.yml (release notes, PR comments)
   schedule  install|uninstall|status   every hour, collect new records from every project into the library: tools delete old logs, collected evidence stays
@@ -390,12 +390,12 @@ function listAll(graphics: Graphics) {
   const formats = FORMATS.filter((f) => f.id !== 'embed').map((f) => ({ ...f, note: lang === 'en' ? FORMAT_EN[f.id] ?? f.note : f.note }));
   if (json) return console.log(JSON.stringify({ pieces, v2pieces, styles, formats: [...formats.map((f) => f.id), 'json'], sizes: SIZES.map((s) => s.id) }));
   const nameOf = (s: (typeof styles)[number]) => (lang === 'en' ? s.en : s.name);
-  console.log(L('卡片（原版主题）', 'Cards (classic themes)'));
-  for (const p of pieces) console.log(`  ${p.id.padEnd(10)} ${p.name.padEnd(lang === 'en' ? 16 : 8)} ${p.question}${p.animated ? L(' · 会动', ' · animated') : ''}${p.variants.length ? `\n${''.padEnd(13)}${L('版式：', 'layouts: ')}${p.variants.map((v) => L(`${v}（${variantName(v, 'zh')}）`, `${v} (${variantName(v, 'en')})`)).join(' ')}` : ''}`);
-  console.log(L('\n原版主题', '\nClassic themes'));
-  for (const s of styles.filter((x) => x.renderer === 'classic')) console.log(`  ${s.id.padEnd(14)} ${nameOf(s).padEnd(lang === 'en' ? 14 : 6)} ${s.note}`);
-  console.log(L('\n新风格（卡片：', '\nNewer styles (cards: ') + v2pieces.map((p) => p.id).join(' ') + L('；gif 仅支持带动画的卡片）', '; gif only for animated cards)'));
-  for (const s of styles.filter((x) => x.renderer === 'v2')) console.log(`  ${s.id.padEnd(14)} ${nameOf(s).padEnd(lang === 'en' ? 14 : 6)} ${s.note}`);
+  const seen = new Set<string>();
+  const allPieces = [...pieces, ...v2pieces].filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
+  console.log(L('卡片', 'Cards'));
+  for (const p of allPieces) console.log(`  ${p.id.padEnd(10)} ${p.name.padEnd(lang === 'en' ? 16 : 8)} ${p.question}${p.animated ? L(' · 会动', ' · animated') : ''}${p.variants.length ? `\n${''.padEnd(13)}${L('版式：', 'layouts: ')}${p.variants.map((v) => L(`${v}（${variantName(v, 'zh')}）`, `${v} (${variantName(v, 'en')})`)).join(' ')}` : ''}`);
+  console.log(L('\n风格', '\nStyles'));
+  for (const s of styles) console.log(`  ${s.id.padEnd(14)} ${nameOf(s).padEnd(lang === 'en' ? 14 : 6)} ${s.note}`);
   console.log(`\n${L('格式', 'formats')}  ${formats.map((f) => L(`${f.id}（${f.note}）`, `${f.id} (${f.note})`)).join('  ')}`);
   console.log(`${L('尺寸', 'sizes')}  ${SIZES.map((s) => s.id).join(' ')} ${L('或 1200x630 这样的宽x高', 'or a width x height like 1200x630')}`);
 }
