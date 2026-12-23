@@ -86,6 +86,16 @@ export function logo(key: string, cx: number, cy: number, size: number, fill: st
   if (lg) {
     const [, , vw, vh] = lg.vb.split(/\s+/).map(Number);
     const k = size / Math.max(vw, vh);
+    if ('svg' in lg) {
+      const w = vw * k, h = vh * k;
+      const suffix = `${Math.round(cx * 10)}_${Math.round(cy * 10)}`;
+      const body = lg.svg
+        .replaceAll('currentColor', fill)
+        .replace(/\bid="([^"]+)"/g, (_, id) => `id="${id}-${suffix}"`)
+        .replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${id}-${suffix})`)
+        .replace(/\bhref="#([^"]+)"/g, (_, id) => `href="#${id}-${suffix}"`);
+      return `<svg x="${r(cx - w / 2)}" y="${r(cy - h / 2)}" width="${r(w)}" height="${r(h)}" viewBox="${lg.vb}" fill="${fill}">${body}</svg>`;
+    }
     return el('path', { d: lg.d, fill, fillRule: lg.rule, transform: `translate(${r(cx - (vw * k) / 2)} ${r(cy - (vh * k) / 2)}) scale(${r(k * 1000) / 1000})` });
   }
   if (key === 'unattributed' || key === 'other' || key === 'people') return '';
