@@ -1,8 +1,10 @@
 //! Desktop-independent collection, archive refresh and incremental catch-up.
 //! The host forwards events to its UI executor and owns this handle's lifetime.
 use crate::{AnalysisCancellation, ProgressSink};
+use creditia_store::Library;
 use serde_json::json;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -117,6 +119,31 @@ fn finish(shared: &Shared, generation: u64) {
     }
 }
 
+fn archived_head(
+    lib: &Library,
+    proj: &creditia_store::Project,
+    modified_ms: u128,
+) -> Option<String> {
+    let modified_secs = (modified_ms / 1000) as i64;
+    if let (Some(last_head), Some(last_analyzed)) = (&proj.last_head, proj.last_analyzed) {
+        if !last_head.is_empty() && modified_ms > 0 && modified_secs <= last_analyzed {
+            return Some(last_head.clone());
+        }
+    }
+    if let Some(raw) = crate::live_credits(Path::new(&proj.path)) {
+        return raw["head"]
+            .as_str()
+            .filter(|h| !h.is_empty())
+            .map(str::to_string);
+    }
+    let snapshot = lib.snapshot_json(&proj.id).ok().flatten();
+    let raw = crate::credits_for_project(proj, snapshot.as_deref()).ok()?;
+    raw["head"]
+        .as_str()
+        .filter(|h| !h.is_empty())
+        .map(str::to_string)
+}
+
 fn run(shared: Arc<Shared>, events: ProgressSink) {
     if let Ok(task) = crate::recover_interrupted_analysis() {
         if task["state"] == "interrupted" {
@@ -139,92 +166,96 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
         };
         if active {
             if let Some(id) = project.clone().filter(|id| id != "__all__") {
-                if let Ok(stamp) = crate::stamp(id.clone()) {
-                    let changed = stamps
-                        .insert(id.clone(), stamp.clone())
-                        .is_some_and(|old| old != stamp);
-                    if changed && current(&shared, generation) {
-                        events(
-                            json!({"kind":"archive-changed","projectId":id,"generation":generation,"stamp":stamp}),
-                        );
-                    }
-                }
-                let preferences = crate::ui_preferences();
-                let auto = preferences["projects"][&id]["autoAnalyze"]
-                    .as_bool()
-                    .unwrap_or(
-                        preferences["global"]["autoAnalyze"]
+                if let Ok(lib) = Library::open() {
+                    if let Ok(proj) = crate::project(&lib, &id) {
+                        let modified_ms = crate::credits_modified_millis(Path::new(&proj.path));
+                        let stamp = format!("{modified_ms}:{}", proj.last_analyzed.unwrap_or(0));
+                        let changed = stamps
+                            .insert(id.clone(), stamp.clone())
+                            .is_some_and(|old| old != stamp);
+                        if changed && current(&shared, generation) {
+                            events(
+                                json!({"kind":"archive-changed","projectId":id,"generation":generation,"stamp":stamp}),
+                            );
+                        }
+                        let preferences = crate::ui_preferences();
+                        let auto = preferences["projects"][&id]["autoAnalyze"]
                             .as_bool()
-                            .unwrap_or(true),
-                    );
-                if auto && !crate::analysis_running() && current(&shared, generation) {
-                    if let (Ok(raw), Ok(head)) =
-                        (crate::credits(id.clone()), crate::head(id.clone()))
-                    {
-                        let archived = raw["head"].as_str().unwrap_or_default();
-                        if !archived.is_empty()
-                            && !head.is_empty()
-                            && head != archived
-                            && tried.get(&id) != Some(&head)
-                        {
-                            if let Some(token) = begin(&shared, generation, TaskKind::Analysis) {
-                                let progress_id = id.clone();
-                                let emit = events.clone();
-                                let progress: ProgressSink = Arc::new(move |value| {
-                                    emit(
-                                        json!({"kind":"analysis-progress","projectId":progress_id,"generation":generation,"progress":value}),
-                                    )
-                                });
-                                let lang = preferences["global"]["lang"]
-                                    .as_str()
-                                    .unwrap_or("zh")
-                                    .to_string();
-                                events(
-                                    json!({"kind":"analysis-started","projectId":id,"generation":generation,"automatic":true}),
-                                );
-                                let result = crate::analyze_with_cancel(
-                                    id.clone(),
-                                    Some(lang),
-                                    Some(progress),
-                                    token,
-                                );
-                                finish(&shared, generation);
-                                // An explicit stop on the still-watched project
-                                // means do not retry this same HEAD on the next
-                                // focus/timer event. Navigation/shutdown changes
-                                // the generation and leaves it retryable later.
-                                if result.as_ref().err().is_none_or(|error| {
-                                    error.code != "busy"
-                                        && (error.code != "cancelled"
-                                            || current(&shared, generation))
-                                }) {
-                                    tried.insert(id.clone(), head);
-                                }
-                                match result {
-                                    Ok(result) => {
+                            .unwrap_or(
+                                preferences["global"]["autoAnalyze"]
+                                    .as_bool()
+                                    .unwrap_or(true),
+                            );
+                        if auto && !crate::analysis_running() && current(&shared, generation) {
+                            if let Some(archived) = archived_head(&lib, &proj, modified_ms) {
+                                let head = crate::head_for_project(&proj);
+                                if !head.is_empty()
+                                    && head != archived
+                                    && tried.get(&id) != Some(&head)
+                                {
+                                    drop(lib);
+                                    if let Some(token) =
+                                        begin(&shared, generation, TaskKind::Analysis)
+                                    {
+                                        let progress_id = id.clone();
+                                        let emit = events.clone();
+                                        let progress: ProgressSink = Arc::new(move |value| {
+                                            emit(
+                                                json!({"kind":"analysis-progress","projectId":progress_id,"generation":generation,"progress":value}),
+                                            )
+                                        });
+                                        let lang = preferences["global"]["lang"]
+                                            .as_str()
+                                            .unwrap_or("zh")
+                                            .to_string();
                                         events(
-                                            json!({"kind":"analysis-finished","projectId":id,"generation":generation,"result":result}),
+                                            json!({"kind":"analysis-started","projectId":id,"generation":generation,"automatic":true}),
                                         );
-                                        if current(&shared, generation) {
-                                            if let Ok(stamp) = crate::stamp(id.clone()) {
-                                                stamps.insert(id.clone(), stamp);
-                                            }
-                                            events(
-                                                json!({"kind":"archive-changed","projectId":id,"generation":generation}),
-                                            );
+                                        let result = crate::analyze_with_cancel(
+                                            id.clone(),
+                                            Some(lang),
+                                            Some(progress),
+                                            token,
+                                        );
+                                        finish(&shared, generation);
+                                        // An explicit stop on the still-watched project
+                                        // means do not retry this same HEAD on the next
+                                        // focus/timer event. Navigation/shutdown changes
+                                        // the generation and leaves it retryable later.
+                                        if result.as_ref().err().is_none_or(|error| {
+                                            error.code != "busy"
+                                                && (error.code != "cancelled"
+                                                    || current(&shared, generation))
+                                        }) {
+                                            tried.insert(id.clone(), head);
                                         }
-                                    }
-                                    Err(error) => {
-                                        events(
-                                            json!({"kind":"analysis-finished","projectId":id,"generation":generation,"error":error,"cancelled":error.code=="cancelled"}),
-                                        );
-                                        if current(&shared, generation)
-                                            && error.code != "busy"
-                                            && error.code != "cancelled"
-                                        {
-                                            events(
-                                                json!({"kind":"error","operation":"auto-analysis","projectId":id,"error":error}),
-                                            );
+                                        match result {
+                                            Ok(result) => {
+                                                events(
+                                                    json!({"kind":"analysis-finished","projectId":id,"generation":generation,"result":result}),
+                                                );
+                                                if current(&shared, generation) {
+                                                    if let Ok(stamp) = crate::stamp(id.clone()) {
+                                                        stamps.insert(id.clone(), stamp);
+                                                    }
+                                                    events(
+                                                        json!({"kind":"archive-changed","projectId":id,"generation":generation}),
+                                                    );
+                                                }
+                                            }
+                                            Err(error) => {
+                                                events(
+                                                    json!({"kind":"analysis-finished","projectId":id,"generation":generation,"error":error,"cancelled":error.code=="cancelled"}),
+                                                );
+                                                if current(&shared, generation)
+                                                    && error.code != "busy"
+                                                    && error.code != "cancelled"
+                                                {
+                                                    events(
+                                                        json!({"kind":"error","operation":"auto-analysis","projectId":id,"error":error}),
+                                                    );
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -233,23 +264,14 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                     }
                 }
             } else if project.as_deref() == Some("__all__") {
-                if let Ok(projects) = crate::projects() {
-                    let ids = projects
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|p| p["id"].as_str().map(str::to_string))
-                        .collect::<Vec<_>>();
+                if let Ok(entries) = crate::project_stamps() {
+                    let ids = entries.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
                     let mut changed = members.as_ref().is_some_and(|previous| previous != &ids);
                     members = Some(ids);
-                    for project in projects.as_array().into_iter().flatten() {
-                        if let Some(id) = project["id"].as_str() {
-                            if let Ok(stamp) = crate::stamp(id.to_string()) {
-                                changed |= stamps
-                                    .insert(id.into(), stamp.clone())
-                                    .is_some_and(|old| old != stamp);
-                            }
-                        }
+                    for (id, stamp) in entries {
+                        changed |= stamps
+                            .insert(id, stamp.clone())
+                            .is_some_and(|old| old != stamp);
                     }
                     if changed && current(&shared, generation) {
                         events(

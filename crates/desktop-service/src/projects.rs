@@ -23,9 +23,12 @@ pub(crate) fn config_lock(root: &Path) -> Res<std::fs::File> {
 
 pub fn project_archives() -> Res<Value> {
     let library = Library::open()?;
-    let mut archives = vec![];
-    for project in library.projects()? {
-        if let Ok(raw) = crate::credits(project.id.clone()) {
+    let projects = library.projects()?;
+    let snapshots = library.latest_snapshots()?;
+    let mut archives = Vec::with_capacity(projects.len());
+    for project in projects {
+        let fallback = snapshots.get(&project.id).map(String::as_str);
+        if let Ok(raw) = crate::credits_for_project(&project, fallback) {
             archives.push(json!({"id":project.id,"name":project.name,"raw":raw}));
         }
     }

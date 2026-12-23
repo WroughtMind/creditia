@@ -685,3 +685,212 @@ fn explicit_background_cancel_waits_for_a_new_head_despite_forced_refresh() {
     }
     assert!(!service::analysis_running());
 }
+
+#[cfg(unix)]
+#[test]
+fn batched_queries_and_stamps_scale_with_constant_opens_and_bounded_queries() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("batched-scale");
+
+    // Wrap `git` in PATH to count real subprocess spawns.
+    let bin_dir = fixture.root.join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let git_log = fixture.root.join("git-calls.log");
+    let real_git = String::from_utf8(
+        std::process::Command::new("which")
+            .arg("git")
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_string();
+    let git_wrapper = bin_dir.join("git");
+    std::fs::write(
+        &git_wrapper,
+        format!(
+            "#!/bin/sh\necho 1 >> \"{}\"\nexec \"{}\" \"$@\"\n",
+            git_log.display(),
+            real_git
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git_wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let previous_path = std::env::var_os("PATH");
+    struct RestorePath(Option<std::ffi::OsString>);
+    impl Drop for RestorePath {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(v) => std::env::set_var("PATH", v),
+                None => std::env::remove_var("PATH"),
+            }
+        }
+    }
+    let _restore_path = RestorePath(previous_path.clone());
+    std::env::set_var(
+        "PATH",
+        format!(
+            "{}:{}",
+            bin_dir.display(),
+            previous_path.as_deref().unwrap_or_default().to_string_lossy()
+        ),
+    );
+
+    const TOTAL: usize = 25;
+    let lib = Library::open().unwrap();
+    let mut worktree_dir = PathBuf::new();
+    for i in 0..TOTAL {
+        let id = format!("proj-{i:02}");
+        let repo = fixture.root.join(&id);
+        std::fs::create_dir_all(repo.join(".creditia")).unwrap();
+        let proj = Project {
+            id: id.clone(),
+            name: format!("Project {i:02}"),
+            path: repo.display().to_string(),
+            root_commit: format!("root-{i:02}"),
+            remotes: vec![format!("https://example.org/{id}.git")],
+            last_head: Some(format!("head-{i:02}")),
+            last_analyzed: Some(1_700_000_000 + i as i64),
+        };
+        lib.upsert_project(&proj).unwrap();
+        lib.add_path(&id, &proj.path, "main").unwrap();
+
+        if i == 0 {
+            // Project 0 is a real git repo with a linked worktree to verify worktree detection still runs.
+            assert!(std::process::Command::new(&real_git)
+                .args(["init", "-q"])
+                .arg(&repo)
+                .status()
+                .unwrap()
+                .success());
+            assert!(std::process::Command::new(&real_git)
+                .arg("-C")
+                .arg(&repo)
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "init",
+                ])
+                .status()
+                .unwrap()
+                .success());
+            worktree_dir = fixture.root.join("proj-00-wt");
+            assert!(std::process::Command::new(&real_git)
+                .arg("-C")
+                .arg(&repo)
+                .args(["worktree", "add", "-q"])
+                .arg(&worktree_dir)
+                .status()
+                .unwrap()
+                .success());
+        } else {
+            // Plain git repos without worktrees must skip `git worktree list`.
+            std::fs::create_dir_all(repo.join(".git")).unwrap();
+        }
+
+        // Mix live credits, snapshot fallback, and missing credits.
+        if i % 3 == 0 {
+            std::fs::write(
+                repo.join(".creditia/credits.json"),
+                format!(r#"{{"head":"head-{i:02}","project":{{"name":"live-{i:02}"}}}}"#),
+            )
+            .unwrap();
+        } else if i % 3 == 1 {
+            // Unreadable live file falls back to latest snapshot.
+            std::fs::write(repo.join(".creditia/credits.json"), "corrupt").unwrap();
+            lib.save_snapshot(
+                &id,
+                &format!("head-old-{i:02}"),
+                "2026-01-01T00:00:00Z",
+                &format!(r#"{{"head":"head-old-{i:02}","project":{{"name":"old-{i:02}"}}}}"#),
+            )
+            .unwrap();
+            lib.save_snapshot(
+                &id,
+                &format!("head-{i:02}"),
+                "2026-02-01T00:00:00Z",
+                &format!(r#"{{"head":"head-{i:02}","project":{{"name":"snap-{i:02}"}}}}"#),
+            )
+            .unwrap();
+        }
+        // i % 3 == 2 has neither live credits nor snapshot.
+    }
+    drop(lib);
+
+    let count_git = || -> usize {
+        std::fs::read_to_string(&git_log)
+            .map(|s| s.lines().count())
+            .unwrap_or(0)
+    };
+
+    // 1. project_stamps(): 1 SQLite open, 1 query, 0 git subprocesses, exact match with stamp().
+    let _ = std::fs::remove_file(&git_log);
+    let (o0, q0, m0) = creditia_store::debug_stats();
+    let stamps = service::project_stamps().unwrap();
+    let (o1, q1, m1) = creditia_store::debug_stats();
+    assert_eq!(stamps.len(), TOTAL);
+    assert_eq!(o1 - o0, 1, "project_stamps() opens SQLite once");
+    assert_eq!(q1 - q0, 1, "project_stamps() executes 1 SQLite query");
+    assert_eq!(m1 - m0, 0, "migrated DB skips schema DDL/migrations");
+    assert_eq!(count_git(), 0, "project_stamps() spawns 0 git subprocesses");
+    for (id, got_stamp) in &stamps {
+        assert_eq!(got_stamp, &service::stamp(id.clone()).unwrap());
+    }
+
+    // 2. projects(): 1 SQLite open, 3 queries, git called ONLY for the 1 repo with .git/worktrees.
+    let _ = std::fs::remove_file(&git_log);
+    let (o0, q0, m0) = creditia_store::debug_stats();
+    let list = service::projects().unwrap();
+    let (o1, q1, m1) = creditia_store::debug_stats();
+    let arr = list.as_array().unwrap();
+    assert_eq!(arr.len(), TOTAL);
+    assert_eq!(o1 - o0, 1, "projects() opens SQLite once");
+    assert_eq!(q1 - q0, 3, "projects() executes exactly 3 SQLite queries");
+    assert_eq!(m1 - m0, 0, "migrated DB skips schema DDL/migrations");
+    assert_eq!(
+        count_git(),
+        1,
+        "projects() only runs git worktree list for repos with .git/worktrees or .git file"
+    );
+    let ids_from_projects: Vec<String> = arr
+        .iter()
+        .map(|p| p["id"].as_str().unwrap().to_string())
+        .collect();
+    let ids_from_stamps: Vec<String> = stamps.iter().map(|(id, _)| id.clone()).collect();
+    assert_eq!(ids_from_projects, ids_from_stamps);
+    let proj0 = arr.iter().find(|p| p["id"] == "proj-00").unwrap();
+    let wt_canon = worktree_dir
+        .canonicalize()
+        .unwrap_or_else(|_| worktree_dir.clone());
+    assert_eq!(
+        proj0["pathKinds"][wt_canon.display().to_string()],
+        "worktree",
+        "worktree repo still discovers its linked worktree"
+    );
+
+    // 3. project_archives(): 1 SQLite open, 2 queries, 0 git subprocesses, exact match with credits().
+    let _ = std::fs::remove_file(&git_log);
+    let (o0, q0, m0) = creditia_store::debug_stats();
+    let archives = service::project_archives().unwrap();
+    let (o1, q1, m1) = creditia_store::debug_stats();
+    let archive_arr = archives.as_array().unwrap();
+    assert_eq!(o1 - o0, 1, "project_archives() opens SQLite once");
+    assert_eq!(q1 - q0, 2, "project_archives() executes exactly 2 SQLite queries");
+    assert_eq!(m1 - m0, 0, "migrated DB skips schema DDL/migrations");
+    assert_eq!(count_git(), 0, "project_archives() spawns 0 git subprocesses");
+
+    let expected_count = (0..TOTAL).filter(|i| i % 3 != 2).count();
+    assert_eq!(archive_arr.len(), expected_count);
+    for entry in archive_arr {
+        let id = entry["id"].as_str().unwrap().to_string();
+        assert_eq!(entry["raw"], service::credits(id).unwrap());
+    }
+}
