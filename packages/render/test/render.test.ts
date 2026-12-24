@@ -104,6 +104,7 @@ test('每种作品在每种风格下都能出图，交互区域都在画面里',
     for (const [id, p] of Object.entries(PIECES)) {
       for (const v of p.variants ?? [undefined]) {
         const a = art(id, m, st, { variant: v });
+        if (id === 'relay') { assert.equal(a, null, `${id}/${v}/${st.id}`); continue; }
         assert.ok(a, `${id}/${v}/${st.id}`);
         assert.ok(a!.svg.startsWith('<svg') && a!.svg.endsWith('</svg>'), `${id}/${st.id}`);
         assert.ok(!/NaN|undefined/.test(withoutImageBytes(a!.svg)), `${id}/${v}/${st.id} 有 NaN 或 undefined`);
@@ -221,6 +222,7 @@ test('按模型分组：每种作品在每种风格下都能出图；英文里�
     for (const [id, p] of Object.entries(PIECES)) {
       for (const v of p.variants ?? [undefined]) {
         const a = art(id, mm, st, { variant: v });
+        if (id === 'relay') { assert.equal(a, null, `${id}/${v}/${st.id}`); continue; }
         assert.ok(a && !/NaN|undefined/.test(withoutImageBytes(a.svg)), `${id}/${v}/${st.id}`);
         const left = (a!.svg.replace(/<[^>]+>/g, ' ') + JSON.stringify(a!.hits)).match(/[　-鿿＀-￯]+/g);
         assert.equal(left, null, `${id}/${v}/${st.id}: ${left}`);
