@@ -10,9 +10,9 @@
 
 ## 正式版本
 
-1. 检查 Rust、渲染器和 CLI 版本，运行 `node packaging/release.mjs check`。确认已公开对应 GPUI 候选并更新 desktop-channel。
-2. 创建匹配版本的 `vX.Y.Z` 标签。release 工作流在五种目标上运行独立核心的分析，并把通过桌面验收的原始安装包复制进正式 Release。它检查候选源码、发行说明、文件哈希和实际桌面代码。
-3. 打开草稿核对文件、校验和和 Homebrew cask，发布正式 Release。官网通过已有的发布资产显示下载。npm 和 Homebrew 继续按各自版本单独发布。
+1. 检查 Rust、渲染器和 CLI 版本，运行 `node packaging/release.mjs check`。确认已公开对应 GPUI 候选并更新 desktop-channel，且仓库已配置 `release` 受保护环境的人工审批规则与 `NPM_TOKEN` Secret。
+2. 创建匹配版本的 `vX.Y.Z` 标签。release 工作流在五种目标上运行独立核心的分析，把通过桌面验收的原始安装包复制进正式 Release 草稿（`draft: true`），生成 `SHA256SUMS`、`core-checksums.json` 与 Homebrew cask，并将 `core-checksums.json` 作为 artifact 传递给后续发布阶段。
+3. 维护者打开 GitHub Release 草稿核对文件、校验和与 Homebrew cask，确认无误后公开 Release，并在受保护环境 `release` 中批准 `publish-npm` 作业。`publish-npm` 会通过 `CREDITIA_CORE_CHECKSUMS` 调用 `node packaging/release.mjs inject-checksums` 将全部五个平台的固定 SHA-256 写入 `packages/cli/core-checksums.json`（缺失任一平台即 fail-closed 失败），完成仓库外 tarball 冒烟测试后以 `npm publish --provenance --access public` 发布。官网通过已有的发布资产显示下载；Homebrew cask 继续单独更新。
 
 ## 回退
 
