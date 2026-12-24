@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildReplay } from '../src/vibe/archive.ts';
 import { splitModel, material, logoSvg } from '../src/vibe/models.ts';
 import { highlights, personas, headline, burn, toys, type ToyArt } from '../src/vibe/story.ts';
-import { posterSvg, posterIds } from '../src/vibe/posters.ts';
+import { posterSvg, posterIds, sceneSnapshotSvg } from '../src/vibe/posters.ts';
 import { fillReplay } from '../src/vibe/document.ts';
 
 const load = (path: string) => JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'));
@@ -107,4 +107,20 @@ test('offline metadata safely round-trips project names, ampersands and literal 
   const out=fillReplay('<script id="vibe-data" type="application/json">null</script>',{replay,lang:'en'});
   const body=out.slice(out.indexOf('>')+1,out.lastIndexOf('<'));
   assert.ok(!body.includes('<'));assert.equal(JSON.parse(body).replay.name,replay.name);
+});
+
+test('all eight scene snapshots render self-contained 3:4 SVGs with mood palettes and escaped text',()=>{
+  for(const raw of [creditia,catnap,sparse])for(const lang of ['zh','en'] as const){
+    const r=buildReplay(raw);
+    for(let scene=0;scene<8;scene++){
+      const svg=sceneSnapshotSvg(r,lang,scene,art);
+      assert.match(svg,/viewBox="0 0 540 720"/);
+      assert.match(svg,new RegExp(String(scene+1).padStart(2,'0')+' / 08'));
+      assert.doesNotMatch(svg.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g,''),/foreignObject|NaN|undefined/);
+      if(scene===3)assert.match(svg,/#fffaf0/);
+      if(scene===5)assert.match(svg,/#0d1226/);
+    }
+  }
+  const xss=sceneSnapshotSvg(buildReplay({project:{name:'<img onerror=alert(1)>'}}),'en',0,art);
+  assert.doesNotMatch(xss,/<img onerror/);
 });

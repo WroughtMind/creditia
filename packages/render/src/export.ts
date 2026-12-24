@@ -178,6 +178,8 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
   /** 单文件 HTML：画面是文字转路径后的 SVG，交互层盖在上面。arts 多于一张时排成一页 */
   function html(arts: Art[], o: { title: string; lang?: string; bg?: string; note?: string; fontMode?: 'outline' | 'embed'; reducedMotion?: boolean; motionWidth?: number } ): string {
     const bg = o.bg ?? arts[0]?.bg ?? '#111';
+    const light = lumOf(bg) > 0.5;
+    const isEn = (o.lang ?? 'zh').startsWith('en');
     const materials: any[] = [];
     const blocks = arts.map((a, i) => {
       const flat = svg(a, o.fontMode);
@@ -190,15 +192,26 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
           let binary = '';
           for (let offset = 0; offset < encoded.length; offset += 0x8000) binary += String.fromCharCode(...encoded.subarray(offset, offset + 0x8000));
           materials.push({ i, width: o.motionWidth, source: `data:image/svg+xml;base64,${btoa(binary)}`, atlas: { originalW: atlas.originalW, originalH: atlas.originalH, layers: atlas.layers.map(({ paint: _paint, ...layer }) => ({ ...layer, paint: '' })) }, motion: { ...m, material: { style: m.material.style, layers: [] } } });
-          return `<figure class="screen material-screen" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
+          return `<figure class="screen material-screen ct-framed" data-card="${i}" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button><div class="ct-face ct-back ct-screen-back" aria-hidden="true"></div></figure>`;
         }
         const keys = scrollTransforms(m.keys, a.h).map(key => `${key.offset * 100}%{transform:${key.transform};animation-timing-function:${key.easing ?? 'linear'}}`).join('');
-        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button></figure>`;
+        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen ct-framed" data-card="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button><div class="ct-face ct-back ct-screen-back" aria-hidden="true"></div></figure>`;
       }
-      return `<figure class="piece${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" style="max-width:${a.w}px"><div class="ct-art" id="a${i}">${flat}</div></figure>`;
+      return `<figure class="piece ct-framed${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" data-card="${i}" style="max-width:${a.w + 28}px"><div class="ct-card"><div class="ct-flipper"><div class="ct-face ct-front"><div class="ct-art" id="a${i}">${flat}</div></div><div class="ct-face ct-back" aria-hidden="true"></div></div></div></figure>`;
     }).join('\n');
     const wall = arts.length > 1;
-    const data = arts.map((a) => ({ w: a.w, h: a.h, hits: a.hits }));
+    const data = arts.map((a) => ({ w: a.w, h: a.h, title: a.title, hits: a.hits }));
+    const frameBg = light ? 'rgba(255,255,255,.78)' : 'rgba(255,255,255,.05)';
+    const frameBorder = light ? 'rgba(15,23,42,.12)' : 'rgba(255,255,255,.14)';
+    const frameShadow = light ? '0 18px 50px rgba(15,23,42,.12),0 2px 8px rgba(15,23,42,.06)' : '0 24px 64px rgba(0,0,0,.46),0 2px 10px rgba(0,0,0,.28)';
+    const backBg = light ? 'rgba(255,255,255,.96)' : 'rgba(20,22,30,.96)';
+    const backInk = light ? '#17161b' : '#f4f4f6';
+    const backMuted = light ? '#5c5b66' : '#a8a8b8';
+    const barBg = light ? 'rgba(255,255,255,.86)' : 'rgba(24,26,34,.82)';
+    const barInk = light ? '#17161b' : '#f4f4f6';
+    const labels = isEn
+      ? { flip: 'Flip details', back: 'Back to artwork', copy: 'Copy link', copied: 'Link copied', heading: 'Attribution details', empty: 'No attribution details recorded.', toolbar: 'Share and inspect' }
+      : { flip: '翻转明细', back: '返回作品', copy: '复制链接', copied: '已复制链接', heading: '归因明细', empty: '暂无归因明细。', toolbar: '分享与明细' };
     return `<!doctype html>
 <html lang="${o.lang ?? 'zh'}">
 <head>
@@ -208,37 +221,125 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
 <meta name="generator" content="creditia">
 <style>
 *{box-sizing:border-box}html,body{margin:0}
-body{min-height:100vh;background:${bg};display:flex;flex-direction:column;align-items:center;gap:5vmin;padding:6vmin 4vmin}
+body{min-height:100vh;background:${bg};display:flex;flex-direction:column;align-items:center;gap:4vmin;padding:6vmin 4vmin 92px;font-family:Inter,-apple-system,"PingFang SC","Noto Sans SC",sans-serif}
 figure{margin:0;width:100%}
 body.wall main{width:min(1640px,100%);columns:420px 3;column-gap:40px}
 body.wall .piece{break-inside:avoid;margin:0 auto 40px;display:block}
 body.wall .piece.wide{column-span:all;max-width:100%!important}
 .piece{animation:rise .9s cubic-bezier(.2,.7,.2,1) both}
+.ct-framed{padding:14px;border-radius:16px;background:${frameBg};border:1px solid ${frameBorder};box-shadow:${frameShadow}}
+.ct-card{perspective:1200px}
+.ct-flipper{position:relative;transform-style:preserve-3d;transition:transform .55s cubic-bezier(.22,.82,.28,1)}
+.ct-framed.flipped .ct-flipper{transform:rotateY(180deg)}
+.ct-face{backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:8px}
+.ct-front{position:relative;z-index:2}
+.ct-framed.flipped .ct-front{pointer-events:none}
+.ct-back{position:absolute;inset:0;transform:rotateY(180deg);background:${backBg};color:${backInk};border:1px solid ${frameBorder};padding:20px 22px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.ct-back h2{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.ct-back-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ct-back-list li{padding:10px 12px;border-radius:10px;border:1px solid ${frameBorder};background:${light ? 'rgba(15,23,42,.025)' : 'rgba(255,255,255,.04)'}}
+.ct-back-list strong{display:block;font-size:13px;font-weight:650;margin-bottom:3px}
+.ct-back-list span{display:block;font-size:12px;line-height:1.45;color:${backMuted}}
+.ct-back-empty{margin:0;font-size:13px;color:${backMuted}}
 .piece .ct-art{width:100%;border-radius:6px;overflow:hidden}
-.screen{position:relative;max-width:var(--vw);overflow:hidden;border-radius:4px;background:${bg};box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.screen{position:relative;max-width:var(--vw);overflow:hidden;border-radius:16px;background:${bg};box-shadow:${frameShadow};padding:0}
 .screen .reel{position:absolute;inset:0}
 .screen .reel .ct-art{position:absolute;left:0;top:0;animation:var(--roll) var(--secs) linear forwards}
+.screen .ct-screen-back{display:none;transform:none;z-index:4;border-radius:14px}
+.screen.flipped .ct-screen-back{display:flex}
 .material-screen .reel .ct-art{animation:none}
 .material-screen.material-ready .ct-art>svg{visibility:hidden}
 .material-screen>canvas{position:absolute;inset:0;pointer-events:none}
 .screen:hover .ct-art{animation-play-state:paused}
-.replay{position:absolute;right:12px;bottom:12px;border:0;border-radius:99px;width:32px;height:32px;background:rgba(255,255,255,.14);color:#fff;font-size:16px;cursor:pointer;backdrop-filter:blur(8px)}
-@media(prefers-reduced-motion:reduce){.screen{overflow-y:auto}.screen .reel,.screen .reel .ct-art{position:relative;transform:none!important}.screen .reel .ct-art,.piece{animation:none}.replay,.material-screen>canvas{display:none}.material-screen.material-ready .ct-art>svg{visibility:visible}}
+.replay{position:absolute;right:12px;bottom:12px;border:0;border-radius:99px;width:32px;height:32px;background:rgba(255,255,255,.14);color:#fff;font-size:16px;cursor:pointer;backdrop-filter:blur(8px);z-index:3}
+.ct-share-bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:8px;padding:6px;border-radius:999px;background:${barBg};border:1px solid ${frameBorder};box-shadow:0 12px 32px rgba(0,0,0,${light ? '.14' : '.42'});backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.ct-share-btn{appearance:none;border:0;background:transparent;color:${barInk};font:600 12.5px/1 Inter,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;padding:8px 14px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.ct-share-btn:hover{background:${light ? 'rgba(15,23,42,.06)' : 'rgba(255,255,255,.1)'}}
+.ct-share-btn[aria-pressed="true"]{background:${light ? '#17161b' : '#f4f4f6'};color:${light ? '#fff' : '#17161b'}}
+.ct-share-btn:focus-visible{outline:2px solid #245bff;outline-offset:2px}
+.ct-share-btn[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.screen{overflow-y:auto}.screen .reel,.screen .reel .ct-art{position:relative;transform:none!important}.screen .reel .ct-art,.piece{animation:none}.replay,.material-screen>canvas{display:none}.material-screen.material-ready .ct-art>svg{visibility:visible}.ct-flipper{transition:none!important;transform:none!important}.ct-card .ct-back{transform:none!important;display:none}.ct-framed.flipped .ct-front{display:none}.ct-framed.flipped .ct-back{display:flex;position:relative}}
 @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
-footer{font:12px/1.4 Inter,-apple-system,"PingFang SC",sans-serif;color:${lumOf(bg) > 0.5 ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)'};text-align:center}
+footer{font:12px/1.4 Inter,-apple-system,"PingFang SC",sans-serif;color:${light ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)'};text-align:center}
 ${INTERACT_CSS}
-${o.reducedMotion ? '.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip{transition:none!important}' : ''}
+${o.reducedMotion ? '.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip,.ct-flipper{transition:none!important}.ct-flipper{transform:none!important}.ct-card .ct-back{transform:none!important;display:none}.ct-framed.flipped .ct-front{display:none}.ct-framed.flipped .ct-back{display:flex;position:relative}' : ''}
 @media(prefers-reduced-motion:reduce){.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip{transition:none!important}}
 </style>
 </head>
 <body${wall ? ' class="wall"' : ''}>
 ${wall ? `<main>${blocks}</main>` : blocks}
+<div class="ct-share-bar" role="toolbar" aria-label="${attr(labels.toolbar)}">
+  <button type="button" class="ct-share-btn" data-act="flip" aria-pressed="false">${esc(labels.flip)}</button>
+  <button type="button" class="ct-share-btn" data-act="copy-link">${esc(labels.copy)}</button>
+</div>
 <footer>${o.note ? esc(o.note) + ' · ' : ''}creditia</footer>
 <script>
 const DATA=${JSON.stringify(data).replace(/</g, '\\u003c')};
+const LABELS=${JSON.stringify(labels).replace(/</g, '\\u003c')};
 const placeTip=(${placeTip.toString()});
 const mountHits=(${mountHits.toString()});
-DATA.forEach((d,i)=>{const el=document.getElementById('a'+i);if(el)mountHits(el,d.hits,d.w,d.h,placeTip)});
+function buildBack(host,d){
+  host.replaceChildren();
+  const h=document.createElement('h2');
+  h.textContent=d.title?d.title+' · '+LABELS.heading:LABELS.heading;
+  host.appendChild(h);
+  const groups=new Map();
+  for(const hit of d.hits||[]){
+    const key=hit.k||hit.t;
+    if(!key)continue;
+    let item=groups.get(key);
+    if(!item){item={title:hit.t,lines:new Set()};groups.set(key,item);}
+    for(const line of hit.d||[])if(line)item.lines.add(line);
+  }
+  if(!groups.size){
+    const p=document.createElement('p');p.className='ct-back-empty';p.textContent=LABELS.empty;host.appendChild(p);return;
+  }
+  const ul=document.createElement('ul');ul.className='ct-back-list';
+  for(const item of groups.values()){
+    const li=document.createElement('li');
+    const strong=document.createElement('strong');strong.textContent=item.title;li.appendChild(strong);
+    for(const line of item.lines){const s=document.createElement('span');s.textContent=line;li.appendChild(s);}
+    ul.appendChild(li);
+  }
+  host.appendChild(ul);
+}
+DATA.forEach((d,i)=>{
+  const el=document.getElementById('a'+i);
+  if(el)mountHits(el,d.hits,d.w,d.h,placeTip);
+  const card=document.querySelector('[data-card="'+i+'"]');
+  const back=card&&card.querySelector('.ct-back');
+  if(back)buildBack(back,d);
+});
+const flipBtn=document.querySelector('[data-act="flip"]');
+const copyBtn=document.querySelector('[data-act="copy-link"]');
+if(copyBtn&&location.protocol==='file:')copyBtn.hidden=true;
+if(flipBtn){
+  let flipped=false;
+  flipBtn.onclick=()=>{
+    flipped=!flipped;
+    flipBtn.setAttribute('aria-pressed',String(flipped));
+    flipBtn.textContent=flipped?LABELS.back:LABELS.flip;
+    document.querySelectorAll('.ct-tip').forEach(t=>t.classList.remove('on'));
+    document.querySelectorAll('[data-card]').forEach(card=>{
+      card.classList.toggle('flipped',flipped);
+      const front=card.querySelector('.ct-front'),back=card.querySelector('.ct-back');
+      if(front)front.setAttribute('aria-hidden',String(flipped));
+      if(back)back.setAttribute('aria-hidden',String(!flipped));
+    });
+  };
+}
+if(copyBtn){
+  let copyTimer=0;
+  copyBtn.onclick=async()=>{
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(location.href);
+      else{const ta=document.createElement('textarea');ta.value=location.href;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+      copyBtn.textContent=LABELS.copied;
+      clearTimeout(copyTimer);
+      copyTimer=setTimeout(()=>{copyBtn.textContent=LABELS.copy;},2200);
+    }catch{}
+  };
+}
 document.querySelectorAll('.replay').forEach(b=>b.onclick=()=>{const r=b.parentElement.querySelector('.ct-art');r.style.animation='none';r.offsetHeight;r.style.animation=''});
 const MATERIALS=${JSON.stringify(materials).replace(/</g, '\\u003c')};
 const sampleScrollPosition=(${scrollY.toString()});

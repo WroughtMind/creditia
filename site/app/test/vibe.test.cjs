@@ -6,7 +6,7 @@ const root = path.resolve(__dirname,'../../..');
 const json = file => JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
 const { buildReplay } = require('../../../packages/render/src/vibe/archive.ts');
 const { toys, personas } = require('../../../packages/render/src/vibe/story.ts');
-const { renderScene, details, initial } = require('../src/vibe/scenes.ts');
+const { renderScene, details, initial, sceneMood, sceneMoods } = require('../src/vibe/scenes.ts');
 const art = Object.fromEntries(toys.map(id=>[id,'data:image/png;base64,'+fs.readFileSync(path.join(root,'packages/render/src/vibe/assets',id+'.png')).toString('base64')]));
 const samples = [json('credits.json'),json('packages/render/fixtures/catnap.json'),{project:{name:'First day'}}];
 
@@ -43,4 +43,15 @@ test('user-supplied markup stays text in titles, SVG lettering and credits',()=>
   const r=buildReplay(raw);
   assert.doesNotMatch(renderScene(r,initial('en'),art),/<custom>/);
   assert.match(details(r,'en','tools'),/&lt;person&gt;/);
+});
+
+test('all eight scenes map to distinct emotional stage moods and shell exposes progress bar and snapshot action',()=>{
+  assert.equal(sceneMoods.length,8);
+  assert.equal(new Set(sceneMoods).size,8);
+  assert.equal(sceneMood({...initial('zh'),scene:3}),'burn');
+  assert.equal(sceneMood({...initial('zh'),scene:5}),'midnight');
+  assert.equal(sceneMood({...initial('zh'),scene:7,deck:true}),'sharing');
+  const html=fs.readFileSync(path.join(root,'site/app/vibe.html'),'utf8');
+  assert.match(html,/<nav class="scene-progress"/);
+  assert.match(html,/data-act="snapshot"/);
 });
