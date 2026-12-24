@@ -38,6 +38,7 @@ export interface Agent {
   proof?: { verified: number; declared: number; inferred: number };
   models: ModelLine[];
   providers: string[];
+  wheres: string[];
   sessions: number;
   tokens: number;
   first: string;
@@ -62,12 +63,41 @@ export interface Hand {
   tabLines: number;
   /** 写在文档里的规划行 */
   plans: number;
+  /** AI 自动审阅次数 */
+  agentReviews: number;
   /** agent 在会话里写下的行 → 提交进仓库的行 → 至今仍在的行：人做的取舍 */
   written: number;
   committed: number;
   surviving: number;
   /** 开过的会话数 */
   sessions: number;
+}
+
+export interface CoverageSpan {
+  name: string;
+  from: string;
+  to: string;
+  best: string;
+  verifiedShare: number;
+}
+export interface AuditInfo {
+  level: string;
+  head: string;
+  conflictLines: number;
+  binaryFiles: number;
+}
+export interface ConcurrencyPoint {
+  ts: number;
+  active: number;
+  tokens: number;
+}
+export interface ConcurrencyStats {
+  peak: number;
+  peakTs: number;
+  overlaps: number;
+  totalTokens: number;
+  reviewCount: number;
+  points: ConcurrencyPoint[];
 }
 
 /** 分组方式：按工具，或按模型（同一工具的不同模型各成一行）；auto 按数据自动选 */
@@ -121,6 +151,9 @@ export interface Model {
   /** 板块 → 分组 key → 行数（核心、界面、测试、文档……） */
   areas: Record<string, Record<string, number>>;
   timeline: { key: string; start: number; end: number; tokens: number; review: boolean; prompts: number }[];
+  coverage: CoverageSpan[];
+  audit: AuditInfo;
+  concurrency: ConcurrencyStats;
   units: any[];
   reviewers: { key: string; name: string; model: string; reviews: number }[];
   raw: any;
@@ -268,7 +301,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
       continue;
     }
     const tool = toolOfKey(gr.key), isModel = gr.key.includes('/');
-    const a = agentsBy.get(gr.key) ?? { key: gr.key, name: mg ? mg.name(gr.key) : nameOf(gr.key, lang), tool, toolName: nameOf(tool, lang), model: isModel ? gr.key.slice(tool.length + 1) : undefined, shade: mg ? mg.shade(gr.key) : 0, kind: gr.kind === 'unknown' ? 'unknown' : gr.kind, lines: 0, pct: 0, surviving: 0, survival: 0, verified: 0, models: [], providers: [], sessions: 0, tokens: 0, first: '', last: '', rank: 0 } as Agent;
+    const a = agentsBy.get(gr.key) ?? { key: gr.key, name: mg ? mg.name(gr.key) : nameOf(gr.key, lang), tool, toolName: nameOf(tool, lang), model: isModel ? gr.key.slice(tool.length + 1) : undefined, shade: mg ? mg.shade(gr.key) : 0, kind: gr.kind === 'unknown' ? 'unknown' : gr.kind, lines: 0, pct: 0, surviving: 0, survival: 0, verified: 0, models: [], providers: [], wheres: [], sessions: 0, tokens: 0, first: '', last: '', rank: 0 } as Agent;
     a.lines += lines; a.surviving += surv;
     verifiedBy.set(gr.key, (verifiedBy.get(gr.key) ?? 0) + ver);
     const pf = (a.proof ??= { verified: 0, declared: 0, inferred: 0 });
@@ -282,6 +315,8 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     }
     const prov = byId.get(b.contributor)?.provider;
     if (prov && !a.providers.includes(prov)) a.providers.push(prov);
+    const where = byId.get(b.contributor)?.where;
+    if (where && !a.wheres.includes(where)) a.wheres.push(where);
   }
   // 分母是全部新增行：工具、贡献者、未确认
   const total = [...agentsBy.values(), ...peopleBy.values()].reduce((s, x) => s + x.lines, 0);
@@ -316,7 +351,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   // 贡献者也是排名里的一行：颜色用风格给「人」的那个色，几位贡献者按 shade 分深浅
   const persons: Agent[] = people.map((p, i) => ({
     key: p.key, name: p.name, tool: p.key, toolName: p.name, shade: i, kind: p.key === 'people' || p.key === 'noai' ? 'people' : 'person', lines: p.lines, pct: p.pct, surviving: p.surviving,
-    survival: p.lines ? Math.min(1, p.surviving / p.lines) : 0, verified: 0, models: [], providers: [], sessions: 0, tokens: 0, first: '', last: '', rank: i,
+    survival: p.lines ? Math.min(1, p.surviving / p.lines) : 0, verified: 0, models: [], providers: [], wheres: [], sessions: 0, tokens: 0, first: '', last: '', rank: i,
   }));
   const all = [...agents, ...persons].sort((a, b) => b.lines - a.lines);
   // 具名项按行数排；版面放不下的折叠，折叠行带上全部成员
@@ -329,7 +364,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     const sum = (k: 'verified' | 'declared' | 'inferred') => xs.reduce((s, x) => s + (x.proof?.[k] ?? 0), 0);
     return {
       key, name: nameOf(key, lang), tool: key, toolName: nameOf(key, lang), shade: 0, kind: key, lines, pct: pctOf(lines), surviving: xs.reduce((s, x) => s + x.surviving, 0), survival: 0, verified: 0,
-      proof: key === 'other' ? { verified: sum('verified'), declared: sum('declared'), inferred: sum('inferred') } : undefined, models: [], providers: [], sessions: xs.reduce((s, x) => s + x.sessions, 0), tokens: 0, first: '', last: '', rank: rows.length, members: xs,
+      proof: key === 'other' ? { verified: sum('verified'), declared: sum('declared'), inferred: sum('inferred') } : undefined, models: [], providers: [], wheres: [], sessions: xs.reduce((s, x) => s + x.sessions, 0), tokens: 0, first: '', last: '', rank: rows.length, members: xs,
     };
   };
   const restA = agents.filter((x) => !shown.includes(x)), restP = persons.filter((x) => !shown.includes(x));
@@ -344,6 +379,7 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
   const t = c.totals ?? {};
   const hand: Hand = {
     prompts: n(hu.prompts), reviews: n(hu.reviews), handLines: people.reduce((s, p) => s + p.lines, 0), tabLines: n(hu.tabAssistedLines), plans: n(hu.plans),
+    agentReviews: n(hu.agentReviews),
     written: n(t.linesWritten), committed: n(t.linesAdded), surviving: n(t.linesSurviving), sessions: n(t.sessions),
   };
 
@@ -403,6 +439,24 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     .filter((x) => x.kind === 'agent' && (x.roles ?? []).includes('reviewer') && !(x.roles ?? []).includes('author'))
     .map((x) => ({ key: x.harness, name: nameOf(x.harness, lang), model: x.model ?? '', reviews: n(x.reviews) }));
   // 旧档案里的 directors 只用来认出「本机用户」是人；不再生成「主导」字样
+  const coverage: CoverageSpan[] = Array.isArray(c.coverage)
+    ? c.coverage
+      .filter((x: any) => x && typeof x.from === 'string' && typeof x.to === 'string')
+      .map((x: any) => ({
+        name: typeof x.name === 'string' ? x.name : '',
+        from: x.from,
+        to: x.to,
+        best: typeof x.best === 'string' ? x.best : 'unattributed',
+        verifiedShare: typeof x.verifiedShare === 'number' && isFinite(x.verifiedShare) ? Math.max(0, Math.min(1, x.verifiedShare)) : 0,
+      }))
+    : [];
+  const audit: AuditInfo = {
+    level: typeof c.level === 'string' ? c.level : '',
+    head: typeof c.head === 'string' ? c.head : '',
+    conflictLines: n(c.conflictLines),
+    binaryFiles: n(t.binaryFiles),
+  };
+  const concurrency = computeConcurrency(timeline, n(t.tokens), hand.agentReviews);
   const sign = o.sign || '';
   const tools = group === 'model' ? buildModel(c, { ...o, group: 'tool' }).rows : rows;
   return {
@@ -411,7 +465,73 @@ export function buildModel(c: any, opt: Partial<Options> = {}): Model {
     agents, all: unknown?.lines ? [...all, unknown] : all, rows, unknown, people, authors, named: o.named, sign, hand, showHand: false,
     commits: n(t.commits), linesAdded: n(t.linesAdded) || total, linesSurviving: n(t.linesSurviving), tokens: n(t.tokens), sessions: n(t.sessions),
     verifiedShare: total ? verifiedAll / total : 0,
-    versions, history, weeks, days, clock: Array.isArray(c.clock) ? c.clock : [], files, areas, timeline, units: c.units ?? [], reviewers, raw: c,
+    versions, history, weeks, days, clock: Array.isArray(c.clock) ? c.clock : [], files, areas, timeline, coverage, audit, concurrency, units: c.units ?? [], reviewers, raw: c,
+  };
+}
+
+function computeConcurrency(
+  timeline: { start: number; end: number; tokens: number; review: boolean }[],
+  totalTokensHint: number,
+  agentReviewsHint: number,
+): ConcurrencyStats {
+  const valid = timeline
+    .filter((x) => x.start > 0 && x.end > 0)
+    .map((x) => (x.end < x.start ? { ...x, end: x.start } : x));
+  const events: [number, number, number][] = [];
+  let sessionTokens = 0;
+  let reviewCount = 0;
+  for (const s of valid) {
+    sessionTokens += s.tokens;
+    if (s.review) reviewCount++;
+    if (s.end > s.start) {
+      events.push([s.start, 1, s.tokens]);
+      events.push([s.end, -1, -s.tokens]);
+    }
+  }
+  events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let active = 0;
+  let activeTokens = 0;
+  let peak = 0;
+  let peakTs = 0;
+  let overlaps = 0;
+  for (let i = 0; i < valid.length; i++) {
+    const a = valid[i];
+    for (let j = i + 1; j < valid.length; j++) {
+      const b = valid[j];
+      if (a.start < b.end && b.start < a.end) overlaps++;
+    }
+  }
+  const points: ConcurrencyPoint[] = [];
+  for (let i = 0; i < events.length; ) {
+    const ts = events[i][0];
+    while (i < events.length && events[i][0] === ts) {
+      const [, delta, tok] = events[i];
+      if (delta > 0) {
+        active += 1;
+        activeTokens += tok;
+        if (active > peak) {
+          peak = active;
+          peakTs = ts;
+        }
+      } else {
+        active = Math.max(0, active - 1);
+        activeTokens = Math.max(0, activeTokens + tok);
+      }
+      i++;
+    }
+    points.push({ ts, active, tokens: activeTokens });
+  }
+  if (!peak && valid.length) {
+    peak = 1;
+    peakTs = valid[0].start;
+  }
+  return {
+    peak,
+    peakTs,
+    overlaps,
+    totalTokens: totalTokensHint || sessionTokens,
+    reviewCount: Math.max(reviewCount, agentReviewsHint),
+    points,
   };
 }
 

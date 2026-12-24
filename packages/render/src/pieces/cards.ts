@@ -510,7 +510,7 @@ const clipName = (s: string, st: Style, size: number, maxW: number) => { const c
 /** 开发者：AI 写的代码提交了多少、留下多少；开发者发了多少消息、审阅多少次 */
 export function hand(m: Model, st: Style, o: PieceOpts): Scene | null {
   const h = m.hand;
-  if (!h.prompts && !h.reviews && !h.written) return null;
+  if (!h.prompts && !h.reviews && !h.written && !h.plans && !h.agentReviews) return null;
   const t = o.t ?? 1;
   const W = 1080;
   const nSteps = [h.written, h.committed, h.surviving].filter((v) => v > 0).length;
@@ -559,15 +559,20 @@ export function hand(m: Model, st: Style, o: PieceOpts): Scene | null {
   }
   // 事实格
   const facts = [
-    [T(m, '提示词', 'Prompts'), h.prompts], [T(m, '代码审阅', 'Reviews'), h.reviews], [T(m, 'Tab 补全行', 'Tab lines'), h.tabLines],
+    [T(m, '提示词', 'Prompts'), h.prompts],
+    [T(m, '规划次数', 'Plans'), h.plans],
+    [T(m, '代码审阅', 'Reviews'), h.reviews],
+    [T(m, 'AI 审阅', 'AI reviews'), h.agentReviews],
+    [T(m, 'Tab 补全行', 'Tab lines'), h.tabLines],
   ].filter(([, v]) => (v as number) > 0) as [string, number][];
   const fw = (x1 - x0) / Math.max(1, facts.length);
+  const numSize = facts.length >= 5 ? 34 : 40;
   facts.forEach(([k, v], i) => {
     const fx = x0 + i * fw;
     const start = 0.5 + i / Math.max(1, facts.length - 1) * 0.12;
     materialEnter(s, st, styleProgress(st, t, start, start + 0.36), { x: fx - 6, y, w: fw - 10, h: 86 }, () => {
-    st.num(s, fmt(v), fx, y + 40, 40, 'start');
-    s.text(k, fx, y + 72, { font: st.f.body, size: 16, fill: st.c.soft });
+    st.num(s, fmt(v), fx, y + 40, numSize, 'start');
+    s.text(k, fx, y + 72, { font: st.f.body, size: 16, fill: st.c.soft, maxW: fw - 14 });
     s.hit(fx - 6, y, fw - 10, 86, handTip(m));
     });
   });

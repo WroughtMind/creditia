@@ -38,7 +38,6 @@ const stylesIndex = 'packages/render/src/styles/index.ts';
 const exportFile = 'packages/render/src/export.ts';
 const classicBoard = value(boards, 'CLASSIC_BOARD');
 const v2Board = value(boards, 'V2_BOARD');
-const capsuleBoard = value(boards, 'CAPSULE_BOARD', { V2_BOARD: v2Board });
 const classicNames = value(classicCatalog, 'THEME_INFO');
 const classicOrder = value(classicCatalog, 'THEME_ORDER');
 const skipped = [...value('packages/render/src/protocol.ts', 'SKIP_STYLES')];
@@ -117,7 +116,7 @@ const classicFontFamilies = uniq([...read('packages/render/src/classic/fonts.ts'
 const rows = [];
 for (const style of allStyles) {
   const pieces = style.renderer === 'classic' ? classicPieces : v2Pieces;
-  const board = style.id === 'capsule' ? capsuleBoard : style.renderer === 'classic' ? classicBoard : v2Board;
+  const board = style.renderer === 'classic' ? classicBoard : v2Board;
   for (const piece of pieces) {
     const variants = piece.variants.length ? piece.variants : ['default'];
     for (const variant of variants) {
@@ -134,14 +133,14 @@ const counts = {
   styles: styles.length,
   classicStyles: classicOrder.length,
   svgStyles: styles.length - classicOrder.length,
-  desktopUniquePieces: uniq([...classicBoard, ...v2Board, ...capsuleBoard].map(x => x.id)).length,
+  desktopUniquePieces: uniq([...classicBoard, ...v2Board].map(x => x.id)).length,
   sharedUniquePieces: uniq([...classicPieces, ...v2Pieces].map(x => x.id)).length,
   stylePieceLayoutRows: rows.length,
   desktopStylePieceLayoutRows: rows.filter(x => x.desktop).length,
 };
 const catalog = {
   styles, sharedSvgStyles: styleOrder.map(s => ({...s, desktop: !skipped.includes(s.id)})),
-  excludedSvgStyleAliases: skipped, boards: {classic: classicBoard, svg: v2Board, capsule: capsuleBoard},
+  excludedSvgStyleAliases: skipped, boards: {classic: classicBoard, svg: v2Board},
   pieces: {classic: classicPieces, svg: v2Pieces},
   variantNames: {classic: classicVariantNames, svg: variantNames}, formats, sizes,
   fonts: {...inventory.fonts, families: fontFamilies, classicFamilies: classicFontFamilies},

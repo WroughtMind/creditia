@@ -10,8 +10,8 @@ import { contexts, fixtureCases } from './fixtures.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 test('acceptance matrix keeps every shared combination distinct from desktop scope', () => {
   const rows = parseMatrix(fs.readFileSync(path.join(root, 'docs/gpui-migration/matrix.tsv'), 'utf8'));
-  assert.equal(rows.length, 2003);
-  assert.equal(rows.filter(r => r.desktop === 'true').length, 1725);
+  assert.equal(rows.length, 2120);
+  assert.equal(rows.filter(r => r.desktop === 'true').length, 1840);
   assert.equal(new Set(rows.filter(r => r.desktop === 'true').map(r => r.style)).size, 29);
   assert.throws(() => parseMatrix('style\trenderer\tpiece\tvariant\na\tx\tp\tv\na\tx\tp\tv\n'), /Duplicate/);
 });
@@ -57,6 +57,6 @@ test('an empty evidence directory never produces a completed release gate', () =
     assert.equal(result.status, 1, result.stderr);
     const report = JSON.parse(fs.readFileSync(path.join(dir, 'report/report.json')));
     assert.equal(report.release_ready, false);
-    assert.equal(report.artwork_summary.not_run, 2003);
+    assert.equal(report.artwork_summary.not_run, 2120);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
