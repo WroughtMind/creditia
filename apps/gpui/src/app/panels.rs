@@ -678,7 +678,9 @@ impl Creditia {
     }
 
     fn render_piece_picker(&self, body: Div, cx: &mut Context<Self>) -> Div {
-        let mut choices = div().flex().flex_wrap().gap_2();
+        let palette = Palette::of(cx);
+        let active_piece = self.current_tile().map(|tile| tile.spec.piece.as_str());
+        let mut choices = div().flex().flex_wrap().gap(px(8.));
         for (index, piece) in self
             .style()
             .and_then(|s| s["pieces"].as_array())
@@ -695,10 +697,60 @@ impl Creditia {
             .as_str()
             .unwrap_or(&id)
             .to_string();
+            let selected = active_piece == Some(id.as_str());
+            let thumb = self
+                .tiles
+                .iter()
+                .find(|tile| tile.spec.piece == id && tile.image.is_some())
+                .and_then(|tile| tile.image.clone());
+            let preview = if let Some(image) = thumb {
+                div()
+                    .w(px(88.))
+                    .h(px(56.))
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(palette.edge)
+                    .bg(palette.bg)
+                    .child(img(image).size_full().object_fit(ObjectFit::Contain))
+            } else {
+                div()
+                    .w(px(88.))
+                    .h(px(56.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(palette.edge)
+                    .bg(palette.selected)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::ui_icons::icon("image").text_color(palette.faint))
+            };
             choices = choices.child(
                 Button::new(("piece", index))
                     .ghost()
-                    .shell_label(name)
+                    .h_auto()
+                    .p(px(6.))
+                    .rounded(px(10.))
+                    .when(selected, |b| b.bg(palette.selected))
+                    .accessibility_label(name.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(5.))
+                            .w(px(88.))
+                            .child(preview)
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_size(px(11.))
+                                    .text_color(if selected { palette.ink } else { palette.soft })
+                                    .truncate()
+                                    .child(name),
+                            ),
+                    )
                     .on_click(cx.listener(move |view, _, _, cx| view.select_piece(id.clone(), cx))),
             );
         }
@@ -725,23 +777,82 @@ impl Creditia {
             body = body.child(div().text_size(px(12.)).child(warning.clone()));
         }
         if let Some(raw) = &self.raw {
+            let palette = Palette::of(cx);
             body = body.child(div().text_size(px(12.)).text_color(muted).child(format!(
                 "{} {}",
                 self.text("档案生成于", "Archive generated"),
                 raw["generatedAt"].as_str().unwrap_or("—")
             )));
-            for row in crate::contributions(raw) {
+            let rows = crate::contributions(raw);
+            let total_lines: u64 = rows.iter().map(|r| r.lines_added).sum();
+            for row in rows {
                 let name = if self.preferences.named {
                     row.name
                 } else {
                     self.text("贡献者", "Contributor").to_string()
                 };
+                let share = if total_lines > 0 {
+                    (row.lines_added as f32 / total_lines as f32).clamp(0., 1.)
+                } else {
+                    0.
+                };
+                let pct = (share * 100.).round() as u32;
+                let color: Hsla = rgb(row.brand_color).into();
                 body = body.child(
                     div()
                         .flex()
-                        .justify_between()
-                        .child(name)
-                        .child(format!("{} / {}", row.lines_added, row.verified_lines)),
+                        .flex_col()
+                        .gap(px(4.))
+                        .py(px(3.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(7.))
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .w(px(8.))
+                                                .h(px(8.))
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(color),
+                                        )
+                                        .child(div().truncate().child(name)),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .flex_shrink_0()
+                                        .text_size(px(12.))
+                                        .text_color(muted)
+                                        .child(format!("{pct}%"))
+                                        .child(format!("{} / {}", row.lines_added, row.verified_lines)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(5.))
+                                .rounded_full()
+                                .bg(palette.edge)
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(relative(share.max(if row.lines_added > 0 { 0.02 } else { 0. })))
+                                        .rounded_full()
+                                        .bg(color),
+                                ),
+                        ),
                 );
             }
             body = body.child(

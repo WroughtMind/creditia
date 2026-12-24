@@ -433,3 +433,30 @@ test('registered project context is cloned, inherited and reused across sampled 
   if (!overridden.ok) assert.equal(overridden.error.code, 'missing_data');
   assert.ok(session.stats().archiveBytes > JSON.stringify(raw).length);
 });
+
+test('vibe and pack operations generate self-contained offline HTML honoring language and naming', async () => {
+  const vibeEn = unwrap(await renderRequest({ version: 1, id: 'vibe-en', op: 'vibe', raw, lang: 'en', named: false }));
+  assert.equal(vibeEn.mime, 'text/html');
+  assert.equal(vibeEn.ext, 'html');
+  assert.equal(vibeEn.encoding, 'base64');
+  const vibeHtml = Buffer.from(vibeEn.bytes, 'base64').toString('utf8');
+  assert.ok(vibeHtml.includes('<!doctype html>'));
+  assert.ok(vibeHtml.includes('<script id="vibe-data" type="application/json">'));
+  assert.ok(vibeHtml.includes('"lang":"en"'));
+  assert.ok(vibeHtml.includes('"named":false'));
+  assert.ok(!vibeHtml.includes('Mara Okafor'));
+
+  const packZh = unwrap(await renderRequest({ version: 1, id: 'pack-zh', op: 'pack', raw, style: 'ink', lang: 'zh', named: true }));
+  assert.equal(packZh.mime, 'text/html');
+  assert.equal(packZh.ext, 'html');
+  assert.equal(packZh.encoding, 'base64');
+  const packHtml = Buffer.from(packZh.bytes, 'base64').toString('utf8');
+  assert.ok(packHtml.includes('<!doctype html>') || packHtml.includes('<!DOCTYPE html>'));
+  assert.ok(packHtml.includes(raw.project.name));
+  assert.ok(packHtml.includes('纪念卡包'));
+  assert.ok(packHtml.includes('<svg'));
+
+  const missing = await renderRequest({ version: 1, id: 'vibe-missing', op: 'vibe', lang: 'zh' });
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.error.code, 'invalid_request');
+});

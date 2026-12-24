@@ -55,6 +55,8 @@ impl Creditia {
 
     pub(super) fn rebuild_tiles(&mut self, cx: &mut Context<Self>) {
         self.clear_preview(cx);
+        self.card_enter_motion.clear();
+        self.tile_layout_motion.clear();
         let prefs = self.project_preferences();
         if let Some(style) = self.style() {
             self.tiles = wall_tiles(style, &prefs.variants, &prefs.order)
@@ -254,6 +256,15 @@ impl Creditia {
             .map(|tile| tile.spec.clone())
             .collect::<Vec<_>>();
         let (rects, total) = masonry(&specs, &self.dimensions, width);
+        let targets = self
+            .tiles
+            .iter()
+            .zip(rects.iter())
+            .map(|(tile, rect)| (tile.identity.clone(), *rect))
+            .collect::<Vec<_>>();
+        let allow_reflow = self.allow_gallery_motion() && !self.focused && !self.dragging_tile();
+        self.tile_layout_motion
+            .sync(&targets, self.motion_clock.elapsed(), allow_reflow);
         self.rects = rects;
         self.wall_height = total;
         if !self.focused {
@@ -283,11 +294,23 @@ impl Creditia {
             let (w, h) = art.map(|a| (a.w, a.h)).unwrap_or((640., 480.));
             focused_rect(w, h, self.viewport, self.viewport_size)
         } else {
-            self.rects
-                .get(index)
-                .copied()
-                .unwrap_or_default()
-                .transformed(self.viewport)
+            let raw_rect = self.rects.get(index).copied().unwrap_or_default();
+            let rect = if self.preferences.view != "roam" && !self.focused {
+                self.tiles
+                    .get(index)
+                    .map(|tile| {
+                        self.tile_layout_motion.sample(
+                            &tile.identity,
+                            raw_rect,
+                            self.motion_clock.elapsed(),
+                            self.allow_gallery_motion(),
+                        )
+                    })
+                    .unwrap_or(raw_rect)
+            } else {
+                raw_rect
+            };
+            rect.transformed(self.viewport)
         };
         if self.selected_tile == Some(index)
             && let Some(transition) = &self.focus_transition
@@ -901,12 +924,14 @@ impl Creditia {
             if event.pressed_button == Some(MouseButton::Left) {
                 let dx = local.0 - drag.last.0;
                 let dy = local.1 - drag.last.1;
+                let mut opened_dock = false;
                 if (local.0 - drag.start.0).abs() + (local.1 - drag.start.1).abs() > 6. {
                     drag.moved = true;
                     if drag.tile.is_some() {
-                        self.export_open = true;
+                        opened_dock = true;
                     }
                 }
+                let drag_tile_moved = drag.moved && drag.tile.is_some();
                 if drag.tile.is_none() && (self.preferences.view == "roam" || self.focused) {
                     self.viewport.x += dx;
                     self.viewport.y += dy;
@@ -918,11 +943,23 @@ impl Creditia {
                     }
                 }
                 drag.last = local;
+                if opened_dock {
+                    self.dock_motion
+                        .open(self.motion_clock.elapsed(), self.allow_gallery_motion());
+                }
+                if drag_tile_moved {
+                    self.drag_hover_format = super::wall_stage::DRAG_EXPORT_SLOTS
+                        .iter()
+                        .find(|(anchor, _, _)| self.surface_anchors.contains(anchor, event.position))
+                        .map(|(_, format, _)| *format);
+                }
                 self.hover = None;
                 cx.notify();
                 return;
             } else {
                 self.drag = None;
+                self.drag_hover_format = None;
+                self.dock_motion.reset();
             }
         }
         if (self.focused && self.focus_placeholder.is_some())
@@ -994,9 +1031,11 @@ impl Creditia {
     pub(super) fn pointer_up(
         &mut self,
         event: &MouseUpEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let drop_format = self.drag_hover_format.take();
+        self.dock_motion.reset();
         if self.panel.is_some() {
             self.drag = None;
             return;
@@ -1004,9 +1043,6 @@ impl Creditia {
         let Some(drag) = self.drag.take() else {
             return;
         };
-        if drag.moved && drag.tile.is_some() {
-            self.export_open = false;
-        }
         if !drag.moved {
             if let Some(index) = drag.clicked_tile {
                 if !self.focused {
@@ -1028,6 +1064,10 @@ impl Creditia {
             }
             return;
         };
+        if let Some(format) = drop_format {
+            self.quick_export_tile(from, format, window, cx);
+            return;
+        }
         let x: f32 = event.position.x.into();
         let y: f32 = event.position.y.into();
         let local = (x, y - 60.);
@@ -1048,7 +1088,56 @@ impl Creditia {
             }
             cx.notify();
         } else {
-            self.toggle_export(from, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn allow_gallery_motion(&self) -> bool {
+        !self.reduced_motion && self.window_visible && !(self.fixture && !self.benchmark)
+    }
+
+    pub(super) fn dragging_tile(&self) -> bool {
+        self.drag
+            .as_ref()
+            .is_some_and(|drag| drag.moved && drag.tile.is_some())
+    }
+
+    pub(super) fn style_progress(&self) -> Option<f32> {
+        if self.raw.is_none() || self.tiles.is_empty() || (self.fixture && !self.benchmark) {
+            return None;
+        }
+        let ready = self
+            .tiles
+            .iter()
+            .filter(|tile| tile.image.is_some() || tile.error.is_some())
+            .count();
+        crate::ui_motion::style_render_progress(ready, self.tiles.len())
+    }
+
+    pub(super) fn animate_gallery_motion(&mut self, window: &mut Window) {
+        let allow = self.allow_gallery_motion() && window.is_window_active();
+        let now = self.motion_clock.elapsed();
+        let mut active = self.card_enter_motion.prune(now, allow);
+        if !allow {
+            self.tile_layout_motion.clear();
+            self.dock_motion.reset();
+        } else {
+            active |= self.tile_layout_motion.is_active();
+            if self.dragging_tile() {
+                active |= self.dock_motion.sample(now, true).2;
+            }
+            if self.raw.is_some()
+                && !self.focused
+                && self
+                    .tiles
+                    .iter()
+                    .any(|tile| tile.image.is_none() && tile.error.is_none())
+            {
+                active = true;
+            }
+        }
+        if active {
+            window.request_animation_frame();
         }
     }
 

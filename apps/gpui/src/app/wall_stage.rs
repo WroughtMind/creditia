@@ -12,6 +12,15 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::Duration;
 
+pub(super) const DRAG_EXPORT_SLOTS: [(&str, &str, &str); 6] = [
+    ("drag-slot-png", "png", "image"),
+    ("drag-slot-svg", "svg", "pen"),
+    ("drag-slot-pdf", "pdf", "file"),
+    ("drag-slot-html", "html", "globe"),
+    ("drag-slot-md", "md", "file"),
+    ("drag-slot-gif", "gif", "film"),
+];
+
 impl Creditia {
     pub(super) fn render_stage(
         &mut self,
@@ -285,12 +294,29 @@ impl Creditia {
             .unwrap_or(&tile.spec.piece)
             .to_string();
         let (picture, framed_export) = self.render_artwork_picture(tile, index, r, cx);
+        let (enter_opacity, enter_y) = if self.focused {
+            (1., 0.)
+        } else {
+            self.card_enter_motion.sample(
+                &tile.identity,
+                self.motion_clock.elapsed(),
+                self.allow_gallery_motion(),
+            )
+        };
+        let drag_dim = self.dragging_tile()
+            && self.drag.as_ref().and_then(|d| d.tile) != Some(index);
+        let card_opacity = if drag_dim {
+            enter_opacity * 0.45
+        } else {
+            enter_opacity
+        };
         let mut card = div()
             .absolute()
             .left(px(r.x))
-            .top(px(r.y + 60.))
+            .top(px(r.y + 60. + enter_y))
             .w(px(r.w))
             .rounded(px(10.))
+            .when(card_opacity < 0.999, |card| card.opacity(card_opacity))
             .when(!framed_export, |card| {
                 card.shadow(vec![
                     BoxShadow::new(px(0.), px(12.), rgba(0x00000014).into()).blur_radius(px(32.)),
@@ -490,8 +516,18 @@ impl Creditia {
                 ));
             }
         } else {
+            let p = Palette::of(cx);
+            let loading_bg = if tile.error.is_none() {
+                let alpha = crate::ui_motion::skeleton_alpha(
+                    self.motion_clock.elapsed(),
+                    self.allow_gallery_motion(),
+                );
+                p.ink.opacity(alpha)
+            } else {
+                cx.theme().muted
+            };
             picture = picture
-                .bg(cx.theme().muted)
+                .bg(loading_bg)
                 .flex()
                 .flex_col()
                 .items_center()
@@ -593,7 +629,8 @@ impl Creditia {
             })
             .unwrap_or(variant_id)
             .to_string();
-        let hovered = self.hovered_tile == Some(index) || (self.export_open && selected);
+        let hovered = !self.dragging_tile()
+            && (self.hovered_tile == Some(index) || (self.export_open && selected));
         let purpose = piece
             .and_then(|piece| {
                 piece[if self.preferences.language == Language::En {
@@ -715,6 +752,90 @@ impl Creditia {
             card = card.child(bar);
         }
         card
+    }
+
+    pub(super) fn render_drag_export_dock(
+        &self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let drag = self.drag.as_ref().filter(|drag| drag.moved)?;
+        let from = drag.tile?;
+        let tile = self.tiles.get(from)?;
+        let animated = self
+            .piece(&tile.spec.piece)
+            .is_some_and(|piece| piece["animated"] == true);
+        let p = Palette::of(cx);
+        let (opacity, y_offset, _) = self
+            .dock_motion
+            .sample(self.motion_clock.elapsed(), self.allow_gallery_motion());
+        let mut dock = div()
+            .id("drag-export-dock")
+            .test_support()
+            .relative()
+            .occlude()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded_full()
+            .border_1()
+            .border_color(p.edge)
+            .shadow(p.shadows())
+            .child(crate::material::surface(
+                self.backdrop_image.clone(),
+                p.glass,
+                26.,
+                p,
+            ))
+            .child(
+                div()
+                    .px(px(6.))
+                    .text_size(px(12.))
+                    .text_color(p.soft)
+                    .child(self.text("拖到此处导出", "Drop to export")),
+            );
+        for &(anchor, format, icon_name) in &DRAG_EXPORT_SLOTS {
+            if format == "gif" && !animated {
+                continue;
+            }
+            let hovered = self.drag_hover_format == Some(format);
+            dock = dock.child(
+                self.surface_anchors.wrap(
+                    anchor,
+                    div()
+                        .id(anchor)
+                        .test_support()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .h(px(34.))
+                        .px(px(12.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if hovered { p.ink } else { p.edge })
+                        .bg(if hovered { p.ink } else { p.selected })
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if hovered { p.bg } else { p.ink })
+                        .child(crate::ui_icons::icon(icon_name).size(px(13.)))
+                        .child(format.to_ascii_uppercase()),
+                ),
+            );
+        }
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(22. - y_offset))
+                .flex()
+                .justify_center()
+                .when(opacity < 0.999, |el| el.opacity(opacity))
+                .child(dock)
+                .into_any_element(),
+        )
     }
 
     pub(super) fn render_drag_ghost(&self) -> Option<AnyElement> {

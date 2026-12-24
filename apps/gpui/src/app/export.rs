@@ -1107,6 +1107,122 @@ impl Creditia {
         }
     }
 
+    pub(super) fn quick_export_tile(
+        &mut self,
+        index: usize,
+        format: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_open_export_for(index) {
+            return;
+        }
+        self.selected_tile = Some(index);
+        if self.export_unavailable_reason(format).is_some() {
+            self.toggle_export(index, cx);
+            return;
+        }
+        self.export_format = format.into();
+        self.preferences.export_format = self.export_format.clone();
+        self.persist();
+        self.export_artwork(&ExportArtwork, window, cx);
+    }
+
+    pub(super) fn launch_ceremonial(&mut self, kind: &'static str, cx: &mut Context<Self>) {
+        if self.ceremonial_busy.is_some() {
+            return;
+        }
+        let Some(raw) = self.raw.clone() else {
+            self.notice = Some(
+                self.text("请先打开或分析一个项目", "Open or analyze a project first")
+                    .into(),
+            );
+            cx.notify();
+            return;
+        };
+        if let Some(cancel) = self.ceremonial_cancellation.take() {
+            cancel.cancel();
+        }
+        let mut request = json!({
+            "version": 1,
+            "id": format!("ceremonial-{kind}-{}", self.preview_generation),
+            "op": kind,
+            "raw": raw,
+            "lang": self.preferences.language.code(),
+            "named": self.preferences.named,
+        });
+        if kind == "pack" {
+            let style = self
+                .style()
+                .and_then(|s| s["id"].as_str())
+                .unwrap_or(&self.preferences.style);
+            request["style"] = json!(style);
+            request["group"] = json!(self.group());
+            if let Some(sign) = self
+                .details
+                .as_ref()
+                .and_then(|d| d["config"]["display"]["sign"].as_str())
+            {
+                request["sign"] = json!(sign);
+            }
+        }
+        let slug = safe_slug(
+            raw["project"]["name"]
+                .as_str()
+                .unwrap_or("creditia"),
+        );
+        let filename = format!(
+            "{slug}-{}.html",
+            if kind == "vibe" {
+                "vibe-replay"
+            } else {
+                "booster-pack"
+            }
+        );
+        let cancel = renderer::Cancellation::default();
+        self.ceremonial_cancellation = Some(cancel.clone());
+        self.ceremonial_busy = Some(kind);
+        self.ceremonial_output = None;
+        self.notice = None;
+        self.ceremonial_task = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let output = renderer::request(request, cancel.clone())?;
+                    let bytes = renderer::decode_export(&output, "html")?;
+                    let dir = service::default_export_dir()
+                        .unwrap_or_else(|_| std::env::temp_dir());
+                    let path = dir.join(filename);
+                    renderer::write_export(&path, &bytes, cancel)?;
+                    Ok::<_, String>(path)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.ceremonial_busy = None;
+                view.ceremonial_cancellation = None;
+                view.ceremonial_task = None;
+                match result {
+                    Ok(path) => {
+                        let label = if kind == "vibe" {
+                            view.text("已生成开发历程回放", "Vibe Replay ready")
+                        } else {
+                            view.text("已生成补充包", "Booster Pack ready")
+                        }
+                        .to_string();
+                        view.ceremonial_output = Some((label, path.clone()));
+                        if !view.fixture {
+                            cx.open_url(&file_url(&path));
+                        }
+                    }
+                    Err(error) => {
+                        view.notice = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
     pub(super) fn render_export_history(
         &self,
         mut body: Div,
@@ -1206,9 +1322,51 @@ impl Creditia {
     }
 }
 
+fn safe_slug(name: &str) -> String {
+    let slug: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        "creditia".into()
+    } else {
+        trimmed.into()
+    }
+}
+
+fn file_url(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let mut encoded = String::with_capacity(raw.len() + 8);
+    if raw.starts_with('/') {
+        encoded.push_str("file://");
+    } else {
+        encoded.push_str("file:///");
+    }
+    for byte in raw.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':' => {
+                encoded.push(byte as char);
+            }
+            _ => {
+                encoded.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    encoded
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ExportFormat, export_text};
+    use super::{ExportFormat, export_text, file_url, safe_slug};
+    use std::path::Path;
+
     #[test]
     fn text_preview_and_copy_share_the_exact_markdown_document() {
         let text = export_text(ExportFormat::Md, b"catnap\n".to_vec()).unwrap();
@@ -1217,6 +1375,16 @@ mod tests {
         assert_eq!(
             export_text(ExportFormat::Json, b"{\"project\":\"catnap\"}\n".to_vec()).unwrap(),
             "{\"project\":\"catnap\"}\n"
+        );
+    }
+
+    #[test]
+    fn ceremonial_slug_and_file_url_handle_spaces_and_symbols() {
+        assert_eq!(safe_slug("My App / v2"), "my-app---v2");
+        assert_eq!(safe_slug("///"), "creditia");
+        assert_eq!(
+            file_url(Path::new("/tmp/my app/vibe#1.html")),
+            "file:///tmp/my%20app/vibe%231.html"
         );
     }
 }
