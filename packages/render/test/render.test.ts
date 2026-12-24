@@ -7,7 +7,7 @@ import { deflateSync } from 'node:zlib';
 import { Resvg } from '@resvg/resvg-js';
 import { buildModel, STYLES, PIECES, MODEL_VARIANTS, art, frames, raster } from '../src/index.ts';
 import { makeExporter, sized } from '../src/export.ts';
-import { creditsBlock, fetchSegs, commitsComment, mergeMarked } from '../src/text.ts';
+import { creditsBlock, fetchSegs, commitsComment, prComment, releaseNotes, stampedComment, shieldsBadge, SHIELDS_LOGO, mergeMarked } from '../src/text.ts';
 import { hanzi, modelName, resolveGroup } from '../src/data.ts';
 import * as C from '../src/classic/data.ts';
 import { creditsOf } from '../src/pieces/roll.ts';
@@ -248,14 +248,71 @@ test('PR 评论按分支上的提交汇总；Release 说明只换掉上次放的
   ];
   const mm = { ...m, units, lang: 'en' as const };
   const s = commitsComment(mm, ['aaaaaaa1111111111', 'bbbbbbb']);
-  // 不设门槛：0.2% 的未确认也写出来（<1%）
-  assert.equal(s, '**creditia** · Claude Code (Claude Opus 5.5) 75% · Codex (GPT-5.6 Sol) 25% · Unattributed <1%\n');
+  // 不设门槛：0.2% 的未确认也写出来（<1%），并附带占比条、基线对比与 <details> 明细
+  assert.ok(s.startsWith('**creditia** · Claude Code (Claude Opus 5.5) 75% · Codex (GPT-5.6 Sol) 25% · Unattributed <1%\n'), s);
+  assert.match(s, /`[█░]{20}` AI 100% · [+-]\d+\.\d+% vs main/);
+  assert.ok(s.includes('<details>') && s.includes('<summary>Breakdown (+400 lines)</summary>') && s.includes('</details>'), s);
   assert.equal(commitsComment(mm, ['0000000deadbeef']), '');
   const once = mergeMarked('My notes', '### Credits\n\nA 60%');
   assert.ok(once.startsWith('My notes\n\n<!-- creditia:release -->'), once);
   const twice = mergeMarked(once, '### Credits\n\nB 40%');
   assert.equal(twice.split("<!-- creditia:release -->").length, 2);
   assert.ok(twice.includes('B 40%') && !twice.includes('A 60%') && twice.startsWith('My notes'), twice);
+});
+
+test('富文本战报：prComment、releaseNotes 与 stampedComment 输出占比条、基线对比和折叠明细，空数据返回空串', () => {
+  const unitId = (m.units[0] as any)?.id;
+  assert.ok(unitId);
+  const pr = prComment(m, unitId);
+  assert.ok(pr.startsWith('**creditia** · '), pr);
+  assert.match(pr, /`[█░]{20}` AI /);
+  assert.ok(pr.includes('<details>') && pr.includes('</details>'), pr);
+  assert.equal(prComment(m, 'pr:999999'), '');
+
+  const tag = m.versions[0]?.tag;
+  assert.ok(tag);
+  const rel = releaseNotes(m, tag);
+  assert.ok(rel.startsWith('### Credits\n\n'), rel);
+  assert.match(rel, /`[█░]{20}` AI /);
+  assert.ok(rel.includes('<details>') && rel.includes('</details>'), rel);
+  assert.equal(releaseNotes(m, 'v99.99.99'), '');
+
+  const stamped = stampedComment([
+    { lines: 'claude-code/claude-opus-5-5 60, codex/gpt-5.6-sol 20 / 100', added: 100 },
+  ], 'zh', m);
+  assert.ok(stamped.startsWith('**creditia** · '), stamped);
+  assert.match(stamped, /`[█░]{20}` AI 80% · 较主干 /);
+  assert.ok(stamped.includes('<details>') && stamped.includes('按提交盖章'), stamped);
+  assert.equal(stampedComment([{ added: 20 }], 'zh', m), '');
+});
+
+test('shieldsBadge：覆盖 Simple Icons 扩展映射、未收录工具保留品牌色、支持前 3 名与 +N 汇总', () => {
+  const replit = shieldsBadge([['replit', 62], ['warp', 18], ['v0', 10], ['cursor', 6], ['zed', 4]], 'en') as any;
+  assert.equal(replit.namedLogo, SHIELDS_LOGO.replit);
+  assert.equal(replit.color, 'FD5402');
+  assert.equal(replit.message, 'Replit Agent 62% · Warp Agent 18% · v0 10% · +2');
+
+  const top2 = shieldsBadge([['mistral-vibe', 50], ['github-actions', 30], ['dependabot', 15], ['renovate', 5]], 'zh', 2) as any;
+  assert.equal(top2.namedLogo, 'mistralai');
+  assert.equal(top2.color, 'FA520F');
+  assert.ok(top2.message.endsWith(' · +2'), top2.message);
+
+  // 未收录 Simple Icons 的工具省略 namedLogo 但保留 BRAND 品牌色
+  const unlisted = shieldsBadge([['aider', 80]], 'en') as any;
+  assert.equal(unlisted.namedLogo, undefined);
+  assert.equal(unlisted.color, '14B014');
+});
+
+test('creditsBlock：group=model 时将模型列切换为所属工具列且无整列空值，每行带对齐占比条', () => {
+  const byModel = buildModel(raw, { lang: 'zh', group: 'model' });
+  const md = creditsBlock(byModel);
+  assert.match(md, /\| 模型(?: \/ 贡献者)? \| 所属工具 \| 占比 \| 新增行 \| 留存行 \|/);
+  assert.ok(!md.includes('| 工具 | 模型 |'), md);
+  assert.match(md, /\| Claude Opus 5\.5 \| Claude Code \| \d+\.\d+% `[█░]{10}` \|/);
+  const byTool = buildModel(raw, { lang: 'zh', group: 'tool' });
+  const mdTool = creditsBlock(byTool);
+  assert.match(mdTool, /\| 工具(?: \/ 贡献者)? \| 模型 \| 占比 \| 新增行 \| 留存行 \|/);
+  assert.match(mdTool, /\| Claude Code \| .+ \| \d+\.\d+% `[█░]{10}` \|/);
 });
 
 test('按贡献者看：每位提交者一行，合计 100%；只说是谁提交的，不说谁手写的', () => {

@@ -18,16 +18,36 @@ inputs:
       风格（creditia export --list 查看）
       Style (see creditia export --list)
     default: minimal
+  dark-style:
+    description: |-
+      暗色风格（留空只导出单主题）；填如 minimal-dark 时按 -dark.svg 后缀同时导出暗色版，并在 outputs 中返回明暗自适应 <picture> 片段
+      Dark-mode style (empty: single theme only); e.g. minimal-dark exports a paired -dark.svg and returns <picture> snippets in outputs
+    default: ''
   badge:
     description: |-
       徽章写到哪里（留空不生成），例如 assets/credits-badge.svg
       Where to write the badge (empty: none), e.g. assets/credits-badge.svg
+    default: ''
+  badge-variant:
+    description: |-
+      徽章版式（flat、stack、emblem、split；留空用默认版式）
+      Badge variant (flat, stack, emblem, split; empty: default)
     default: ''
   asterisk:
     description: |-
       星号（各家份额长成的 *）写到哪里（留空不生成），例如 assets/credits-asterisk.svg；按 style 的颜色画
       Where to write the asterisk (each tool's share grown into a *; empty: none), e.g. assets/credits-asterisk.svg; drawn in the style's colours
     default: ''
+  card:
+    description: |-
+      额外作品（代码地图、署名榜、分享图等）写到哪里（留空不生成），例如 assets/credits-codemap.svg
+      Where to write an extra card piece (empty: none), e.g. assets/credits-codemap.svg
+    default: ''
+  card-piece:
+    description: |-
+      card 导出的作品类型（如 codemap、tier、share、byline 等 creditia export --list 中的已注册作品）
+      Piece to export for card (e.g. codemap, tier, share, byline — any registered piece in creditia export --list)
+    default: codemap
   badge-json:
     description: |-
       动态徽章的数据写到哪里（留空不生成），例如 badge.json。README 里用 https://img.shields.io/endpoint?url=<这个文件的地址>；没有 credits.json 时读提交盖章。site 目录里总会带一份 badge.json
@@ -68,6 +88,25 @@ inputs:
       写 Release 说明、发 PR 评论用的 token（需要 contents 和 pull-requests 的写权限）
       Token for release notes and PR comments (needs write access to contents and pull-requests)
     default: ${{ github.token }}
+outputs:
+  badge-dark:
+    description: 暗色徽章路径（配置 dark-style 与 badge 时产出）· Path to the dark-mode badge SVG
+    value: ${{ steps.generate.outputs.badge-dark }}
+  badge-markdown:
+    description: 可直接粘贴到 README 的徽章 Markdown / <picture> 片段 · README Markdown / <picture> snippet for the badge
+    value: ${{ steps.generate.outputs.badge-markdown }}
+  asterisk-dark:
+    description: 暗色星号路径（配置 dark-style 与 asterisk 时产出）· Path to the dark-mode asterisk SVG
+    value: ${{ steps.generate.outputs.asterisk-dark }}
+  asterisk-markdown:
+    description: 可直接粘贴到 README 的星号 Markdown / <picture> 片段 · README Markdown / <picture> snippet for the asterisk
+    value: ${{ steps.generate.outputs.asterisk-markdown }}
+  card-dark:
+    description: 暗色额外作品路径（配置 dark-style 与 card 时产出）· Path to the dark-mode card SVG
+    value: ${{ steps.generate.outputs.card-dark }}
+  card-markdown:
+    description: 可直接粘贴到 README 的额外作品 Markdown / <picture> 片段 · README Markdown / <picture> snippet for the card
+    value: ${{ steps.generate.outputs.card-markdown }}
 runs:
   using: composite
   steps:
@@ -78,30 +117,88 @@ runs:
       shell: bash
       run: cd "$GITHUB_ACTION_PATH/packages/render" && npm ci --omit=dev --no-audit --no-fund
     - name: 生成 · Generate
+      id: generate
       shell: bash
       env:
         CT: node ${{ github.action_path }}/packages/cli/bin/creditia.mjs
         CREDITS: ${{ inputs.credits }}
         STYLE: ${{ inputs.style }}
+        DARK_STYLE: ${{ inputs.dark-style }}
         LANG_CT: ${{ inputs.lang }}
         GROUP: ${{ inputs.group }}
         BADGE: ${{ inputs.badge }}
+        BADGE_VARIANT: ${{ inputs.badge-variant }}
         BADGE_JSON: ${{ inputs.badge-json }}
         ASTERISK: ${{ inputs.asterisk }}
+        CARD: ${{ inputs.card }}
+        CARD_PIECE: ${{ inputs.card-piece }}
         DOC: ${{ inputs.doc }}
         SITE: ${{ inputs.site }}
       run: |
         set -e
         say() { if [ "$LANG_CT" = en ]; then echo "$2"; else echo "$1"; fi; }
+        dark_path() {
+          case "$1" in
+            *-light.svg) printf '%s\n' "${1%-light.svg}-dark.svg" ;;
+            *.svg)       printf '%s\n' "${1%.svg}-dark.svg" ;;
+            *)           printf '%s\n' "${1}-dark.svg" ;;
+          esac
+        }
+        write_out() {
+          [ -n "${GITHUB_OUTPUT:-}" ] || return 0
+          local key="$1" val="$2" delim="CREDITIA_EOF_${1//-/_}"
+          {
+            printf '%s<<%s\n' "$key" "$delim"
+            printf '%s\n' "$val"
+            printf '%s\n' "$delim"
+          } >> "$GITHUB_OUTPUT"
+        }
+        emit_picture() {
+          local key="$1" light="$2" dark="$3" alt="$4"
+          if [ -n "$dark" ]; then
+            write_out "${key}-dark" "$dark"
+            write_out "${key}-markdown" "$(printf '<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="%s">\n  <img src="%s" alt="%s">\n</picture>' "$dark" "$light" "$alt")"
+          else
+            write_out "${key}-markdown" "![${alt}](${light})"
+          fi
+        }
         if [ -n "$BADGE_JSON" ]; then $CT badge-json --credits "$CREDITS" --lang "$LANG_CT" --group "$GROUP" --out "$BADGE_JSON"; fi
         if [ ! -f "$CREDITS" ]; then
           # 只写 PR 评论、Release 说明时不需要 credits.json（读提交盖章）
-          if [ -z "$BADGE$ASTERISK$DOC$SITE" ]; then exit 0; fi
+          if [ -z "$BADGE$ASTERISK$CARD$DOC$SITE" ]; then exit 0; fi
           say "::error::没有 $CREDITS。先在本机运行 creditia analyze && creditia publish，把 credits.json 提交进仓库。" "::error::no $CREDITS. Run creditia analyze && creditia publish locally first, then commit credits.json."; exit 1
         fi
-        if [ -n "$BADGE" ]; then $CT export --credits "$CREDITS" --piece badge --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$BADGE"; fi
-        if [ -n "$ASTERISK" ]; then $CT export --credits "$CREDITS" --piece asterisk --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$ASTERISK"; fi
-        if [ -n "$DOC" ]; then $CT doc --credits "$CREDITS" --lang "$LANG_CT" --out "$DOC"; fi
+        if [ -n "$BADGE" ]; then
+          VAR_ARGS=()
+          if [ -n "$BADGE_VARIANT" ]; then VAR_ARGS=(--variant "$BADGE_VARIANT"); fi
+          $CT export --credits "$CREDITS" --piece badge --style "$STYLE" "${VAR_ARGS[@]}" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$BADGE"
+          BADGE_DARK=""
+          if [ -n "$DARK_STYLE" ]; then
+            BADGE_DARK="$(dark_path "$BADGE")"
+            $CT export --credits "$CREDITS" --piece badge --style "$DARK_STYLE" "${VAR_ARGS[@]}" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$BADGE_DARK"
+          fi
+          emit_picture badge "$BADGE" "$BADGE_DARK" "creditia badge"
+        fi
+        if [ -n "$ASTERISK" ]; then
+          $CT export --credits "$CREDITS" --piece asterisk --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$ASTERISK"
+          ASTERISK_DARK=""
+          if [ -n "$DARK_STYLE" ]; then
+            ASTERISK_DARK="$(dark_path "$ASTERISK")"
+            $CT export --credits "$CREDITS" --piece asterisk --style "$DARK_STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$ASTERISK_DARK"
+          fi
+          emit_picture asterisk "$ASTERISK" "$ASTERISK_DARK" "creditia asterisk"
+        fi
+        if [ -n "$CARD" ]; then
+          PIECE="${CARD_PIECE:-codemap}"
+          $CT export --credits "$CREDITS" --piece "$PIECE" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$CARD"
+          CARD_DARK=""
+          if [ -n "$DARK_STYLE" ]; then
+            CARD_DARK="$(dark_path "$CARD")"
+            $CT export --credits "$CREDITS" --piece "$PIECE" --style "$DARK_STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$CARD_DARK"
+          fi
+          emit_picture card "$CARD" "$CARD_DARK" "creditia ${PIECE}"
+        fi
+        if [ -n "$DOC" ]; then $CT doc --credits "$CREDITS" --lang "$LANG_CT" --group "$GROUP" --out "$DOC"; fi
         if [ -n "$SITE" ]; then $CT site --credits "$CREDITS" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$SITE"; fi
     - name: 跟着发版 · Release credits
       if: inputs.release-notes == 'true' || inputs.pr-comment == 'true'
