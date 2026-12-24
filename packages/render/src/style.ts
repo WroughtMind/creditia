@@ -1,4 +1,4 @@
-import { BRAND, LOGO_OF } from './agent-brands.ts';
+import { LOGO_OF, brandColor } from './agent-brands.ts';
 // 风格：不是换色，是一套视觉语言。每个风格提供同一组钩子（底、标题、条、标记、分隔、斜纹……），
 // 作品只调用钩子，所以任何作品 × 任何风格都成立；风格还可以指定某个作品的默认版式。
 import { Scene, el, g, rect, path, circle, line, r, esc, measure, mix, alpha, lum, type FontSpec, type Attrs } from './svg.ts';
@@ -68,13 +68,12 @@ export interface Style {
 
 // ───────────────────────── 品牌 ─────────────────────────
 
-export { BRAND, LOGO_OF } from './agent-brands.ts';
+export { BRAND, BRANDS, LOGO_OF, brandColor } from './agent-brands.ts';
 
-/** 品牌色：按模型分组时 key 是「工具/模型」，同一工具的第二、三个模型在品牌色上依次调深、调浅 */
-export function brandOf(key: string): string | undefined {
-  const i = key.indexOf('/');
-  const b = BRAND[i < 0 ? key : key.slice(0, i)];
-  if (!b || i < 0) return b;
+/** 品牌色：按模型分组时 key 是「工具/模型」，同一工具的第二、三个模型在品牌色上依次调深、调浅；暗底时对深色品牌回退到 onDark */
+export function brandOf(key: string, dark = false): string | undefined {
+  const b = brandColor(key, dark);
+  if (!b || !key.includes('/')) return b;
   const k = SHADES.get(key) ?? 0;
   return k === 0 ? b : mix(b, k % 2 ? '#000000' : '#FFFFFF', Math.min(0.6, 0.28 + 0.14 * Math.floor((k - 1) / 2)));
 }
