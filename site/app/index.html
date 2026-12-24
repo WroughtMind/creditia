@@ -32,6 +32,21 @@
 <div id="center" hidden><div class="box"><span class="mslot"></span><p class="lbl" aria-live="polite"></p></div></div>
 <section id="welcome" hidden></section>
 <div id="roam" hidden><div class="plane"></div></div>
+<div id="roam-nav" hidden>
+  <div class="roam-panel glass" id="roam-panel" hidden>
+    <div class="roam-map-head">
+      <span class="roam-coords" id="roam-coords">0, 0</span>
+      <span class="roam-range" id="roam-range"></span>
+    </div>
+    <div class="roam-map" id="roam-map" role="button" tabindex="0">
+      <div class="roam-cols" id="roam-cols"></div>
+      <div class="roam-origin" id="roam-origin"></div>
+      <div class="roam-vp" id="roam-vp"></div>
+    </div>
+    <div class="roam-jumps" id="roam-jumps" role="group"></div>
+  </div>
+  <button class="glass" id="roam-map-toggle" type="button" aria-expanded="false" aria-controls="roam-panel"></button>
+</div>
 <button class="glass" id="home" hidden></button>
 
 <nav id="dots" class="glass" aria-label="风格"></nav>
