@@ -196,3 +196,62 @@ export function vinyl(m: Model, st: Style, o: PieceOpts = {}) {
   f.tools.slice(0, 4).forEach((a, i) => s.hit(172, 315 + i * 34, 464, 31, { k: a.key, t: a.name, d: a.models.map(v => v.name + ' · ' + fmt(v.lines)) }));
   return s;
 }
+
+export interface VinylTrack { index: string; name: string; value: string }
+export interface VinylInteractive {
+  discSvg: string;
+  w: number;
+  h: number;
+  project: string;
+  subtitle: string;
+  serial: string;
+  sideA: { title: string; tracks: VinylTrack[] };
+  sideB: { title: string; tracks: VinylTrack[]; notes: string[] };
+}
+
+/** Lightweight standalone transparent disc SVG + structured Side A/B labels for interactive turntable. */
+export function vinylInteractive(m: Model): VinylInteractive {
+  const f = collectibleFacts(m);
+  const s = new Scene(600, 600);
+  s.add(imageOf('vinyl_disc', 4, 4, 592));
+  for (let i = 0; i < 35; i++) {
+    s.add(circle(300, 300, 110 + 5.15 * i, { fill: 'none', stroke: i % 3 ? '#651638' : '#FFF8F2', strokeOpacity: i % 3 ? .24 : .22, strokeWidth: .85 }));
+  }
+  s.add(circle(300, 300, 96, { fill: '#FFFDF7', stroke: pink, strokeWidth: 4 }), star(284, 216, 32));
+  label(s, m.project, 300, 273, 21, 99, ink, display(m.project), 'middle');
+  s.add(circle(300, 300, 11, { fill: '#12131A', stroke: '#A496A3', strokeWidth: 2 }));
+  label(s, '33⅓ RPM', 300, 343, 14, 98, ink, mono, 'middle');
+  label(s, T(m, fmt(m.commits) + ' 次提交', fmt(m.commits) + ' COMMITS'), 300, 365, 12, 92, ink, mono, 'middle');
+
+  const sideATracks: VinylTrack[] = f.tools.slice(0, 4).map((a, i) => {
+    const model = a.models[0]?.name;
+    return { index: 'A' + (i + 1), name: a.name + (model ? ' (' + model + ')' : ''), value: pct(a.pct) };
+  });
+  if (!sideATracks.length) {
+    sideATracks.push({ index: 'A1', name: T(m, '未记录 AI 工具', 'No AI tools recorded'), value: '—' });
+  }
+  const sideBTracks: VinylTrack[] = [
+    { index: 'B1', name: T(m, '新增代码', 'LINES ADDED'), value: fmt(m.linesAdded) },
+    { index: 'B2', name: T(m, '留存代码', 'LINES KEPT'), value: fmt(m.linesSurviving) },
+    { index: 'B3', name: T(m, '工作会话', 'SESSIONS'), value: fmt(f.sessions) },
+    { index: 'B4', name: T(m, '起止日期', 'DATE SPAN'), value: f.dates },
+    { index: 'B5', name: T(m, '活跃天数', 'ACTIVE DAYS'), value: T(m, fmt(f.days) + ' 天', fmt(f.days) + ' DAYS') },
+    { index: 'B6', name: T(m, '高峰时段', 'PEAK HOUR'), value: f.hour },
+  ];
+  const notes = [
+    T(m, '写法画像：', 'PERSONA: ') + f.persona.title,
+    T(m, '代码留存率：', 'RETENTION: ') + f.retained,
+    f.proof,
+  ];
+  const subtitle = f.director || T(m, fmt(m.commits) + ' 次提交 · 活跃 ' + fmt(f.days) + ' 天', fmt(m.commits) + ' COMMITS · ' + fmt(f.days) + ' ACTIVE DAYS');
+  return {
+    discSvg: s.toString(),
+    w: s.w,
+    h: s.h,
+    project: m.project,
+    subtitle,
+    serial: 'CR–' + String(m.commits).padStart(4, '0') + ' / 33⅓ STEREO',
+    sideA: { title: T(m, '工具与模型', 'TOOLS & MODELS'), tracks: sideATracks },
+    sideB: { title: T(m, '项目记录与里程碑', 'ARCHIVE TOTALS & MILESTONES'), tracks: sideBTracks, notes },
+  };
+}
