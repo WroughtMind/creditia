@@ -70,8 +70,9 @@ try {
       const timer = setTimeout(() => reject(new Error(`Timed out: ${selection.style}`)), 60000);
       card.addEventListener('creditia-ready', event => {
         clearTimeout(timer);
-        const svg = card.querySelector('svg'), rect = svg?.getBoundingClientRect();
-        resolve({art:event.detail.art,painted:rect ? {width:rect.width,height:rect.height,hits:card.querySelectorAll('.ct-hit').length} : null});
+        const root = card.shadowRoot ?? card;
+        const svg = root.querySelector('svg'), rect = svg?.getBoundingClientRect();
+        resolve({art:event.detail.art,painted:rect ? {width:rect.width,height:rect.height,hits:root.querySelectorAll('.ct-hit').length,leakedStyle:!!document.getElementById('creditia-interact'),hasShadow:!!card.shadowRoot} : null});
       }, { once:true });
       card.addEventListener('creditia-error', event => { clearTimeout(timer); reject(new Error(String(event.detail))); }, { once:true });
       document.body.appendChild(card);
@@ -89,6 +90,8 @@ try {
       assert(painted?.width > 0 && painted.height > 0,`Artwork did not occupy the browser layout: ${item.selection.id}`);
       assert(Math.abs(painted.height - painted.width * art.h / art.w) < 0.1,`Browser aspect ratio: ${item.selection.id}`);
       assert.equal(painted.hits,art.hits.length,`Mounted hover regions: ${item.selection.id}`);
+      assert.equal(painted.hasShadow,true,`Expected open Shadow DOM: ${item.selection.id}`);
+      assert.equal(painted.leakedStyle,false,`Unexpected global #creditia-interact style tag: ${item.selection.id}`);
     }
     report.cases.push({ id: item.selection.id, status: 'passed', rendered:!!art, catalog:!!item.context,
       row:{renderer:item.selection.renderer,style:item.selection.style,piece:item.selection.piece,variant:item.selection.variant || 'default'},

@@ -29,11 +29,12 @@ export function placeTip(tip: HTMLElement, x: number, y: number) {
 }
 
 /** 在 root（包着 SVG 的元素）上挂交互层。w、h 是作品的原始尺寸，区域按比例摆放 */
-export function mountHits(root: HTMLElement, hits: HitLike[], w: number, h: number, positionTip = placeTip): () => void {
+export function mountHits(root: HTMLElement, hits: HitLike[], w: number, h: number, positionTip = placeTip, tipContainer?: ParentNode): () => void {
   const layer = document.createElement('div');
   layer.className = 'ct-hits';
-  let tip = document.querySelector('.ct-tip') as HTMLElement | null;
-  if (!tip) { tip = document.createElement('div'); tip.className = 'ct-tip'; document.body.appendChild(tip); }
+  const host = tipContainer ?? document.body;
+  let tip = host.querySelector('.ct-tip') as HTMLElement | null;
+  if (!tip) { tip = document.createElement('div'); tip.className = 'ct-tip'; host.appendChild(tip); }
   const els: HTMLElement[] = [];
   const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
   for (const x of hits) {
