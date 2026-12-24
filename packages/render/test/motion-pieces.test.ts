@@ -27,7 +27,7 @@ const staticHashes: Record<string, string> = {
   'roll/cutout/billing': 'bf9e374cf2f3f664a65601e33e40dbf5113074823fd36de83c749f51a864bff0',
   'receipt/manuscript/itemized': '01f2a5291668b0b64ef0233da49d5ffab724fa562065541a1c02a918dfab2464',
   'share/glass/': 'b474cb99b21a41963bd1e377a1609924b6f1b77a155d37f218402174f39e4d65',
-  'hand/minimal/': '3570009b6283a8b8f785fd464571fd8122a34cd288f05c2dbeaa3b701b4ae8ce',
+  'hand/minimal/': '98cb5ff45deb18d3a2d1cc347088538576f41775c456f24282a9d11e71e7bb02',
   'asterisk/minimal/': '53296b197e2a6d17a5ed7568bf8c3748298f80326e52b06645cddf571965ed15',
   'people/minimal/': 'fdb44527a2b1f749d280863a942df859b166fccb83d17beed986f0567c90f9db',
   'codemap/terminal/': 'e63b6734c7cb61275fdc5e65bc190d1cced8d253e56cc9ae0a3e34729a0e802e',

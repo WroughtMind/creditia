@@ -34,7 +34,7 @@ function assertTextFits(a: Art, label: string) {
 
 test('Pop Capsule publishes every piece on the shared desktop and web wall', () => {
   const entry = catalog.styles.find(s => s.id === 'capsule')!;
-  assert.equal(pieces.length, 25);
+  assert.equal(pieces.length, 28);
   assert.equal(entry.en, 'Pop Capsule');
   assert.equal(entry.name, '胶囊波普');
   assert.equal(entry.motion.material, 'spring');
