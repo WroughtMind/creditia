@@ -69,7 +69,7 @@ export const LOGO_OF: Record<string, string> = {
 export const BRAND: Record<string, string> = {
   'claude-code': '#D97757', codex: '#10A37F', cursor: '#3B82F6', grok: '#6B6B70', kimi: '#2F6BFF', gemini: '#8E75B2', qwen: '#615CED',
   opencode: '#E8A33D', cline: '#5B8DEF', roo: '#C2410C', kilo: '#E5484D', copilot: '#6E40C9', aider: '#14B014', amp: '#F34E3F',
-  windsurf: '#0FBF8F', trae: '#FF4D4F', crush: '#6B50FF', goose: '#1A1A1A', continue: '#3B3B3B', zed: '#084CCF', 'amazon-q': '#8C4FFF', antigravity: '#3279F9', deepseek: '#4D6BFE', 'github-actions': '#2088FF', devin: '#1F2937', jules: '#7C5CFF',
+  windsurf: '#0FBF8F', trae: '#FF4D4F', crush: '#6B50FF', goose: '#1A1A1A', continue: '#3B3B3B', zed: '#084CCF', 'amazon-q': '#8C4FFF', antigravity: '#3279F9', deepseek: '#4D6BFE', 'github-actions': '#2088FF', dependabot: '#025E8C', renovate: '#1A1F6C', warp: '#01A4FF', 'posit-assistant': '#447099', devin: '#1F2937', jules: '#7C5CFF',
 };
 
 for (const [id, brand] of Object.entries(AGENT_BRANDS)) { LOGO_OF[id] = brand.logo; BRAND[id] = brand.color; }

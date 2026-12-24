@@ -1,8 +1,8 @@
 // 文本形式：CREDITS.md 的标记区间合并、版本段落
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,14 +61,119 @@ function fakeModel() {
 test('creditsBlock：工具表、版本段落，默认不写开发者那一段，表头使用留存行', () => {
   const s = creditsBlock(fakeModel());
   assert.match(s, /\| 工具 \| 模型 \| 占比 \| 新增行 \| 留存行 \|/);
-  assert.match(s, /\| Codex \| GPT-5\.6 Sol \| 87\.2% \| \+312,045 \| 97,531 \|/);
-  assert.match(s, /未确认 \| — \| 12\.8%/);
+  assert.match(s, /\| Codex \| GPT-5\.6 Sol \| 87\.2% `[█░]{10}` \| \+312,045 \| 97,531 \|/);
+  assert.match(s, /未确认 \| — \| 12\.8% `[█░]{10}`/);
   assert.ok(!s.includes('**开发者**'), '默认不写开发者的提示词与审阅');
   assert.match(s, /## v0\.1\.0 · 2025-04-02/);
   assert.match(s, /- #12 修一个并发 bug — Codex/);
   assert.match(s, /<sub>creditia · 2025-09-01<\/sub>/);
   assert.ok(!s.includes('主导'));
   assert.ok(!s.includes('没有逐行日志'), '不放长篇叠甲声明');
+});
+
+test('CLI：doc 在 group=model 与 group=tool 下均无整列空值；badge-json 支持 --top；export 透传 --variant 并支持双主题', () => {
+  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
+  const repoCredits = fileURLToPath(new URL('../../../credits.json', import.meta.url));
+  const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
+  const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-rich-cli-'));
+  try {
+    // 1. doc 在 group=model 与 group=tool 下使用仓库当前 credits.json
+    const docModelPath = path.join(cwd, 'CREDITS-model.md');
+    execFileSync(process.execPath, [bin, 'doc', '--credits', repoCredits, '--group', 'model', '--out', docModelPath], { cwd, encoding: 'utf8' });
+    const docModel = readFileSync(docModelPath, 'utf8');
+    assert.match(docModel, /\| 模型(?: \/ 贡献者)? \| 所属工具 \| 占比 \| 新增行 \| 留存行 \|/);
+    const modelRows = docModel.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| 模型'));
+    assert.ok(modelRows.length > 0);
+    // 不存在整列全为 '—' 的情况，且每一行都带 10 格占比条
+    assert.ok(modelRows.some((r) => !r.split('|')[2].includes('—')), docModel);
+    for (const row of modelRows) assert.match(row, /`[█░]{10}`/);
+
+    const docToolPath = path.join(cwd, 'CREDITS-tool.md');
+    execFileSync(process.execPath, [bin, 'doc', '--credits', repoCredits, '--group', 'tool', '--out', docToolPath], { cwd, encoding: 'utf8' });
+    const docTool = readFileSync(docToolPath, 'utf8');
+    assert.match(docTool, /\| 工具(?: \/ 贡献者)? \| 模型 \| 占比 \| 新增行 \| 留存行 \|/);
+    const toolRows = docTool.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| 工具'));
+    assert.ok(toolRows.some((r) => !r.split('|')[2].includes('—')), docTool);
+    for (const row of toolRows) assert.match(row, /`[█░]{10}`/);
+
+    // 2. badge-json 支持 --top 参数
+    const badgeDefault = JSON.parse(execFileSync(process.execPath, [bin, 'badge-json', '--credits', fixture, '--lang', 'en'], { cwd, encoding: 'utf8' }));
+    assert.match(badgeDefault.message, /\+\d+$/);
+    assert.equal(badgeDefault.message.split(' · ').length, 4); // top 3 + "+N"
+    const badgeTop2 = JSON.parse(execFileSync(process.execPath, [bin, 'badge-json', '--credits', fixture, '--lang', 'en', '--top', '2'], { cwd, encoding: 'utf8' }));
+    assert.equal(badgeTop2.message.split(' · ').length, 3); // top 2 + "+N"
+
+    // 3. export 透传 --variant 与双主题导出
+    const badgeLight = path.join(cwd, 'badge.svg');
+    const badgeDark = path.join(cwd, 'badge-dark.svg');
+    const cardLight = path.join(cwd, 'codemap.svg');
+    const cardDark = path.join(cwd, 'codemap-dark.svg');
+    execFileSync(process.execPath, [bin, 'export', '--credits', fixture, '--piece', 'badge', '--style', 'minimal', '--variant', 'split', '--format', 'svg', '--out', badgeLight], { cwd, encoding: 'utf8' });
+    execFileSync(process.execPath, [bin, 'export', '--credits', fixture, '--piece', 'badge', '--style', 'minimal-dark', '--variant', 'split', '--format', 'svg', '--out', badgeDark], { cwd, encoding: 'utf8' });
+    execFileSync(process.execPath, [bin, 'export', '--credits', fixture, '--piece', 'codemap', '--style', 'minimal', '--format', 'svg', '--out', cardLight], { cwd, encoding: 'utf8' });
+    execFileSync(process.execPath, [bin, 'export', '--credits', fixture, '--piece', 'codemap', '--style', 'minimal-dark', '--format', 'svg', '--out', cardDark], { cwd, encoding: 'utf8' });
+    for (const f of [badgeLight, badgeDark, cardLight, cardDark]) {
+      assert.ok(existsSync(f), f);
+      assert.ok(readFileSync(f, 'utf8').includes('<svg'), f);
+    }
+    assert.notEqual(readFileSync(badgeLight, 'utf8'), readFileSync(badgeDark, 'utf8'));
+    assert.notEqual(readFileSync(cardLight, 'utf8'), readFileSync(cardDark, 'utf8'));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('action.yml：配置 dark-style、badge-variant 与 card-piece 时导出亮暗双主题 SVG 并输出 <picture> 片段', () => {
+  const root = fileURLToPath(new URL('../../..', import.meta.url));
+  const actionYml = readFileSync(path.join(root, 'action.yml'), 'utf8');
+  // 提取 Generate 步骤的 bash 脚本并在隔离目录中运行
+  const match = /id: generate[\s\S]*?run: \|\n([\s\S]*?)\n    - name:/.exec(actionYml);
+  assert.ok(match, 'Generate step script not found in action.yml');
+  const script = match[1].replace(/^        /gm, '');
+  const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-action-'));
+  const ghOut = path.join(cwd, 'github_output.txt');
+  writeFileSync(ghOut, '');
+  try {
+    const r = spawnSync('bash', ['-c', script], {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CT: `${process.execPath} ${path.join(root, 'packages/cli/bin/creditia.mjs')}`,
+        CREDITS: path.join(root, 'packages/render/fixtures/catnap.json'),
+        STYLE: 'minimal',
+        DARK_STYLE: 'minimal-dark',
+        LANG_CT: 'en',
+        GROUP: 'auto',
+        BADGE: 'assets/badge.svg',
+        BADGE_VARIANT: 'split',
+        BADGE_JSON: '',
+        ASTERISK: '',
+        CARD: 'assets/codemap.svg',
+        CARD_PIECE: 'codemap',
+        DOC: '',
+        SITE: '',
+        GITHUB_OUTPUT: ghOut,
+      },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    for (const rel of ['assets/badge.svg', 'assets/badge-dark.svg', 'assets/codemap.svg', 'assets/codemap-dark.svg']) {
+      const full = path.join(cwd, rel);
+      assert.ok(existsSync(full), `missing ${rel}`);
+      assert.ok(readFileSync(full, 'utf8').includes('<svg'), `invalid svg ${rel}`);
+    }
+    const out = readFileSync(ghOut, 'utf8');
+    assert.ok(out.includes('badge-dark<<'), out);
+    assert.ok(out.includes('assets/badge-dark.svg'), out);
+    assert.ok(out.includes('prefers-color-scheme: dark'), out);
+    assert.ok(out.includes('<picture>'), out);
+    assert.ok(out.includes('srcset="assets/badge-dark.svg"'), out);
+    assert.ok(out.includes('src="assets/badge.svg"'), out);
+    assert.ok(out.includes('srcset="assets/codemap-dark.svg"'), out);
+    assert.ok(out.includes('src="assets/codemap.svg"'), out);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('mergeCreditsMd 只改标记区间，区间外的手写内容原样保留', () => {

@@ -28,6 +28,69 @@ export type View = 'tool' | 'contributor';
 /** 按贡献者看的一行说明：Claude Code 44.0% · Codex 14.0% · 未确认 10.0% */
 export const authorParts = (a: Model['authors'][number]) => a.parts.map((p) => `${p.name} ${pct(p.pct)}`).join(' · ');
 
+/** 固定宽度的 Unicode 块状占比条 */
+function shareBar(p: number, width = 10): string {
+  const n = p > 0 ? Math.max(1, Math.min(width, Math.round((p / 100) * width))) : 0;
+  return '█'.repeat(n) + '░'.repeat(width - n);
+}
+
+/** 相对主干 credits.json 历史 AI 占比的差值说明 */
+function baselineDelta(curAiPct: number, baseline: Model | null | undefined, lang: 'zh' | 'en'): string {
+  if (!baseline || !baseline.linesAdded) return '';
+  const baseAiPct = baseline.agents.filter((a) => a.kind === 'agent').reduce((s, a) => s + a.pct, 0);
+  const diff = curAiPct - baseAiPct;
+  if (Math.abs(diff) < 0.05) return lang === 'zh' ? ' · 与主干持平' : ' · same as main';
+  const signed = `${diff > 0 ? '+' : ''}${diff.toFixed(1)}%`;
+  return lang === 'zh' ? ` · 较主干 ${signed}` : ` · ${signed} vs main`;
+}
+
+interface ReportRow { name: string; pct: number; lines?: number; isAi: boolean }
+
+/** 富文本战报：单行摘要 + 固定宽度占比条 + 基线对比 + <details> 折叠明细表 */
+function richReport(opts: {
+  header: string;
+  rows: ReportRow[];
+  lang: 'zh' | 'en';
+  baseline?: Model | null;
+  totalLines?: number;
+  summaryNote?: string;
+  exactPct?: boolean;
+}): string {
+  const { header, rows, lang, baseline, totalLines, summaryNote, exactPct } = opts;
+  if (!rows.length) return '';
+  const aiPct = rows.filter((r) => r.isAi).reduce((s, r) => s + r.pct, 0);
+  const fmtPct = (p: number) => (exactPct ? pct(p) : pct0(p));
+  const delta = baselineDelta(aiPct, baseline, lang);
+  const hasLines = rows.some((r) => r.lines !== undefined);
+  const metaParts: string[] = [];
+  if (summaryNote) metaParts.push(summaryNote);
+  if (totalLines && totalLines > 0) metaParts.push(lang === 'zh' ? `+${fmt(totalLines)} 行` : `+${fmt(totalLines)} lines`);
+  const summaryLabel = lang === 'zh'
+    ? (metaParts.length ? `明细（${metaParts.join('，')}）` : '明细')
+    : (metaParts.length ? `Breakdown (${metaParts.join(', ')})` : 'Breakdown');
+  const tableHeader = hasLines
+    ? (lang === 'zh' ? '| 工具 / 模型 | 占比 | 新增行 |\n|---|---:|---:|' : '| Tool / Model | Share | Lines |\n|---|---:|---:|')
+    : (lang === 'zh' ? '| 工具 / 模型 | 占比 |\n|---|---:|' : '| Tool / Model | Share |\n|---|---:|');
+  const tableRows = rows.map((r) => {
+    const shareCell = `${fmtPct(r.pct)} \`${shareBar(r.pct, 10)}\``;
+    return hasLines ? `| ${r.name} | ${shareCell} | +${fmt(Math.round(r.lines ?? 0))} |` : `| ${r.name} | ${shareCell} |`;
+  });
+  return [
+    header,
+    '',
+    `\`${shareBar(aiPct, 20)}\` AI ${pct0(aiPct)}${delta}`,
+    '',
+    '<details>',
+    `<summary>${summaryLabel}</summary>`,
+    '',
+    tableHeader,
+    ...tableRows,
+    '',
+    '</details>',
+    '',
+  ].join('\n');
+}
+
 /** CREDITS.md 标记区间里的内容：一张表（按工具或按贡献者）、版本段落 */
 export function creditsBlock(m: Model, maxPerSection = 10, view: View = 'tool'): string {
   const out: string[] = [];
@@ -38,8 +101,17 @@ export function creditsBlock(m: Model, maxPerSection = 10, view: View = 'tool'):
     for (const a of m.authors) out.push(`| ${a.name} | ${pct(a.pct)} | +${fmt(a.lines)} | ${authorParts(a)} |`);
   } else {
     const both = m.all.some((a) => a.kind === 'person' || a.kind === 'people');
-    out.push(both ? T(m, '| 工具 / 贡献者 | 模型 | 占比 | 新增行 | 留存行 |', '| Tool / contributor | Models | Share | Added | Retained |') : T(m, '| 工具 | 模型 | 占比 | 新增行 | 留存行 |', '| Tool | Models | Share | Added | Retained |'), '|---|---|---:|---:|---:|');
-    for (const a of m.all) out.push(`| ${a.name} | ${a.models.map((x) => x.name).join(', ') || '—'} | ${pct(a.pct)} | +${fmt(a.lines)} | ${fmt(a.surviving)} |`);
+    const byModel = m.group === 'model' && m.all.every((a) => a.models.length === 0);
+    if (byModel) {
+      out.push(both ? T(m, '| 模型 / 贡献者 | 所属工具 | 占比 | 新增行 | 留存行 |', '| Model / contributor | Tool | Share | Added | Retained |') : T(m, '| 模型 | 所属工具 | 占比 | 新增行 | 留存行 |', '| Model | Tool | Share | Added | Retained |'), '|---|---|---:|---:|---:|');
+      for (const a of m.all) {
+        const toolCol = a.kind === 'agent' || a.kind === 'bot' ? a.toolName : '—';
+        out.push(`| ${a.name} | ${toolCol} | ${pct(a.pct)} \`${shareBar(a.pct, 10)}\` | +${fmt(a.lines)} | ${fmt(a.surviving)} |`);
+      }
+    } else {
+      out.push(both ? T(m, '| 工具 / 贡献者 | 模型 | 占比 | 新增行 | 留存行 |', '| Tool / contributor | Models | Share | Added | Retained |') : T(m, '| 工具 | 模型 | 占比 | 新增行 | 留存行 |', '| Tool | Models | Share | Added | Retained |'), '|---|---|---:|---:|---:|');
+      for (const a of m.all) out.push(`| ${a.name} | ${a.models.map((x) => x.name).join(', ') || '—'} | ${pct(a.pct)} \`${shareBar(a.pct, 10)}\` | +${fmt(a.lines)} | ${fmt(a.surviving)} |`);
+    }
   }
   out.push('');
   const hf = handFacts(m);
@@ -76,31 +148,61 @@ export function mergeCreditsMd(existing: string | null, block: string): string {
 
 export function releaseNotes(m: Model, tag: string): string {
   const v = m.versions.find((x) => x.tag === tag);
-  if (!v) return '';
-  const byKey = new Map([...m.all, ...m.rows].map((a) => [a.key, a.name]));
-  const parts = Object.entries(v.by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${byKey.get(k) ?? nameOf(k, m.lang)} ${pct((n / v.total) * 100)}`);
-  return `### Credits\n\n${parts.join(' · ')}\n`;
+  if (!v || !v.total) return '';
+  const byKey = new Map([...m.all, ...m.rows].map((a) => [a.key, a]));
+  const rows: ReportRow[] = Object.entries(v.by)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => {
+      const a = byKey.get(k);
+      const isAi = a ? a.kind === 'agent' : k !== 'unattributed' && k !== 'people' && k !== 'human' && k !== 'noai' && !k.startsWith('h:');
+      return { name: a?.name ?? nameOf(k, m.lang), pct: (n / v.total) * 100, lines: n, isAi };
+    });
+  if (!rows.length) return '';
+  const summary = rows.map((r) => `${r.name} ${pct(r.pct)}`).join(' · ');
+  return richReport({
+    header: `### Credits\n\n${summary}`,
+    rows,
+    lang: m.lang,
+    baseline: m,
+    totalLines: v.total,
+    exactPct: true,
+  });
 }
 
 export function prComment(m: Model, id: string): string {
   const u = m.units.find((x: any) => x.id === id);
   if (!u) return '';
-  return sharesLine(m, (u.shares ?? []).map((s: any) => [s.contributor, s.share] as [string, number]));
+  const lines = Number(u.lines) > 0 ? Number(u.lines) : undefined;
+  return sharesReport(m, (u.shares ?? []).map((s: any) => [s.contributor, s.share] as [string, number]), lines);
 }
 
-/** 份额 → 一行 `**creditia** · 工具 (模型) 71% · 贡献者 9% · 未确认 20%`：分母是全部新增行，加起来 100% */
-function sharesLine(m: Model, shares: [string, number][]): string {
+/** 份额 → 富文本战报：首行 `**creditia** · 工具 (模型) 71% · 贡献者 9% · 未确认 20%`，附占比条、基线对比与折叠明细 */
+function sharesReport(m: Model, shares: [string, number][], totalLines?: number): string {
   const contribs = m.raw.contributors ?? [];
-  const by = new Map<string, number>();
+  const by = new Map<string, { share: number; isAi: boolean }>();
   for (const [id, share] of shares) {
+    if (share <= 0) continue;
     const c = contribs.find((x: any) => x.id === id);
+    const isAi = !!c?.harness && c?.kind !== 'bot';
     const name = c?.harness ? `${nameOf(c.harness, m.lang)}${c.model ? ` (${modelName(c.model)})` : ''}`
       : id === 'unattributed' || c?.kind === 'unattributed' ? nameOf('unattributed', m.lang)
       : (m.named && c?.name) || nameOf('people', m.lang);
-    by.set(name, (by.get(name) ?? 0) + share);
+    const prev = by.get(name);
+    by.set(name, { share: (prev?.share ?? 0) + share, isAi: prev ? prev.isAi || isAi : isAi });
   }
-  const parts = [...by].filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([name, s]) => `${name} ${pct0(s * 100)}`);
-  return parts.length ? `**creditia** · ${parts.join(' · ')}\n` : '';
+  const rows: ReportRow[] = [...by]
+    .filter(([, v]) => v.share > 0)
+    .sort((a, b) => b[1].share - a[1].share)
+    .map(([name, v]) => ({
+      name,
+      pct: v.share * 100,
+      ...(totalLines ? { lines: v.share * totalLines } : {}),
+      isAi: v.isAi,
+    }));
+  if (!rows.length) return '';
+  const header = `**creditia** · ${rows.map((r) => `${r.name} ${pct0(r.pct)}`).join(' · ')}`;
+  return richReport({ header, rows, lang: m.lang, baseline: m, totalLines });
 }
 
 /** 一组提交（PR 分支上的）的署名：含这些提交的单元按行数加权。档案里还没有这些提交时返回空串 */
@@ -109,13 +211,16 @@ export function commitsComment(m: Model, shas: string[]): string {
   const hit = (c: string) => want.some((s) => c.startsWith(s) || s.startsWith(c));
   const by = new Map<string, number>();
   let total = 0;
+  let hasLines = false;
   for (const u of m.units as any[]) {
     if (!(u.commits ?? []).some((c: string) => hit(String(c).toLowerCase()))) continue;
-    const lines = Number(u.lines) > 0 ? Number(u.lines) : 1;
+    const rawLines = Number(u.lines);
+    if (rawLines > 0) hasLines = true;
+    const lines = rawLines > 0 ? rawLines : 1;
     for (const s of u.shares ?? []) { by.set(s.contributor, (by.get(s.contributor) ?? 0) + s.share * lines); total += s.share * lines; }
   }
   if (!total) return '';
-  return sharesLine(m, [...by].map(([id, v]): [string, number] => [id, v / total]));
+  return sharesReport(m, [...by].map(([id, v]): [string, number] => [id, v / total]), hasLines ? Math.round(total) : undefined);
 }
 
 /** 一个提交上的盖章：提交盖章 hook 写的 Creditia-Lines（各工具写了几行 / 新增总行数），或者只有 Creditia-Harness / Model；added 是这个提交新增的行数 */
@@ -143,7 +248,7 @@ export function stampedShares(cs: Stamped[]): { by: [string, number][]; total: n
 }
 
 /** 没有 credits.json 时的 PR 评论 / Release 说明：按提交盖章记下的行数。没有 AI 写的行返回空串 */
-export function stampedComment(cs: Stamped[], lang: 'zh' | 'en'): string {
+export function stampedComment(cs: Stamped[], lang: 'zh' | 'en', baseline?: Model | null): string {
   const { by, total } = stampedShares(cs);
   if (!by.length || !total) return '';
   const name = (k: string) => {
@@ -152,23 +257,50 @@ export function stampedComment(cs: Stamped[], lang: 'zh' | 'en'): string {
   };
   // 盖章没记到的行：提交时没对上 AI 证据，记「未确认」，让各项加起来是 100%
   const rest = total - by.reduce((s, [, n]) => s + n, 0);
-  const parts = [...by.map(([k, n]): [string, number] => [name(k), n]), ...(rest > 0 ? [[nameOf('unattributed', lang), rest] as [string, number]] : [])]
-    .map(([k, n]) => `${k} ${pct0((n / total) * 100)}`);
-  const note = lang === 'zh' ? `按提交盖章：新增 ${fmt(total)} 行里各工具写的` : `from commit stamps: shares of ${fmt(total)} lines added`;
-  return `**creditia** · ${parts.join(' · ')}\n<sub>${note}</sub>\n`;
+  const rows: ReportRow[] = [
+    ...by.map(([k, n]): ReportRow => ({ name: name(k), pct: (n / total) * 100, lines: n, isAi: true })),
+    ...(rest > 0 ? [{ name: nameOf('unattributed', lang), pct: (rest / total) * 100, lines: rest, isAi: false }] : []),
+  ];
+  const header = `**creditia** · ${rows.map((r) => `${r.name} ${pct0(r.pct)}`).join(' · ')}`;
+  const summaryNote = lang === 'zh' ? '按提交盖章' : 'from commit stamps';
+  return richReport({ header, rows, lang, baseline, totalLines: total, summaryNote });
 }
 
 /** shields.io 的 endpoint 徽章：README 里写 `https://img.shields.io/endpoint?url=<这份 JSON 的地址>`，JSON 更新了徽章就跟着变 */
-const SHIELDS_LOGO: Record<string, string> = { 'claude-code': 'claude', codex: 'openai', cursor: 'cursor', gemini: 'googlegemini', copilot: 'githubcopilot', windsurf: 'windsurf', zed: 'zedindustries' };
-export function shieldsBadge(shares: [string, number][], lang: 'zh' | 'en'): object {
-  // 徽章就一行字：写占比最高的两个工具
-  const top = shares.filter(([, p]) => p > 0).slice(0, 2);
+// 仅保留 Simple Icons 真实存在的 slug，避免破图；未收录工具省略 namedLogo 并保留 BRAND 品牌色
+export const SHIELDS_LOGO: Record<string, string> = {
+  'claude-code': 'claude',
+  codex: 'openai',
+  cursor: 'cursor',
+  gemini: 'googlegemini',
+  'gemini-cli': 'googlegemini',
+  copilot: 'githubcopilot',
+  'github-copilot': 'githubcopilot',
+  windsurf: 'windsurf',
+  zed: 'zedindustries',
+  'github-actions': 'githubactions',
+  dependabot: 'dependabot',
+  renovate: 'renovate',
+  replit: 'replit',
+  v0: 'v0',
+  warp: 'warp',
+  'mistral-vibe': 'mistralai',
+  'posit-assistant': 'posit',
+};
+export function shieldsBadge(shares: [string, number][], lang: 'zh' | 'en', maxItems = 3): object {
+  const limit = Number.isFinite(maxItems) && maxItems >= 1 ? Math.floor(maxItems) : 3;
+  const active = shares.filter(([, p]) => p > 0);
+  const top = active.slice(0, limit);
+  const rest = active.length - top.length;
   const tool = top[0]?.[0].split('/')[0] ?? '';
   const name = (k: string) => { const [t, mdl] = k.split('/'); return mdl ? `${nameOf(t, lang)} (${modelName(mdl)})` : nameOf(t, lang); };
+  const message = top.length
+    ? `${top.map(([k, p]) => `${name(k)} ${pct0(p)}`).join(' · ')}${rest > 0 ? ` · +${rest}` : ''}`
+    : lang === 'zh' ? '暂无' : 'none yet';
   return {
     schemaVersion: 1,
     label: lang === 'zh' ? 'AI 参与' : 'written with',
-    message: top.length ? top.map(([k, p]) => `${name(k)} ${pct0(p)}`).join(' · ') : lang === 'zh' ? '暂无' : 'none yet',
+    message,
     color: (BRAND[tool] ?? '#555555').replace('#', ''),
     ...(SHIELDS_LOGO[tool] ? { namedLogo: SHIELDS_LOGO[tool], logoColor: 'white' } : {}),
     cacheSeconds: 3600,

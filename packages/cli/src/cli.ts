@@ -72,7 +72,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   doc            [--out CREDITS.md]                     生成或更新 CREDITS.md（只改标记区间）
   release-notes  <tag|unreleased> [--into 说明.md]      该版本的 credits 段落；--into 时放进已有说明，输出整篇
   pr-comment     <N> | --commits a,b,c                  该 PR（或这几个提交）的一句话归因
-  badge-json     [--out badge.json]                     shields.io 动态徽章的数据（没有档案时读提交盖章）
+  badge-json     [--out badge.json] [--top N]           shields.io 动态徽章的数据（没有档案时读提交盖章）
   summary        [--out all.json]                       跨项目汇总：本地已记录的全部项目并成一份；其他命令加 --all-projects 也一样
   export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
@@ -120,7 +120,7 @@ Credits and pieces
   doc            [--out CREDITS.md]                     write or update CREDITS.md (only between the markers)
   release-notes  <tag|unreleased> [--into notes.md]     the credits paragraph for a version; with --into, merged into existing notes
   pr-comment     <N> | --commits a,b,c                  a one-line attribution for a PR (or for these commits)
-  badge-json     [--out badge.json]                     data for a shields.io dynamic badge (reads commit stamps when there are no credits)
+  badge-json     [--out badge.json] [--top N]           data for a shields.io dynamic badge (reads commit stamps when there are no credits)
   summary        [--out all.json]                       cross-project summary: every project in the library in one; other commands take --all-projects too
   export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
                  [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
@@ -323,7 +323,8 @@ async function main() {
       // --into FILE：把这一段放进已有的说明（换掉上次放的那段），输出整篇。CI 里用：档案里没有这一版就读这一版提交上的盖章
       if (flags.into !== undefined) {
         const repo = repoOf(), raw = existingCredits(repo);
-        const s = (raw && releaseNotes(textModel(raw), tag)) || stampedComment(stampedOf(repo, releaseRange(repo, tag), true), LANG());
+        const tm = raw ? textModel(raw) : null;
+        const s = (tm && releaseNotes(tm, tag)) || stampedComment(stampedOf(repo, releaseRange(repo, tag), true), LANG(), tm);
         if (!s) die(L(`档案里没有 ${tag}，这一版的提交上也没有盖章`, `${tag} isn't in the credits and its commits carry no stamps`));
         return write(flags.out, mergeMarked(existsSync(flags.into) ? readFileSync(flags.into, 'utf8') : '', s));
       }
@@ -335,8 +336,9 @@ async function main() {
       // 先找档案；档案里没有（CI 里通常没有）就读这些提交上的盖章（提交盖章 hook 记下的各工具行数）
       if (flags.commits !== undefined) {
         const repo = repoOf(), raw = existingCredits(repo);
+        const tm = raw ? textModel(raw) : null;
         const shas = flags.commits.split(/[\s,]+/).filter(Boolean);
-        const s = (raw && commitsComment(textModel(raw), shas)) || stampedComment(stampedOf(repo, shas, false), LANG());
+        const s = (tm && commitsComment(tm, shas)) || stampedComment(stampedOf(repo, shas, false), LANG(), tm);
         if (!s) die(L('档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交', 'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit'));
         return write(flags.out, s);
       }
@@ -360,7 +362,9 @@ async function main() {
       // shields.io endpoint 徽章：有档案用档案，没有（CI 里）就汇总全部提交上的盖章
       const repo = repoOf(), raw = existingCredits(repo);
       const shares = raw ? badgeShares(textModel(raw)) : stampedBadgeShares(stampedOf(repo, ['HEAD'], true));
-      return write(flags.out, JSON.stringify(shieldsBadge(shares, LANG())) + '\n');
+      const top = flags.top !== undefined ? Number(flags.top) : undefined;
+      const maxItems = top !== undefined && Number.isFinite(top) && top >= 1 ? Math.floor(top) : undefined;
+      return write(flags.out, JSON.stringify(shieldsBadge(shares, LANG(), maxItems)) + '\n');
     }
     case 'pack': {
       const graphics = await import('./graphics.ts');
