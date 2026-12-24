@@ -9,7 +9,7 @@ import { mergeCredits } from '../../../packages/render/src/merge.ts';
 import { creditsBlock, mergeCreditsMd } from '../../../packages/render/src/text.ts';
 import { FORMATS, SIZES, type Art } from '../../../packages/render/src/export.ts';
 import { INTERACT_CSS, mountHits, placeTip } from '../../../packages/render/src/interact.ts';
-import { KITS, CLASSIC_COUNT, kitById, bootKits, setGroup, setNamed, groupOf, hasModels, type Kit } from './kits.ts';
+import { KITS, STYLE_GROUPS, kitById, bootKits, setGroup, setNamed, groupOf, hasModels, type Kit } from './kits.ts';
 import { exportArt, type Format } from './engine.ts';
 import { playFocusMotion } from './focus-motion.ts';
 import { motionDuration } from '../../../packages/render/src/motion.ts';
@@ -1032,8 +1032,9 @@ function openFocus(id: string, k: string) {
     if (open) return;
     const box = document.createElement('div');
     box.className = 'kits glass';
-    box.innerHTML = KITS.map((t, j) => `${j === CLASSIC_COUNT ? '<i class="divider"></i>' : ''}<button data-s="${t.id}" class="${t === kit ? 'on' : ''}" ${t.board.some((b) => b.id === id) ? '' : 'disabled'}><svg viewBox="0 0 24 24">${t.dot}</svg>${esc(t.name(state.lang))}</button>`).join('');
+    box.innerHTML = styleGroupsHtml(kit, (t) => !t.board.some((b) => b.id === id));
     host.appendChild(box);
+    box.querySelector<HTMLElement>('.on')?.scrollIntoView({ block: 'nearest' });
     // 从风格按钮正上方弹出，左边和按钮对齐；碰到窗口边就往里收
     const r = box.getBoundingClientRect(), over = Math.max(0, r.right - (innerWidth - 16)) - Math.max(0, 16 - r.left);
     if (over) box.style.left = `${-over}px`;
@@ -1362,9 +1363,59 @@ function applyView() {
 }
 
 // ───────────────────────── 风格 ─────────────────────────
-// 左下一颗按钮写着现在的风格；‹ › 一步一换，点名字列出全部（原版主题和新风格之间一道细线）
+type Rgb = [number, number, number];
+function parseHexRgb(hex: string | undefined): Rgb | null {
+  if (!hex) return null;
+  const raw = hex.trim().replace(/^#/, '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
+}
+const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [
+  Math.round(a[0] + (b[0] - a[0]) * t),
+  Math.round(a[1] + (b[1] - a[1]) * t),
+  Math.round(a[2] + (b[2] - a[2]) * t),
+];
+const toRgb = ([r, g, b]: Rgb, a?: number) => (a == null ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a})`);
+
+/** 随当前风格低饱和度染暗/染暖展墙环境光，同时保证顶栏与控件文字清晰可读 */
+function applyStageLighting(kit: Kit) {
+  const root = document.documentElement;
+  const systemDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+  const style = kit.style;
+  const toneDark = !!style?.dark || systemDark;
+  root.dataset.stageTone = toneDark ? 'dark' : 'light';
+  const neutral: Rgb = toneDark ? [11, 12, 16] : [239, 239, 237];
+  const bg = parseHexRgb(style?.c.bg) ?? neutral;
+  const accent = parseHexRgb(style?.c.accent) ?? bg;
+  const accent2 = parseHexRgb(style?.c.accent2) ?? accent;
+  const stageBg = toneDark
+    ? mixRgb(mixRgb(neutral, bg, style?.dark ? 0.32 : 0.06), accent, style?.dark ? 0.025 : 0.03)
+    : mixRgb(mixRgb(neutral, bg, 0.18), accent, 0.02);
+  root.style.setProperty('--bg', toRgb(stageBg));
+  root.style.setProperty('--stage-glow-1', toRgb(accent, toneDark ? (style?.dark ? 0.10 : 0.07) : 0.06));
+  root.style.setProperty('--stage-glow-2', toRgb(accent2, toneDark ? (style?.dark ? 0.075 : 0.05) : 0.045));
+}
+
+function styleGroupsHtml(selected: Kit, isDisabled?: (kit: Kit) => boolean, roleOption = false) {
+  return STYLE_GROUPS.map((group) => {
+    const items = KITS.filter((k) => k.group.id === group.id);
+    if (!items.length) return '';
+    const title = state.lang === 'zh' ? group.name : group.en;
+    const buttons = items.map((t) => {
+      const on = t === selected;
+      const disabled = isDisabled?.(t) ? ' disabled' : '';
+      const role = roleOption ? ` role="option" aria-selected="${on}"` : '';
+      return `<button data-s="${t.id}"${role} class="${on ? 'on' : ''}"${disabled}><svg viewBox="0 0 24 24">${t.dot}</svg>${esc(t.name(state.lang))}</button>`;
+    }).join('');
+    return `<section class="style-group" aria-label="${esc(title)}"><div class="style-group-title">${esc(title)}</div><div class="style-group-grid">${buttons}</div></section>`;
+  }).join('');
+}
+
+// 左下一颗按钮写着现在的风格；‹ › 一步一换，点名字按流派列出全部
 function renderDots() {
   const nav = $('#dots'), t = state.style;
+  applyStageLighting(t);
   nav.innerHTML = `<button class="step" data-d="-1">${icon('prev', 14)}</button>`
     + `<button class="cur" id="curstyle" aria-haspopup="listbox"><span class="d"><svg viewBox="0 0 24 24">${t.dot}</svg><svg class="ring" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" pathLength="1"/></svg></span>${esc(t.name(state.lang))}${icon('updown', 12, 'chev')}</button>`
     + `<button class="step" data-d="1">${icon('next', 14)}</button>`;
@@ -1383,7 +1434,7 @@ function toggleStyles() {
   if (open) return closeStyles();
   const box = document.createElement('div');
   box.className = 'styles glass'; box.setAttribute('role', 'listbox');
-  box.innerHTML = KITS.map((t, i) => `${i === CLASSIC_COUNT ? '<i class="divider"></i>' : ''}<button data-s="${t.id}" role="option" aria-selected="${t === state.style}" class="${t === state.style ? 'on' : ''}"><svg viewBox="0 0 24 24">${t.dot}</svg>${esc(t.name(state.lang))}</button>`).join('');
+  box.innerHTML = styleGroupsHtml(state.style, undefined, true);
   nav.appendChild(box);
   $('#curstyle').setAttribute('aria-expanded', 'true');
   box.querySelector<HTMLElement>('.on')?.scrollIntoView({ block: 'nearest' });
@@ -1443,6 +1494,9 @@ function wireTop() {
     location.assign('./pack.html?' + params);
   };
   $('#gear').onclick = () => settings();
+  if (typeof matchMedia === 'function') {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyStageLighting(state.style));
+  }
 }
 /** 换界面语言：顶栏、风格条、导出坞和墙上的字一起换 */
 async function setLang(l: 'zh' | 'en') {

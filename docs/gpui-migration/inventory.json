@@ -7,13 +7,13 @@
   "visualBaseline": "not_captured",
   "gpuiAcceptance": "pending",
   "counts": {
-    "styles": 29,
+    "styles": 30,
     "classicStyles": 15,
-    "svgStyles": 14,
+    "svgStyles": 15,
     "desktopUniquePieces": 30,
     "sharedUniquePieces": 32,
     "stylePieceLayoutRows": 2003,
-    "desktopStylePieceLayoutRows": 1725,
+    "desktopStylePieceLayoutRows": 1771,
     "features": 37,
     "globalShortcuts": 10,
     "nativeCommands": 36
@@ -185,6 +185,17 @@
       }
     },
     {
+      "id": "liquid-glass",
+      "name": "液态玻璃",
+      "renderer": "svg",
+      "prefer": {},
+      "source": {
+        "path": "packages/render/src/styles/base.ts",
+        "line": 53,
+        "anchor": "id: 'glass'"
+      }
+    },
+    {
       "id": "ink",
       "name": "水墨",
       "renderer": "svg",
@@ -208,7 +219,7 @@
       },
       "source": {
         "path": "packages/render/src/styles/east.ts",
-        "line": 139,
+        "line": 156,
         "anchor": "id: 'ukiyoe'"
       }
     },
@@ -222,7 +233,7 @@
       },
       "source": {
         "path": "packages/render/src/styles/east.ts",
-        "line": 212,
+        "line": 243,
         "anchor": "id: 'woodblock'"
       }
     },
@@ -423,7 +434,7 @@
         "line": 53,
         "anchor": "id: 'glass'"
       },
-      "desktop": false
+      "desktop": true
     },
     {
       "id": "ink",
@@ -450,7 +461,7 @@
       },
       "source": {
         "path": "packages/render/src/styles/east.ts",
-        "line": 139,
+        "line": 156,
         "anchor": "id: 'ukiyoe'"
       },
       "desktop": true
@@ -465,7 +476,7 @@
       },
       "source": {
         "path": "packages/render/src/styles/east.ts",
-        "line": 212,
+        "line": 243,
         "anchor": "id: 'woodblock'"
       },
       "desktop": true
@@ -676,7 +687,6 @@
   "excludedSvgStyleAliases": [
     "minimal",
     "noir",
-    "glass",
     "cinema",
     "terminal"
   ],

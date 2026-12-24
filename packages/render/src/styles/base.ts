@@ -86,6 +86,34 @@ export const glass: Style = defineStyle({
     s.add(rect(b.x + 3, b.y + 3, b.w - 6, b.h - 6, { rx: 27, fill: 'none', stroke: '#0F1115', strokeOpacity: 0.05, strokeWidth: 1 }));
     return b;
   },
+  strip(s, b, m, aside) {
+    glass.ground(s, b, m);
+    const padX = 14, padY = 12;
+    const px = b.x + padX, py = b.y + padY, pw = b.w - padX * 2, ph = b.h - padY * 2;
+    const rx = Math.min(24, ph / 2);
+    const clip = s.def(`gstrip${Math.round(px)}-${Math.round(py)}`, (id) => el('clipPath', { id }, rect(px, py, pw, ph, { rx })));
+    const fx = Math.max(0, Math.floor(px)), fy = Math.max(0, Math.floor(py));
+    const fw = Math.max(1, Math.floor(Math.min(pw, s.w - fx))), fh = Math.max(1, Math.floor(Math.min(ph, s.h - fy)));
+    const refr = s.def(`refract-strip${fx}-${fy}`, (id) => el('filter', { id, filterUnits: 'userSpaceOnUse', x: fx, y: fy, width: fw, height: fh },
+      el('feTurbulence', { type: 'fractalNoise', baseFrequency: 0.008, numOctaves: 2, seed: 9, result: 'n' }),
+      el('feDisplacementMap', { in: 'SourceGraphic', in2: 'n', scale: 42, xChannelSelector: 'R', yChannelSelector: 'G', result: 'd' }),
+      el('feGaussianBlur', { in: 'd', stdDeviation: 18 })));
+    s.add(g({ clipPath: `url(#${clip})` },
+      el('use', { href: `#${s.id}-orbs`, filter: `url(#${refr})` }),
+      rect(px, py, pw, ph, { fill: '#FFFFFF', opacity: 0.56 }),
+      rect(px, py, pw, ph * 0.45, { fill: linear(s, 'gl-strip-sheen', [[0, '#FFFFFF', 0.58], [1, '#FFFFFF', 0]]) })));
+    s.add(rect(px + 0.75, py + 0.75, pw - 1.5, ph - 1.5, { rx: Math.max(0, rx - 0.5), fill: 'none', stroke: linear(s, 'gl-strip-rim', [[0, '#FFFFFF', 0.96], [0.5, '#FFFFFF', 0.35], [1, '#FFFFFF', 0.85]], [0, 0, 1, 1]), strokeWidth: 1.4 }));
+    s.add(rect(aside.x - 14, aside.y - 10, aside.w + 28, aside.h + 20, { rx: (aside.h + 20) / 2, fill: '#FFFFFF', opacity: 0.38, stroke: '#FFFFFF', strokeOpacity: 0.75, strokeWidth: 1 }));
+  },
+  block(s, x, y, w, h, color) {
+    if (w <= 0 || h <= 0) return;
+    const rx = Math.min(10, w / 2, h / 2);
+    s.add(rect(x, y, w, h, { fill: color, opacity: 0.88, rx }));
+    if (w >= 4 && h >= 4) {
+      s.add(rect(x + 1, y + 1, w - 2, h * 0.44, { fill: linear(s, 'gl-blk-sheen', [[0, '#FFFFFF', 0.52], [1, '#FFFFFF', 0]]), rx: Math.max(0, rx - 1) }));
+      s.add(rect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, { rx: Math.max(0, rx - 0.75), fill: 'none', stroke: '#FFFFFF', strokeOpacity: 0.75, strokeWidth: 1.1 }));
+    }
+  },
   bar(s, x, y, w, h, color) {
     const rr = Math.min(h, w) / 2;
     s.add(rect(x, y, w, h, { fill: color, rx: rr }));
