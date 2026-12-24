@@ -1,4 +1,4 @@
-# Linux verifies the shared core and renderer. macOS builds and tests the GPUI desktop and the website demo.
+# Linux verifies the shared core, renderer, and website demo. macOS builds and tests the GPUI desktop when GPUI-related paths change.
 name: ci
 on:
   pull_request:
@@ -17,6 +17,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run_macos: ${{ steps.detect.outputs.run_macos }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - name: Detect GPUI/macOS path changes
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Non-PR event ($EVENT_NAME); enabling desktop-macos."
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+            echo "Unable to resolve PR base/head commits; defaulting run_macos=true."
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! changed_files="$(git -c core.quotepath=false diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
+            echo "git diff failed; defaulting run_macos=true."
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run_macos="false"
+          while IFS= read -r path; do
+            case "$path" in
+              apps/gpui/*|crates/desktop-service/*|crates/store/*|packages/render/*|Cargo.toml|Cargo.lock|.github/workflows/ci.yml)
+                echo "Matched GPUI/macOS path: $path"
+                run_macos="true"
+                break
+                ;;
+            esac
+          done <<< "$changed_files"
+          echo "run_macos=$run_macos"
+          echo "run_macos=$run_macos" >> "$GITHUB_OUTPUT"
+
   command-windows:
     runs-on: windows-latest
     steps:
@@ -91,6 +137,7 @@ jobs:
           cache-dependency-path: |
             packages/render/package-lock.json
             packages/cli/package-lock.json
+            site/app/package-lock.json
       - run: npm ci
         working-directory: packages/render
       - run: node --test packaging/*.test.mjs site/*.test.mjs
@@ -135,6 +182,9 @@ jobs:
           node_modules/.bin/creditia --help
           node_modules/.bin/creditia doc --credits "$GITHUB_WORKSPACE/packages/render/fixtures/catnap.json" --out CREDITS.md
           node_modules/.bin/creditia export --credits "$GITHUB_WORKSPACE/packages/render/fixtures/catnap.json" --piece tier --style ink --format png --out tier.png
+      - run: npm ci --prefix site/app
+      - name: Check the web preview used by the site
+        run: npm test --prefix site/app
 
 
   web-renderer:
@@ -204,6 +254,8 @@ jobs:
           retention-days: 3
 
   desktop-macos:
+    needs: changes
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.run_macos == 'true'
     runs-on: macos-15
     env:
       CARGO_INCREMENTAL: 0
@@ -220,12 +272,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            packages/render/package-lock.json
-            site/app/package-lock.json
+          cache-dependency-path: packages/render/package-lock.json
       - run: npm ci --prefix packages/render
       - name: Build GPUI and verify native contracts
         run: cargo test --manifest-path apps/gpui/Cargo.toml --features visual-test --lib --bins --locked
-      - run: npm ci --prefix site/app
-      - name: Check the web preview used by the site
-        run: npm test --prefix site/app
