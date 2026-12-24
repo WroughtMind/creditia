@@ -125,10 +125,38 @@ impl Preferences {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Contribution {
+    pub id: String,
     pub name: String,
     pub model: Option<String>,
+    pub brand_color: u32,
     pub lines_added: u64,
     pub verified_lines: u64,
+}
+
+/// Brand color for a contributor/tool matching `packages/render/src/mark.ts`.
+pub fn contributor_brand_color(id: &str, harness: Option<&str>) -> u32 {
+    let raw = harness.unwrap_or(id);
+    let key = raw
+        .strip_prefix("a:")
+        .unwrap_or(raw)
+        .split('/')
+        .next()
+        .unwrap_or(raw)
+        .to_ascii_lowercase();
+    match key.as_str() {
+        "claude-code" | "claude" | "anthropic" => 0xD97757,
+        "codex" | "openai" => 0x10A37F,
+        "cursor" => 0x4C8DF6,
+        "kimi" | "kimi-code" => 0x8C7CFF,
+        "grok" => 0xE8B730,
+        "gemini" | "gemini-cli" => 0x4285F4,
+        "copilot" | "github-copilot" => 0x6E40C9,
+        "windsurf" => 0x06B6D4,
+        "qwen" | "qwen-code" => 0x615CED,
+        "deepseek" => 0x4D6BFE,
+        "continue" => 0x7C3AED,
+        _ => 0x8A8478,
+    }
 }
 
 /// Each archive contribution remains separate, including unattributed rows.
@@ -145,7 +173,9 @@ pub fn contributions(raw: &Value) -> Vec<Contribution> {
                 .into_iter()
                 .flatten()
                 .find(|c| c["id"].as_str() == Some(id));
+            let harness = contributor.and_then(|c| c["harness"].as_str());
             Contribution {
+                id: id.to_string(),
                 name: contributor
                     .and_then(|c| c["name"].as_str().or_else(|| c["harness"].as_str()))
                     .unwrap_or(id)
@@ -153,6 +183,7 @@ pub fn contributions(raw: &Value) -> Vec<Contribution> {
                 model: contributor
                     .and_then(|c| c["model"].as_str())
                     .map(str::to_string),
+                brand_color: contributor_brand_color(id, harness),
                 lines_added: row["linesAdded"].as_u64().unwrap_or(0),
                 verified_lines: row["byEvidence"]["verified"]["linesAdded"]
                     .as_u64()
@@ -356,11 +387,24 @@ mod tests {
                  "byEvidence":{"verified":{"linesAdded":2},"inferred":{"linesAdded":3}}}
             ]
         }));
+        assert_eq!(rows[0].id, "unattributed");
         assert_eq!(rows[0].name, "unattributed");
+        assert_eq!(rows[0].brand_color, 0x8A8478);
         assert_eq!(rows[0].lines_added, 12);
         assert_eq!(rows[0].verified_lines, 0);
+        assert_eq!(rows[1].id, "codex/model");
+        assert_eq!(rows[1].brand_color, 0x10A37F);
         assert_eq!(rows[1].verified_lines, 2);
         assert_eq!(rows[1].model.as_deref(), Some("model"));
+    }
+
+    #[test]
+    fn contributor_brand_colors_match_mark_palette() {
+        assert_eq!(contributor_brand_color("a:claude-code/opus", None), 0xD97757);
+        assert_eq!(contributor_brand_color("a:codex/gpt-5", None), 0x10A37F);
+        assert_eq!(contributor_brand_color("cursor", Some("cursor")), 0x4C8DF6);
+        assert_eq!(contributor_brand_color("kimi", None), 0x8C7CFF);
+        assert_eq!(contributor_brand_color("unknown", None), 0x8A8478);
     }
 
     #[test]

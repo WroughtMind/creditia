@@ -129,12 +129,19 @@ impl Creditia {
         }
         let mut retired = Vec::new();
         let mut decoding = false;
-        for tile in &mut self.tiles {
+        let allow_motion = self.allow_gallery_motion();
+        let now = self.motion_clock.elapsed();
+        for (index, tile) in self.tiles.iter_mut().enumerate() {
             if let Some(pending) = &tile.pending_image {
                 if crate::image_assets::track(&pending.image, window, cx).is_some() {
                     let pending = tile.pending_image.take().unwrap();
+                    let was_empty = tile.image.is_none();
                     if let Some(old) = tile.image.replace(pending.image) {
                         retired.push(old);
+                    }
+                    if was_empty {
+                        self.card_enter_motion
+                            .trigger(&tile.identity, index, now, allow_motion);
                     }
                     tile.image_region = pending.region;
                     tile.pixels = pending.pixels;

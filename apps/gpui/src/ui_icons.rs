@@ -68,6 +68,8 @@ pub fn icon(name: &str) -> Icon {
         "gear" => br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.50 3.55L7.05 1.98L8.95 1.98L9.50 3.55L11.11 4.47L12.74 4.16L13.69 5.81L12.61 7.07L12.61 8.93L13.69 10.19L12.74 11.84L11.11 11.53L9.50 12.45L8.95 14.02L7.05 14.02L6.50 12.45L4.89 11.53L3.26 11.84L2.31 10.19L3.39 8.93L3.39 7.07L2.31 5.81L3.26 4.16L4.89 4.47Z"/><circle cx="8" cy="8" r="1.9"/></svg>"#,
         "zoomOut" => br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h8"/></svg>"#,
         "zoomIn" => br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h8M8 4v8"/></svg>"#,
+        "sparkle" => br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.25 9.4 6.6 13.75 8 9.4 9.4 8 13.75 6.6 9.4 2.25 8 6.6 6.6Z"/></svg>"#,
+        "pack" => br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="2.25" width="10" height="11.5" rx="1.5"/><path d="M3 5.5h10M6.25 8.75h3.5"/></svg>"#,
         _ => return Icon::default(),
     };
     Icon::default().data(svg)

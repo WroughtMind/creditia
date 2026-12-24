@@ -18,6 +18,9 @@ import { mergeCredits } from './merge.ts';
 import { motionProfile } from './motion-profiles.ts';
 import { markSvg, sharePetals } from './mark.ts';
 import { nativeFonts } from './fonts.ts';
+import { buildReplay } from './vibe/archive.ts';
+import { fillReplay } from './vibe/document.ts';
+import { collectorPack, packDocument, type PackTemplate } from './pack.ts';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
@@ -32,6 +35,8 @@ export interface RenderBackend {
   deflate: Deflate;
   classicArt(id: string, model: ClassicModel, theme: Theme, ctx: Ctx): Promise<Art | null>;
   classicFrames(id: string, model: ClassicModel, theme: Theme, ctx: Ctx, n: number, times?: readonly number[]): Promise<Art[]>;
+  vibeShell?(): Promise<string>;
+  packTemplate?(): Promise<PackTemplate>;
 }
 export type RequestId = string | number | null;
 export type RenderResponse =
@@ -133,7 +138,7 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
     if (id === null) fail('invalid_request', 'id must be a string or safe integer');
     if (encoder.encode(JSON.stringify(input)).byteLength > MAX_REQUEST_BYTES) fail('request_too_large', 'Request exceeds 8 MiB');
     const op = input.op;
-    const simple: Record<string, string[]> = { catalog: [], status: [], archive: ['archiveId', 'raw', 'projects'], release: ['archiveId'], merge: ['projects', 'lang'], mark: ['raw', 'archiveId', 'lang', 'group', 'named', 'sign'] };
+    const simple: Record<string, string[]> = { catalog: [], status: [], archive: ['archiveId', 'raw', 'projects'], release: ['archiveId'], merge: ['projects', 'lang'], mark: ['raw', 'archiveId', 'lang', 'group', 'named', 'sign'], vibe: ['raw', 'archiveId', 'lang', 'named'], pack: ['raw', 'archiveId', 'style', 'renderer', 'lang', 'group', 'named', 'sign'] };
     const common = ['style', 'renderer', 'piece', 'variant', 'lang', 'group', 'named', 'sign', 'raw', 'archiveId', 'projects', 'person', 'blame', 'transparent', 'fontMode', 'reducedMotion'];
     const extra = op === 'render' ? ['t', 'flatten', 'size'] : op === 'frames' ? ['frameCount', 'flatten'] : op === 'export' ? ['format', 'size', 'frameCount', 'scale', 'width', 'by'] : simple[op];
     if (!extra) fail('invalid_request', 'Unknown operation');
@@ -190,6 +195,27 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
           svg: markSvg({ ...options, petals: petals.map((p, i) => i === index ? p : { ...p, opacity: 0 }) }),
         })),
       });
+    }
+    if (op === 'vibe') {
+      if (!backend.vibeShell) fail('unsupported_operation', 'Vibe Replay HTML generation is unavailable on this backend');
+      const shell = await backend.vibeShell();
+      const replay = buildReplay(raw, named);
+      const html = fillReplay(shell, { replay, lang, named });
+      return output(id, encoder.encode(html), 'text/html', 'html');
+    }
+    if (op === 'pack') {
+      if (!backend.packTemplate) fail('unsupported_operation', 'Booster Pack HTML generation is unavailable on this backend');
+      const styleId = input.style === undefined ? 'minimal-light' : string(input.style, 'style');
+      if (input.renderer !== undefined && !['classic', 'svg'].includes(input.renderer)) fail('invalid_request', 'renderer must be classic or svg');
+      const all = catalogCache ?? renderCatalog();
+      const styleEntry = (input.renderer === 'svg' ? all.sharedStyles : all.styles).find(s => s.id === styleId && (!input.renderer || s.renderer === input.renderer));
+      if (!styleEntry) fail('unknown_style', `Unknown style: ${styleId}`);
+      const theme = styleEntry.renderer === 'classic' ? ORDERED_THEMES.find(t => t.id === styleId) : undefined;
+      const style = theme ? bridgeStyle(theme) : STYLES.find(s => s.id === styleId)!;
+      const pack = collectorPack(textModel(), style);
+      for (const item of [...pack.cards, ...pack.stickers]) item.svg = backend.raster.flat(item.svg);
+      const html = packDocument(pack, await backend.packTemplate());
+      return output(id, encoder.encode(html), 'text/html', 'html');
     }
     const format = input.format;
     if (op === 'export' && TEXT_FORMATS.has(format) && format !== 'embed') {

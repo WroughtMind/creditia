@@ -1,7 +1,8 @@
 use super::{
     Analyze, CancelAnalysis, CancelCurrent, CancelExport, CloseWindow, CopyArchive, Creditia,
     CycleAppearance, ExportArtwork, ExportHistory, Fixture, FocusArtwork, FullScreen, HideApp,
-    HideOthers, MinimizeWindow, NextLayout, NextPiece, NextStyle, OpenProject, Panel, Play,
+    HideOthers, MinimizeWindow, NextLayout, NextPiece, NextStyle, OpenBoosterPack, OpenProject,
+    OpenVibeReplay, Panel, Play,
     PreviousLayout, PreviousPiece, PreviousStyle, ProjectSettings, Quit, Refresh, Replay,
     ResetZoom, RevealProject, Roam, Settings, ShowAll, SwitchProject, ToggleLanguage, ToggleMotion,
     Wall, ZoomIn, ZoomOut, write_performance_event,
@@ -12,7 +13,7 @@ use crate::ui_controls::icon_button;
 use crate::{Appearance, Language, Preferences, renderer};
 use creditia_desktop_service as service;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Selectable, Theme, ThemeMode};
+use gpui_kit::component::{Disableable, Selectable, Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
@@ -34,6 +35,8 @@ impl Creditia {
             self.hover = None;
             self.hovered_tile = None;
             self.drag = None;
+            self.drag_hover_format = None;
+            self.dock_motion.reset();
             if let Some(control) = &self.animation_control {
                 control.set_visible(false);
                 control.pause();
@@ -146,6 +149,9 @@ impl Creditia {
         if self.reduced_motion {
             self.focus_transition = None;
             self.panel_tween = None;
+            self.card_enter_motion.clear();
+            self.tile_layout_motion.clear();
+            self.dock_motion.reset();
             if self.panel_closing {
                 self.panel_closing = false;
                 self.panel = None;
@@ -169,6 +175,9 @@ impl Creditia {
                 self.stop_playback(cx);
                 self.focus_transition = None;
                 self.panel_tween = None;
+                self.card_enter_motion.clear();
+                self.tile_layout_motion.clear();
+                self.dock_motion.reset();
                 if self.panel_closing {
                     self.panel_closing = false;
                     self.panel = None;
@@ -461,6 +470,27 @@ impl Creditia {
             )
             .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(border))
             .child(
+                icon_button(
+                    "vibe-replay",
+                    "sparkle",
+                    self.text("Vibe Replay 年度回顾", "Vibe Replay"),
+                )
+                .text_color(muted)
+                .disabled(self.raw.is_none() || self.ceremonial_busy.is_some())
+                .on_click(cx.listener(|view, _, _, cx| view.launch_ceremonial("vibe", cx))),
+            )
+            .child(
+                icon_button(
+                    "booster-pack",
+                    "pack",
+                    self.text("Booster Pack 纪念卡包", "Booster Pack"),
+                )
+                .text_color(muted)
+                .disabled(self.raw.is_none() || self.ceremonial_busy.is_some())
+                .on_click(cx.listener(|view, _, _, cx| view.launch_ceremonial("pack", cx))),
+            )
+            .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(border))
+            .child(
                 Button::new("toolbar-language")
                     .ghost()
                     .w(px(32.))
@@ -571,14 +601,32 @@ impl Creditia {
                                         .text_size(px(13.))
                                         .font_weight(FontWeight::MEDIUM)
                                         .when_some(style_dot, |row, dot| {
+                                            let ring = self.style_progress().map(|progress| {
+                                                style_progress_ring(progress, palette.dark)
+                                            });
                                             row.child(
                                                 div()
+                                                    .relative()
                                                     .w(px(22.))
                                                     .h(px(22.))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()
-                                                    .child(img(dot).w(px(18.)).h(px(18.))),
+                                                    .child(img(dot).w(px(18.)).h(px(18.)))
+                                                    .when_some(ring, |slot, ring_img| {
+                                                        slot.child(
+                                                            div()
+                                                                .absolute()
+                                                                .inset(px(-2.))
+                                                                .w(px(26.))
+                                                                .h(px(26.))
+                                                                .child(
+                                                                    img(ring_img)
+                                                                        .w(px(26.))
+                                                                        .h(px(26.)),
+                                                                ),
+                                                        )
+                                                    }),
                                             )
                                         })
                                         .child(style_name)
@@ -727,6 +775,15 @@ pub(super) fn install_menus(language: &Language, cx: &mut App) {
             items: vec![
                 MenuItem::action(language.text("导出作品…", "Export artwork…"), ExportArtwork),
                 MenuItem::action(language.text("取消导出", "Cancel export"), CancelExport),
+                MenuItem::separator(),
+                MenuItem::action(
+                    language.text("生成并打开 Vibe Replay…", "Open Vibe Replay…"),
+                    OpenVibeReplay,
+                ),
+                MenuItem::action(
+                    language.text("生成并打开 Booster Pack…", "Open Booster Pack…"),
+                    OpenBoosterPack,
+                ),
                 MenuItem::separator(),
                 MenuItem::action(language.text("导出记录…", "Export history…"), ExportHistory),
             ],
@@ -1016,6 +1073,17 @@ pub(super) fn style_dot(svg: &str) -> Arc<Image> {
             ))
         })
         .clone()
+}
+
+pub(super) fn style_progress_ring(progress: f32, dark: bool) -> Arc<Image> {
+    let color = if dark { "#F4F4F2" } else { "#0E0E0E" };
+    let r = 11.0_f32;
+    let circumference = 2. * std::f32::consts::PI * r;
+    let offset = circumference * (1. - progress.clamp(0., 1.));
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="{r}" fill="none" stroke="{color}" stroke-opacity="0.18" stroke-width="1.75"/><circle cx="13" cy="13" r="{r}" fill="none" stroke="{color}" stroke-width="1.75" stroke-linecap="round" stroke-dasharray="{circumference:.2}" stroke-dashoffset="{offset:.2}" transform="rotate(-90 13 13)"/></svg>"##
+    );
+    Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
 }
 
 pub(super) fn bottom_fade(dark: bool) -> Arc<Image> {
