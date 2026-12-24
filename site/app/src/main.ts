@@ -15,6 +15,8 @@ import { playFocusMotion } from './focus-motion.ts';
 import { motionDuration } from '../../../packages/render/src/motion.ts';
 import { mountRoamPreview, releaseRoamPreview } from './roam-preview.ts';
 import { RoamViewport } from './roam-viewport.ts';
+import { attachTactileTilt, type TiltController } from './tactile-tilt.ts';
+import { roamNavSnapshot, mapPointToWorld, pieceJumpTarget, type RoamWorldBounds } from './roam-nav.ts';
 import { wallTiles, tileKey as keyOf, wallVariant, selectWallVariant } from './wall.ts';
 import { LOGOS, DEFAULT_LOGO, logoSvg } from './logo.ts';
 import { markPaths, sharePetals, type Petal } from '../../../packages/render/src/mark.ts';
@@ -935,17 +937,53 @@ const closeBtn = () => `<button class="closer glass" data-act="close" aria-label
 
 function openFocus(id: string, k: string) {
   const el = $('#focus');
+  type FocusStage = 'bare' | 'readme-light' | 'readme-dark' | 'social' | 'frame';
+  const STAGES: { id: FocusStage; label: () => string }[] = [
+    { id: 'bare', label: () => L('裸图', 'Bare') },
+    { id: 'readme-light', label: () => L('README 亮', 'README Light') },
+    { id: 'readme-dark', label: () => L('README 暗', 'README Dark') },
+    { id: 'social', label: () => L('社交卡片', 'Social') },
+    { id: 'frame', label: () => L('画廊装裱', 'Frame') },
+  ];
   // 放大视图里可以只给这一件换风格试试：kit 是正在看的那一套，墙上的风格不动
   let kit = state.style, art: Art | null = null, preview: Blob | null = null, seq = 0, open = true, exportReady = false;
+  let stage: FocusStage = 'bare';
+  let tiltOn = typeof matchMedia === 'function'
+    ? !matchMedia('(pointer: coarse)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    : true;
   let cancelMotion: (() => void) | undefined;
+  let tiltCtrl: TiltController | null = null;
+  let motionObs: MutationObserver | null = null;
   const tried: Record<string, string> = {};
   const variantNow = () => kit === state.style ? curVariant(k) : tried[kit.id] ?? kit.current(id);
+  const isTiltPaused = () =>
+    stage === 'readme-light' || stage === 'readme-dark'
+    || !!el.querySelector('.big .art')?.classList?.contains?.('motion-playing')
+    || !!el.querySelector('.big')?.classList?.contains?.('loading');
+  const syncStageAndTilt = () => {
+    const stageEl = el.querySelector<HTMLElement>('.big-stage');
+    stageEl?.setAttribute?.('data-stage', stage);
+    el.querySelectorAll<HTMLElement>('.stages button[data-stage]').forEach((btn) => {
+      const on = btn.dataset?.stage === stage;
+      btn.classList?.toggle?.('on', on);
+      btn.setAttribute?.('aria-pressed', String(on));
+    });
+    const paused = isTiltPaused();
+    const active = tiltOn && !paused;
+    el.querySelector<HTMLElement>('.big')?.classList?.toggle?.('tilt-on', active);
+    const tiltBtn = el.querySelector<HTMLElement>('.tilt-toggle');
+    tiltBtn?.classList?.toggle?.('on', tiltOn);
+    tiltBtn?.setAttribute?.('aria-pressed', String(tiltOn));
+    tiltBtn?.setAttribute?.('data-paused', String(tiltOn && paused));
+    tiltCtrl?.sync();
+  };
   const pending = () => {
     cancelMotion?.(); cancelMotion = undefined;
     exportReady = false; seq++; closeFormats();
     const button = el.querySelector<HTMLButtonElement>('.xp');
     if (button) button.disabled = true;
     el.querySelector('.big')?.classList.add('loading');
+    syncStageAndTilt();
   };
   const setVariant = async (v: string) => {
     pending();
@@ -965,28 +1003,65 @@ function openFocus(id: string, k: string) {
   };
   const chrome = () => {
     cancelMotion?.(); cancelMotion = undefined;
+    tiltCtrl?.destroy(); tiltCtrl = null;
+    motionObs?.disconnect(); motionObs = null;
     const oldArt = el.querySelector<HTMLElement>('.big .art');
     if (oldArt) releasePreview(oldArt);
     const vs = kit.variants(id), v = variantNow(), all = keyList(), at = all.indexOf(k);
     const multiModel = !!state.raw && resolveGroup(state.raw, 'auto') === 'model';
+    const pieceName = esc(kit.pieceName(id, state.lang, state.raw));
+    const projName = esc(state.current?.name ?? state.model?.project ?? 'creditia');
     el.innerHTML = `${closeBtn()}
-      <div class="fhead"><b>${esc(kit.pieceName(id, state.lang, state.raw))}</b></div>
+      <div class="fhead"><b>${pieceName}</b></div>
       <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (↑)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
       <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (↓)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
-      <div class="big"><div class="art"></div></div>
+      <div class="big-stage" data-stage="${stage}">
+        <div class="stage-head" aria-hidden="true">
+          <div class="stage-readme-bar">
+            <span class="stage-readme-file"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg><span>README.md</span></span>
+            <span class="stage-readme-dots"><i></i><i></i></span>
+          </div>
+          <div class="stage-readme-h">${projName}</div>
+          <div class="stage-social-head">
+            <span class="stage-social-avatar">✦</span>
+            <div class="stage-social-meta"><b>${projName}</b><span>@creditia · ${L('贡献致谢', 'Project credits')}</span></div>
+          </div>
+        </div>
+        <div class="big"><div class="art"></div></div>
+        <div class="stage-foot" aria-hidden="true">
+          <div class="stage-social-foot"><span>${pieceName}</span><span>creditia.dev</span></div>
+          <div class="stage-frame-placard"><b>${projName}</b><span>${pieceName}</span></div>
+        </div>
+      </div>
       <div class="strip glass">
         ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (← →)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
+        <div class="stages" role="group" aria-label="${L('展示舞台切换', 'Preview stage')}">${STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s.id === stage}" class="${s.id === stage ? 'on' : ''}">${esc(s.label())}</button>`).join('')}</div>
+        <span class="sep"></span>
+        <button class="tilt-toggle${tiltOn ? ' on' : ''}" data-act="tilt" aria-pressed="${tiltOn}" title="${L('3D 随鼠倾角与光泽检视', '3D tactile tilt & gloss')}"><i aria-hidden="true"></i><span>${L('3D 触感', '3D Tilt')}</span></button>
+        <span class="sep"></span>
         <div class="pop"><button class="kit" data-act="kits"><svg viewBox="0 0 24 24">${kit.dot}</svg>${esc(kit.name(state.lang))}</button></div>
         ${kit !== state.style ? `<button class="apply" data-act="apply">${L('设为全局风格', 'Use for all cards')}</button>` : ''}
         <span class="sep"></span>
         <div class="pop"><button class="xp" data-act="export" disabled>${L('导出', 'Export')}</button></div>
       </div>`;
-    if (art && preview) { mountPreview(el.querySelector('.big .art') as HTMLElement, art, preview); place(art); } // 换风格时旧图先留着，新的画好再换
+    const big = el.querySelector<HTMLElement>('.big');
+    const artEl = el.querySelector<HTMLElement>('.big .art');
+    if (big && typeof attachTactileTilt === 'function' && typeof big.addEventListener === 'function') {
+      tiltCtrl = attachTactileTilt(big, { isActive: () => tiltOn && !isTiltPaused() });
+    }
+    if (artEl && typeof MutationObserver === 'function') {
+      motionObs = new MutationObserver(() => syncStageAndTilt());
+      motionObs.observe(artEl, { attributes: true, attributeFilter: ['class'] });
+    }
+    syncStageAndTilt();
+    if (art && preview && artEl) { mountPreview(artEl, art, preview); place(art); } // 换风格时旧图先留着，新的画好再换
   };
   const place = (a: Pick<Art, 'w' | 'h' | 'motion'>) => {
     const big = el.querySelector('.big') as HTMLElement | null; if (!big) return;
     const w = a.motion?.viewW ?? a.w, h = a.motion?.viewH ?? a.h;
-    const width = Math.max(320, Math.min(w, 1100, ((innerHeight - 240) * w) / h));
+    const padY = stage === 'bare' ? 240 : stage === 'frame' ? 340 : 370;
+    const maxW = stage === 'bare' ? 1100 : 880;
+    const width = Math.max(280, Math.min(w, maxW, (Math.max(220, innerHeight - padY) * w) / h));
     big.style.width = `${width}px`;
     big.style.height = a.motion ? `${big.getBoundingClientRect().width * h / w}px` : '';
   };
@@ -1006,6 +1081,7 @@ function openFocus(id: string, k: string) {
       if (k0 === state.style) state.arts.set(k, a);
       const big = el.querySelector('.big') as HTMLElement, artEl = el.querySelector('.big .art') as HTMLElement;
       big.classList.remove('loading');
+      syncStageAndTilt();
       releasePreview(artEl); artEl.replaceChildren();
       mountPreview(artEl, a, p);
       place(a);
@@ -1061,11 +1137,15 @@ function openFocus(id: string, k: string) {
       return void paint();
     }
     if (act === 'export' && exportReady) { el.querySelector('.kits')?.remove(); return toggleFormats(b.parentElement!, id, (f) => { if (exportReady && art) doExport(f, id, k, kit === state.style ? {} : { kit, art, variant: variantNow() }); }, kit); }
+    if (act === 'tilt') { tiltOn = !tiltOn; syncStageAndTilt(); return; }
+    if (b.dataset.stage) { stage = b.dataset.stage as FocusStage; syncStageAndTilt(); if (art) place(art); return; }
     if (b.dataset.v) void setVariant(b.dataset.v);
   };
   // 版式已同步到墙上；关闭后键盘焦点回到刚才的位置。
   const close = (refocus = true) => {
     cancelMotion?.(); cancelMotion = undefined;
+    tiltCtrl?.destroy(); tiltCtrl = null;
+    motionObs?.disconnect(); motionObs = null;
     const artEl = el.querySelector<HTMLElement>('.big .art');
     if (artEl) releasePreview(artEl);
     removeEventListener('resize', resize);
@@ -1219,6 +1299,7 @@ function placeNow() {
     }
   }
   for (const [key, el] of roam.els) if (!want.has(key)) { releaseRoamPreview(el.querySelector('.art') as HTMLElement); el.remove(); roam.els.delete(key); }
+  if (typeof syncRoamNav === 'function') syncRoamNav();
 }
 /** 全屏和调整窗口时原地重排，保留已有图像和视口中心，避免清空后再画一整屏。 */
 function resizeRoam(oldWidth: number, oldViewportWidth: number, oldViewportHeight: number) {
@@ -1275,6 +1356,67 @@ function roamReset() {
 function glide(tx: number, ty: number) {
   roamViewport?.moveTo(tx, ty, 'smooth');
 }
+const ROAM_GRID = 28;
+let roamMapBounds: RoamWorldBounds | null = null;
+function syncRoamGrid(x: number, y: number) {
+  const root = $('#roam');
+  if (!root?.style?.setProperty) return;
+  const gx = ((-x % ROAM_GRID) + ROAM_GRID) % ROAM_GRID;
+  const gy = ((-y % ROAM_GRID) + ROAM_GRID) % ROAM_GRID;
+  root.style.setProperty('--grid-x', `${gx.toFixed(1)}px`);
+  root.style.setProperty('--grid-y', `${gy.toFixed(1)}px`);
+}
+function renderRoamJumps() {
+  const host = $('#roam-jumps');
+  if (!host) return;
+  const seen = new Set<string>();
+  const chips: string[] = [];
+  for (let i = 0; i < state.style.board.length; i++) {
+    const b = state.style.board[i];
+    if (seen.has(b.id)) continue;
+    seen.add(b.id);
+    chips.push(`<button type="button" data-jump-idx="${i}">${esc(state.style.pieceName(b.id, state.lang, state.raw))}</button>`);
+  }
+  host.innerHTML = chips.join('');
+}
+function syncRoamNav() {
+  const panel = $('#roam-panel');
+  if (!panel || panel.hidden) return;
+  const [hx, hy] = home();
+  const P = pitch(), cw = rcw();
+  const cols: { col: number; top: number; bottom: number }[] = [];
+  for (const [col, c] of roam.cols) {
+    if (!c.items.length) continue;
+    const first = c.items[0], last = c.items[c.items.length - 1];
+    cols.push({ col, top: first.y, bottom: last.y + last.h });
+  }
+  const snap = roamNavSnapshot({ x: roam.x, y: roam.y, vw: innerWidth, vh: innerHeight, originX: hx, originY: hy, pitch: P, colWidth: cw, columns: cols });
+  roamMapBounds = snap.bounds;
+  const coords = $('#roam-coords'), range = $('#roam-range');
+  if (coords) coords.textContent = `${snap.dx >= 0 ? '+' : ''}${snap.dx}, ${snap.dy >= 0 ? '+' : ''}${snap.dy}`;
+  if (range) range.textContent = snap.colRange ? `${L('列', 'Cols')} ${snap.colRange[0]}..${snap.colRange[1]}` : '';
+  const origin = $('#roam-origin'), vp = $('#roam-vp'), colHost = $('#roam-cols');
+  if (origin) { origin.style.left = `${snap.origin.left.toFixed(2)}%`; origin.style.top = `${snap.origin.top.toFixed(2)}%`; }
+  if (vp) {
+    vp.style.left = `${snap.viewport.left.toFixed(2)}%`;
+    vp.style.top = `${snap.viewport.top.toFixed(2)}%`;
+    vp.style.width = `${snap.viewport.width.toFixed(2)}%`;
+    vp.style.height = `${snap.viewport.height.toFixed(2)}%`;
+  }
+  if (colHost) {
+    colHost.innerHTML = snap.columns.map((c) =>
+      `<i style="left:${c.left.toFixed(2)}%;top:${c.top.toFixed(2)}%;width:${c.width.toFixed(2)}%;height:${c.height.toFixed(2)}%"></i>`
+    ).join('');
+  }
+  const listLen = state.style.board.length;
+  if (listLen > 0) {
+    const centerCol = Math.round((roam.x + innerWidth / 2 - cw / 2) / P);
+    const activeIdx = mod(centerCol, listLen);
+    document.querySelectorAll<HTMLElement>('#roam-jumps button').forEach((btn) => {
+      btn.classList.toggle('on', Number(btn.dataset.jumpIdx) === activeIdx);
+    });
+  }
+}
 function wireRoam() {
   const el = $('#roam');
   let movingTimer = 0;
@@ -1284,7 +1426,7 @@ function wireRoam() {
     clearTimeout(movingTimer);
     movingTimer = window.setTimeout(() => { if (!drag?.moved) el.classList.remove('moving'); }, 120);
   };
-  roamViewport = new RoamViewport(el, (x, y) => { roam.x = x; roam.y = y; moving(); place(); });
+  roamViewport = new RoamViewport(el, (x, y) => { roam.x = x; roam.y = y; syncRoamGrid(x, y); moving(); place(); });
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, .fmts')) return;
     roamViewport!.stop();
@@ -1335,6 +1477,37 @@ function wireRoam() {
     adopt(t); toggleFormats(tile, t.id, (f) => doExport(f, t.id, t.k));
   });
   $('#home').onclick = () => glide(...home());
+  const mapToggle = $('#roam-map-toggle'), mapPanel = $('#roam-panel'), mapEl = $('#roam-map'), jumpsEl = $('#roam-jumps');
+  if (mapToggle && mapPanel) {
+    mapToggle.onclick = () => {
+      const opening = mapPanel.hidden;
+      mapPanel.hidden = !opening;
+      mapToggle.setAttribute('aria-expanded', String(opening));
+      mapToggle.classList.toggle('on', opening);
+      if (opening) { renderRoamJumps(); syncRoamNav(); }
+    };
+  }
+  if (mapEl) {
+    mapEl.onclick = (e) => {
+      if (!roamMapBounds) return;
+      const r = mapEl.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const [tx, ty] = mapPointToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, roamMapBounds, innerWidth, innerHeight);
+      glide(tx, ty);
+    };
+    mapEl.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); glide(...home()); }
+    };
+  }
+  if (jumpsEl) {
+    jumpsEl.onclick = (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-jump-idx]') as HTMLElement | null;
+      if (!btn) return;
+      const idx = Number(btn.dataset.jumpIdx);
+      const [tx, ty] = pieceJumpTarget(idx, pitch(), rcw(), colOff(idx), innerWidth);
+      glide(tx, ty);
+    };
+  }
   $('#view').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!b) return;
     setView(b.dataset.v as 'wall' | 'roam');
@@ -1357,6 +1530,7 @@ function applyView() {
   document.body.classList.toggle('roam', on);
   if (!on && was) clearRoamElements();
   $('#roam').hidden = !on; $('#home').hidden = !on;
+  const nav = $('#roam-nav'); if (nav) nav.hidden = !on;
   if (on && !roam.ready) { roam.ready = true; [roam.x, roam.y] = home(); roamViewport?.moveTo(roam.x, roam.y); roamReset(); }
   else if (on && !was) { roamViewport?.moveTo(roam.x, roam.y); place(); }
 }
@@ -1401,6 +1575,7 @@ async function useStyle(t: Kit, turn = 1) {
   state.style = t; store.set('theme', t.id);
   state.variants = {};
   renderDots();
+  if (!$('#roam-panel')?.hidden) renderRoamJumps();
   mark.turn(turn); // 和风格按钮呼应：* 跟着转一瓣
   await paint();
 }
@@ -1423,6 +1598,15 @@ function applyLang() {
   w.title = `${L('墙', 'Wall')} (${MOD}1)`; r.title = `${L('漫游', 'Roam')} (${MOD}2)`;
   $('#view').setAttribute('aria-label', L('视图', 'View'));
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
+  const mapToggle = $('#roam-map-toggle');
+  if (mapToggle) {
+    mapToggle.innerHTML = `${icon('map', 14)}<span>${L('导航', 'Map')}</span>`;
+    mapToggle.title = L('空间导航小地图', 'Spatial minimap');
+    mapToggle.setAttribute('aria-label', mapToggle.title);
+  }
+  $('#roam-map')?.setAttribute('aria-label', L('点击小地图跳转到对应画布位置', 'Click minimap to glide to canvas position'));
+  $('#roam-jumps')?.setAttribute('aria-label', L('作品快捷跳转', 'Quick jump to artwork'));
+  if (!$('#roam-panel')?.hidden) { renderRoamJumps(); syncRoamNav(); }
 }
 function wireTop() {
   $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
