@@ -1121,6 +1121,7 @@ ink	svg	persona	default	true	true	true	pending	pending	pending	pending	pending
 ink	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+ink	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1168,6 +1169,7 @@ ukiyoe	svg	persona	default	true	true	true	pending	pending	pending	pending	pendin
 ukiyoe	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+ukiyoe	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1215,6 +1217,7 @@ woodblock	svg	persona	default	true	true	true	pending	pending	pending	pending	pen
 woodblock	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+woodblock	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1262,6 +1265,7 @@ baroque	svg	persona	default	true	true	true	pending	pending	pending	pending	pendi
 baroque	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+baroque	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1309,6 +1313,7 @@ grimoire	svg	persona	default	true	true	true	pending	pending	pending	pending	pend
 grimoire	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+grimoire	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1356,6 +1361,7 @@ manuscript	svg	persona	default	true	true	true	pending	pending	pending	pending	pe
 manuscript	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+manuscript	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1403,6 +1409,7 @@ pastel	svg	persona	default	true	true	true	pending	pending	pending	pending	pendin
 pastel	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+pastel	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1450,6 +1457,7 @@ cutout	svg	persona	default	true	true	true	pending	pending	pending	pending	pendin
 cutout	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+cutout	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1497,6 +1505,7 @@ meadow	svg	persona	default	true	true	true	pending	pending	pending	pending	pendin
 meadow	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+meadow	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1544,6 +1553,7 @@ manga	svg	persona	default	true	true	true	pending	pending	pending	pending	pending
 manga	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+manga	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1591,6 +1601,7 @@ cyber	svg	persona	default	true	true	true	pending	pending	pending	pending	pending
 cyber	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+cyber	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1638,6 +1649,7 @@ capsule	svg	persona	default	true	true	true	pending	pending	pending	pending	pendi
 capsule	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+capsule	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
@@ -1685,6 +1697,7 @@ holo	svg	persona	default	true	true	true	pending	pending	pending	pending	pending
 holo	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+holo	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1732,6 +1745,7 @@ keycap	svg	persona	default	true	true	true	pending	pending	pending	pending	pendin
 keycap	svg	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+keycap	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1779,6 +1793,7 @@ minimal	svg	persona	default	true	false	true	pending	pending	pending	pending	pend
 minimal	svg	stickers	default	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	tcg	default	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	vinyl	default	true	false	true	pending	pending	pending	pending	pending	
+minimal	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	asterisk	default	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	share	default	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1826,6 +1841,7 @@ noir	svg	persona	default	true	false	true	pending	pending	pending	pending	pending
 noir	svg	stickers	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	tcg	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	vinyl	default	true	false	true	pending	pending	pending	pending	pending	
+noir	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	asterisk	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	share	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1873,6 +1889,7 @@ glass	svg	persona	default	true	false	true	pending	pending	pending	pending	pendin
 glass	svg	stickers	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	tcg	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	vinyl	default	true	false	true	pending	pending	pending	pending	pending	
+glass	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	asterisk	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	share	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1920,6 +1937,7 @@ cinema	svg	persona	default	true	false	true	pending	pending	pending	pending	pendi
 cinema	svg	stickers	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	tcg	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	vinyl	default	true	false	true	pending	pending	pending	pending	pending	
+cinema	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	asterisk	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	share	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
@@ -1967,6 +1985,7 @@ terminal	svg	persona	default	true	false	true	pending	pending	pending	pending	pen
 terminal	svg	stickers	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	tcg	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	vinyl	default	true	false	true	pending	pending	pending	pending	pending	
+terminal	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	asterisk	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	share	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	

@@ -11,6 +11,7 @@ import { receipt, RECEIPT_VARIANTS, share, badge, BADGE_VARIANTS, byline, BYLINE
 import { codemap } from './pieces/map.ts';
 import { asterisk } from './pieces/asterisk.ts';
 import { persona, stickers, tcg, vinyl } from './pieces/collectibles.ts';
+import { passport } from './pieces/passport.ts';
 import { people } from './pieces/people.ts';
 import { historyLabels } from './history.ts';
 import { motionDuration } from './motion.ts';
@@ -35,6 +36,7 @@ export const PIECES: Record<string, PieceDef> = {
   stickers: { name: '模切贴纸', en: 'Sticker Sheet', q: '七枚可单独撕下的项目贴纸', qEn: 'Seven kiss-cut stickers from project milestones', animated: true, render: stickers },
   tcg: { name: '收藏闪卡', en: 'Collector Card', q: '做成集换式闪卡的项目档案', qEn: 'Project stats framed as a foil trading card', animated: true, render: tcg },
   vinyl: { name: '黑胶唱盘', en: 'Vinyl Record', q: '做成唱片封套与曲目表的项目档案', qEn: 'Project record pressed as an album sleeve and tracklist', animated: true, render: vinyl },
+  passport: { name: '年度护照', en: 'Annual Passport', q: '多项目年度足迹与签证戳年鉴', qEn: 'Multi-project annual passport and visa stamps zine', animated: true, render: passport },
   asterisk: { name: '星号', en: 'Asterisk', q: '各家份额长成的 *', qEn: 'Shares grown into an asterisk', animated: true, render: asterisk },
   share: { name: '分享图', en: 'Share Card', q: '链接预览、社交媒体', qEn: 'Link previews, social posts', animated: true, render: share },
   hand: { name: '开发者', en: 'Developers', q: '提示词与审阅', qEn: 'Prompts and reviews', animated: true, render: hand },
