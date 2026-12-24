@@ -167,7 +167,7 @@ export const keycap: Style = defineStyle({
   ground: chassis,
   num(s, text, x, y, size, anchor = 'end', { fill = keycap.c.ink } = {}) {
     // Orange and mustard belong on the keys. Their printed figures use a darker ink.
-    return s.text(text, x, y, { font: keycap.f.num, size, anchor, fill: keyColors.includes(fill) ? mix(fill, graphite, .55) : fill });
+    return s.text(text, x, y, { font: keycap.f.num, size, anchor, fill: keyColors.includes(fill) ? mix(fill, graphite, .55) : fill, tabularNums: true });
   },
   plate(s, b) {
     const { x, y, w, h } = b, lip = 66;
