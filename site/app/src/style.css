@@ -198,6 +198,10 @@ body.dragging .tile.placed { transition: none; }
 .fmts .szs button { border: 0; background: transparent; padding: 5px 0; border-radius: var(--r-pill); font-size: var(--t-meta); color: var(--soft); cursor: pointer; }
 .fmts .szs button:hover { color: var(--ink); }
 .fmts .szs button.on { background: var(--ink); color: var(--bg); }
+.fmts .opts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; margin-top: 4px; padding: 6px 2px 2px; border-top: 1px solid var(--edge); }
+.fmts .opts button { border: 0; background: transparent; padding: 5px 0; border-radius: var(--r-pill); font-size: var(--t-meta); color: var(--soft); cursor: pointer; }
+.fmts .opts button:hover { color: var(--ink); }
+.fmts .opts button.on { background: var(--ink); color: var(--bg); }
 
 /* 拖动：其余作品虚化，只看被拖的那张 */
 body.dragging, body.dragging * { cursor: grabbing !important; }
@@ -242,11 +246,11 @@ body.busy #dots .ring { opacity: 1; }
 body.dragging #dock { display: flex; position: fixed; z-index: 25; left: 50%; right: auto; transform: translateX(-50%); bottom: 26px; height: auto; padding: 10px; border-radius: var(--r-4); flex-direction: column; gap: 10px; background: var(--solid); animation: dockin var(--dur-2) var(--ease); }
 @keyframes dockin { from { opacity: 0; transform: translate(-50%, 10px) scale(.97); } }
 body.dragging #dock .hint { color: var(--ink); font-weight: 600; padding: 2px 4px 0; }
-body.dragging #dock .targets { gap: 8px; }
-body.dragging #dock .targets button { transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); height: 74px; min-width: 92px; padding: 0 12px; border-radius: var(--r-2); flex-direction: column; display: flex; align-items: center; justify-content: center; gap: 4px; border: 1.25px dashed var(--dash); color: var(--ink); font-size: var(--t-body); }
+body.dragging #dock .targets { gap: 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 48px); }
+body.dragging #dock .targets button { transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); height: 74px; min-width: 84px; padding: 0 12px; border-radius: var(--r-2); flex-direction: column; display: flex; align-items: center; justify-content: center; gap: 4px; border: 1.25px dashed var(--dash); color: var(--ink); font-size: var(--t-body); }
 #dock .targets button span { display: none; }
 body.dragging #dock .targets button.over { background: var(--ink); color: var(--bg); border-style: solid; transform: translateY(-4px) scale(1.04); }
-body.dragging #dock .sizes { display: flex; gap: 2px; padding: 3px; border-radius: var(--r-pill); background: var(--glass); }
+body.dragging #dock .sizes { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 3px; border-radius: var(--r-pill); background: var(--glass); max-width: calc(100vw - 48px); }
 #dock .sizes button { border: 0; background: transparent; padding: 5px 11px; border-radius: var(--r-pill); font-size: var(--t-small); color: var(--soft); cursor: pointer; }
 #dock .sizes button.on { background: var(--ink); color: var(--bg); }
 

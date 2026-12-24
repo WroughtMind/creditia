@@ -96,6 +96,8 @@ const state = {
   openSeq: 0,
   variants: {} as Record<string, string>,
   size: store.get('size') ?? 'native',
+  frame: (store.get('frame') === 'plain' ? 'plain' : 'card') as 'card' | 'plain',
+  watermark: store.get('watermark') !== '0',
   arts: new Map<string, Art>(),
   token: 0,
 };
@@ -752,20 +754,38 @@ function toggleFormats(host: HTMLElement, id: string, run: (fmt: string) => void
   const last = store.get('fmt');
   box.innerHTML = `<button class="act" data-f="md">${icon('copy', 14)}${L('复制 CREDITS.md 区块', 'Copy CREDITS.md block')}</button><i class="rule"></i>`
     + exportsFor(id, kit).filter((f) => f.id !== 'md').map((f) => `<button data-f="${f.id}" class="${f.id === last ? 'last' : ''}">${f.name}</button>`).join('')
-    + `<div class="szs" role="group" aria-label="${L('尺寸', 'Size')}">${sizeButtons()}</div>`;
+    + `<div class="szs" role="group" aria-label="${L('尺寸', 'Size')}">${sizeButtons()}</div>`
+    + `<div class="opts" role="group" aria-label="${L('装裱与落款', 'Frame & watermark')}"><button data-opt="frame" class="${state.frame === 'card' ? 'on' : ''}">${L('装裱', 'Frame')}</button><button data-opt="watermark" class="${state.watermark ? 'on' : ''}">${L('落款', 'Mark')}</button></div>`;
   box.onclick = (e) => {
     e.stopPropagation();
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.dataset.s) { setSize(b.dataset.s); return; }
+    if (b.dataset.opt === 'frame') {
+      state.frame = state.frame === 'card' ? 'plain' : 'card';
+      store.set('frame', state.frame);
+      b.classList.toggle('on', state.frame === 'card');
+      return;
+    }
+    if (b.dataset.opt === 'watermark') {
+      state.watermark = !state.watermark;
+      store.set('watermark', state.watermark ? '1' : '0');
+      b.classList.toggle('on', state.watermark);
+      return;
+    }
     closeFormats(); if (b.dataset.f !== 'md') store.set('fmt', b.dataset.f!); run(b.dataset.f!);
   };
   host.appendChild(box); host.classList.add('menuopen');
   setTimeout(() => document.addEventListener('click', function off() { box.remove(); host.classList.remove('menuopen'); document.removeEventListener('click', off); }), 0);
 }
-/** 嵌入组件还没跟上原版，先不给；GIF 只给会动的作品 */
+/** 嵌入组件还没跟上原版，先不给；GIF / APNG 只给会动的作品 */
 const EXPORTS = FORMATS.filter((f) => f.id !== 'embed');
-const exportsFor = (id: string, kit = state.style) => EXPORTS.filter((f) => f.id !== 'gif' || kit.animated(id));
-const SIZE_NAME: Record<string, [string, string]> = { native: ['原尺寸', 'Native'], og: ['横图', 'Wide'], square: ['方图', 'Square'], portrait: ['竖图', 'Portrait'], story: ['竖屏', 'Story'] };
+const ANIMATED_FORMATS = new Set(['gif', 'apng']);
+const exportsFor = (id: string, kit = state.style) => EXPORTS.filter((f) => !ANIMATED_FORMATS.has(f.id) || kit.animated(id));
+const SIZE_NAME: Record<string, [string, string]> = {
+  native: ['原尺寸', 'Native'], og: ['横图', 'OG'], square: ['方图', 'Square'],
+  portrait: ['竖图', 'Portrait'], story: ['竖屏', 'Story'],
+  wide: ['16:9', '16:9'], xhs: ['3:4', '3:4'], wallpaper: ['壁纸', 'Wallpaper'],
+};
 const sizeButtons = () => SIZES.filter((s) => s.id !== 'a4').map((s) => `<button data-s="${s.id}" class="${s.id === state.size ? 'on' : ''}" title="${s.w ? `${s.w}×${s.h}` : ''}">${esc(SIZE_NAME[s.id] ? L(...SIZE_NAME[s.id]) : s.id)}</button>`).join('');
 function setSize(id: string) {
   state.size = id; store.set('size', id);
@@ -825,14 +845,14 @@ async function doExport(fmtId: string, id: string, k: string, o: { kit?: Kit; ar
       try { await navigator.clipboard.writeText(text); return toast(L('CREDITS.md 区块已复制', 'CREDITS.md block copied')); }
       catch { return toast(L('没能写进剪贴板', 'Could not copy to the clipboard'), 8000, { acts: [{ label: L('存成文件', 'Save as a file'), run: () => saveBytes('CREDITS.md', new TextEncoder().encode(text), 'text/markdown').catch((e) => toast(errText(e), 5000)) }] }); }
     }
-    const key = JSON.stringify([base, fmtId, size, lang, preferences]);
+    const key = JSON.stringify([base, fmtId, size, state.frame, state.watermark, lang, preferences]);
     if ([...exportJobs].some(j => j.status === 'running' && j.key === key && j.raw === raw)) return;
     job = { key, raw, name: `${base}${size !== 'native' && fmtId !== 'html' ? '-' + size : ''}.${fmtId}`, status: 'running' };
     exportJobs.add(job); renderExports();
     const a = o.art ?? await drawArt(id, variant, kit);
     if (!a) throw new Error(L('当前档案无法生成这个版式', 'This layout is unavailable for the current project'));
     await new Promise((r) => setTimeout(r, 30));
-    const out = await exportArt(fmtId as Format, kit.style, a, size, kit.frames ? () => kit.frames!(raw, lang, id, variant, preferences) : undefined);
+    const out = await exportArt(fmtId as Format, kit.style, a, size, kit.frames ? () => kit.frames!(raw, lang, id, variant, preferences) : undefined, { frame: state.frame, watermark: state.watermark });
     const sz = size !== 'native' && fmtId !== 'html' ? `-${size}` : '';
     job.path = await saveBytes(`${base}${sz}.${out.ext}`, out.bytes, out.mime, false);
     job.status = 'saved';
@@ -849,9 +869,10 @@ async function saveBytes(name: string, bytes: Uint8Array, mime: string, notify =
   return path;
 }
 
-function renderDock() {
+function renderDock(id?: string, kit = state.style) {
   const dock = $('#targets');
-  dock.innerHTML = EXPORTS.filter((f) => f.id !== 'gif' && f.id !== 'md').map((f) => `<button data-f="${f.id}">${f.name}</button>`).join('');
+  const formats = id ? exportsFor(id, kit) : EXPORTS;
+  dock.innerHTML = formats.filter((f) => f.id !== 'md').map((f) => `<button data-f="${f.id}">${f.name}</button>`).join('');
   $('#hint').textContent = L('松手导出', 'Drop to export');
   const sizes = $('#sizes');
   sizes.innerHTML = sizeButtons();
@@ -883,6 +904,7 @@ function startDrag(e: PointerEvent, tile: HTMLElement, id: string, k: string) {
   const move = (ev: PointerEvent) => {
     if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) {
       dragging = true;
+      renderDock(id);
       document.body.classList.add('dragging');
       const a = state.arts.get(k)!;
       const w = Math.min(240, a.w);

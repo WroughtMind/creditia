@@ -3666,7 +3666,7 @@
       "condition": null,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 34,
+        "line": 35,
         "anchor": "{ id: 'png'"
       }
     },
@@ -3678,7 +3678,7 @@
       "condition": null,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 35,
+        "line": 36,
         "anchor": "{ id: 'svg'"
       }
     },
@@ -3690,7 +3690,7 @@
       "condition": null,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 36,
+        "line": 37,
         "anchor": "{ id: 'pdf'"
       }
     },
@@ -3698,12 +3698,24 @@
       "id": "gif",
       "name": "GIF",
       "desktop": true,
-      "dragDock": false,
+      "dragDock": true,
       "condition": "animated artwork only",
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 37,
+        "line": 38,
         "anchor": "{ id: 'gif'"
+      }
+    },
+    {
+      "id": "apng",
+      "name": "APNG",
+      "desktop": true,
+      "dragDock": true,
+      "condition": "animated artwork only",
+      "source": {
+        "path": "packages/render/src/export.ts",
+        "line": 39,
+        "anchor": "{ id: 'apng'"
       }
     },
     {
@@ -3714,7 +3726,7 @@
       "condition": null,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 38,
+        "line": 40,
         "anchor": "{ id: 'html'"
       }
     },
@@ -3726,7 +3738,7 @@
       "condition": "clipboard with file fallback",
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 39,
+        "line": 41,
         "anchor": "{ id: 'md'"
       }
     },
@@ -3738,7 +3750,7 @@
       "condition": "shared declaration; hidden in desktop/CLI list",
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 40,
+        "line": 42,
         "anchor": "{ id: 'embed'"
       }
     }
@@ -3752,7 +3764,7 @@
       "desktop": true,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 45,
+        "line": 47,
         "anchor": "{ id: 'native'"
       }
     },
@@ -3764,7 +3776,7 @@
       "desktop": true,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 46,
+        "line": 48,
         "anchor": "{ id: 'og'"
       }
     },
@@ -3776,7 +3788,7 @@
       "desktop": true,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 47,
+        "line": 49,
         "anchor": "{ id: 'square'"
       }
     },
@@ -3788,7 +3800,7 @@
       "desktop": true,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 48,
+        "line": 50,
         "anchor": "{ id: 'portrait'"
       }
     },
@@ -3800,8 +3812,44 @@
       "desktop": true,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 49,
+        "line": 51,
         "anchor": "{ id: 'story'"
+      }
+    },
+    {
+      "id": "wide",
+      "name": "16:9 横屏 1920×1080",
+      "w": 1920,
+      "h": 1080,
+      "desktop": true,
+      "source": {
+        "path": "packages/render/src/export.ts",
+        "line": 52,
+        "anchor": "{ id: 'wide'"
+      }
+    },
+    {
+      "id": "xhs",
+      "name": "小红书 3:4 1080×1440",
+      "w": 1080,
+      "h": 1440,
+      "desktop": true,
+      "source": {
+        "path": "packages/render/src/export.ts",
+        "line": 53,
+        "anchor": "{ id: 'xhs'"
+      }
+    },
+    {
+      "id": "wallpaper",
+      "name": "桌面壁纸 2560×1440",
+      "w": 2560,
+      "h": 1440,
+      "desktop": true,
+      "source": {
+        "path": "packages/render/src/export.ts",
+        "line": 54,
+        "anchor": "{ id: 'wallpaper'"
       }
     },
     {
@@ -3812,7 +3860,7 @@
       "desktop": false,
       "source": {
         "path": "packages/render/src/export.ts",
-        "line": 50,
+        "line": 55,
         "anchor": "{ id: 'a4'"
       }
     }

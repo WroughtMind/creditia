@@ -22,6 +22,7 @@ pub(super) enum ExportFormat {
     Svg,
     Pdf,
     Gif,
+    Apng,
     Html,
     Embed,
     Md,
@@ -29,11 +30,12 @@ pub(super) enum ExportFormat {
     Json,
 }
 impl ExportFormat {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Png,
         Self::Svg,
         Self::Pdf,
         Self::Gif,
+        Self::Apng,
         Self::Html,
         Self::Embed,
         Self::Md,
@@ -49,6 +51,7 @@ impl ExportFormat {
             Self::Svg => "svg",
             Self::Pdf => "pdf",
             Self::Gif => "gif",
+            Self::Apng => "apng",
             Self::Html => "html",
             Self::Embed => "embed",
             Self::Md => "md",
@@ -59,11 +62,11 @@ impl ExportFormat {
     pub(super) fn visual(self) -> bool {
         matches!(
             self,
-            Self::Png | Self::Svg | Self::Pdf | Self::Gif | Self::Html
+            Self::Png | Self::Svg | Self::Pdf | Self::Gif | Self::Apng | Self::Html
         )
     }
     pub(super) fn transparency(self) -> bool {
-        matches!(self, Self::Png | Self::Svg)
+        matches!(self, Self::Png | Self::Svg | Self::Apng)
     }
     fn fonts(self) -> bool {
         matches!(self, Self::Svg | Self::Html)
@@ -73,7 +76,7 @@ impl ExportFormat {
             Self::Png => "image",
             Self::Svg => "pen",
             Self::Pdf | Self::Md => "file",
-            Self::Gif => "film",
+            Self::Gif | Self::Apng => "film",
             Self::Html => "globe",
             Self::Embed => "code",
             Self::Txt => "text",
@@ -86,6 +89,7 @@ impl ExportFormat {
             Self::Svg => ("SVG 矢量图", "SVG vector"),
             Self::Pdf => ("PDF 文档", "PDF document"),
             Self::Gif => ("GIF 动图", "GIF animation"),
+            Self::Apng => ("APNG 动图", "APNG animation"),
             Self::Html => ("HTML 网页", "HTML page"),
             Self::Embed => ("嵌入组件", "Embed"),
             Self::Md => ("CREDITS.md", "CREDITS.md"),
@@ -160,7 +164,9 @@ impl Creditia {
                 .is_some_and(|drag| drag.moved && drag.tile.is_some())
     }
     pub(super) fn export_animation(&self) -> bool {
-        self.export_workspace_open() && self.export_format == "gif" && !self.reduced_motion
+        self.export_workspace_open()
+            && matches!(self.export_format.as_str(), "gif" | "apng")
+            && !self.reduced_motion
     }
     pub(super) fn close_export_workspace(&mut self, cx: &mut Context<Self>) {
         if self.export_animation() {
@@ -343,6 +349,9 @@ impl Creditia {
             "square" => self.text("方形", "Square"),
             "portrait" => self.text("竖版", "Portrait"),
             "story" => self.text("长图", "Story"),
+            "wide" => self.text("16:9 横屏", "16:9 Wide"),
+            "xhs" => self.text("3:4 竖图", "3:4 Vertical"),
+            "wallpaper" => self.text("壁纸", "Wallpaper"),
             "a4" => "A4",
             _ => id,
         }
@@ -702,12 +711,16 @@ impl Creditia {
         let Some(tile) = self.current_tile().filter(|_| self.raw.is_some()) else {
             return Some(self.text("请先选择作品", "Select an artwork first"));
         };
-        if format == "gif"
+        if matches!(format, "gif" | "apng")
             && self
                 .selected_piece()
                 .is_none_or(|piece| piece["animated"] != true)
         {
-            return Some(self.text("静态作品不支持 GIF", "Static artwork does not support GIF"));
+            return Some(if format == "apng" {
+                self.text("静态作品不支持 APNG", "Static artwork does not support APNG")
+            } else {
+                self.text("静态作品不支持 GIF", "Static artwork does not support GIF")
+            });
         }
         if !["txt", "md", "json", "embed"].contains(&format) {
             if tile.error.is_some() {

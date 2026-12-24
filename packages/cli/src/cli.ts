@@ -16,7 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion']);
+const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'no-watermark', 'watermark']);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
 const pos: string[] = [];
@@ -74,8 +74,9 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   pr-comment     <N> | --commits a,b,c                  该 PR（或这几个提交）的一句话归因
   badge-json     [--out badge.json]                     shields.io 动态徽章的数据（没有档案时读提交盖章）
   summary        [--out all.json]                       跨项目汇总：本地已记录的全部项目并成一份；其他命令加 --all-projects 也一样
-  export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
-                 [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
+  export         --piece P [--style S] [--variant V] [--format png|svg|pdf|gif|apng|html|md|json]
+                 [--size og|square|portrait|story|wide|xhs|wallpaper|a4|WxH] [--frame card|plain] [--no-watermark]
+                 [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 全部卡片、版式、风格、格式
   vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
@@ -122,8 +123,9 @@ Credits and pieces
   pr-comment     <N> | --commits a,b,c                  a one-line attribution for a PR (or for these commits)
   badge-json     [--out badge.json]                     data for a shields.io dynamic badge (reads commit stamps when there are no credits)
   summary        [--out all.json]                       cross-project summary: every project in the library in one; other commands take --all-projects too
-  export         --piece P [--style S] [--variant V] [--format png|svg|pdf|html|md|json]
-                 [--size og|square|portrait|story|a4|WxH] [--lang zh|en] [--group tool|model] [--out FILE]
+  export         --piece P [--style S] [--variant V] [--format png|svg|pdf|gif|apng|html|md|json]
+                 [--size og|square|portrait|story|wide|xhs|wallpaper|a4|WxH] [--frame card|plain] [--no-watermark]
+                 [--lang zh|en] [--group tool|model] [--out FILE]
                  [--transparent] [--font-mode outline|embed] [--reduced-motion]
   export         --list                                 every piece, layout, style and format
   vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
@@ -379,7 +381,7 @@ async function main() {
   }
 }
 
-const FORMAT_EN: Record<string, string> = { png: 'social posts, chats, documents', svg: 'README, web pages, lossless scaling', pdf: 'print, résumés, portfolios', gif: 'animated: bars grow, credits roll', html: 'single file, hover for details, works offline', md: 'CREDITS.md block' };
+const FORMAT_EN: Record<string, string> = { png: 'social posts, chats, documents', svg: 'README, web pages, lossless scaling', pdf: 'print, résumés, portfolios', gif: 'animated: bars grow, credits roll', apng: 'true-color lossless animation with smooth alpha', html: 'single file, hover for details, works offline', md: 'CREDITS.md block' };
 
 function listAll(graphics: Graphics) {
   const { PIECE_IDS, PIECES, LOOKS, FORMATS, SIZES, pieceName, pieceQ, variantsOf, animatedClassic, themeNote, variantName } = graphics;
@@ -394,7 +396,7 @@ function listAll(graphics: Graphics) {
   for (const p of pieces) console.log(`  ${p.id.padEnd(10)} ${p.name.padEnd(lang === 'en' ? 16 : 8)} ${p.question}${p.animated ? L(' · 会动', ' · animated') : ''}${p.variants.length ? `\n${''.padEnd(13)}${L('版式：', 'layouts: ')}${p.variants.map((v) => L(`${v}（${variantName(v, 'zh')}）`, `${v} (${variantName(v, 'en')})`)).join(' ')}` : ''}`);
   console.log(L('\n原版主题', '\nClassic themes'));
   for (const s of styles.filter((x) => x.renderer === 'classic')) console.log(`  ${s.id.padEnd(14)} ${nameOf(s).padEnd(lang === 'en' ? 14 : 6)} ${s.note}`);
-  console.log(L('\n新风格（卡片：', '\nNewer styles (cards: ') + v2pieces.map((p) => p.id).join(' ') + L('；gif 仅支持带动画的卡片）', '; gif only for animated cards)'));
+  console.log(L('\n新风格（卡片：', '\nNewer styles (cards: ') + v2pieces.map((p) => p.id).join(' ') + L('；gif / apng 仅支持带动画的卡片）', '; gif / apng only for animated cards)'));
   for (const s of styles.filter((x) => x.renderer === 'v2')) console.log(`  ${s.id.padEnd(14)} ${nameOf(s).padEnd(lang === 'en' ? 14 : 6)} ${s.note}`);
   console.log(`\n${L('格式', 'formats')}  ${formats.map((f) => L(`${f.id}（${f.note}）`, `${f.id} (${f.note})`)).join('  ')}`);
   console.log(`${L('尺寸', 'sizes')}  ${SIZES.map((s) => s.id).join(' ')} ${L('或 1200x630 这样的宽x高', 'or a width x height like 1200x630')}`);
@@ -413,6 +415,8 @@ async function exportCmd() {
     version: 1, id: 'cli-export', op: 'export', raw, style: lookId(look), renderer: look.kind === 'v2' ? 'svg' : 'classic',
     piece, ...(flags.variant ? { variant: flags.variant } : {}), lang: LANG(), group: GROUP(), named: !on.has('no-names'),
     format, size: flags.size ?? 'native', fontMode: flags['font-mode'] ?? 'outline', transparent: on.has('transparent'), reducedMotion: on.has('reduced-motion'),
+    ...(flags.frame !== undefined ? { frame: flags.frame } : {}),
+    ...(on.has('no-watermark') ? { watermark: false } : on.has('watermark') ? { watermark: true } : {}),
     ...(flags.frames !== undefined ? { frameCount: Number(flags.frames) } : {}),
     ...(flags.scale !== undefined ? { scale: Number(flags.scale) } : {}),
     ...(flags.width !== undefined ? { width: Number(flags.width) } : {}), ...(by ? { by } : {}),

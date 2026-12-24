@@ -200,7 +200,7 @@ pub fn export_snapshot(
 ) -> Result<Value, String> {
     use serde_json::json;
     if ![
-        "png", "svg", "pdf", "gif", "html", "md", "txt", "json", "embed",
+        "png", "svg", "pdf", "gif", "apng", "html", "md", "txt", "json", "embed",
     ]
     .contains(&format)
         || !catalog["formats"]
@@ -224,8 +224,11 @@ pub fn export_snapshot(
         .as_array()
         .and_then(|pieces| pieces.get(piece_index))
         .ok_or("The selected piece is unavailable")?;
-    if format == "gif" && piece["animated"].as_bool() != Some(true) {
-        return Err("This piece does not support GIF animation".into());
+    if matches!(format, "gif" | "apng") && piece["animated"].as_bool() != Some(true) {
+        return Err(format!(
+            "This piece does not support {} animation",
+            format.to_uppercase()
+        ));
     }
     let style_id = style["id"].as_str().ok_or("The selected style has no id")?;
     let piece_id = piece["id"].as_str().ok_or("The selected piece has no id")?;
