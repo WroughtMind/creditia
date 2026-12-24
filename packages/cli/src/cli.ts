@@ -423,8 +423,8 @@ async function exportCmd() {
 }
 
 const boardIds = (l: Look) => (l.kind === 'classic'
-  ? ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'ribbon', 'stream', 'waffle', 'mosaic', 'versions', 'area', 'lanes', 'clock', 'settle', 'survival', 'evidence', 'areas', 'codemap', 'calendar']
-  : ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'stream', 'survival', 'evidence', 'versions', 'areas', 'lanes', 'clock', 'mosaic', 'codemap', 'calendar']);
+  ? ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'ribbon', 'stream', 'waffle', 'mosaic', 'versions', 'area', 'lanes', 'clock', 'settle', 'survival', 'evidence', 'areas', 'codemap', 'relay', 'shiplog', 'calendar']
+  : ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'stream', 'survival', 'evidence', 'versions', 'areas', 'lanes', 'clock', 'mosaic', 'codemap', 'relay', 'shiplog', 'calendar']);
 /** 一页放下全部作品：可交互、可离线，适合放进项目官网的 /credits */
 async function boardCmd() {
   const graphics = await import('./graphics.ts');

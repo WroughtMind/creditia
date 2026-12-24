@@ -105,6 +105,7 @@ test('原版主题也有新风格的作品和版式：每个主题都能出图�
   for (const t of THEMES) {
     for (const id of BRIDGED) {
       const a = await art(id, en, t, { lang: 'en' });
+      if (id === 'relay') { assert.equal(a, null, `${id} × ${t.id}`); continue; }
       assert.ok(a && a.svg.startsWith('<svg'), `${id} × ${t.id}`);
       assert.ok(a.hits.length > 0, `${id} × ${t.id} 没有悬停区`);
       const left = (a.svg.replace(/<[^>]+>/g, ' ') + JSON.stringify(a.hits)).match(/[\u3000-\u9fff\uff00-\uffef]+/g);
