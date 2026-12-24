@@ -25,12 +25,18 @@ test('help and doc work without graphic engines or font assets', () => {
   const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
   const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
-  const run = (...args: string[]) => execFileSync(process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
+  const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => execFileSync(process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8', env });
   try {
-    assert.match(run('--help'), /creditia </);
-    run('doc', '--credits', fixture, '--out', 'CREDITS.md');
+    assert.match(run(['--help']), /creditia </);
+    run(['doc', '--credits', fixture, '--out', 'CREDITS.md']);
     assert.ok(readFileSync(path.join(cwd, 'CREDITS.md'), 'utf8').includes(MARK_START));
+    const card = run(['fetch', '--credits', fixture], { ...process.env, NO_COLOR: '1' });
+    assert.ok(card.includes('╭') && card.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(card), 'NO_COLOR=1 时不应包含 ANSI 转义符');
+    const compactCard = run(['fetch', '--credits', fixture, '--compact'], { ...process.env, NO_COLOR: '1' });
+    assert.ok(!compactCard.includes('╭') && compactCard.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(compactCard), '--compact + NO_COLOR=1 不应包含 ANSI 转义符');
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
