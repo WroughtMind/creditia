@@ -12,6 +12,7 @@ use creditia_core::tr;
 use creditia_store::{Library, Project};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 type R<T> = Result<T, String>;
@@ -36,7 +37,7 @@ fn parse_args() -> Args {
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
                 a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named") {
+            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color") {
                 a.flags.insert(k.into(), raw[i + 1].clone());
                 i += 1;
             } else {
@@ -192,6 +193,13 @@ fn main() {
                     v["warnings"] = json!(warnings);
                 }
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            } else if a.cmd == "blame" && use_color(&a) {
+                let rel = v["file"].as_str().unwrap_or("");
+                let line = v["line"].as_u64().unwrap_or(1) as usize;
+                println!("{}", format_blame(rel, line, &v, true));
+                for w in &warnings {
+                    eprintln!("{}{w}", tr!("警告：", "warning: "));
+                }
             } else if let Some(s) = v["summary"].as_str() {
                 println!("{s}");
                 for w in &warnings {
@@ -591,6 +599,94 @@ fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── blame ─────────────────────────
 
+fn use_color(a: &Args) -> bool {
+    !a.on("no-color")
+        && !a.on("json")
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+        && std::io::stdout().is_terminal()
+}
+
+/// 主流工具品牌色（24-bit RGB），与 packages/render/src/agent-brands.ts 对齐
+fn brand_rgb(harness: &str) -> Option<(u8, u8, u8)> {
+    let key = harness.split('/').next().unwrap_or(harness);
+    match key {
+        "claude-code" => Some((0xD9, 0x77, 0x57)),
+        "codex" => Some((0x10, 0xA3, 0x7F)),
+        "cursor" => Some((0x3B, 0x82, 0xF6)),
+        "grok" => Some((0x6B, 0x6B, 0x70)),
+        "kimi" => Some((0x2F, 0x6B, 0xFF)),
+        "gemini" | "gemini-cli" => Some((0x8E, 0x75, 0xB2)),
+        "qwen" => Some((0x61, 0x5C, 0xED)),
+        "opencode" => Some((0xE8, 0xA3, 0x3D)),
+        "cline" => Some((0x5B, 0x8D, 0xEF)),
+        "roo" => Some((0xC2, 0x41, 0x0C)),
+        "kilo" => Some((0xE5, 0x48, 0x4D)),
+        "copilot" => Some((0x6E, 0x40, 0xC9)),
+        "aider" => Some((0x14, 0xB0, 0x14)),
+        "amp" => Some((0xF3, 0x4E, 0x3F)),
+        "windsurf" => Some((0x0F, 0xBF, 0x8F)),
+        "trae" | "trae-ide" => Some((0xFF, 0x4D, 0x4F)),
+        "crush" => Some((0x6B, 0x50, 0xFF)),
+        "zed" => Some((0x08, 0x4C, 0xCF)),
+        "amazon-q" => Some((0x8C, 0x4F, 0xFF)),
+        "antigravity" | "antigravity-ide" => Some((0x32, 0x79, 0xF9)),
+        "deepseek" => Some((0x4D, 0x6B, 0xFE)),
+        "github-actions" => Some((0x20, 0x88, 0xFF)),
+        "jules" => Some((0x7C, 0x5C, 0xFF)),
+        "kiro" => Some((0x90, 0x46, 0xFF)),
+        "codebuddy" => Some((0x6C, 0x4D, 0xFF)),
+        "mistral-vibe" => Some((0xFA, 0x52, 0x0F)),
+        "minimax-code" => Some((0xF2, 0x3F, 0x5D)),
+        "replit" => Some((0xFD, 0x54, 0x02)),
+        "zencoder" => Some((0xE6, 0x5C, 0x2C)),
+        "junie" => Some((0x47, 0xE0, 0x54)),
+        "codeflicker" => Some((0x32, 0xED, 0xDA)),
+        "openclaw" => Some((0xFF, 0x4D, 0x4D)),
+        _ => None,
+    }
+}
+
+fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
+    let who = b["harness"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| b["name"].as_str().map(String::from))
+        .unwrap_or_else(|| tr!("未确认", "unattributed"));
+    let model = b["model"].as_str().map(|m| format!("  {m}")).unwrap_or_default();
+    let commit = b["commit"].as_str().unwrap_or("");
+    let date = b["date"].as_str().unwrap_or("");
+    let unit = b["unit"].as_str();
+    let unit_title = b["unitTitle"].as_str().unwrap_or("");
+    let evidence = b["evidence"].as_str().unwrap_or("");
+
+    if !colored {
+        return tr!(
+            "{rel}:{line}\n作者  {who}{model}\n提交  {commit} {date}\n{}证据  {evidence}",
+            "{rel}:{line}\nwritten by  {who}{model}\ncommit      {commit} {date}\n{}evidence    {evidence}",
+            unit.map(|u| tr!("项    {u}  {unit_title}\n", "item        {u}  {unit_title}\n")).unwrap_or_default()
+        );
+    }
+
+    let dim = |s: &str| format!("\x1b[2m{s}\x1b[0m");
+    let bold = |s: &str| format!("\x1b[1m{s}\x1b[0m");
+    let header = bold(&format!("{rel}:{line}"));
+    let who_styled = match b["harness"].as_str().and_then(brand_rgb) {
+        Some((r, g, b_ch)) => format!("\x1b[1;38;2;{r};{g};{b_ch}m{who}\x1b[0m"),
+        None => bold(&who),
+    };
+    let model_styled = if model.is_empty() { String::new() } else { dim(&model) };
+    let date_styled = if date.is_empty() { String::new() } else { format!(" {}", dim(date)) };
+    let (l_author, l_commit, l_item, l_evidence) = if creditia_core::i18n::en() {
+        (dim("written by  "), dim("commit      "), dim("item        "), dim("evidence    "))
+    } else {
+        (dim("作者  "), dim("提交  "), dim("项    "), dim("证据  "))
+    };
+    let unit_line = unit
+        .map(|u| format!("{l_item}{u}  {unit_title}\n"))
+        .unwrap_or_default();
+    format!("{header}\n{l_author}{who_styled}{model_styled}\n{l_commit}{commit}{date_styled}\n{unit_line}{l_evidence}{evidence}")
+}
+
 fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>:<行号>", "usage: creditia-core blame <path>:<line>"))?;
@@ -604,16 +700,7 @@ fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
     let r = analyze::run(&repo, &opts)?;
     let b = r.blame.ok_or_else(|| tr!("没找到 {rel}:{line}", "not found: {rel}:{line}"))?;
-    let who = b["harness"].as_str().map(|h| h.to_string()).or(b["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
-    let summary = tr!(
-        "{rel}:{line}\n作者  {who}{}\n提交  {} {}\n{}证据  {}",
-        "{rel}:{line}\nwritten by  {who}{}\ncommit      {} {}\n{}evidence    {}",
-        b["model"].as_str().map(|m| format!("  {m}")).unwrap_or_default(),
-        b["commit"].as_str().unwrap_or(""),
-        b["date"].as_str().unwrap_or(""),
-        b["unit"].as_str().map(|u| tr!("项    {u}  {}\n", "item        {u}  {}\n", b["unitTitle"].as_str().unwrap_or(""))).unwrap_or_default(),
-        b["evidence"].as_str().unwrap_or("")
-    );
+    let summary = format_blame(&rel, line, &b, false);
     let mut v = b;
     v["summary"] = json!(summary);
     Ok((v, r.warnings))
@@ -1213,5 +1300,30 @@ mod hook_tests {
         assert!(!ends_with_trailers("fix: 模型名归一"));
         assert!(!ends_with_trailers("feat: x\n\n说明: 这是正文"));
         assert!(ends_with_trailers("feat: x\n\nSigned-off-by: a <a@b.c>\nCo-authored-by: b <b@c.d>"));
+    }
+
+    #[test]
+    fn blame_plain_has_zero_ansi_and_colored_uses_brand_rgb() {
+        let b = serde_json::json!({
+            "harness": "claude-code",
+            "model": "claude-opus-4-6",
+            "commit": "0e75065abc",
+            "date": "2026-03-01",
+            "unit": "pr:42",
+            "unitTitle": "feat: upgrade terminal card",
+            "evidence": "verified"
+        });
+        let plain = super::format_blame("src/main.rs", 12, &b, false);
+        assert!(!plain.contains('\x1b'), "plain blame must not contain ANSI escapes: {plain}");
+        assert!(plain.contains("src/main.rs:12"));
+        assert!(plain.contains("claude-code"));
+        assert!(plain.contains("claude-opus-4-6"));
+        assert!(plain.contains("0e75065abc"));
+
+        let colored = super::format_blame("src/main.rs", 12, &b, true);
+        assert!(colored.contains("\x1b[1msrc/main.rs:12\x1b[0m"));
+        assert!(colored.contains("\x1b[1;38;2;217;119;87mclaude-code\x1b[0m"));
+        assert!(colored.contains("\x1b[2m"));
+        assert_eq!(super::brand_rgb("codex/gpt-5"), Some((0x10, 0xA3, 0x7F)));
     }
 }

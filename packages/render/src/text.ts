@@ -2,6 +2,7 @@
 import type { Model } from './data.ts';
 import { fmt, pct, pct0, compact, nameOf, modelName, handFacts } from './data.ts';
 import { BRAND } from './agent-brands.ts';
+import { resolvePersona } from './persona.ts';
 
 export const MARK_START = '<!-- creditia:start -->';
 export const MARK_END = '<!-- creditia:end -->';
@@ -201,26 +202,267 @@ export function embedSnippet(piece: string, style: string, src = '/.creditia/cre
 }
 
 /** 终端里的显示宽度：中日文占两格 */
-const cols = (s: string) => [...s].reduce((n, ch) => n + (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 2 : 1), 0);
-const padCols = (s: string, n: number) => s + ' '.repeat(Math.max(0, n - cols(s)));
+export const cols = (s: string) => [...s].reduce((n, ch) => n + (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 2 : 1), 0);
+
+/** 按终端显示宽度安全截断：超长时按字符宽度回退并补 `…` */
+export function truncCols(s: string, maxCols: number): string {
+  if (maxCols <= 0) return '';
+  if (cols(s) <= maxCols) return s;
+  if (maxCols === 1) return '…';
+  let out = '';
+  let w = 0;
+  for (const ch of s) {
+    const cw = cols(ch);
+    if (w + cw > maxCols - 1) break;
+    out += ch;
+    w += cw;
+  }
+  return out + '…';
+}
+
+const padCols = (s: string, n: number) => {
+  const t = truncCols(s, n);
+  return t + ' '.repeat(Math.max(0, n - cols(t)));
+};
+const padLeft = (s: string, n: number) => ' '.repeat(Math.max(0, n - cols(s))) + s;
+
+const BLOCKS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'];
+const SPARK = '▁▂▃▄▅▆▇█';
+
+/** 1/8 分数块进度条：25 格具备 200 级分辨率，单格量化误差 <= 0.25 个百分点 */
+export function fracBar(p: number, width = 25): { filled: string; track: string } {
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(p) ? p : 0));
+  let eighths = Math.round((clamped / 100) * width * 8);
+  if (clamped > 0 && eighths === 0) eighths = 1;
+  const full = Math.floor(eighths / 8);
+  const rem = eighths % 8;
+  const filled = '█'.repeat(full) + (rem ? BLOCKS[rem] : '');
+  const track = '░'.repeat(Math.max(0, width - full - (rem ? 1 : 0)));
+  return { filled, track };
+}
+
+/** 工具下的多模型摘要（最多 3 个，超出补 +N）；按模型分组时显示所属工具名 */
+export function modelSummary(a: Model['all'][number], max = 3): string {
+  if (a.model) return a.toolName;
+  if (!a.models.length) return '';
+  const head = a.models.slice(0, max).map((x) => x.name).join(' · ');
+  return a.models.length > max ? `${head} +${a.models.length - max}` : head;
+}
+
+/** 基于 m.days 或 m.weeks 聚合的活跃度 Sparkline；无时间数据时返回空串 */
+export function sparkline(m: Model, maxBins = 16): string {
+  const src = m.days.length ? m.days : m.weeks;
+  if (!src.length) return '';
+  const raw = src.map((d) => Object.values(d.by ?? {}).reduce((s, v) => s + (Number(v) > 0 ? Number(v) : 0), 0));
+  if (!raw.some((v) => v > 0)) return '';
+  let vals = raw;
+  if (raw.length > maxBins) {
+    vals = Array.from({ length: maxBins }, (_, i) => {
+      const a = Math.floor((i * raw.length) / maxBins);
+      const b = Math.max(a + 1, Math.floor(((i + 1) * raw.length) / maxBins));
+      let sum = 0;
+      for (let j = a; j < b; j++) sum += raw[j];
+      return sum;
+    });
+  }
+  const max = Math.max(...vals);
+  if (max <= 0) return '';
+  return vals.map((v) => SPARK[v <= 0 ? 0 : Math.min(7, Math.floor((v / max) * 7.999))]).join('');
+}
 
 export interface Seg { text: string; color?: string; dim?: boolean; bold?: boolean }
-/** 终端名片（neofetch 式） */
-export function fetchSegs(m: Model, view: View = 'tool'): Seg[][] {
-  const lines: Seg[][] = [];
-  // 标题前挂 creditia 的 *，用写得最多的那个工具的颜色
-  lines.push([{ text: '* ', bold: true, color: m.rows.find((a) => a.kind === 'agent')?.key }, { text: m.project, bold: true }, { text: `  ${m.range.from} → ${m.range.to}`, dim: true }]);
-  lines.push([{ text: '─'.repeat(Math.max(24, m.project.length + 26)), dim: true }]);
-  const bar = (name: string, p: number, key?: string): Seg[] => {
-    const n = Math.max(p > 0 ? 1 : 0, Math.round(p / 4));
-    return [{ text: padCols(name, 16), color: key }, { text: '█'.repeat(n), color: key }, { text: '░'.repeat(25 - n), dim: true }, { text: ` ${pct(p).padStart(6)}` }];
+export interface FetchOptions { compact?: boolean; width?: number }
+
+function resolveBoxWidth(width?: number): number {
+  const raw = width ?? (typeof process !== 'undefined' && process.stdout?.columns ? process.stdout.columns : 80);
+  return Math.max(64, Math.min(96, Math.floor(raw)));
+}
+
+function fitSegs(segs: Seg[], maxCols: number): Seg[] {
+  const out: Seg[] = [];
+  let used = 0;
+  for (const s of segs) {
+    if (!s.text) continue;
+    const w = cols(s.text);
+    if (used + w <= maxCols) {
+      out.push(s);
+      used += w;
+    } else {
+      const rem = maxCols - used;
+      if (rem > 0) out.push({ ...s, text: truncCols(s.text, rem) });
+      break;
+    }
+  }
+  return out;
+}
+
+function makeBox(boxW: number) {
+  const innerW = boxW - 4;
+  const borderW = boxW - 2;
+  const top: Seg[] = [{ text: `╭${'─'.repeat(borderW)}╮`, dim: true }];
+  const sep: Seg[] = [{ text: `├${'─'.repeat(borderW)}┤`, dim: true }];
+  const bot: Seg[] = [{ text: `╰${'─'.repeat(borderW)}╯`, dim: true }];
+  const line = (segs: Seg[]): Seg[] => {
+    const fitted = fitSegs(segs, innerW);
+    const used = fitted.reduce((n, s) => n + cols(s.text), 0);
+    const pad = Math.max(0, innerW - used);
+    return [{ text: '│ ', dim: true }, ...fitted, ...(pad ? [{ text: ' '.repeat(pad) }] : []), { text: ' │', dim: true }];
   };
-  // 终端里一行一项，不受版面限制：全部列出
-  if (view === 'contributor') for (const a of m.authors) lines.push(bar(a.name, a.pct), [{ text: `  ${authorParts(a)}`, dim: true }]);
-  else for (const a of m.all) lines.push([...bar(a.name, a.pct, a.key), { text: a.models[0] ? `  ${a.models[0].name}` : '', dim: true }]);
-  lines.push([]);
-  lines.push([{ text: T(m, '提交 ', 'commits '), dim: true }, { text: fmt(m.commits) }, { text: T(m, '  行 ', '  lines '), dim: true }, { text: fmt(m.linesAdded) }, { text: m.tokens ? T(m, '  token ', '  tokens ') : '', dim: true }, { text: m.tokens ? compact(m.tokens) : '' }]);
+  return { innerW, top, sep, bot, line };
+}
+
+/** 终端名片（圆角盒框 + 1/8 分数块 + 多模型 + Sparkline + 写法画像，支持 compact 紧凑模式） */
+export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}): Seg[][] {
+  const lines: Seg[][] = [];
+  const boxW = resolveBoxWidth(opts.width);
+  const nameW = 16;
+  const barW = 25;
+  const topAgents = m.tools.filter((a) => a.kind === 'agent');
+  const topColor = topAgents[0]?.key ?? m.rows.find((a) => a.kind === 'agent')?.key;
+  const rangeText = m.range.from || m.range.to ? `${m.range.from} → ${m.range.to}` : '';
+
+  const bar = (name: string, p: number, key?: string): Seg[] => {
+    const { filled, track } = fracBar(p, barW);
+    return [
+      { text: padCols(name, nameW), color: key },
+      { text: ' ' },
+      ...(filled ? [{ text: filled, color: key }] : []),
+      ...(track ? [{ text: track, dim: true }] : []),
+      { text: ` ${pct(p).padStart(6)}` },
+    ];
+  };
+
+  const statsSegs = (): Seg[] => [
+    { text: T(m, '提交 ', 'commits '), dim: true }, { text: fmt(m.commits) },
+    { text: T(m, '  行 ', '  lines '), dim: true }, { text: fmt(m.linesAdded) },
+    ...(m.tokens ? [{ text: T(m, '  token ', '  tokens '), dim: true }, { text: compact(m.tokens) }] : []),
+  ];
+
   const hf = handFacts(m);
-  if (hf.length) lines.push([{ text: T(m, '人  ', 'people  '), dim: true }, { text: hf.map((f) => f.text).join(' · ') }]);
+
+  if (opts.compact) {
+    lines.push([
+      { text: '* ', bold: true, color: topColor },
+      { text: m.project, bold: true },
+      ...(rangeText ? [{ text: `  ${rangeText}`, dim: true }] : []),
+    ]);
+    if (view === 'contributor') {
+      for (const a of m.authors) lines.push(bar(a.name, a.pct), [{ text: `  ${authorParts(a)}`, dim: true }]);
+    } else {
+      for (const a of m.all) {
+        const ms = modelSummary(a);
+        lines.push([...bar(a.name, a.pct, a.key), ...(ms ? [{ text: `  ${ms}`, dim: true }] : [])]);
+      }
+    }
+    lines.push(statsSegs());
+    if (hf.length) lines.push([{ text: T(m, '人  ', 'people  '), dim: true }, { text: hf.map((f) => f.text).join(' · ') }]);
+    return lines;
+  }
+
+  const box = makeBox(boxW);
+  const logoSegs: Seg[] = Array.from({ length: 5 }, (_, i) => {
+    const key = topAgents.length ? topAgents[i % topAgents.length].key : undefined;
+    return key ? { text: '*', bold: true, color: key } : { text: '*', bold: true, dim: true };
+  });
+  const persona = resolvePersona(m);
+  const spark = sparkline(m);
+  const rowPrefixW = nameW + 1 + barW + 1 + 6;
+  const modelBudget = Math.max(0, box.innerW - rowPrefixW - 2);
+
+  lines.push(box.top);
+  // 标题行：5 瓣 * 徽标 + 项目名 + 右对齐时间范围
+  const projMax = Math.max(8, box.innerW - 6 - (rangeText ? cols(rangeText) + 2 : 0));
+  const projText = truncCols(m.project, projMax);
+  const headerGap = rangeText ? Math.max(2, box.innerW - 6 - cols(projText) - cols(rangeText)) : 0;
+  lines.push(box.line([
+    ...logoSegs,
+    { text: ' ' },
+    { text: projText, bold: true },
+    ...(rangeText ? [{ text: ' '.repeat(headerGap) }, { text: rangeText, dim: true }] : []),
+  ]));
+  // 写法画像迷你标签
+  lines.push(box.line([{ text: `[${persona.title}]`, dim: true }]));
+  lines.push(box.sep);
+
+  if (view === 'contributor') {
+    for (const a of m.authors) {
+      lines.push(box.line(bar(a.name, a.pct)));
+      lines.push(box.line([{ text: `  ${truncCols(authorParts(a), Math.max(4, box.innerW - 2))}`, dim: true }]));
+    }
+  } else {
+    for (const a of m.all) {
+      const ms = modelSummary(a);
+      lines.push(box.line([
+        ...bar(a.name, a.pct, a.key),
+        ...(ms && modelBudget > 0 ? [{ text: `  ${truncCols(ms, modelBudget)}`, dim: true }] : []),
+      ]));
+    }
+  }
+
+  lines.push(box.sep);
+  const stats = statsSegs();
+  const statsW = stats.reduce((n, s) => n + cols(s.text), 0);
+  if (spark && statsW + 2 + cols(spark) <= box.innerW) {
+    const gap = box.innerW - statsW - cols(spark);
+    lines.push(box.line([...stats, { text: ' '.repeat(gap) }, { text: spark, color: topColor, dim: !topColor }]));
+  } else {
+    lines.push(box.line(stats));
+  }
+  if (hf.length) {
+    lines.push(box.line([{ text: T(m, '人  ', 'people  '), dim: true }, { text: hf.map((f) => f.text).join(' · ') }]));
+  }
+  lines.push(box.bot);
+  return lines;
+}
+
+export interface SummaryProject {
+  name: string;
+  range?: { from?: string; to?: string };
+  linesAdded: number;
+}
+
+/** 跨项目汇总的项目明细区块（与 fetchSegs 共享列宽、圆角盒框与 compact 选项） */
+export function summaryProjectsSegs(projects: SummaryProject[], lang: 'zh' | 'en', opts: FetchOptions = {}): Seg[][] {
+  if (!projects.length) return [];
+  const boxW = resolveBoxWidth(opts.width);
+  const unit = lang === 'zh' ? '行' : 'lines';
+  const title = lang === 'zh' ? `项目明细 (${projects.length})` : `Projects (${projects.length})`;
+  const dates = projects.map((p) => (p.range?.from || p.range?.to ? `${p.range?.from ?? ''} → ${p.range?.to ?? ''}` : '—'));
+  const counts = projects.map((p) => `+${fmt(p.linesAdded)} ${unit}`);
+  const dateW = Math.max(...dates.map(cols));
+  const countW = Math.max(...counts.map(cols));
+
+  if (opts.compact) {
+    const nameW = Math.max(8, boxW - dateW - countW - 4);
+    const lines: Seg[][] = [[{ text: title, dim: true }]];
+    projects.forEach((p, i) => {
+      lines.push([
+        { text: padCols(p.name, nameW) },
+        { text: '  ' },
+        { text: padCols(dates[i], dateW), dim: true },
+        { text: '  ' },
+        { text: padLeft(counts[i], countW) },
+      ]);
+    });
+    return lines;
+  }
+
+  const box = makeBox(boxW);
+  const nameW = Math.max(8, box.innerW - dateW - countW - 4);
+  const lines: Seg[][] = [
+    box.top,
+    box.line([{ text: title, bold: true }]),
+    box.sep,
+  ];
+  projects.forEach((p, i) => {
+    lines.push(box.line([
+      { text: padCols(p.name, nameW) },
+      { text: '  ' },
+      { text: padCols(dates[i], dateW), dim: true },
+      { text: '  ' },
+      { text: padLeft(counts[i], countW) },
+    ]));
+  });
+  lines.push(box.bot);
   return lines;
 }

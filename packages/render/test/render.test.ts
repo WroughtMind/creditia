@@ -7,7 +7,7 @@ import { deflateSync } from 'node:zlib';
 import { Resvg } from '@resvg/resvg-js';
 import { buildModel, STYLES, PIECES, MODEL_VARIANTS, art, frames, raster } from '../src/index.ts';
 import { makeExporter, sized } from '../src/export.ts';
-import { creditsBlock, fetchSegs, commitsComment, mergeMarked } from '../src/text.ts';
+import { creditsBlock, fetchSegs, summaryProjectsSegs, cols, truncCols, fracBar, modelSummary, sparkline, commitsComment, mergeMarked } from '../src/text.ts';
 import { hanzi, modelName, resolveGroup } from '../src/data.ts';
 import * as C from '../src/classic/data.ts';
 import { creditsOf } from '../src/pieces/roll.ts';
@@ -163,9 +163,101 @@ test('导出：PNG、PDF、GIF、SVG、HTML 文件头正确', async () => {
   assert.ok(og.hits.every((h) => h.x >= 0 && h.x + h.w <= 1200));
 });
 
-test('终端名片', () => {
-  const lines = fetchSegs(m).map((l) => l.map((s) => s.text).join(''));
-  assert.ok(lines.some((l) => l.includes('Claude Code')));
+test('终端名片：圆角盒框、五瓣徽标、1/8 分数块、多模型、Sparkline 与画像标签', () => {
+  const segs = fetchSegs(m, 'tool', { width: 80 });
+  const lines = segs.map((l) => l.map((s) => s.text).join(''));
+  assert.ok(lines[0].startsWith('╭') && lines[0].endsWith('╮'));
+  assert.ok(lines[lines.length - 1].startsWith('╰') && lines[lines.length - 1].endsWith('╯'));
+  for (const line of lines) assert.equal(cols(line), 80, `行宽应严格等于 80：${line}`);
+  // 标题含五瓣 * 徽标、项目名与写法画像标签
+  assert.ok(lines[1].includes('*****') && lines[1].includes(m.project));
+  assert.match(lines[2], /\[.+\]/);
+  // 工具行含 Claude Code 与两个模型
+  const claudeLine = lines.find((l) => l.includes('Claude Code'))!;
+  assert.ok(claudeLine && claudeLine.includes('Claude Opus 5.5'));
+  // 底部含 Sparkline 字符
+  const footer = lines[lines.length - 2];
+  assert.match(footer, /[▁▂▃▄▅▆▇█]/);
+});
+
+test('终端名片：truncCols、1/8 分数块、多模型 +N、64~96 列零溢出与 --compact', () => {
+  // truncCols 中英文混合截断
+  assert.equal(truncCols('Claude Code (Opus 4.6)', 16), 'Claude Code (Op…');
+  assert.equal(cols(truncCols('Claude Code (Opus 4.6)', 16)), 16);
+  assert.equal(truncCols('未确认 / Unattributed', 16), '未确认 / Unattr…');
+  assert.ok(cols(truncCols('未确认 / Unattributed', 16)) <= 16);
+  assert.equal(truncCols('中文项目名称很长很长', 10), '中文项目…');
+  assert.ok(cols(truncCols('中文项目名称很长很长', 10)) <= 10);
+
+  // 1/8 分数块精度：0.4% 显示 1/8 细条 ▏ 而非 4% 整块 █，总宽恒为 25
+  const tiny = fracBar(0.4, 25);
+  assert.equal(tiny.filled, '▏');
+  assert.equal(cols(tiny.filled + tiny.track), 25);
+  const low = fracBar(1.2, 25);
+  assert.equal(low.filled, '▎');
+  assert.equal(cols(low.filled + low.track), 25);
+  assert.equal(fracBar(0, 25).filled, '');
+  assert.equal(fracBar(100, 25).filled, '█'.repeat(25));
+
+  // 构造含超长名、0.4% 低占比与 4 个模型的测试数据
+  const rich = buildModel({
+    schemaVersion: 0,
+    project: { name: '超长中文项目名称 / Very Long Project Name', range: { from: '2026-01-01', to: '2026-03-01' } },
+    totals: { commits: 42, linesAdded: 10000 },
+    contributors: [
+      { id: 'a:claude-code/claude-opus-4-6', kind: 'agent', harness: 'claude-code', model: 'claude-opus-4-6' },
+      { id: 'a:claude-code/claude-sonnet-4-5', kind: 'agent', harness: 'claude-code', model: 'claude-sonnet-4-5' },
+      { id: 'a:claude-code/claude-haiku-4-5', kind: 'agent', harness: 'claude-code', model: 'claude-haiku-4-5' },
+      { id: 'a:claude-code/claude-opus-4-1', kind: 'agent', harness: 'claude-code', model: 'claude-opus-4-1' },
+      { id: 'a:codex/gpt-5', kind: 'agent', harness: 'codex', model: 'gpt-5' },
+      { id: 'unattributed', kind: 'unattributed' },
+    ],
+    breakdown: [
+      { contributor: 'a:claude-code/claude-opus-4-6', linesAdded: 5000 },
+      { contributor: 'a:claude-code/claude-sonnet-4-5', linesAdded: 2500 },
+      { contributor: 'a:claude-code/claude-haiku-4-5', linesAdded: 1500 },
+      { contributor: 'a:claude-code/claude-opus-4-1', linesAdded: 460 },
+      { contributor: 'a:codex/gpt-5', linesAdded: 40 },
+      { contributor: 'unattributed', linesAdded: 500 },
+    ],
+    days: [],
+  });
+
+  // 4 个模型显示前 3 个 +1
+  const claudeRow = rich.all.find((a) => a.key === 'claude-code')!;
+  assert.match(modelSummary(claudeRow), /^Claude Opus 4\.6 · Claude Sonnet 4\.5 · Claude Haiku 4\.5 \+1$/);
+  // 无时间数据时省略 Sparkline
+  assert.equal(sparkline(rich), '');
+
+  // 在 64 / 80 / 96 列宽度下，左右边框严格对齐
+  for (const w of [64, 80, 96]) {
+    const lines = fetchSegs(rich, 'tool', { width: w }).map((l) => l.map((s) => s.text).join(''));
+    for (const line of lines) assert.equal(cols(line), w, `width=${w}: ${line}`);
+    const codexLine = lines.find((l) => l.includes('Codex'))!;
+    assert.ok(codexLine.includes('▏'), '0.4% 工具应显示 1/8 细条 ▏');
+  }
+
+  // --group model 模式在次级列显示所属工具名
+  const byModel = buildModel(raw, { group: 'model' });
+  assert.equal(modelSummary(byModel.all[0]), 'Claude Code');
+
+  // --compact 模式关闭圆角盒框并保留 1/8 进度条与多模型 +1
+  const compactLines = fetchSegs(rich, 'tool', { compact: true }).map((l) => l.map((s) => s.text).join(''));
+  assert.ok(!compactLines.some((l) => /[╭╮╰╯│]/.test(l)));
+  assert.ok(compactLines.some((l) => l.includes('+1')));
+  assert.ok(compactLines.some((l) => l.includes('Codex') && l.includes('▏')));
+
+  // summaryProjectsSegs 在盒框与 compact 模式下均保持对齐
+  const projects = [
+    { name: 'creditia', range: { from: '2026-01-01', to: '2026-03-01' }, linesAdded: 12345 },
+    { name: '一个特别特别长的中文与 English 混合项目名', range: { from: '2026-02-01', to: '2026-03-01' }, linesAdded: 890 },
+  ];
+  const projBox = summaryProjectsSegs(projects, 'zh', { width: 80 }).map((l) => l.map((s) => s.text).join(''));
+  for (const line of projBox) assert.equal(cols(line), 80, `summary project width=80: ${line}`);
+  assert.ok(projBox.some((l) => l.includes('+12,345 行')));
+  const projCompact = summaryProjectsSegs(projects, 'en', { compact: true, width: 80 }).map((l) => l.map((s) => s.text).join(''));
+  assert.ok(!projCompact.some((l) => /[╭╮╰╯│]/.test(l)));
+  assert.ok(projCompact.some((l) => l.includes('+12,345 lines')));
 });
 
 test('银幕滚动的 GIF：取景框扫过整张字幕', () => {
@@ -265,8 +357,10 @@ test('按贡献者看：每位提交者一行，合计 100%；只说是谁提交
   assert.ok(!s.includes('手写'));
   const tool = creditsBlock(m);
   assert.ok(tool.includes('| 工具 / 贡献者 |') && tool.includes('| Mara Okafor |'));
-  const lines = fetchSegs(m, 'contributor').map((l) => l.map((x) => x.text).join(''));
-  assert.ok(lines.some((l) => l.startsWith('Lin')) && lines.some((l) => l.startsWith('Mara Okafor')));
+  const lines = fetchSegs(m, 'contributor', { width: 80 }).map((l) => l.map((x) => x.text).join(''));
+  assert.ok(lines.some((l) => l.includes('│ Lin')) && lines.some((l) => l.includes('│ Mara Okafor')));
+  const compactContrib = fetchSegs(m, 'contributor', { compact: true }).map((l) => l.map((x) => x.text).join(''));
+  assert.ok(compactContrib.some((l) => l.startsWith('Lin')) && compactContrib.some((l) => l.startsWith('Mara Okafor')));
   // 贡献者卡片：只有一位提交者时没有
   assert.ok(art('people', m, STYLES[0]));
   assert.equal(art('people', buildModel({ ...raw, authors: raw.authors.slice(0, 1) }), STYLES[0]), null);
