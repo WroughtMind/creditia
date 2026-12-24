@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
-import { BRAND } from '../../render/src/agent-brands.ts';
+import { brandColor } from '../../render/src/agent-brands.ts';
 import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
@@ -521,7 +521,8 @@ function ansi(lines: { text: string; color?: string; dim?: boolean; bold?: boole
     let pre = '';
     if (s.bold) pre += '\x1b[1m';
     if (s.dim) pre += '\x1b[2m';
-    if (s.color && BRAND[s.color]) pre += rgb(BRAND[s.color]);
+    const hex = s.color ? brandColor(s.color, true) : undefined;
+    if (hex) pre += rgb(hex);
     return pre ? `${pre}${s.text}\x1b[0m` : s.text;
   }).join('')).join('\n');
 }

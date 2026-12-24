@@ -1,43 +1,11 @@
-import { AGENT_BRANDS } from '../agent-brands.ts';
-import catalogue from '../../../schema/agents.json' with { type: 'json' };
+import { BRANDS, type Brand } from '../agent-brands.ts';
 // 各家 logo 与熟悉的品牌色；版式家族给贡献方一套家族化的填充。
 import type { Theme } from './themes.ts';
 import { LOGOS } from '../logos.ts';
 import { SHADES } from '../data.ts';
 import { mix } from '../svg.ts';
 
-interface Brand { logo?: string; color: string; onDark?: string }
-export const BRANDS: Record<string, Brand> = {
-  codex: { logo: 'openai', color: '#10A37F' },
-  cursor: { logo: 'cursor', color: '#0A84FF' },
-  grok: { logo: 'grok', color: '#26262A', onDark: '#E6E6E3' },
-  'claude-code': { logo: 'claude', color: '#D97757' },
-  deepseek: { logo: 'deepseek', color: '#4D6BFE' },
-  kimi: { logo: 'kimi', color: '#1F2329', onDark: '#E6E6E3' },
-  gemini: { logo: 'geminicli', color: '#8E75B2' },
-  qwen: { logo: 'qwen', color: '#615CED' },
-  cline: { logo: 'cline', color: '#5B8DEF' },
-  copilot: { logo: 'githubcopilot', color: '#6E40C9' },
-  amp: { logo: 'amp', color: '#F34E3F' },
-  windsurf: { logo: 'windsurf', color: '#0FBF8F' },
-  trae: { logo: 'trae', color: '#FF4D4F' },
-  crush: { logo: 'crush', color: '#6B50FF' },
-  goose: { logo: 'goose', color: '#1A1A1A', onDark: '#E6E6E3' },
-  continue: { logo: 'continue', color: '#3B3B3B', onDark: '#E6E6E3' },
-  zed: { logo: 'zed', color: '#084CCF' },
-  'amazon-q': { logo: 'amazonq', color: '#8C4FFF' },
-  antigravity: { logo: 'antigravity', color: '#3279F9' },
-  opencode: { logo: 'opencode', color: '#E8A33D' },
-  roo: { logo: 'roocode', color: '#C2410C' },
-  kilo: { logo: 'kilocode', color: '#E5484D' },
-  aider: { logo: 'aider', color: '#14B014' },
-  devin: { logo: 'devin', color: '#1F2937', onDark: '#E6E6E3' },
-  jules: { logo: 'googlejules', color: '#7C5CFF' },
-  'github-actions': { logo: 'github-actions', color: '#2088FF' },
-};
-Object.assign(BRANDS, AGENT_BRANDS);
-BRANDS['trae-ide'] = BRANDS.trae; BRANDS['antigravity-ide'] = BRANDS.antigravity;
-for (const agent of catalogue.agents) if (BRANDS[agent.harness]) BRANDS[agent.id] ??= BRANDS[agent.harness];
+export { BRANDS, type Brand };
 /** 自动化机器人：不算 AI 作者，不进片尾字幕 */
 export const BOTS = new Set(['github-actions', 'dependabot', 'renovate']);
 

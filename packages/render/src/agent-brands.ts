@@ -58,24 +58,66 @@ export const AGENT_BRANDS: Record<string, { logo: string; color: string; onDark?
   }
 };
 
+export interface Brand {
+  logo?: string;
+  color: string;
+  onDark?: string;
+}
+
+/** 统一品牌元数据（标志、主色与暗底回退色） */
+export const BRANDS: Record<string, Brand> = {
+  'claude-code': { logo: 'claude', color: '#D97757' },
+  codex: { logo: 'openai', color: '#10A37F' },
+  cursor: { logo: 'cursor', color: '#3B82F6' },
+  grok: { logo: 'grok', color: '#6B6B70' },
+  kimi: { logo: 'kimi', color: '#2F6BFF' },
+  gemini: { logo: 'geminicli', color: '#8E75B2' },
+  qwen: { logo: 'qwen', color: '#615CED' },
+  opencode: { logo: 'opencode', color: '#E8A33D' },
+  cline: { logo: 'cline', color: '#5B8DEF' },
+  roo: { logo: 'roocode', color: '#C2410C' },
+  kilo: { logo: 'kilocode', color: '#E5484D' },
+  copilot: { logo: 'githubcopilot', color: '#6E40C9' },
+  aider: { logo: 'aider', color: '#14B014' },
+  amp: { logo: 'amp', color: '#F34E3F' },
+  windsurf: { logo: 'windsurf', color: '#0FBF8F' },
+  trae: { logo: 'trae', color: '#FF4D4F' },
+  crush: { logo: 'crush', color: '#6B50FF' },
+  goose: { logo: 'goose', color: '#1A1A1A', onDark: '#E6E6E3' },
+  continue: { logo: 'continue', color: '#3B3B3B', onDark: '#E6E6E3' },
+  zed: { logo: 'zed', color: '#084CCF' },
+  'amazon-q': { logo: 'amazonq', color: '#8C4FFF' },
+  antigravity: { logo: 'antigravity', color: '#3279F9' },
+  deepseek: { logo: 'deepseek', color: '#4D6BFE' },
+  'github-actions': { logo: 'github-actions', color: '#2088FF' },
+  devin: { logo: 'devin', color: '#1F2937', onDark: '#E6E6E3' },
+  jules: { logo: 'googlejules', color: '#7C5CFF' },
+};
+Object.assign(BRANDS, AGENT_BRANDS);
+BRANDS['trae-ide'] = BRANDS.trae;
+BRANDS['antigravity-ide'] = BRANDS.antigravity;
+for (const agent of catalogue.agents) {
+  if (BRANDS[agent.harness]) BRANDS[agent.id] ??= BRANDS[agent.harness];
+}
+
 /** 工具 → logo 名 */
 export const LOGO_OF: Record<string, string> = {
-  'claude-code': 'claude', codex: 'openai', cursor: 'cursor', grok: 'grok', kimi: 'kimi', gemini: 'geminicli', qwen: 'qwen', cline: 'cline',
-  copilot: 'githubcopilot', amp: 'amp', windsurf: 'windsurf', trae: 'trae', deepseek: 'deepseek', 'github-actions': 'github-actions',
-  dependabot: 'dependabot', renovate: 'renovate', opencode: 'opencode', roo: 'roocode', kilo: 'kilocode', devin: 'devin', jules: 'googlejules', aider: 'aider',
-  crush: 'crush', goose: 'goose', continue: 'continue', zed: 'zed', 'amazon-q': 'amazonq', antigravity: 'antigravity',
+  dependabot: 'dependabot',
+  renovate: 'renovate',
 };
 /** 各家熟悉的品牌色（只在愿意用品牌色的风格里用） */
-export const BRAND: Record<string, string> = {
-  'claude-code': '#D97757', codex: '#10A37F', cursor: '#3B82F6', grok: '#6B6B70', kimi: '#2F6BFF', gemini: '#8E75B2', qwen: '#615CED',
-  opencode: '#E8A33D', cline: '#5B8DEF', roo: '#C2410C', kilo: '#E5484D', copilot: '#6E40C9', aider: '#14B014', amp: '#F34E3F',
-  windsurf: '#0FBF8F', trae: '#FF4D4F', crush: '#6B50FF', goose: '#1A1A1A', continue: '#3B3B3B', zed: '#084CCF', 'amazon-q': '#8C4FFF', antigravity: '#3279F9', deepseek: '#4D6BFE', 'github-actions': '#2088FF', devin: '#1F2937', jules: '#7C5CFF',
-};
+export const BRAND: Record<string, string> = {};
 
-for (const [id, brand] of Object.entries(AGENT_BRANDS)) { LOGO_OF[id] = brand.logo; BRAND[id] = brand.color; }
-LOGO_OF['trae-ide'] = LOGO_OF.trae; LOGO_OF['antigravity-ide'] = LOGO_OF.antigravity;
-BRAND['trae-ide'] = BRAND.trae; BRAND['antigravity-ide'] = BRAND.antigravity;
-for (const agent of catalogue.agents) {
-  if (LOGO_OF[agent.harness]) LOGO_OF[agent.id] ??= LOGO_OF[agent.harness];
-  if (BRAND[agent.harness]) BRAND[agent.id] ??= BRAND[agent.harness];
+for (const [id, brand] of Object.entries(BRANDS)) {
+  if (brand.logo) LOGO_OF[id] = brand.logo;
+  BRAND[id] = brand.color;
+}
+
+/** 按工具（或「工具/模型」）查品牌色；暗底时对深色品牌回退到 onDark */
+export function brandColor(key: string, dark = false): string | undefined {
+  const i = key.indexOf('/');
+  const tool = i < 0 ? key : key.slice(0, i);
+  const b = Object.hasOwn(BRANDS, tool) ? BRANDS[tool] : undefined;
+  if (!b) return undefined;
+  return dark && b.onDark ? b.onDark : b.color;
 }

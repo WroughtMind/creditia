@@ -209,7 +209,7 @@ export interface Seg { text: string; color?: string; dim?: boolean; bold?: boole
 export function fetchSegs(m: Model, view: View = 'tool'): Seg[][] {
   const lines: Seg[][] = [];
   // 标题前挂 creditia 的 *，用写得最多的那个工具的颜色
-  lines.push([{ text: '* ', bold: true, color: m.rows.find((a) => a.kind === 'agent')?.key }, { text: m.project, bold: true }, { text: `  ${m.range.from} → ${m.range.to}`, dim: true }]);
+  lines.push([{ text: '* ', bold: true, color: m.rows.find((a) => a.kind === 'agent')?.tool }, { text: m.project, bold: true }, { text: `  ${m.range.from} → ${m.range.to}`, dim: true }]);
   lines.push([{ text: '─'.repeat(Math.max(24, m.project.length + 26)), dim: true }]);
   const bar = (name: string, p: number, key?: string): Seg[] => {
     const n = Math.max(p > 0 ? 1 : 0, Math.round(p / 4));
@@ -217,7 +217,7 @@ export function fetchSegs(m: Model, view: View = 'tool'): Seg[][] {
   };
   // 终端里一行一项，不受版面限制：全部列出
   if (view === 'contributor') for (const a of m.authors) lines.push(bar(a.name, a.pct), [{ text: `  ${authorParts(a)}`, dim: true }]);
-  else for (const a of m.all) lines.push([...bar(a.name, a.pct, a.key), { text: a.models[0] ? `  ${a.models[0].name}` : '', dim: true }]);
+  else for (const a of m.all) lines.push([...bar(a.name, a.pct, a.tool), { text: a.models[0] ? `  ${a.models[0].name}` : '', dim: true }]);
   lines.push([]);
   lines.push([{ text: T(m, '提交 ', 'commits '), dim: true }, { text: fmt(m.commits) }, { text: T(m, '  行 ', '  lines '), dim: true }, { text: fmt(m.linesAdded) }, { text: m.tokens ? T(m, '  token ', '  tokens ') : '', dim: true }, { text: m.tokens ? compact(m.tokens) : '' }]);
   const hf = handFacts(m);
