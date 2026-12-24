@@ -17,20 +17,20 @@ const percentages = (svg: string) => [...svg.matchAll(/<text\b[^>]*>(.*?)<\/text
 
 // 修改前保存的静态作品指纹：涵盖材质钩子、特殊版式与稳定的数据几何。
 const staticHashes: Record<string, string> = {
-  'tier/minimal/rows': '16bbeb63d34789a312ea7242499977eae6127809928d337f2ed82ddf406cc42f',
-  'tier/woodblock/vertical': 'c3378638b7c108860d1839fabcb83c34adae68f73ff1e343d2257088d480b914',
-  'tier/cyber/hud': '7c5011e50db297fd3b86fc83ef99a829d9fc77e9b8753fdd14889d92f431b3d9',
-  'tier/baroque/podium': '32c788d05dda16d02bbc833ea87618c88259786cd5644094b524024065056451',
-  'tier/manga/stats': '455628cbf2290e1c7ce60b843b0b66dc3a9af14e513f3c881cc61c82daf28e3c',
+  'tier/minimal/rows': 'e8f116490a1104ed2074eeb444fc703bf23fdcd46aaa7dc4e0c2d6935552cb36',
+  'tier/woodblock/vertical': '5d2355a0879586020d0c9add419228e0516f15c519f42f5da540ed3cdbdb2866',
+  'tier/cyber/hud': 'dbe1c0d05100779f73268b68e55b308d1ce026a3e417af48095736f1da8dbdbf',
+  'tier/baroque/podium': '1e1aa4b7c03d4ae4e6dea6a6679f6b0158a940e3cca8a255c526840318f797f1',
+  'tier/manga/stats': 'd63894019a7201702fa7e14c647e10fec658047b9c68d6a7282f88b678374e3a',
   'roll/cinema/classic': '341d1a72a4428f1fc825e7911cf4ec916c27ca6612ed5a5a5a475e010b02bf71',
   'roll/meadow/ed': '065ea8dde6310aa0ed7913b657fb46b08f7cf749c00a1cb30f405df6b6b26972',
   'roll/cutout/billing': 'bf9e374cf2f3f664a65601e33e40dbf5113074823fd36de83c749f51a864bff0',
-  'receipt/manuscript/itemized': '01f2a5291668b0b64ef0233da49d5ffab724fa562065541a1c02a918dfab2464',
-  'share/glass/': 'b474cb99b21a41963bd1e377a1609924b6f1b77a155d37f218402174f39e4d65',
-  'hand/minimal/': '3570009b6283a8b8f785fd464571fd8122a34cd288f05c2dbeaa3b701b4ae8ce',
-  'asterisk/minimal/': '53296b197e2a6d17a5ed7568bf8c3748298f80326e52b06645cddf571965ed15',
-  'people/minimal/': 'fdb44527a2b1f749d280863a942df859b166fccb83d17beed986f0567c90f9db',
-  'codemap/terminal/': 'e63b6734c7cb61275fdc5e65bc190d1cced8d253e56cc9ae0a3e34729a0e802e',
+  'receipt/manuscript/itemized': 'd0b56f8e3af89e55a73f90aa8456028d4b3f335f6080ba350dbcff65e8b1dc07',
+  'share/glass/': '900c4cf309b1ace7940cf3b503799b83fcb5c3b15ab3938abd7aac9428b4e33a',
+  'hand/minimal/': '8723ca38295899194076691e68688f19e356664bd9430291c8d6976fac0f4a5b',
+  'asterisk/minimal/': '9b67745ceec606d9aa3980185737ac72c35fc7676be5ed3166e661071c00e010',
+  'people/minimal/': '3d409bff8b37321e286df7914d21c917118b7d6f9f5c2d6a7c393947b4d5d875',
+  'codemap/terminal/': '0817075683a46a322dd0cb95567be29743db7582968193fa95a6799685e41f51',
 };
 
 test('作品动作保持修改前的静态终帧', () => {

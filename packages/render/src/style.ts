@@ -89,11 +89,16 @@ export function logo(key: string, cx: number, cy: number, size: number, fill: st
     return el('path', { d: lg.d, fill, fillRule: lg.rule, transform: `translate(${r(cx - (vw * k) / 2)} ${r(cy - (vh * k) / 2)}) scale(${r(k * 1000) / 1000})` });
   }
   if (key === 'unattributed' || key === 'other' || key === 'people') return '';
-  // 贡献者（h:名字）画名字的首字母，中文名取第一个字
+  // 贡献者（h:名字）画名字的首字母，中文名取第一个字；缺标工具统一用圆角描边徽章兜底
   const nm = key.startsWith('h:') ? key.slice(2).trim() : '';
   const initials = (/^[⺀-鿿]/.test(nm) ? [...nm][0] : (nm || key).replace(/[^a-z0-9]/gi, ' ').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()) || '?';
-  const fs = size * (initials.length > 1 ? 0.5 : 0.66);
-  return el('text', { x: cx, y: cy + fs * 0.36, fontFamily: font.family, fontWeight: font.weight ?? 700, fontSize: fs, textAnchor: 'middle', fill }, esc(initials));
+  const sw = Math.max(1, size * 0.08);
+  const rx = Math.max(2, size * 0.22);
+  const fs = size * (initials.length > 1 ? 0.42 : 0.54);
+  void font;
+  return g({},
+    rect(cx - size / 2 + sw / 2, cy - size / 2 + sw / 2, size - sw, size - sw, { rx, fill: 'none', stroke: fill, strokeWidth: sw, strokeOpacity: 0.85 }),
+    el('text', { x: cx, y: cy + fs * 0.36, fontFamily: 'Inter, Noto Sans SC', fontWeight: 700, fontSize: fs, textAnchor: 'middle', fill }, esc(initials)));
 }
 
 // ───────────────────────── 默认实现 ─────────────────────────
@@ -113,7 +118,7 @@ export function defineStyle(d: StyleDef): Style {
       return s.text(text, x, y, { font: st.f.label, size: o.size ?? 13, fill: o.fill ?? st.c.soft, anchor: o.anchor, track: st.labelTrack, upper: st.labelUpper, maxW: o.maxW });
     },
     num(s, text, x, y, size, anchor = 'end', o = {}) {
-      return s.text(text, x, y, { font: st.f.num, size, fill: o.fill ?? st.c.ink, anchor });
+      return s.text(text, x, y, { font: st.f.num, size, fill: o.fill ?? st.c.ink, anchor, tabularNums: true });
     },
     bar(s, x, y, w, h, color) { s.add(rect(x, y, w, h, { fill: color, rx: Math.min(st.radius, h / 2, w / 2) })); },
     track(s, x, y, w, h) { s.add(rect(x, y, w, h, { fill: st.c.line, rx: Math.min(st.radius, h / 2) })); },

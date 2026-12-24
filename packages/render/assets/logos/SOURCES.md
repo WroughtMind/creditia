@@ -43,3 +43,13 @@ creditia 自己的标志在 `../creditia/`：`logo-star.svg` 是五瓣星号 *�
 - `v0.svg`: [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/src/V0/components/Mono.tsx), blob `e1890cb967eefc28cc0a697b1c6434e331afb15f`; [primary color](https://github.com/lobehub/lobe-icons/blob/master/src/V0/style.ts), blob `fbd1bd14a665030758281560a1c86a8f3d0eff31`.
 
 模型字样册使用的厂商标记来自固定版本 [Lobe Icons 1.95.1](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.95.1)。新增标记为 zai.svg、bytedance.svg、meta.svg、aws.svg、cohere.svg（MIT）。
+
+## Website icon sync & path simplification (2026-12-24)
+
+以下 37 个单色矢量标志同步自官网已登记官方资产（来源、许可与原文件 SHA256 见 `site/assets/agents/SOURCES.md`），其中光栅源图及含描边/滤镜/超大路径的矢量资产统一转为单色填充 `<path>` 并控制在 4,096 字节以内：
+
+- 矢量直接提取：`adal.svg`、`augment.svg`、`bob.svg`、`cortex-code.svg`、`deepagents.svg`、`droid.svg`、`eve.svg`、`forgecode.svg`、`inference-sh.svg`、`jazz.svg`、`kimchi.svg`、`posit-assistant.svg`、`warp.svg`
+- 矢量单色轮廓化：`astrbot.svg`、`autohand.svg`、`codearts-agent.svg`、`dexto.svg`、`firebender.svg`、`lingma.svg`、`mcpjam.svg`、`mux.svg`、`pochi.svg`、`reasonix.svg`、`rovodev.svg`、`sarvam-code.svg`、`tabnine.svg`、`tinycloud.svg`、`zenflow.svg`
+- 光栅单色轮廓化：`aider-desk.svg`、`codestudio.svg`、`fx.svg`、`iflow.svg`、`kode.svg`、`moxby.svg`、`neovate.svg`、`terramind.svg`、`zcode.svg`
+- 超大路径精简（≤ 4,096 字节，保持 16–24px 轮廓清晰）：`hermes-agent.svg`、`qoder.svg`、`openhands.svg`
+

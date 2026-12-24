@@ -40,7 +40,7 @@ export const manuscript: Style = defineStyle({
     s.add(path(`M${r(x0 - 4)} ${r(y + 10)}Q${r(x0 + w / 2)} ${r(y + 15)} ${r(x0 + w + 8)} ${r(y + 8)}`, { fill: 'none', stroke: RED, strokeWidth: 2.4, strokeLinecap: 'round', opacity: 0.85 }));
     return w;
   },
-  num(s, text, x, y, size, anchor = 'end', o = {}) { return s.text(text, x, y, { font: manuscript.f.num, size: size * 0.8, fill: o.fill ?? TYPE, anchor, extra: { filter: roughen(s, 'ms-n', 0.6, 0.9, 4) } }); },
+  num(s, text, x, y, size, anchor = 'end', o = {}) { return s.text(text, x, y, { font: manuscript.f.num, size: size * 0.8, fill: o.fill ?? TYPE, anchor, tabularNums: true, extra: { filter: roughen(s, 'ms-n', 0.6, 0.9, 4) } }); },
   bar(s, x, y, w, h, color, i) {
     if (h > w * 1.5) { s.add(rect(x, y, w, h, { fill: color, filter: roughen(s, 'ms-bv', 0.8, 0.6, 6) })); return; }
     // 打字机的字符串：每一档灰配一个字符，图例和条里按颜色对得上
