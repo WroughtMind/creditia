@@ -1018,14 +1018,21 @@ pub(super) fn style_dot(svg: &str) -> Arc<Image> {
         .clone()
 }
 
-pub(super) fn bottom_fade(dark: bool) -> Arc<Image> {
-    static LIGHT: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
-    static DARK: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
-    (if dark { &DARK } else { &LIGHT }).get_or_init(|| {
-        let color = if dark { "#0A0A0A" } else { "#EFEFED" };
-        let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="80"><defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{color}" stop-opacity="0"/><stop offset="1" stop-color="{color}" stop-opacity=".88"/></linearGradient></defs><path fill="url(#fade)" d="M0 0h4v80H0z"/></svg>"##);
-        Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
-    }).clone()
+pub(super) fn bottom_fade(rgb_color: [u8; 3]) -> Arc<Image> {
+    static FADES: std::sync::OnceLock<std::sync::Mutex<BTreeMap<[u8; 3], Arc<Image>>>> =
+        std::sync::OnceLock::new();
+    let mut fades = FADES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    fades
+        .entry(rgb_color)
+        .or_insert_with(|| {
+            let color = format!("#{:02x}{:02x}{:02x}", rgb_color[0], rgb_color[1], rgb_color[2]);
+            let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="80"><defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{color}" stop-opacity="0"/><stop offset="1" stop-color="{color}" stop-opacity=".88"/></linearGradient></defs><path fill="url(#fade)" d="M0 0h4v80H0z"/></svg>"##);
+            Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+        })
+        .clone()
 }
 
 pub(super) fn logo_image(id: &str) -> Arc<Image> {

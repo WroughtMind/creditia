@@ -165,6 +165,17 @@ export const keycap: Style = defineStyle({
   prefer: { tier: 'rows', roll: 'classic', badge: 'emblem', receipt: 'slip' },
   dot: () => '<circle cx="12" cy="12" r="11" fill="#E6E4DD" stroke="#666960"/><rect x="5" y="5" width="14" height="15" rx="3" fill="#164397"/><rect x="6.5" y="5.5" width="11" height="10" rx="2.5" fill="#FF611B"/><path d="M9 9h6" stroke="#FFF8EB" stroke-width="1.6"/>',
   ground: chassis,
+  strip(s, b, _m, aside) {
+    chassis(s, b);
+    const wx = b.x + 28, wy = b.y + 14, ww = b.w - 56, wh = b.h - 28;
+    s.add(
+      rect(wx - 2, wy - 2, ww + 4, wh + 6, { rx: 10, fill: '#A1A29B', stroke: '#FDFBF5', strokeWidth: 1.2 }),
+      rect(wx, wy, ww, wh, { rx: 8, fill: porcelain, stroke: graphite, strokeWidth: 1.4 }),
+      rect(wx + 6, wy + 22, 4, wh - 44, { rx: 2, fill: orange }),
+      rect(wx + 6, wy + wh - 34, 4, 12, { rx: 1.5, fill: cobalt }),
+      rect(aside.x - 12, aside.y - 10, aside.w + 24, aside.h + 20, { rx: 5, fill: putty, stroke: '#B6B7AF', strokeWidth: 1 }),
+    );
+  },
   num(s, text, x, y, size, anchor = 'end', { fill = keycap.c.ink } = {}) {
     // Orange and mustard belong on the keys. Their printed figures use a darker ink.
     return s.text(text, x, y, { font: keycap.f.num, size, anchor, fill: keyColors.includes(fill) ? mix(fill, graphite, .55) : fill });

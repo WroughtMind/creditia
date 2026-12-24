@@ -59,15 +59,27 @@ impl Creditia {
                     cx.notify();
                 }),
             );
+        let stage_palette = self.stage_palette(cx);
+        if stage_palette.ambient_glow.a > 0. {
+            stage = stage.child(
+                div()
+                    .absolute()
+                    .top(px(-140.))
+                    .left(px(-120.))
+                    .w(px((self.viewport_size.0 * 0.65).max(320.)))
+                    .h(px((self.viewport_size.1 * 0.55).max(260.)))
+                    .rounded_full()
+                    .bg(stage_palette.ambient_glow),
+            );
+        }
         if self.focused {
-            let palette = Palette::of(cx);
             stage = stage.child(crate::material::surface(
                 self.backdrop_background
                     .clone()
                     .or_else(|| self.backdrop_image.clone()),
-                palette.bg.opacity(0.72),
+                stage_palette.bg.opacity(0.72),
                 0.,
-                palette,
+                stage_palette,
             ));
         }
         if self.loading {
@@ -886,9 +898,11 @@ impl Creditia {
                 });
             }
         }
+        let palette = self.stage_palette(cx);
         let scene = crate::material::Scene {
             size,
-            dark: cx.theme().is_dark(),
+            dark: palette.dark,
+            base: palette.bg_rgba,
             focused: self.focused,
             header_fade: self.saved_viewport.unwrap_or(self.viewport).y < 0.
                 || self.preferences.view == "roam",

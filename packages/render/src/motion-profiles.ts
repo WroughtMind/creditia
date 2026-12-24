@@ -39,7 +39,7 @@ export const MOTION_PROFILES: Record<string, MotionProfile> = {
   holo: profile('diffraction', 1850, 2100, .38, 4, 10),
   keycap: profile('keystroke', 1500, 1750, .48, 3, 6),
 };
-const aliases: Record<string, string> = { minimal: 'minimal-light', noir: 'minimal-dark' };
+const aliases: Record<string, string> = { minimal: 'minimal-light', noir: 'minimal-dark', 'liquid-glass': 'glass' };
 export const motionProfile = (style: string): MotionProfile => MOTION_PROFILES[aliases[style] ?? style] ?? MOTION_PROFILES['minimal-light'];
 export const unit = (t: number) => Math.max(0, Math.min(1, t));
 /** Delays depend on position, never randomness or the host's frame rate. */

@@ -38,8 +38,8 @@ const staticHashes: Record<string, string> = {
   'badge/stack': '728b578aac2cbb45e13094746c141038ea6354ffeb55133f5e87bc7241ca04b4',
   'badge/emblem': '33e2bf28c55f43b48fd6dad9e8a6b4e336ec5f81cff8449a3d1cdccf2e79a012',
   'badge/split': 'b4d4237b99c730343cc2e340594f6d1d84ad1571bb42f169fa9c685aa6c41331',
-  'byline/line': 'd19794fdbc3b68396747e348e95be8247d33fd4d5a7942af3f00c449b98091c6',
-  'byline/models': '85ce010363b4c1d0cf351ddcfbaa21c1d8f7819a1b5d42f6361f2a47d5d93a92',
+  'byline/line': '712a5f24c600c59d89350133c94e24f5c9327c19ed5b77fb451d73803694478c',
+  'byline/models': '8192edf9ea2c1692db81ab5c80a2b4d297298ffde6477e2f27c7dcd1faccb753',
 };
 
 test('cards 全部 176 个组合的静态终帧保持原样', () => {

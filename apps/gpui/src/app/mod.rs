@@ -1087,7 +1087,7 @@ impl Render for Creditia {
         self.schedule_visible(window.scale_factor(), cx);
         self.report_render_state(width, height, can_animate, window, cx);
 
-        let palette = Palette::of(cx);
+        let palette = self.stage_palette(cx);
         let bg = palette.bg;
         let fg = palette.ink;
         let (toolbar, controls) = self.render_chrome(palette, delayed_job, window, cx);
@@ -1195,9 +1195,13 @@ impl Render for Creditia {
                     .bottom_0()
                     .h(px(80.))
                     .child(
-                        img(bottom_fade(cx.theme().is_dark()))
-                            .size_full()
-                            .object_fit(ObjectFit::Fill),
+                        img(bottom_fade([
+                            palette.bg_rgba[0],
+                            palette.bg_rgba[1],
+                            palette.bg_rgba[2],
+                        ]))
+                        .size_full()
+                        .object_fit(ObjectFit::Fill),
                     ),
             )
             .when(
@@ -1249,6 +1253,25 @@ impl Render for Creditia {
             )
             .children(ghost)
             .children(modal)
+    }
+}
+
+impl Creditia {
+    pub(super) fn stage_palette(&self, cx: &App) -> Palette {
+        let system_dark = cx.theme().is_dark();
+        let Some(style) = self.style() else {
+            return Palette::new(system_dark);
+        };
+        let colors: Vec<&str> = style["colors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if colors.is_empty() {
+            return Palette::new(system_dark);
+        }
+        Palette::for_style(system_dark, &colors, style["dark"].as_bool())
     }
 }
 

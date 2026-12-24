@@ -2,6 +2,7 @@
    所有时长、曲线、圆角、字号都从下面的变量取，不在组件里现写数字。 */
 :root {
   --bg: #EFEFED; --ink: #0E0E0E; --soft: #6B6B68; --faint: #A3A3A0;
+  --stage-glow-1: transparent; --stage-glow-2: transparent;
   --glass: rgba(255,255,255,.58); --glass2: rgba(255,255,255,.78); --rim: rgba(255,255,255,.9); --edge: rgba(0,0,0,.07);
   --solid: color-mix(in srgb, var(--bg) 96%, transparent); /* 浮在作品上的东西：作品的字不能透上来 */
   --shadow: 0 1px 1px rgba(0,0,0,.04), 0 8px 28px rgba(0,0,0,.08);
@@ -17,7 +18,7 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-stage-tone="light"]) {
     --bg: #0A0A0A; --ink: #F4F4F2; --soft: #9C9C98; --faint: #5E5E5B;
     --glass: rgba(30,30,30,.55); --glass2: rgba(38,38,38,.8); --rim: rgba(255,255,255,.14); --edge: rgba(255,255,255,.06);
     --shadow: 0 1px 1px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.45);
@@ -26,6 +27,14 @@
     color-scheme: dark;
   }
 }
+:root[data-stage-tone="dark"] {
+  --ink: #F4F4F2; --soft: #A0A09C; --faint: #676763;
+  --glass: rgba(24,24,28,.62); --glass2: rgba(38,38,44,.82); --rim: rgba(255,255,255,.14); --edge: rgba(255,255,255,.08);
+  --shadow: 0 1px 1px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.45);
+  --lift: 0 30px 90px rgba(0,0,0,.7);
+  --dash: rgba(244,244,242,.55);
+  color-scheme: dark;
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -33,6 +42,14 @@ body {
   background: var(--bg); color: var(--ink); overflow: hidden;
   font: var(--t-body)/1.45 Inter, -apple-system, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
   -webkit-font-smoothing: antialiased; user-select: none;
+  transition: background-color var(--dur-4) var(--ease), color var(--dur-3) var(--ease);
+}
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(64% 52% at 16% 8%, var(--stage-glow-1), transparent 72%),
+    radial-gradient(58% 48% at 84% 90%, var(--stage-glow-2), transparent 74%);
+  transition: opacity var(--dur-4) var(--ease);
 }
 button { font: inherit; color: inherit; }
 .ic { display: block; flex: none; }
@@ -142,7 +159,7 @@ body.bare #dots { display: none; }
 .rowmenu .sep { height: 1px; margin: 3px 8px; background: var(--edge); }
 
 /* ── 展墙 ── */
-#stage { position: absolute; inset: 0; overflow: auto; padding: 84px 0 140px; scrollbar-width: none; }
+#stage { position: absolute; z-index: 1; inset: 0; overflow: auto; padding: 84px 0 140px; scrollbar-width: none; }
 #stage::-webkit-scrollbar { display: none; }
 /* 开关：名字一行，说明一行 */
 .sw { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--edge); }
@@ -224,13 +241,15 @@ body.busy #dots .ring { opacity: 1; }
 @keyframes pop { 50% { scale: 1.18; } }
 #dots .cur .chev { color: var(--faint); }
 @keyframes spin { to { rotate: 360deg; } }
-#dots .styles { position: absolute; left: 0; bottom: calc(100% + 10px); width: 400px; max-width: calc(100vw - 36px); max-height: min(70vh, 520px); overflow: auto; border-radius: var(--r-4); padding: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; animation: drop2 var(--dur-2) var(--ease); background: var(--solid); }
-#dots .styles button { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-3); background: none; color: var(--ink); cursor: pointer; font-size: var(--t-body); text-align: left; }
+#dots .styles { position: absolute; left: 0; bottom: calc(100% + 10px); width: 412px; max-width: calc(100vw - 36px); max-height: min(calc(100vh - 120px), 640px); overflow: auto; border-radius: var(--r-4); padding: 10px 10px 12px; scroll-padding-block: 10px; display: flex; flex-direction: column; gap: 10px; animation: drop2 var(--dur-2) var(--ease); background: var(--solid); }
+.style-group { display: flex; flex-direction: column; gap: 4px; }
+.style-group-title { padding: 2px 8px 0; font-size: var(--t-meta); font-weight: 600; letter-spacing: .04em; color: var(--faint); }
+.style-group-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+#dots .styles button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 9px; border: 0; border-radius: var(--r-3); background: none; color: var(--ink); cursor: pointer; font-size: var(--t-body); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #dots .styles button:hover { background: var(--glass2); }
 #dots .styles button.on { background: var(--glass2); box-shadow: inset 0 0 0 1px var(--edge); font-weight: 500; }
-#dots .styles button svg { width: 18px; height: 18px; border-radius: var(--r-pill); flex: none; }
-#dots .styles .divider { grid-column: 1 / -1; height: 1px; margin: 4px 6px; background: var(--edge); }
-@media (max-width: 560px) { #dots .styles { grid-template-columns: 1fr; } }
+#dots .styles button svg { width: 17px; height: 17px; border-radius: var(--r-pill); flex: none; }
+@media (max-width: 560px) { .style-group-grid { grid-template-columns: 1fr; } }
 
 /* ── 导出坞 ── */
 #dock { display: none; } /* 只在拖起作品时出现 */
@@ -281,15 +300,14 @@ body.dragging #dock .sizes { display: flex; gap: 2px; padding: 3px; border-radiu
 #focus .strip .apply { color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
 #focus .pop { position: relative; flex: none; }
 #focus .pop .fmts { top: auto; bottom: calc(100% + 12px); right: -6px; }
-/* 只换这一件的风格：所有风格连名字摆出来 */
-#focus .kits { position: absolute; bottom: calc(100% + 12px); left: -6px; transform-origin: bottom left; max-width: calc(100vw - 32px); z-index: 5; width: 440px; max-height: 60vh; overflow: auto; border-radius: var(--r-4); padding: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; animation: drop2 var(--dur-2) var(--ease); }
-#focus .kits button { justify-content: flex-start; padding: 6px 10px; border-radius: var(--r-3); color: var(--ink); }
-#focus .kits button svg { width: 18px; height: 18px; border-radius: var(--r-pill); flex: none; }
-#focus .kits button.on { background: var(--glass2); box-shadow: inset 0 0 0 1px var(--edge); }
+/* 只换这一件的风格：按流派分组列出全部风格 */
+#focus .kits { position: absolute; bottom: calc(100% + 12px); left: -6px; transform-origin: bottom left; max-width: calc(100vw - 32px); z-index: 5; width: 428px; max-height: min(calc(100vh - 160px), 580px); overflow: auto; border-radius: var(--r-4); padding: 10px 10px 12px; scroll-padding-block: 10px; display: flex; flex-direction: column; gap: 10px; animation: drop2 var(--dur-2) var(--ease); }
+#focus .kits button { justify-content: flex-start; height: 30px; padding: 0 9px; border-radius: var(--r-3); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#focus .kits button svg { width: 17px; height: 17px; border-radius: var(--r-pill); flex: none; }
+#focus .kits button.on { background: var(--glass2); box-shadow: inset 0 0 0 1px var(--edge); font-weight: 500; }
 #focus .kits button:disabled { opacity: .3; cursor: default; background: transparent; }
-#focus .kits .divider { grid-column: 1 / -1; height: 1px; margin: 4px 6px; background: var(--edge); }
 #focus > .closer { position: fixed; top: 13px; right: 16px; }
-@media (max-width: 720px) { #focus { padding: 70px 16px 16px; } #focus .nav { display: none; } #focus .fhead { left: 16px; } #focus .kits { width: min(440px, calc(100vw - 32px)); grid-template-columns: 1fr; } }
+@media (max-width: 720px) { #focus { padding: 70px 16px 16px; } #focus .nav { display: none; } #focus .fhead { left: 16px; } #focus .kits { width: min(428px, calc(100vw - 32px)); } #focus .kits .style-group-grid { grid-template-columns: 1fr; } }
 
 /* 关闭：看得见的按钮，Esc 只是顺带提示的快捷键 */
 .closer { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-pill); cursor: pointer; color: var(--ink); }
@@ -382,7 +400,7 @@ body.focusing #export-tasks { position: fixed; right: 68px; top: 14px; visibilit
 
 
 /* ── 漫游：没有尽头的画布 ── */
-#roam { position: fixed; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
+#roam { position: fixed; z-index: 1; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
 #roam.panning, #roam.panning * { cursor: grabbing !important; }
 #roam .plane { position: absolute; left: 0; top: 0; will-change: transform; }
 #roam .rt { animation: none; }
@@ -446,7 +464,7 @@ body.roam #top::before { opacity: 1; }
 @keyframes whirl { from { rotate: -150deg; } }
 @media (prefers-reduced-motion: reduce) {
   .mk.bloom path, .mk.bloom, .lm.shake { animation: none; } .mk.spin path { animation-duration: 2.5s; scale: 1; }
-  .pstat, #center .box, .tile, .tile.placed { transition-duration: 0s; animation-duration: 0s; }
+  body, body::before, .pstat, #center .box, .tile, .tile.placed { transition-duration: 0s; animation-duration: 0s; }
 }
 #tools .vibe-open { display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border-radius:20px; white-space:nowrap; font-size:12px; font-weight:650; color:var(--ink, #201d21); }
 #tools .vibe-open[hidden] { display:none; }

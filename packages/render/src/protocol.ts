@@ -18,11 +18,14 @@ import { mergeCredits } from './merge.ts';
 import { motionProfile } from './motion-profiles.ts';
 import { markSvg, sharePetals } from './mark.ts';
 import { nativeFonts } from './fonts.ts';
+import { STYLE_GROUPS, styleGroupOf } from './style-groups.ts';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 export const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
-const SKIP_STYLES = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
+const SKIP_STYLES = new Set(['minimal', 'noir', 'cinema', 'terminal']);
+const catalogSvgId = (id: string) => (id === 'glass' ? 'liquid-glass' : id);
+const internalSvgId = (id: string) => (id === 'liquid-glass' ? 'glass' : id);
 const GRAPHIC_FORMATS = new Set(['png', 'svg', 'pdf', 'gif', 'html']);
 const TEXT_FORMATS = new Set(['md', 'txt', 'json', 'embed']);
 const encoder = new TextEncoder();
@@ -97,7 +100,8 @@ export function renderCatalog() {
   if (catalogCache) return structuredClone(catalogCache);
   const classicIds = [...new Set([...Object.keys(FORMS), 'badge', ...BRIDGED])];
   const sharedStyles = STYLES.map(s => ({
-    id: s.id, name: s.name, en: s.en, renderer: 'svg', visible: !SKIP_STYLES.has(s.id),
+    id: s.id, name: s.name, en: s.en, renderer: 'svg', visible: !SKIP_STYLES.has(s.id), dark: s.dark,
+    group: styleGroupOf(s.id, 'svg'),
     dot: s.dot(), colors: [s.c.bg, s.c.ink, s.c.accent], board: svgBoard(s.id), motion: motionProfile(s.id),
     pieces: Object.entries(PIECES).map(([id, p]) => ({ id, name: p.name, en: p.en, q: p.q, qEn: p.qEn,
       variants: (p.variants ?? []).map(v => ({ id: v, name: variantName(v, 'zh'), en: variantName(v, 'en') })),
@@ -105,16 +109,18 @@ export function renderCatalog() {
     })),
   }));
   const styles = [
-    ...ORDERED_THEMES.map(t => ({ id: t.id, name: themeName(t, 'zh'), en: themeName(t, 'en'), renderer: 'classic', visible: true,
+    ...ORDERED_THEMES.map(t => ({ id: t.id, name: themeName(t, 'zh'), en: themeName(t, 'en'), renderer: 'classic', visible: true, dark: t.dark,
+      group: styleGroupOf(t.id, 'classic'),
       dot: themeDot(t), colors: [t.bg, t.ink, t.accent], board: CLASSIC_BOARD, motion: motionProfile(t.id),
       pieces: classicIds.map(id => ({ id, name: pieceName(id, 'zh'), en: pieceName(id, 'en'), q: pieceQ(id, 'zh'), qEn: pieceQ(id, 'en'),
         variants: variantsOf(id).map(v => ({ id: v, name: classicVariantName(v, 'zh'), en: classicVariantName(v, 'en') })),
         defaultVariant: defaultVariant(id, t) ?? variantsOf(id)[0] ?? null, animated: animatedClassic(id),
         requires: id === 'profile' ? ['projects'] : id === 'blame' ? ['blame'] : [],
       })),
-    })), ...sharedStyles.filter(s => s.visible),
+    })),
+    ...sharedStyles.filter(s => s.visible).map(s => ({ ...s, id: catalogSvgId(s.id), group: styleGroupOf(catalogSvgId(s.id), 'svg') })),
   ];
-  catalogCache = { styles, sharedStyles,
+  catalogCache = { styles, sharedStyles, styleGroups: STYLE_GROUPS,
     formats: [...FORMATS, { id: 'txt', name: 'Text', note: 'Plain text credits' }, { id: 'json', name: 'JSON', note: 'Complete credits archive' }], sizes: SIZES,
     fontModes: ['outline', 'embed'], transparency: true,
     limits: { requestBytes: MAX_REQUEST_BYTES, responseBytes: MAX_RESPONSE_BYTES, frames: 120, archives: 8, archiveBytes: 24 * 1024 * 1024, artworkBytes: 32 * 1024 * 1024 }, unsupported: [],
@@ -203,7 +209,8 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
     const styleId = string(input.style, 'style'), pieceId = string(input.piece, 'piece');
     if (input.renderer !== undefined && !['classic', 'svg'].includes(input.renderer)) fail('invalid_request', 'renderer must be classic or svg');
     const all = catalogCache ?? renderCatalog();
-    const styleEntry = (input.renderer === 'svg' ? all.sharedStyles : all.styles).find(s => s.id === styleId && (!input.renderer || s.renderer === input.renderer));
+    const lookupId = input.renderer === 'svg' ? internalSvgId(styleId) : styleId;
+    const styleEntry = (input.renderer === 'svg' ? all.sharedStyles : all.styles).find(s => s.id === lookupId && (!input.renderer || s.renderer === input.renderer));
     if (!styleEntry) fail('unknown_style', `Unknown style: ${styleId}`);
     const piece = styleEntry.pieces.find(p => p.id === pieceId);
     if (!piece) fail('unknown_piece', `Unknown piece for ${styleId}: ${pieceId}`);
@@ -229,7 +236,7 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
       if (format === 'gif' && !piece.animated) fail('not_animated', 'This piece does not support GIF animation');
     }
     const theme = styleEntry.renderer === 'classic' ? ORDERED_THEMES.find(t => t.id === styleId) : undefined;
-    const baseStyle = theme ? bridgeStyle(theme) : STYLES.find(s => s.id === styleId)!;
+    const baseStyle = theme ? bridgeStyle(theme) : STYLES.find(s => s.id === internalSvgId(styleId))!;
     const style: Style = transparent ? { ...baseStyle, ground(s) { s.bg = 'transparent'; } } : baseStyle;
     const model = theme ? getModel('|classic', () => classicModel(raw, { director: false, lang, group, named })) : textModel();
     const neededProjects = piece.requires.includes('projects') ? projects : undefined;

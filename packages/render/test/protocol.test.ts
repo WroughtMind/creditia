@@ -39,17 +39,24 @@ test('the installed bridge serves requests through a directory alias', () => {
     });
     const response = JSON.parse(output);
     assert.equal(response.id, 'alias');
-    assert.equal(response.result.styles.length, 29);
+    assert.equal(response.result.styles.length, 30);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('native catalog preserves all 29 desktop styles and registry variants', async () => {
+test('native catalog preserves all 30 desktop styles, genre groups and registry variants', async () => {
   const result = unwrap(await renderRequest({ version: 1, id: 'catalog', op: 'catalog' }));
-  assert.equal(result.styles.length, 29);
-  assert.equal(new Set(result.styles.map(s => s.id)).size, 29);
+  assert.equal(result.styles.length, 30);
+  assert.equal(new Set(result.styles.map(s => s.id)).size, 30);
   assert.equal(result.styles.filter(s => s.renderer === 'classic').length, 15);
+  assert.ok(result.styles.some(s => s.id === 'glass' && s.renderer === 'classic'));
+  assert.ok(result.styles.some(s => s.id === 'liquid-glass' && s.renderer === 'svg'));
+  assert.equal(result.styleGroups.length, 6);
+  for (const style of result.styles) {
+    assert.ok(style.group?.id && style.group?.name && style.group?.en, `${style.id} missing group metadata`);
+    assert.equal(typeof style.dark, 'boolean', `${style.id} missing dark flag`);
+  }
   assert.deepEqual(result.formats.map(f => f.id), ['png', 'svg', 'pdf', 'gif', 'html', 'md', 'embed', 'txt', 'json']);
   assert.equal(result.sharedStyles.length, 19);
   for (const style of result.styles) assert.ok(style.board.length >= 20);
@@ -180,7 +187,7 @@ test('every catalog style/piece/layout keeps the shared renderer data and geomet
           const actual = unwrap(await renderRequest({ ...request, ...options, style: style.id, piece: piece.id, variant })).art;
           const expected = theme
             ? await C.art(piece.id, C.buildModel(raw, { director: false, ...options }), theme, { lang: 'en', variant })
-            : art(piece.id, buildModel(raw, { ...options, sign: '' }), STYLES.find(s => s.id === style.id)!, { variant });
+            : art(piece.id, buildModel(raw, { ...options, sign: '' }), STYLES.find(s => s.id === (style.id === 'liquid-glass' ? 'glass' : style.id))!, { variant });
           assert.deepEqual(normalizedArt(actual), normalizedArt(expected), row);
         } catch (error) {
           throw new Error(`Matrix row ${row}; memory=${JSON.stringify(process.memoryUsage())}`, { cause: error });
@@ -323,6 +330,29 @@ test('animation samples have one shared duration, exact final geometry and reduc
   assert.equal(reduced.timeline.loop, false);
   assert.equal(reduced.timeline.durationMs, 0);
   assert.deepEqual(normalizedArt(reduced.frames[0]), normalizedArt(still.art));
+});
+
+test('liquid-glass renders refraction pipeline and exports PNG via resvg; high-frequency styles provide strip/block hooks', async () => {
+  const rendered = unwrap(await renderRequest({ ...request, style: 'liquid-glass', piece: 'share' })).art;
+  assert.ok(rendered.svg.includes('feDisplacementMap'), 'liquid-glass share card uses feDisplacementMap');
+  assert.ok(rendered.svg.includes('filterUnits="userSpaceOnUse"'), 'liquid-glass preserves resvg-safe filterUnits');
+  const png = unwrap(await renderRequest({ ...request, style: 'liquid-glass', piece: 'byline', op: 'export', format: 'png' }));
+  assert.equal(png.mime, 'image/png');
+  assert.ok(Buffer.from(png.bytes, 'base64').byteLength > 1000);
+  for (const id of ['keycap', 'cyber', 'ink', 'ukiyoe', 'glass']) {
+    const st = STYLES.find(s => s.id === id)!;
+    assert.equal(typeof st.strip, 'function', `${id} implements strip()`);
+    const bylineArt = unwrap(await renderRequest({ ...request, style: id === 'glass' ? 'liquid-glass' : id, piece: 'byline' })).art;
+    assert.ok(bylineArt.svg.startsWith('<svg'), `${id} byline renders`);
+    assert.ok(raster.png(bylineArt.svg, 600).byteLength > 500, `${id} byline rasterizes via resvg`);
+  }
+  for (const id of ['cyber', 'glass']) {
+    const st = STYLES.find(s => s.id === id)!;
+    assert.equal(typeof st.block, 'function', `${id} implements block()`);
+    const areasArt = unwrap(await renderRequest({ ...request, style: id === 'glass' ? 'liquid-glass' : id, piece: 'areas' })).art;
+    assert.ok(areasArt.svg.startsWith('<svg'), `${id} areas renders`);
+    assert.ok(raster.png(areasArt.svg, 600).byteLength > 500, `${id} areas rasterizes via resvg`);
+  }
 });
 
 test('hidden shared SVG styles remain addressable independently from desktop classic styles', async () => {

@@ -67,10 +67,42 @@ pub fn short_path(path: &str) -> String {
     .unwrap_or_else(|| path.to_string())
 }
 
+fn parse_hex_rgb(hex: &str) -> Option<[u8; 3]> {
+    let raw = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    let expanded;
+    let full = if raw.len() == 3 {
+        expanded = raw.chars().flat_map(|c| [c, c]).collect::<String>();
+        expanded.as_str()
+    } else {
+        raw
+    };
+    if full.len() != 6 || !full.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&full[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&full[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&full[4..6], 16).ok()?;
+    Some([r, g, b])
+}
+
+fn mix_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    [
+        (f32::from(a[0]) + (f32::from(b[0]) - f32::from(a[0])) * t).round() as u8,
+        (f32::from(a[1]) + (f32::from(b[1]) - f32::from(a[1])) * t).round() as u8,
+        (f32::from(a[2]) + (f32::from(b[2]) - f32::from(a[2])) * t).round() as u8,
+    ]
+}
+
+fn rgb_hex([r, g, b]: [u8; 3]) -> u32 {
+    (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
+}
+
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
     pub bg: Hsla,
+    pub bg_rgba: [u8; 4],
+    pub ambient_glow: Hsla,
     pub ink: Hsla,
     pub soft: Hsla,
     pub faint: Hsla,
@@ -81,11 +113,18 @@ pub struct Palette {
 }
 impl Palette {
     pub fn new(dark: bool) -> Self {
+        let bg_rgba = if dark {
+            [10, 10, 10, 255]
+        } else {
+            [239, 239, 237, 255]
+        };
         let bg: Hsla = rgb(if dark { 0x0A0A0A } else { 0xEFEFED }).into();
         let ink: Hsla = rgb(if dark { 0xF4F4F2 } else { 0x0E0E0E }).into();
         Self {
             dark,
             bg,
+            bg_rgba,
+            ambient_glow: Hsla::transparent_black(),
             ink,
             soft: rgb(if dark { 0x9C9C98 } else { 0x6B6B68 }).into(),
             faint: rgb(if dark { 0x5E5E5B } else { 0xA3A3A0 }).into(),
@@ -94,6 +133,40 @@ impl Palette {
             glass: rgba(if dark { 0x1E1E1E8C } else { 0xFFFFFF94 }).into(),
             solid: bg.opacity(0.96),
         }
+    }
+    pub fn for_style(system_dark: bool, colors: &[&str], style_dark: Option<bool>) -> Self {
+        let is_style_dark = style_dark.unwrap_or(false);
+        let dark = is_style_dark || system_dark;
+        let neutral = if dark { [11, 12, 16] } else { [239, 239, 237] };
+        let bg_src = colors
+            .first()
+            .and_then(|hex| parse_hex_rgb(hex))
+            .unwrap_or(neutral);
+        let accent_src = colors
+            .get(1)
+            .and_then(|hex| parse_hex_rgb(hex))
+            .unwrap_or(bg_src);
+        let stage_rgb = if dark {
+            mix_rgb(
+                mix_rgb(neutral, bg_src, if is_style_dark { 0.32 } else { 0.06 }),
+                accent_src,
+                if is_style_dark { 0.025 } else { 0.03 },
+            )
+        } else {
+            mix_rgb(mix_rgb(neutral, bg_src, 0.18), accent_src, 0.02)
+        };
+        let mut palette = Self::new(dark);
+        let bg: Hsla = rgb(rgb_hex(stage_rgb)).into();
+        palette.bg = bg;
+        palette.bg_rgba = [stage_rgb[0], stage_rgb[1], stage_rgb[2], 255];
+        palette.solid = bg.opacity(0.96);
+        let glow_alpha = if dark {
+            if is_style_dark { 0.09 } else { 0.06 }
+        } else {
+            0.05
+        };
+        palette.ambient_glow = Hsla::from(rgb(rgb_hex(accent_src))).opacity(glow_alpha);
+        palette
     }
     pub fn of(cx: &App) -> Self {
         Self::new(cx.theme().is_dark())
@@ -167,6 +240,7 @@ const SAMPLE: f32 = 4.;
 pub struct Scene {
     pub size: (f32, f32),
     pub dark: bool,
+    pub base: [u8; 4],
     pub focused: bool,
     pub header_fade: bool,
     pub layers: Vec<Layer>,
@@ -179,6 +253,7 @@ impl Scene {
             self.size.0.to_bits(),
             self.size.1.to_bits(),
             self.dark,
+            self.base,
             self.focused,
             self.header_fade,
         )
@@ -196,11 +271,7 @@ impl Scene {
         // its low-frequency detail while avoiding a full Retina-sized readback.
         let width = (self.size.0 / SAMPLE).ceil().max(1.) as usize;
         let height = (self.size.1 / SAMPLE).ceil().max(1.) as usize;
-        let base = if self.dark {
-            [10, 10, 10, 255]
-        } else {
-            [239, 239, 237, 255]
-        };
+        let base = self.base;
         let mut pixels = base.repeat(width * height);
         composite(&mut pixels, width, height, &self.layers);
         let top_pixels = if self.header_fade {
@@ -686,5 +757,26 @@ mod tests {
             sample_bgra(&[10, 20, 230, 128], 1, 1, 0., 0.),
             [230., 20., 10., 128.]
         );
+    }
+    #[test]
+    fn style_ambient_palette_tints_restrained_backdrop_and_keeps_contrast() {
+        assert_eq!(super::parse_hex_rgb("#0f8"), Some([0, 255, 136]));
+        assert_eq!(super::parse_hex_rgb("#070B14"), Some([7, 11, 20]));
+        assert_eq!(super::parse_hex_rgb("invalid"), None);
+
+        let cyber = super::Palette::for_style(false, &["#070B14", "#00F0FF"], Some(true));
+        assert!(cyber.dark);
+        assert!(cyber.bg_rgba[2] > cyber.bg_rgba[0]);
+        assert!(cyber.bg_rgba[0] < 24 && cyber.bg_rgba[1] < 32 && cyber.bg_rgba[2] < 36);
+        assert!(cyber.ambient_glow.a > 0.05 && cyber.ambient_glow.a <= 0.12);
+
+        let ink = super::Palette::for_style(false, &["#F7F3E8", "#B8332A"], Some(false));
+        assert!(!ink.dark);
+        assert!(ink.bg_rgba[0] >= ink.bg_rgba[2]);
+        assert!(ink.bg_rgba[0] > 230 && ink.bg_rgba[1] > 225 && ink.bg_rgba[2] > 220);
+
+        let glass = super::Palette::for_style(false, &["#F3F5F8", "#2B6CB0"], Some(false));
+        assert!(!glass.dark);
+        assert!(glass.bg_rgba[2] >= glass.bg_rgba[0]);
     }
 }

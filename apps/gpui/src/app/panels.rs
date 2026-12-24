@@ -301,7 +301,7 @@ impl Creditia {
             Panel::Project => self.render_project_settings(body, muted, cx),
             Panel::Details => self.render_details_panel(body, muted, cx),
         };
-        let palette = Palette::of(cx);
+        let palette = self.stage_palette(cx);
         let openness = self.panel_tween.map(Tween::value).unwrap_or(1.);
         let window_height = self.viewport_size.1 + 60.;
         let window_width = self.viewport_size.0;
@@ -311,7 +311,7 @@ impl Creditia {
         );
         let desired_width: f32 = match panel {
             Panel::Projects => 440.,
-            Panel::Styles => 400.,
+            Panel::Styles => 412.,
             Panel::Layouts => 236.,
             Panel::Exports => 460.,
             Panel::Pieces => 400.,
@@ -320,7 +320,8 @@ impl Creditia {
         };
         let width = desired_width.min((window_width - 40.).max(1.));
         let max_height = match panel {
-            Panel::Styles | Panel::Layouts | Panel::Pieces => {
+            Panel::Styles => (window_height - 120.).min(640.),
+            Panel::Layouts | Panel::Pieces => {
                 (window_height * 0.7).min(520.).min(window_height - 88.)
             }
             Panel::Projects => window_height - 72.,
@@ -448,9 +449,27 @@ impl Creditia {
                         body.flex_1()
                     })
                     .max_h(px((max_height - if popover { 0. } else { 68. }).max(1.)))
-                    .px(px(if popover { 6. } else { 24. }))
-                    .pt(px(if popover { 6. } else { 0. }))
-                    .pb(px(if popover { 6. } else { 22. }))
+                    .px(px(if panel == Panel::Styles {
+                        10.
+                    } else if popover {
+                        6.
+                    } else {
+                        24.
+                    }))
+                    .pt(px(if panel == Panel::Styles {
+                        10.
+                    } else if popover {
+                        6.
+                    } else {
+                        0.
+                    }))
+                    .pb(px(if panel == Panel::Styles {
+                        12.
+                    } else if popover {
+                        6.
+                    } else {
+                        22.
+                    }))
                     .child(body),
             );
             if panel == Panel::Projects {
@@ -588,45 +607,89 @@ impl Creditia {
     }
 
     fn render_style_picker(&self, body: Div, cx: &mut Context<Self>) -> Div {
-        let palette = Palette::of(cx);
-        let column_width = (400.0f32.min((self.viewport_size.0 - 40.).max(1.)) - 13.) / 2.;
-        let mut choices = div().flex().flex_wrap().gap(px(1.));
-        for (index, style) in self
+        let palette = self.stage_palette(cx);
+        let english = self.preferences.language == Language::En;
+        let column_width = (412.0f32.min((self.viewport_size.0 - 40.).max(1.)) - 22.) / 2.;
+        let styles: Vec<(usize, &serde_json::Value)> = self
             .catalog
             .as_ref()
             .and_then(|catalog| catalog["styles"].as_array())
             .into_iter()
             .flatten()
             .enumerate()
-        {
-            let name = style[if self.preferences.language == Language::En {
-                "en"
-            } else {
-                "name"
-            }]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-            if index == 15 {
-                choices = choices.child(
-                    div()
-                        .w_full()
-                        .h(px(1.))
-                        .mx(px(6.))
-                        .my(px(4.))
-                        .bg(palette.edge),
-                );
+            .collect();
+        let default_groups: [(&str, &str, &str); 6] = [
+            ("classic", "经典与纸媒", "Classic & Print"),
+            ("east", "东方美学", "Eastern Aesthetics"),
+            ("west", "西方古典", "Western Classic"),
+            ("story", "叙事与插画", "Story & Illustration"),
+            ("pop", "赛博与流行", "Cyber & Pop"),
+            ("collectible", "收藏品", "Collectibles"),
+        ];
+        let groups: Vec<(String, String)> = self
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog["styleGroups"].as_array())
+            .filter(|groups| !groups.is_empty())
+            .map(|groups| {
+                groups
+                    .iter()
+                    .filter_map(|group| {
+                        let id = group["id"].as_str()?.to_string();
+                        let label = group[if english { "en" } else { "name" }]
+                            .as_str()
+                            .unwrap_or(&id)
+                            .to_string();
+                        Some((id, label))
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|| {
+                default_groups
+                    .iter()
+                    .map(|(id, zh, en)| ((*id).to_string(), if english { *en } else { *zh }.to_string()))
+                    .collect()
+            });
+        let mut sections = div().flex().flex_col().gap(px(10.));
+        for (group_id, group_title) in groups {
+            let mut items: Vec<(usize, &serde_json::Value)> = styles
+                .iter()
+                .copied()
+                .filter(|(_, style)| {
+                    style["group"]["id"]
+                        .as_str()
+                        .or_else(|| style["group"].as_str())
+                        .unwrap_or("classic")
+                        == group_id
+                })
+                .collect();
+            if items.is_empty() {
+                continue;
             }
-            let preview = style["dot"]
-                .as_str()
-                .map(|dot| img(style_dot(dot)).w(px(18.)).h(px(18.)).into_any_element())
-                .unwrap_or_else(|| div().into_any_element());
-            choices = choices.child(
-                choice_button(("style", index), name, index == self.style_index, Some(preview))
+            let mut grid = div().flex().flex_wrap().gap(px(2.));
+            for (index, style) in items.drain(..) {
+                let name = style[if english { "en" } else { "name" }]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                let preview = style["dot"]
+                    .as_str()
+                    .map(|dot| img(style_dot(dot)).w(px(17.)).h(px(17.)).into_any_element())
+                    .unwrap_or_else(|| div().into_any_element());
+                grid = grid.child(
+                    choice_button(
+                        ("style", index),
+                        name,
+                        index == self.style_index,
+                        Some(preview),
+                    )
                     .w(px(column_width))
+                    .h(px(30.))
                     .flex_shrink_0()
                     .rounded(px(10.))
-                    .when(index == self.style_index, |button| button.bg(palette.selected))
+                    .when(index == self.style_index, |button| {
+                        button.bg(palette.selected)
+                    })
                     .disabled(
                         self.focused
                             && self.current_tile().is_some_and(|tile| {
@@ -636,9 +699,25 @@ impl Creditia {
                             }),
                     )
                     .on_click(cx.listener(move |view, _, _, cx| view.choose_style(index, cx))),
+                );
+            }
+            sections = sections.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .px(px(8.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.faint)
+                            .child(group_title),
+                    )
+                    .child(grid),
             );
         }
-        body.child(choices)
+        body.child(sections)
     }
 
     fn render_layout_picker(&self, body: Div, cx: &mut Context<Self>) -> Div {

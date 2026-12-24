@@ -45,6 +45,34 @@ export const cyber: Style = defineStyle({
     s.add(rect(b.x, b.y, b.w, b.h, { fill: scan }));
     grain(s, b, { opacity: 0.06, seed: 41, color: '#FFFFFF' });
   },
+  strip(s, b, m, aside) {
+    s.bg = BG;
+    s.add(rect(b.x, b.y, b.w, b.h, { fill: BG }));
+    const grid = s.url('cy-grid', (id) => el('pattern', { id, width: 32, height: 32, patternUnits: 'userSpaceOnUse' }, path('M32 0H0V32', { fill: 'none', stroke: C, strokeOpacity: 0.07, strokeWidth: 1 })));
+    s.add(rect(b.x, b.y, b.w, b.h, { fill: grid }));
+    s.add(rect(b.x, b.y, b.w, b.h, { fill: linear(s, 'cy-strip-glow', [[0, '#1A1030', 0], [0.55, '#1A1030', 0], [1, '#2A0E2E', 0.75]]) }));
+    const fx = b.x + 14, fy = b.y + 10, fw = b.w - 28, fh = b.h - 20;
+    s.add(path(chamfer(fx, fy, fw, fh, 14), { fill: '#0C0E14', fillOpacity: 0.92, stroke: Y, strokeOpacity: 0.8, strokeWidth: 1.4 }));
+    s.add(rect(fx + 18, fy - 1, 56, 2.5, { fill: Y }), rect(fx + fw - 54, fy + fh - 1.5, 36, 2.5, { fill: C }));
+    const hz = s.url('cy-hz', (id) => el('pattern', { id, width: 14, height: 14, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, rect(0, 0, 7, 14, { fill: Y })));
+    s.add(rect(fx + fw - 96, fy + 6, 76, 5, { fill: hz }));
+    s.text(`SYS//${String(hash(m.project) % 10000).padStart(4, '0')}`, fx + 18, fy + 15, { font: cyber.f.label, size: 9.5, fill: C, track: 0.2, opacity: 0.8 });
+    s.add(path(chamfer(aside.x - 14, aside.y - 10, aside.w + 28, aside.h + 20, 6), { fill: '#111622', stroke: C, strokeOpacity: 0.45, strokeWidth: 1 }));
+    const scan = s.url('cy-scan', (id) => el('pattern', { id, width: 4, height: 4, patternUnits: 'userSpaceOnUse' }, rect(0, 0, 4, 1.2, { fill: '#000000', opacity: 0.3 })));
+    s.add(rect(b.x, b.y, b.w, b.h, { fill: scan }));
+    grain(s, b, { opacity: 0.05, seed: 41, color: '#FFFFFF' });
+  },
+  block(s, x, y, w, h, color) {
+    if (w <= 0 || h <= 0) return;
+    const c = Math.min(8, w * 0.28, h * 0.28);
+    const shape = chamfer(x, y, w, h, c);
+    s.add(path(shape, { fill: color, stroke: BG, strokeWidth: 1 }));
+    if (w >= 14 && h >= 10) {
+      const scan = s.url('cy-blk-scan', (id) => el('pattern', { id, width: 4, height: 4, patternUnits: 'userSpaceOnUse' }, rect(0, 0, 4, 1, { fill: '#000000', opacity: 0.16 })));
+      s.add(path(shape, { fill: scan }));
+      s.add(rect(x + c + 2, y + 1.5, Math.max(0, Math.min(26, w - c * 2 - 4)), 2, { fill: '#FFFFFF', opacity: 0.5 }));
+    }
+  },
   plate(s, b) {
     s.add(path(chamfer(b.x, b.y, b.w, b.h, 22), { fill: '#0C0E14', fillOpacity: 0.92, stroke: Y, strokeOpacity: 0.85, strokeWidth: 1.5 }));
     s.add(rect(b.x + 22, b.y - 1, 70, 3, { fill: Y }));
