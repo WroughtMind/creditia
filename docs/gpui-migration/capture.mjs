@@ -110,7 +110,7 @@ const styles = [
 if (styles.length !== 29 || !styles.every(s => s?.id)) throw new Error(`Expected 29 desktop styles; found ${styles.length}. Review changes explicitly.`);
 const allStyles = [...styles.map(s=>({...s, desktop:true})), ...styleOrder.filter(s=>skipped.includes(s.id)).map(s=>({...s, desktop:false}))];
 
-const formats = value(exportFile, 'FORMATS').map(f => ({id:f.id, name:f.name, desktop:f.id !== 'embed', dragDock:!['gif','md','embed'].includes(f.id), condition:f.id === 'gif' ? 'animated artwork only' : f.id === 'md' ? 'clipboard with file fallback' : f.id === 'embed' ? 'shared declaration; hidden in desktop/CLI list' : null, source:at(exportFile,`{ id: '${f.id}'`)}));
+const formats = value(exportFile, 'FORMATS').map(f => ({id:f.id, name:f.name, desktop:f.id !== 'embed', dragDock:!['md','embed'].includes(f.id), condition:f.id === 'gif' || f.id === 'apng' ? 'animated artwork only' : f.id === 'md' ? 'clipboard with file fallback' : f.id === 'embed' ? 'shared declaration; hidden in desktop/CLI list' : null, source:at(exportFile,`{ id: '${f.id}'`)}));
 const sizes = value(exportFile,'SIZES').map(s => ({...s,desktop:s.id !== 'a4', source:at(exportFile,`{ id: '${s.id}'`)}));
 const fontFamilies = uniq([...read('packages/render/src/fonts.ts').matchAll(/\.\.\.F\('([^']+)'/g)].map(m => m[1]));
 const classicFontFamilies = uniq([...read('packages/render/src/classic/fonts.ts').matchAll(/\.\.\.F\('([^']+)'/g)].map(m => m[1]));

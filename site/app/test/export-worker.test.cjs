@@ -55,21 +55,23 @@ test('an uncloneable export request closes its worker and reports the original e
   assert(workers[0].stopped);
 });
 
-test('GIF and HTML share animation frames and only font data crosses the worker boundary', async () => {
+test('GIF, APNG and HTML share animation frames and only font data crosses the worker boundary', async () => {
   const { ctx, workers } = client();
   const style = { f: { body: { family: 'Inter', weight: 400 } }, draw() {} };
   let calls = 0;
   const frames = async () => { calls++; return [art, { ...art, svg: '<svg id="last"/>' }]; };
-  for (const format of ['png', 'gif', 'html']) {
-    const pending = ctx.exportArt(format, style, art, 'square', frames);
+  for (const format of ['png', 'gif', 'apng', 'html']) {
+    const pending = ctx.exportArt(format, style, art, 'xhs', frames, { frame: 'plain', watermark: false });
     await tick();
     const worker = workers.at(-1);
     assert.deepEqual(worker.job.fontStyle, { f: style.f });
-    assert.equal(worker.job.size, 'square');
-    assert.equal(worker.job.frames?.length, format === 'gif' || format === 'html' ? 2 : undefined);
+    assert.equal(worker.job.size, 'xhs');
+    assert.equal(worker.job.frame, 'plain');
+    assert.equal(worker.job.watermark, false);
+    assert.equal(worker.job.frames?.length, format === 'gif' || format === 'apng' || format === 'html' ? 2 : undefined);
     worker.onmessage({ data: { result: {} } }); await pending;
   }
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
 function renderer(failAt, cleanupFails = false) {
@@ -93,11 +95,18 @@ function renderer(failAt, cleanupFails = false) {
   const messages = [];
   const ctx = vm.createContext({ Resvg, Error, TextEncoder, Uint8Array, btoa,
     initWasm: async () => {}, fetch: () => {}, wasmUrl: 'test.wasm', fontBytes: async () => [],
-    SIZES: [{ id: 'native', w: 0, h: 0 }], self: { postMessage: (data, transfer) => messages.push({ data, transfer }) },
+    SIZES: [
+      { id: 'native', w: 0, h: 0 },
+      { id: 'wide', w: 1920, h: 1080 },
+      { id: 'xhs', w: 1080, h: 1440 },
+      { id: 'wallpaper', w: 2560, h: 1440 },
+    ], self: { postMessage: (data, transfer) => messages.push({ data, transfer }) },
+    sized: (a, w, h, opts) => ({ ...a, w, h, svg: `<svg width="${w}" height="${h}" data-frame="${opts?.frame ?? 'card'}" data-wm="${opts?.watermark ?? true}"/>` }),
     makeExporter: r => ({
       png: a => r.png(a.svg, a.w * 2),
       pdf: async a => r.rgba(a.svg, a.w).data,
       gif: frames => { for (const a of frames) r.rgba(a.svg, 800); return Uint8Array.of(71, 73, 70); },
+      apng: async frames => { for (const a of frames) r.png(a.svg, 800); return Uint8Array.of(0x89, 0x50, 0x4e, 0x47); },
       svg: a => r.flat(a.svg), html: arts => r.flat(arts[0].svg),
     }),
   });
@@ -114,16 +123,16 @@ function renderer(failAt, cleanupFails = false) {
   return { ctx, counts, primary, messages };
 }
 
-for (const format of ['png', 'pdf', 'gif', 'svg', 'html']) test(`${format} frees each WASM image and tree before returning bytes`, async () => {
+for (const format of ['png', 'pdf', 'gif', 'apng', 'svg', 'html']) test(`${format} frees each WASM image and tree before returning bytes`, async () => {
   const { ctx, counts } = renderer();
   const out = await ctx.run({ fmt: format, fontStyle: null, art, size: 'native', frames: Array(24).fill(art) });
   assert.equal(out.ext, format); assert(out.bytes.length > 0);
   assert.equal(counts.images, 0); assert.equal(counts.trees, 0);
   assert.equal(counts.peakImages, ['svg', 'html'].includes(format) ? 0 : 1);
-  if (format === 'gif') assert.equal(counts.rendered, 24);
+  if (format === 'gif' || format === 'apng') assert.equal(counts.rendered, 24);
 });
 
-for (const format of ['png', 'pdf', 'gif']) test(`${format} releases the full scroll bitmap before rendering its clipped viewport`, async () => {
+for (const format of ['png', 'pdf', 'gif', 'apng']) test(`${format} releases the full scroll bitmap before rendering its clipped viewport`, async () => {
   const { ctx, counts } = renderer();
   const scroll = { ...art, w: 40, h: 20, svg: '<svg width="40" height="20" viewBox="0 0 40 20" data-creditia-raster="-20 60" data-creditia-window="4 2 32 16" data-creditia-bg="#111"/>' };
   const out = await ctx.run({ fmt: format, fontStyle: null, art: scroll, size: 'native', frames: [scroll] });
@@ -155,4 +164,18 @@ test('worker transfers successful bytes and sends the original failure without f
   assert.equal(failure.messages[0].data.error.message, failure.primary.message);
   assert.equal(failure.messages[0].data.error.stack, failure.primary.stack);
   assert(!failure.messages[0].data.result);
+});
+
+test('worker forwards social presets, frame mode and watermark options to exportArtwork', async () => {
+  const { ctx } = renderer();
+  const seen = [];
+  ctx.makeExporter = () => ({
+    png: a => { seen.push(a.svg); return Uint8Array.of(1, 2, 3); },
+    pdf: async () => Uint8Array.of(1), gif: () => Uint8Array.of(1), apng: async () => Uint8Array.of(1),
+    svg: a => { seen.push(a.svg); return a.svg; }, html: () => '<html/>',
+  });
+  await ctx.run({ fmt: 'svg', fontStyle: null, art, size: 'xhs' });
+  await ctx.run({ fmt: 'svg', fontStyle: null, art, size: 'wallpaper', frame: 'plain', watermark: false });
+  assert.equal(seen[0], '<svg width="1080" height="1440" data-frame="card" data-wm="true"/>');
+  assert.equal(seen[1], '<svg width="2560" height="1440" data-frame="plain" data-wm="false"/>');
 });

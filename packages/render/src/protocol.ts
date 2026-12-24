@@ -23,7 +23,7 @@ export const PROTOCOL_VERSION = 1;
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 export const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const SKIP_STYLES = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
-const GRAPHIC_FORMATS = new Set(['png', 'svg', 'pdf', 'gif', 'html']);
+const GRAPHIC_FORMATS = new Set(['png', 'svg', 'pdf', 'gif', 'apng', 'html']);
 const TEXT_FORMATS = new Set(['md', 'txt', 'json', 'embed']);
 const encoder = new TextEncoder();
 
@@ -135,7 +135,7 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
     const op = input.op;
     const simple: Record<string, string[]> = { catalog: [], status: [], archive: ['archiveId', 'raw', 'projects'], release: ['archiveId'], merge: ['projects', 'lang'], mark: ['raw', 'archiveId', 'lang', 'group', 'named', 'sign'] };
     const common = ['style', 'renderer', 'piece', 'variant', 'lang', 'group', 'named', 'sign', 'raw', 'archiveId', 'projects', 'person', 'blame', 'transparent', 'fontMode', 'reducedMotion'];
-    const extra = op === 'render' ? ['t', 'flatten', 'size'] : op === 'frames' ? ['frameCount', 'flatten'] : op === 'export' ? ['format', 'size', 'frameCount', 'scale', 'width', 'by'] : simple[op];
+    const extra = op === 'render' ? ['t', 'flatten', 'size', 'frame', 'watermark'] : op === 'frames' ? ['frameCount', 'flatten'] : op === 'export' ? ['format', 'size', 'frame', 'watermark', 'frameCount', 'scale', 'width', 'by'] : simple[op];
     if (!extra) fail('invalid_request', 'Unknown operation');
     const allowed = new Set(['version', 'id', 'op', ...(simple[op] ? extra : [...common, ...extra])]);
     for (const key of Object.keys(input)) if (!allowed.has(key)) fail('invalid_request', `Unknown option: ${key}`);
@@ -220,13 +220,17 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
     if (op === 'frames' || op === 'export') {
       if (!Number.isSafeInteger(n) || n < 1 || n > 120) fail('invalid_request', 'frameCount must be from 1 to 120');
     }
+    const frameOpt = input.frame;
+    if (frameOpt !== undefined && frameOpt !== 'card' && frameOpt !== 'plain') fail('invalid_request', 'frame must be card or plain');
+    const watermarkOpt = input.watermark;
+    if (watermarkOpt !== undefined && typeof watermarkOpt !== 'boolean') fail('invalid_request', 'watermark must be a boolean');
     if (op === 'render' && input.size !== undefined) {
       try { exportSize(input.size); } catch { fail('invalid_request', 'Unknown or excessive export size'); }
     }
     if (op === 'export') {
       if (!GRAPHIC_FORMATS.has(format)) fail('invalid_request', 'Unsupported export format');
       try { exportSize(input.size ?? 'native'); } catch { fail('invalid_request', 'Unknown or excessive export size'); }
-      if (format === 'gif' && !piece.animated) fail('not_animated', 'This piece does not support GIF animation');
+      if ((format === 'gif' || format === 'apng') && !piece.animated) fail('not_animated', `This piece does not support ${format.toUpperCase()} animation`);
     }
     const theme = styleEntry.renderer === 'classic' ? ORDERED_THEMES.find(t => t.id === styleId) : undefined;
     const baseStyle = theme ? bridgeStyle(theme) : STYLES.find(s => s.id === styleId)!;
@@ -257,7 +261,8 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
     if (op === 'render') {
       const frame = await at(reducedMotion ? 1 : t);
       const canvas = input.size === undefined ? undefined : exportSize(input.size);
-      const result = summarizeArt(frame && canvas?.w ? sized(frame, canvas.w, canvas.h) : frame);
+      const sizedOpts = frameOpt !== undefined || watermarkOpt !== undefined ? { ...(frameOpt !== undefined ? { frame: frameOpt } : {}), ...(watermarkOpt !== undefined ? { watermark: watermarkOpt } : {}) } : undefined;
+      const result = summarizeArt(frame && canvas?.w ? sized(frame, canvas.w, canvas.h, sizedOpts) : frame);
       return success(id, { art: flatten ? flattenArt(result) : result,
         ...(!flatten && result ? { fontFaces: nativeFonts(result.svg) } : {}),
         timeline: original ? timelineFor(styleId, pieceId, original, reducedMotion || !piece.animated) : null });
@@ -277,8 +282,8 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
       const animation = await animate(); animation.frames = animation.frames.map(a => summarizeArt(a)!); if (flatten) animation.frames = animation.frames.map(a => flattenArt(a)!);
       return success(id, animation);
     }
-    const animation = (format === 'gif' || format === 'html' && piece.animated) ? await animate() : undefined;
-    const result = await exportArtwork(original, { format: format as GraphicFormat, size: input.size, lang, fontMode, scale: input.scale, width: input.width, style: styleId, piece: pieceId, reducedMotion }, boundedRaster(backend.raster), backend.deflate, animation);
+    const animation = (format === 'gif' || format === 'apng' || format === 'html' && piece.animated) ? await animate() : undefined;
+    const result = await exportArtwork(original, { format: format as GraphicFormat, size: input.size, lang, fontMode, scale: input.scale, width: input.width, style: styleId, piece: pieceId, reducedMotion, ...(frameOpt !== undefined ? { frame: frameOpt } : {}), ...(watermarkOpt !== undefined ? { watermark: watermarkOpt } : {}) }, boundedRaster(backend.raster), backend.deflate, animation);
     return output(id, result.bytes, result.mime, result.ext);
   } catch (error) {
     return errorResponse(id, error instanceof ProtocolError ? error.code : 'render_failed', error instanceof Error ? error.message : String(error));

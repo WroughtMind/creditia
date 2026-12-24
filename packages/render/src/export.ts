@@ -11,6 +11,7 @@ import { scrollPaperPose, scrollPaperTexture } from './scroll-paper.ts';
 import { scrollAtlas, createScrollCompositor } from './scroll-compositor.ts';
 import { prepareScrollCanvas } from './scroll-player.ts';
 import { rasterExtent } from './raster-viewport.ts';
+import { watermarkSvg } from './mark.ts';
 
 /** 一张可导出的作品 */
 export interface Art { w: number; h: number; svg: string; hits: Hit[]; bg: string; title: string; selection?: { style: string; piece: string; lang: 'zh' | 'en'; variant?: string }; motion?: Motion; crop?: Crop; frameDelay?: number }
@@ -35,6 +36,7 @@ export const FORMATS = [
   { id: 'svg', name: 'SVG', note: 'README、网页，无损缩放' },
   { id: 'pdf', name: 'PDF', note: '打印、简历、作品集' },
   { id: 'gif', name: 'GIF', note: '会动：条形长出、字幕滚动' },
+  { id: 'apng', name: 'APNG', note: '真彩无损动图，透明平滑' },
   { id: 'html', name: 'HTML', note: '单文件，可悬停查看细节，可离线' },
   { id: 'md', name: 'Markdown', note: 'CREDITS.md 区块' },
   { id: 'embed', name: '嵌入', note: '<creditia-card> 网页组件' },
@@ -47,16 +49,31 @@ export const SIZES: { id: string; name: string; w: number; h: number }[] = [
   { id: 'square', name: '方图 1080×1080', w: 1080, h: 1080 },
   { id: 'portrait', name: '竖图 1080×1350', w: 1080, h: 1350 },
   { id: 'story', name: '竖屏 1080×1920', w: 1080, h: 1920 },
+  { id: 'wide', name: '16:9 横屏 1920×1080', w: 1920, h: 1080 },
+  { id: 'xhs', name: '小红书 3:4 1080×1440', w: 1080, h: 1440 },
+  { id: 'wallpaper', name: '桌面壁纸 2560×1440', w: 2560, h: 1440 },
   { id: 'a4', name: 'A4 2480×3508', w: 2480, h: 3508 },
 ];
 
+export type FrameMode = 'card' | 'plain';
+export interface SizedOptions {
+  pad?: number;
+  frame?: FrameMode;
+  watermark?: boolean;
+}
+
 const strip = (svg: string) => svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
 
-/** 把作品放进指定画布：等比缩放、居中、底色铺满 */
-export function sized(a: Art, W: number, H: number, pad = 0.06): Art {
+/** 把作品放进指定画布：等比缩放、居中、默认卡片轻装裱与右下角可选落款 */
+export function sized(a: Art, W: number, H: number, padOrOpts: number | SizedOptions = {}): Art {
   if (!W || !H) return a;
+  const legacy = typeof padOrOpts === 'number';
+  const pad = legacy ? padOrOpts : (padOrOpts.pad ?? 0.06);
+  const frame: FrameMode = legacy ? 'plain' : (padOrOpts.frame ?? 'card');
+  const watermark = legacy ? false : (padOrOpts.watermark ?? true);
   const k = Math.min((W * (1 - pad * 2)) / a.w, (H * (1 - pad * 2)) / a.h);
-  const dx = (W - a.w * k) / 2, dy = (H - a.h * k) / 2;
+  const cw = a.w * k, ch = a.h * k;
+  const dx = (W - cw) / 2, dy = (H - ch) / 2;
   // Preserve the scrolling origin and visible window. Native raster adapters
   // can defer this named clip until after rendering the complete filtered reel.
   const content = a.crop
@@ -64,7 +81,31 @@ export function sized(a: Art, W: number, H: number, pad = 0.06): Art {
     : strip(a.svg);
   const extent = rasterExtent(a.svg), actualK = Number(k.toFixed(4)), actualDx = Number(dx.toFixed(2)), actualDy = Number(dy.toFixed(2));
   const metadata = extent ? ` data-creditia-raster="${actualDy + extent[0] * actualK} ${actualDy + extent[1] * actualK}"${a.crop ? ` data-creditia-window="${actualDx} ${actualDy} ${a.w * actualK} ${a.h * actualK}" data-creditia-bg="${attr(a.bg)}"` : ''}` : '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"${metadata}><rect width="${W}" height="${H}" fill="${a.bg}"/><g transform="translate(${dx.toFixed(2)} ${dy.toFixed(2)}) scale(${k.toFixed(4)})">${content}</g></svg>`;
+  const transparentBg = a.bg === 'transparent' || a.bg === 'none';
+  const lightBg = !transparentBg && lumOf(a.bg) > 0.5;
+  let body: string;
+  if (frame === 'card') {
+    const rx = Math.round(Math.max(8, Math.min(24, Math.min(cw, ch) * 0.025)));
+    const blur = Math.round(Math.max(10, Math.min(28, Math.min(W, H) * 0.018)));
+    const sdy = Math.round(blur * 0.45);
+    const hex = parseHex(a.bg);
+    const backdropDefs = transparentBg ? ''
+      : hex
+        ? `<radialGradient id="creditia-card-bg" cx="50%" cy="42%" r="72%"><stop offset="0%" stop-color="${mixHex(hex, '#ffffff', lightBg ? 0.16 : 0.09)}"/><stop offset="100%" stop-color="${mixHex(hex, lightBg ? '#0f172a' : '#000000', lightBg ? 0.08 : 0.28)}"/></radialGradient><linearGradient id="creditia-card-sheen" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${lightBg ? '#ffffff' : '#ffffff'}" stop-opacity="${lightBg ? 0.18 : 0.05}"/><stop offset="100%" stop-color="#000000" stop-opacity="${lightBg ? 0.05 : 0.14}"/></linearGradient>`
+        : `<radialGradient id="creditia-card-sheen" cx="50%" cy="42%" r="72%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.08"/><stop offset="100%" stop-color="#000000" stop-opacity="0.14"/></radialGradient>`;
+    const backdrop = transparentBg ? ''
+      : hex
+        ? `<rect width="${W}" height="${H}" fill="url(#creditia-card-bg)"/><rect width="${W}" height="${H}" fill="url(#creditia-card-sheen)"/>`
+        : `<rect width="${W}" height="${H}" fill="${attr(a.bg)}"/><rect width="${W}" height="${H}" fill="url(#creditia-card-sheen)"/>`;
+    const shadow = transparentBg ? ''
+      : `<rect x="${dx.toFixed(2)}" y="${dy.toFixed(2)}" width="${cw.toFixed(2)}" height="${ch.toFixed(2)}" rx="${rx}" ry="${rx}" fill="${attr(a.bg)}" filter="url(#creditia-card-shadow)"/>`;
+    const border = `<rect x="${(dx + 0.5).toFixed(2)}" y="${(dy + 0.5).toFixed(2)}" width="${Math.max(0, cw - 1).toFixed(2)}" height="${Math.max(0, ch - 1).toFixed(2)}" rx="${rx}" ry="${rx}" fill="none" stroke="${lightBg ? '#000000' : '#ffffff'}" stroke-opacity="${lightBg ? 0.08 : 0.12}" stroke-width="1"/>`;
+    body = `<defs>${backdropDefs}<filter id="creditia-card-shadow" x="-16%" y="-16%" width="132%" height="136%"><feDropShadow dx="0" dy="${sdy}" stdDeviation="${blur}" flood-color="#000000" flood-opacity="${lightBg ? 0.14 : 0.42}"/></filter><clipPath id="creditia-card-clip"><rect x="${dx.toFixed(2)}" y="${dy.toFixed(2)}" width="${cw.toFixed(2)}" height="${ch.toFixed(2)}" rx="${rx}" ry="${rx}"/></clipPath></defs>${backdrop}${shadow}<g clip-path="url(#creditia-card-clip)"><g transform="translate(${dx.toFixed(2)} ${dy.toFixed(2)}) scale(${k.toFixed(4)})">${content}</g></g>${border}`;
+  } else {
+    body = `<rect width="${W}" height="${H}" fill="${a.bg}"/><g transform="translate(${dx.toFixed(2)} ${dy.toFixed(2)}) scale(${k.toFixed(4)})">${content}</g>`;
+  }
+  const wm = watermark ? watermarkSvg(W, H, transparentBg ? '#8A8478' : lightBg ? '#111111' : '#ffffff', transparentBg ? 0.72 : lightBg ? 0.46 : 0.52) : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"${metadata}>${body}${wm}</svg>`;
   // Keep the source reel and map its viewport into the padded output canvas.
   // GIF can still rasterize one atlas while SVG/PNG retain native crop metadata.
   const viewport = a.crop?.viewport ?? { x: 0, y: 0, w: a.w, h: a.h };
@@ -98,20 +139,15 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     return buildPdf(a.title, pw, ph, img.w, img.h, await deflate(rgb), opaque ? null : await deflate(alpha));
   }
 
-  /** frames：同一作品在动画各时刻的画面 */
-  function gif(frames: Art[], o: { width?: number; fps?: number; hold?: number; delays?: number[]; repeat?: number } = {}): Uint8Array {
-    const enc = GIFEncoder();
-    const delay = Math.round(1000 / (o.fps ?? 20));
-    const width = o.width ?? Math.min(frames[0].w, 960);
-    // 滚动长卷只栅格化一次；逐帧只裁取可见行。
+  /** 共享滚动长卷帧提取器（供 GIF 与 APNG 复用，避免重复栅格化材质图集） */
+  function createFrameReader(frames: Art[], width: number) {
     const c0 = frames[0].crop;
-    // 公共导出器也接受不同长卷或普通帧的混合；只有同卷同倍率时复用栅格。
     const viewport = c0?.viewport;
     const motionSignature = JSON.stringify(c0?.motion);
-    const sameReel = c0 && frames.every(f => f.crop?.svg === c0.svg && f.crop.w === c0.w && f.w === frames[0].w && f.h === frames[0].h && f.bg === frames[0].bg && JSON.stringify(f.crop.viewport) === JSON.stringify(viewport) && JSON.stringify(f.crop.motion) === motionSignature);
-    const atlas = sameReel && c0.motion?.material ? scrollAtlas(c0.svg, c0.w, c0.h, c0.motion) : null;
+    const sameReel = !!(c0 && frames.every(f => f.crop?.svg === c0.svg && f.crop.w === c0.w && f.w === frames[0].w && f.h === frames[0].h && f.bg === frames[0].bg && JSON.stringify(f.crop.viewport) === JSON.stringify(viewport) && JSON.stringify(f.crop.motion) === motionSignature));
+    const atlas = sameReel && c0!.motion?.material ? scrollAtlas(c0!.svg, c0!.w, c0!.h, c0!.motion) : null;
     const logicalWidth = Math.round(width * (viewport?.w ?? c0?.w ?? frames[0].w) / frames[0].w);
-    const whole = sameReel ? R.rgba(atlas?.svg ?? c0.svg, logicalWidth * (atlas ? 3 : 1)) : null;
+    const whole = sameReel ? R.rgba(atlas?.svg ?? c0!.svg, logicalWidth * (atlas ? 3 : 1)) : null;
     const composite = atlas && whole ? createScrollCompositor(whole, atlas, c0!.motion!) : null;
     const backgrounds = new Map<string, number[]>();
     const background = (color: string) => {
@@ -135,7 +171,7 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
       return { w, h: height, data: out };
     };
     const mixedMaterials = new Map<string, ReturnType<typeof createScrollCompositor>>();
-    const mixedFrame = (f: Art) => {
+    const mixedRgba = (f: Art) => {
       const c = f.crop;
       if (!c?.motion?.material) return R.rgba(f.svg, width);
       const w = Math.round(width * (c.viewport?.w ?? c.w) / f.w);
@@ -155,9 +191,20 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
       const data = reel.data.slice(top * reel.w * 4, (top + h) * reel.w * 4);
       return pad({ w: reel.w, h, data }, f, viewport);
     };
+    const usesReel = (f: Art) => !!(composite || whole || f.crop?.motion?.material);
+    const readRgba = (f: Art) => composite ? pad(composite.render(f.crop!.progress ?? 1, f.crop!.y) as ReturnType<Raster['rgba']>, f, viewport) : whole ? cut(f, whole) : mixedRgba(f);
+    return { usesReel, readRgba };
+  }
+
+  /** frames：同一作品在动画各时刻的画面 */
+  function gif(frames: Art[], o: { width?: number; fps?: number; hold?: number; delays?: number[]; repeat?: number } = {}): Uint8Array {
+    const enc = GIFEncoder();
+    const delay = Math.round(1000 / (o.fps ?? 20));
+    const width = o.width ?? Math.min(frames[0].w, 960);
+    const reader = createFrameReader(frames, width);
     let elapsed = 0, encoded = 0;
     frames.forEach((f, i) => {
-      const img = composite ? pad(composite.render(f.crop!.progress ?? 1, f.crop!.y) as ReturnType<Raster['rgba']>, f, viewport) : whole ? cut(f, whole) : mixedFrame(f);
+      const img = reader.readRgba(f);
       const transparent = img.data.some((value, index) => index % 4 === 3 && value < 128);
       const palette = quantize(img.data, transparent ? 255 : 256, { format: 'rgb565' });
       const index = applyPalette(img.data, palette, 'rgb565');
@@ -173,6 +220,34 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     });
     enc.finish();
     return enc.bytes();
+  }
+
+  /** 真彩 24-bit + 8-bit Alpha 无损 APNG：复用单帧 PNG 像素流或压缩后的长卷 RGBA 帧 */
+  async function apng(frames: Art[], o: { width?: number; fps?: number; hold?: number; delays?: number[]; repeat?: number } = {}): Promise<Uint8Array> {
+    if (!frames.length) throw new Error('APNG requires at least one frame');
+    const delay = Math.round(1000 / (o.fps ?? 20));
+    const width = o.width ?? Math.min(frames[0].w, 960);
+    const reader = createFrameReader(frames, width);
+    const encodeRgba = async (img: { w: number; h: number; data: Uint8Array }) => {
+      if (!deflate) throw new Error('APNG 需要压缩函数');
+      const stride = img.w * 4;
+      const raw = new Uint8Array(img.h * (stride + 1));
+      for (let y = 0; y < img.h; y++) raw.set(img.data.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+      return { ihdr: makeIhdr(img.w, img.h, 8, 6), idat: await deflate(raw) };
+    };
+    const encodedFrames: { ihdr: Uint8Array; idat: Uint8Array; delayMs: number }[] = [];
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const delayMs = o.delays?.[i] ?? (i === frames.length - 1 ? (o.hold ?? 2400) : o.fps === undefined ? f.frameDelay ?? delay : delay);
+      let frameData = reader.usesReel(f) ? await encodeRgba(reader.readRgba(f)) : parsePng(R.png(f.svg, width));
+      if (i > 0 && !bytesEqual(frameData.ihdr, encodedFrames[0].ihdr)) {
+        frameData = await encodeRgba(reader.readRgba(f));
+        if (!bytesEqual(frameData.ihdr, encodedFrames[0].ihdr)) throw new Error('APNG frame dimensions or pixel format mismatch');
+      }
+      encodedFrames.push({ ...frameData, delayMs });
+    }
+    const plays = o.repeat === undefined ? 0 : o.repeat < 0 ? 1 : o.repeat;
+    return buildApng(encodedFrames, plays);
   }
 
   /** 单文件 HTML：画面是文字转路径后的 SVG，交互层盖在上面。arts 多于一张时排成一页 */
@@ -263,7 +338,7 @@ MATERIALS.forEach(async config=>{
 </html>
 `;
   }
-  return { png, svg, pdf, gif, html, sized };
+  return { png, svg, pdf, gif, apng, html, sized };
 }
 
 // ───────────────────────── PDF ─────────────────────────
@@ -309,8 +384,119 @@ function pdfStr(s: string): string {
 
 const esc = (s: string) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 const attr = (s: string) => esc(s).replace(/"/g, '&quot;');
+function parseHex(hex: string): [number, number, number] | null {
+  if (/^#[0-9a-f]{6}$/i.test(hex)) return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+  if (/^#[0-9a-f]{3}$/i.test(hex)) return [parseInt(hex[1] + hex[1], 16), parseInt(hex[2] + hex[2], 16), parseInt(hex[3] + hex[3], 16)];
+  return null;
+}
+function mixHex(base: [number, number, number], targetHex: string, t: number): string {
+  const target = parseHex(targetHex) ?? [0, 0, 0];
+  const ch = (i: number) => Math.round(base[i] + (target[i] - base[i]) * t).toString(16).padStart(2, '0');
+  return `#${ch(0)}${ch(1)}${ch(2)}`;
+}
 function lumOf(hex: string) {
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0;
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const rgb = parseHex(hex);
+  if (!rgb) return 0;
+  return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+}
+
+// ───────────────────────── APNG ─────────────────────────
+
+const PNG_SIG = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(type: Uint8Array, data: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < type.length; i++) c = CRC_TABLE[(c ^ type[i]) & 0xff] ^ (c >>> 8);
+  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  const tag = Uint8Array.of(type.charCodeAt(0), type.charCodeAt(1), type.charCodeAt(2), type.charCodeAt(3));
+  out.set(tag, 4);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32(tag, data));
+  return out;
+}
+function makeIhdr(w: number, h: number, bitDepth: number, colorType: number): Uint8Array {
+  const ihdr = new Uint8Array(13);
+  const view = new DataView(ihdr.buffer);
+  view.setUint32(0, w); view.setUint32(4, h);
+  ihdr[8] = bitDepth; ihdr[9] = colorType; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  return ihdr;
+}
+function parsePng(bytes: Uint8Array): { ihdr: Uint8Array; idat: Uint8Array } {
+  if (bytes.length < 33 || !bytesEqual(bytes.subarray(0, 8), PNG_SIG)) throw new Error('Invalid PNG frame');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let ihdr: Uint8Array | null = null;
+  const idats: Uint8Array[] = [];
+  let totalIdat = 0;
+  for (let off = 8; off + 12 <= bytes.length;) {
+    const len = view.getUint32(off);
+    const type = String.fromCharCode(bytes[off + 4], bytes[off + 5], bytes[off + 6], bytes[off + 7]);
+    const end = off + 8 + len;
+    if (end + 4 > bytes.length) throw new Error('Truncated PNG chunk');
+    if (type === 'IHDR') ihdr = bytes.slice(off + 8, end);
+    else if (type === 'IDAT') { idats.push(bytes.subarray(off + 8, end)); totalIdat += len; }
+    else if (type === 'IEND') break;
+    off = end + 4;
+  }
+  if (!ihdr || !idats.length) throw new Error('PNG frame missing IHDR or IDAT');
+  const idat = idats.length === 1 ? idats[0] : concatBytes(idats, totalIdat);
+  return { ihdr, idat };
+}
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function concatBytes(parts: Uint8Array[], total = parts.reduce((n, p) => n + p.length, 0)): Uint8Array {
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+}
+function buildApng(frames: { ihdr: Uint8Array; idat: Uint8Array; delayMs: number }[], numPlays: number): Uint8Array {
+  const ihdr = frames[0].ihdr;
+  const ihdrView = new DataView(ihdr.buffer, ihdr.byteOffset, ihdr.byteLength);
+  const w = ihdrView.getUint32(0), h = ihdrView.getUint32(4);
+  const parts: Uint8Array[] = [PNG_SIG, pngChunk('IHDR', ihdr)];
+  const actl = new Uint8Array(8);
+  const actlView = new DataView(actl.buffer);
+  actlView.setUint32(0, frames.length);
+  actlView.setUint32(4, numPlays);
+  parts.push(pngChunk('acTL', actl));
+  let seq = 0;
+  const makeFctl = (delayMs: number) => {
+    const fctl = new Uint8Array(26);
+    const v = new DataView(fctl.buffer);
+    v.setUint32(0, seq++);
+    v.setUint32(4, w); v.setUint32(8, h);
+    v.setUint32(12, 0); v.setUint32(16, 0);
+    v.setUint16(20, Math.max(1, Math.min(65535, Math.round(delayMs))));
+    v.setUint16(22, 1000);
+    fctl[24] = 0; // APNG_DISPOSE_OP_NONE
+    fctl[25] = 0; // APNG_BLEND_OP_SOURCE
+    return pngChunk('fcTL', fctl);
+  };
+  parts.push(makeFctl(frames[0].delayMs), pngChunk('IDAT', frames[0].idat));
+  for (let i = 1; i < frames.length; i++) {
+    parts.push(makeFctl(frames[i].delayMs));
+    const fdat = new Uint8Array(4 + frames[i].idat.length);
+    new DataView(fdat.buffer).setUint32(0, seq++);
+    fdat.set(frames[i].idat, 4);
+    parts.push(pngChunk('fdAT', fdat));
+  }
+  parts.push(pngChunk('IEND', new Uint8Array(0)));
+  return concatBytes(parts);
 }
