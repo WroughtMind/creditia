@@ -84,6 +84,7 @@ impl Library {
                claude_legacy integer not null default 0,
                primary key(project, rel, key, src, session, model, ts, tab, next, single_use, occurrence));
              create index if not exists idx_ev_project on evidence(project);
+             create index if not exists idx_ev_project_src_session on evidence(project, src, session);
              create table if not exists sessions(
                project text not null, src text not null, id text not null, model text not null, start integer not null, end integer not null,
                tokens integer not null, branch text, prompts integer not null, reviewer integer not null, has_content integer not null,
@@ -118,7 +119,8 @@ impl Library {
                        select project,rel,key,src,model,session,ts,tab,next,src<>'cursor' from evidence;
                      drop table evidence;
                      alter table evidence_events rename to evidence;
-                     create index idx_ev_project on evidence(project);",
+                     create index idx_ev_project on evidence(project);
+                     create index idx_ev_project_src_session on evidence(project, src, session);",
                 ).map_err(|e| e.to_string())?;
             }
             tx.commit().map_err(|e| e.to_string())?;
@@ -620,6 +622,8 @@ mod tests {
                 insert into evidence values('old','b.rs',8,'codex','m','s',100,0);").unwrap();
         }
         let mut l = Library::open_in(dir.clone()).unwrap();
+        assert!(has_index(&l.conn, "idx_ev_project"));
+        assert!(has_index(&l.conn, "idx_ev_project_src_session"));
         let (evs, _) = l.load_evidence("old").unwrap();
         assert_eq!(evs.len(), 2);
         assert!(!evs.iter().find(|e| e.src == Src::Cursor).unwrap().single_use);
@@ -627,6 +631,67 @@ mod tests {
         let mut store = Store::default();
         store.groups.entry("new".into()).or_default().evs.push(ev("b.rs", 8, "s"));
         assert_eq!(l.save_evidence("old", &store).unwrap(), 1);
+        drop(l);
+        let l = Library::open_in(dir.clone()).unwrap();
+        assert!(has_index(&l.conn, "idx_ev_project"));
+        assert!(has_index(&l.conn, "idx_ev_project_src_session"));
+        assert_eq!(l.evidence_count("old"), 3);
+        drop(l);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn has_index(conn: &Connection, name: &str) -> bool {
+        conn.query_row(
+            "select count(*) from sqlite_master where type='index' and tbl_name='evidence' and name=?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+            == 1
+    }
+
+    fn query_plan(conn: &Connection, sql: &str) -> Vec<String> {
+        let mut st = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let dummy = vec!["x"; st.parameter_count()];
+        st.query_map(rusqlite::params_from_iter(dummy), |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn evidence_session_queries_use_composite_index() {
+        let l = lib();
+        assert!(has_index(&l.conn, "idx_ev_project"));
+        assert!(has_index(&l.conn, "idx_ev_project_src_session"));
+        let queries = [
+            "update or ignore evidence set src=?3 where project=?1 and src=?2 and session=?4",
+            "delete from evidence where project=?1 and src=?2 and session=?3",
+            "select rowid,rel,key,model,ts,tab,next,single_use,occurrence from evidence where project=?1 and src=?2 and session=?3 and claude_legacy=0",
+            "delete from sessions where project=?1 and src=?2 and id=?3 and not exists (select 1 from evidence where project=?1 and src=?2 and session=?3)",
+        ];
+        for sql in queries {
+            let plan = query_plan(&l.conn, sql);
+            assert!(
+                plan.iter().any(|step| step.contains("idx_ev_project_src_session") && step.contains("(project=? AND src=? AND session=?)")),
+                "expected idx_ev_project_src_session on (project=? AND src=? AND session=?) for `{sql}`, got: {plan:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reopening_existing_database_creates_session_index_idempotently() {
+        let dir = std::env::temp_dir().join(format!("creditia-reopen-index-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let l = Library::open_in(dir.clone()).unwrap();
+        l.conn.execute("drop index idx_ev_project_src_session", []).unwrap();
+        assert!(!has_index(&l.conn, "idx_ev_project_src_session"));
+        drop(l);
+        let l = Library::open_in(dir.clone()).unwrap();
+        assert!(has_index(&l.conn, "idx_ev_project_src_session"));
+        drop(l);
+        let l = Library::open_in(dir.clone()).unwrap();
+        assert!(has_index(&l.conn, "idx_ev_project_src_session"));
         drop(l);
         std::fs::remove_dir_all(dir).unwrap();
     }
