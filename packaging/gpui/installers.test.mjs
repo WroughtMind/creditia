@@ -4,7 +4,6 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { crc32, inflateSync } from 'node:zlib';
 import { dmgIconPositions, dmgWindow, firstLaunchGuideName, tryFinderLayout } from './dmg-layout.mjs';
 import { dmgLayoutAppleScript, firstLaunchGuideText, nsisScript } from './installers.mjs';
@@ -13,8 +12,8 @@ import { seal } from './package.mjs';
 const guideCommand = 'xattr -dr com.apple.quarantine /Applications/Creditia.app';
 const background = new URL('./dmg-background.png', import.meta.url);
 const installNotes = new URL('./INSTALL.md', import.meta.url);
-const installerScript = fileURLToPath(new URL('./installers.mjs', import.meta.url));
-const detachScript = fileURLToPath(new URL('../detach-dmg.sh', import.meta.url));
+const installerScript = path.resolve(import.meta.dirname, './installers.mjs');
+const detachScript = path.resolve(import.meta.dirname, '../detach-dmg.sh');
 
 test('the first-launch guide and install notes give the same bilingual steps and command', async () => {
   for (const text of [firstLaunchGuideText(), await fs.readFile(installNotes, 'utf8')]) {
