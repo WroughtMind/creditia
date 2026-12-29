@@ -32,7 +32,16 @@
 <div id="center" hidden><div class="box"><span class="mslot"></span><p class="lbl" aria-live="polite"></p></div></div>
 <section id="welcome" hidden></section>
 <div id="roam" hidden><div class="plane"></div></div>
-<button class="glass" id="home" hidden></button>
+<div id="roam-controls" class="glass" role="group" tabindex="-1" hidden>
+  <div class="pan-pad">
+    <button type="button" data-pan="left" data-icon="prev"></button>
+    <button type="button" data-pan="up" data-icon="up"></button>
+    <button type="button" data-pan="down" data-icon="down"></button>
+    <button type="button" data-pan="right" data-icon="next"></button>
+  </div>
+  <i class="sep" aria-hidden="true"></i>
+  <button type="button" id="home"></button>
+</div>
 
 <nav id="dots" class="glass" aria-label="风格"></nav>
 <div id="dock" class="glass">

@@ -3,7 +3,7 @@
 //! https://agentclientprotocol.com/protocol/v1/file-system
 //! Capture never changes protocol messages, capabilities, authentication or permissions.
 
-use crate::{Activity, Health, Stats};
+use crate::{Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{Ev, FileGroup, PathMap, Session, Src, Store};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -839,20 +839,18 @@ fn empty_map() -> PathMap {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<(Src, String), Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for path in files() {
         if let Some(parsed) = read(&path).ok().and_then(|v| parse(&v, &empty_map())) {
             for a in parsed.activities {
-                let e = out.entry((a.src, a.cwd.clone())).or_insert(Activity {
-                    sessions: 0,
-                    ..a.clone()
-                });
-                e.sessions += 1;
-                e.last = e.last.max(a.last);
+                let e = out.record(a.src, a.cwd, a.last);
+                if e.sessions == 1 {
+                    e.remote = a.remote;
+                }
             }
         }
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 
 pub fn doctor() -> Vec<Health> {
