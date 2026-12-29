@@ -59,6 +59,9 @@ impl Creditia {
                                 view.archive_task = None;
                                 view.clear_preview(cx);
                                 view.selected = None;
+                                view.details = None;
+                                view.details_stale = false;
+                                view.cancel_details_task();
                                 view.raw = None;
                                 view.preferences.last_project = None;
                                 view.persist();
@@ -86,6 +89,9 @@ impl Creditia {
                                 view.archive_task = None;
                                 view.clear_preview(cx);
                                 view.selected = None;
+                                view.details = None;
+                                view.details_stale = false;
+                                view.cancel_details_task();
                                 view.raw = None;
                                 view.discover_projects(cx);
                             }
@@ -129,6 +135,8 @@ impl Creditia {
         self.blame = None;
         self.focused = false;
         self.details = None;
+        self.details_stale = false;
+        self.cancel_details_task();
         // Changing the watch cancels its worker asynchronously. Keep its identity
         // until completion so a queued project does not race the analysis lock.
         if !self.job_busy && !same_project {
@@ -196,7 +204,10 @@ impl Creditia {
                     }
                 }
                 match details {
-                    Ok(details) => view.details = Some(details),
+                    Ok(details) => {
+                        view.details = Some(details);
+                        view.details_stale = false;
+                    }
                     Err(error) => {
                         view.show_notice(
                             crate::ui_reports::failure(&error, &view.preferences.language),
@@ -757,26 +768,79 @@ impl Creditia {
         }));
     }
 
-    pub(super) fn fetch_details(&mut self, cx: &mut Context<Self>) {
-        if self.fixture {
-            return;
+    pub(super) fn has_selected_details_task(&self) -> bool {
+        self.details_task.is_some()
+            && self.details_task_project.is_some()
+            && self.details_task_project == self.selected
+    }
+
+    pub(super) fn cancel_details_task(&mut self) {
+        self.details_generation = self.details_generation.wrapping_add(1);
+        self.details_loading = false;
+        self.details_task = None;
+        self.details_task_project = None;
+    }
+
+    fn refresh_details_for(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.selected.as_ref() == Some(&id) {
+            self.details_stale = true;
         }
+        // A late completion must not replace another project's in-flight panel load.
+        // Reopening the selected project will refresh its stale details.
+        if self.settings_id() == Some(&id) {
+            self.fetch_details_for(id, cx);
+        }
+    }
+
+    pub(super) fn fetch_details(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.settings_id().cloned() else {
             return;
         };
+        self.fetch_details_for(id, cx);
+    }
+
+    pub(super) fn fetch_details_for(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.fixture {
+            return;
+        }
+        self.details_generation = self.details_generation.wrapping_add(1);
+        let generation = self.details_generation;
         let selection = id.clone();
+        self.details_loading = true;
+        self.details_task_project = Some(selection.clone());
+        #[cfg(test)]
+        let loader = self.details_loader.clone();
         self.details_task = Some(cx.spawn(async move |this, cx| {
+            #[cfg(test)]
+            let result = match loader {
+                Some(loader) => loader(id).await,
+                None => {
+                    cx.background_spawn(async move { service::project_details(id) })
+                        .await
+                }
+            };
+            #[cfg(not(test))]
             let result = cx
                 .background_spawn(async move { service::project_details(id) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                if view.settings_id() != Some(&selection) {
+                if view.details_generation != generation {
                     return;
                 }
+                let matches_selected = view.selected.as_ref() == Some(&selection);
+                let matches_settings =
+                    view.panel == Some(Panel::Project) && view.settings_id() == Some(&selection);
+                if !matches_selected && !matches_settings {
+                    return;
+                }
+                view.details_loading = false;
+                view.details_task = None;
+                view.details_task_project = None;
                 match result {
                     Ok(details) => {
-                        if view.selected.as_ref() == Some(&selection) {
+                        if matches_selected {
                             view.details = Some(details);
+                            view.details_stale = false;
                         } else {
                             view.settings_details = Some(details);
                         }
@@ -791,6 +855,7 @@ impl Creditia {
                 cx.notify();
             });
         }));
+        cx.notify();
     }
 
     pub(super) fn load_blame(&mut self, cx: &mut Context<Self>) {
@@ -946,6 +1011,7 @@ impl Creditia {
         let cancellation = service::AnalysisCancellation::default();
         self.analysis_cancellation = Some(cancellation.clone());
         self.job_busy = true;
+        let selection = id.clone();
         self.job_task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { service::import_evidence(id, path, cancellation) })
@@ -963,7 +1029,7 @@ impl Creditia {
                             ),
                             cx,
                         );
-                        view.fetch_details(cx);
+                        view.refresh_details_for(selection, cx);
                     }
                     Err(error) => view.set_error(error.to_string(), ErrorAction::None),
                 }
@@ -997,6 +1063,7 @@ impl Creditia {
         if self.fixture || self.operation_busy {
             return;
         }
+        let target = self.settings_id().cloned();
         self.operation_busy = true;
         self.error = None;
         self.operation_task = Some(cx.spawn(async move |this, cx| {
@@ -1007,7 +1074,11 @@ impl Creditia {
                 match result {
                     Ok(_) => {
                         view.show_success(view.text("已更新", "Updated").into(), cx);
-                        view.fetch_details(cx);
+                        if let Some(id) = target {
+                            view.refresh_details_for(id, cx);
+                        } else {
+                            view.fetch_details(cx);
+                        }
                     }
                     Err(error) => {
                         view.set_error(
@@ -1031,12 +1102,11 @@ impl Creditia {
         };
         let selection = id.clone();
         let sign = self.sign_input.read(cx).value().to_string();
-        let hidden = !self.preferences.named;
         self.operation_busy = true;
         self.operation_task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    service::set_display(id.clone(), hidden, sign)?;
+                    service::set_signature(id.clone(), sign)?;
                     service::project_details(id)
                 })
                 .await;
@@ -1044,16 +1114,17 @@ impl Creditia {
                 view.operation_busy = false;
                 match result {
                     Ok(details) => {
+                        if view.details_task_project.as_ref() == Some(&selection) {
+                            view.cancel_details_task();
+                        }
                         if view.selected.as_ref() == Some(&selection) {
                             view.details = Some(details);
+                            view.details_stale = false;
                             view.rebuild_preserving_view(cx);
                         } else if view.settings_id() == Some(&selection) {
                             view.settings_details = Some(details);
                         }
-                        view.show_success(
-                            view.text("显示设置已保存", "Display settings saved").into(),
-                            cx,
-                        );
+                        view.show_success(view.text("署名已保存", "Signature saved").into(), cx);
                     }
                     Err(error) => {
                         view.set_error(
@@ -1105,6 +1176,9 @@ impl Creditia {
                     Ok(()) => {
                         if view.selected.as_ref() == Some(&removed) {
                             view.selected = None;
+                            view.details = None;
+                            view.details_stale = false;
+                            view.cancel_details_task();
                             view.raw = None;
                         }
                         view.refresh(cx);
@@ -1183,6 +1257,8 @@ impl Creditia {
             background.watch_project(Some("__all__".into()));
         }
         self.details = None;
+        self.details_stale = false;
+        self.cancel_details_task();
         self.loading = true;
         self.panel = None;
         self.raw = None;
@@ -1240,5 +1316,339 @@ impl Creditia {
                 }
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "visual-test"))]
+mod details_refresh_tests {
+    use super::super::{Creditia, Panel, ProjectSettings};
+    use crate::{Preferences, Project};
+    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+
+    fn sample_project(id: &str, name: &str) -> Project {
+        Project {
+            id: id.into(),
+            name: name.into(),
+            path: format!("/tmp/{id}"),
+            exists: true,
+            has_credits: true,
+            evidence: 0,
+            last_analyzed: None,
+        }
+    }
+
+    fn hook_details(project: &str, enabled: bool) -> Value {
+        json!({
+            "project": project,
+            "config": {"display": {"sign": ""}},
+            "integrations": {
+                "hook": {"enabled": enabled, "installed": enabled},
+                "release": {"enabled": false, "installed": false, "github": false, "published": false}
+            },
+            "evidence": 0,
+            "sessions": []
+        })
+    }
+
+    fn setup(cx: &mut TestAppContext) -> (Entity<Creditia>, &mut VisualTestContext) {
+        cx.update(gpui_kit::init);
+        cx.add_window_view(|window, cx| {
+            let mut prefs = Preferences::default();
+            prefs.reduced_motion = true;
+            // Build with `fixture = true` so `Creditia::base` does not spawn the real
+            // `creditia-preferences` OS thread (which would wake GPUI's deterministic
+            // `TestScheduler` from an external thread on `select()` -> `persist()`),
+            // then clear `fixture` so `operation` and `fetch_details_for` execute normally.
+            let mut view = Creditia::base(prefs, true, window, cx);
+            view.fixture = false;
+            view.projects = vec![
+                sample_project("proj-a", "Alpha"),
+                sample_project("proj-b", "Beta"),
+            ];
+            view.selected = Some("proj-a".into());
+            view.details = Some(hook_details("proj-a", false));
+            view
+        })
+    }
+
+    #[gpui_kit::test]
+    fn operation_refresh_survives_immediate_close_and_shortcut_reopen(cx: &mut TestAppContext) {
+        let (view, vcx) = setup(cx);
+        let (started_tx, started_rx) = async_channel::unbounded::<String>();
+        let (release_tx, release_rx) =
+            async_channel::unbounded::<Result<Value, creditia_desktop_service::Fail>>();
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.details_loader = Some(Arc::new(move |id| {
+                    let started_tx = started_tx.clone();
+                    let release_rx = release_rx.clone();
+                    Box::pin(async move {
+                        let _ = started_tx.send(id).await;
+                        release_rx.recv().await.unwrap()
+                    })
+                }));
+                view.open_panel(Panel::Project, window, cx);
+                view.operation(|| Ok(json!({"ok": true})), cx);
+            });
+        });
+
+        // Wait until operation completes and delayed fetch_details is in flight.
+        vcx.run_until_parked();
+        assert_eq!(started_rx.try_recv().ok().as_deref(), Some("proj-a"));
+
+        // Close panel immediately while fetch_details is still pending, then reopen via shortcut.
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                assert!(view.details_loading);
+                view.close_panel(window, cx);
+                assert!(view.panel.is_none());
+                assert!(view.details_task.is_some());
+                assert!(view.details_loading);
+            });
+            window.dispatch_action(Box::new(ProjectSettings), cx);
+        });
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| {
+            let view = view.read(cx);
+            assert!(view.panel == Some(Panel::Project));
+            assert!(view.details_loading);
+            assert!(view.details_task.is_some());
+        });
+
+        // Delayed integration status now returns; reopened panel receives the updated hook state.
+        release_tx
+            .send_blocking(Ok(hook_details("proj-a", true)))
+            .unwrap();
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| {
+            let view = view.read(cx);
+            assert!(!view.details_loading);
+            assert!(!view.details_stale);
+            assert_eq!(
+                view.settings_data()
+                    .and_then(|d| d["integrations"]["hook"]["enabled"].as_bool()),
+                Some(true)
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn operation_refresh_completing_while_closed_updates_before_shortcut_reopen(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, vcx) = setup(cx);
+        let (started_tx, started_rx) = async_channel::unbounded::<String>();
+        let (release_tx, release_rx) =
+            async_channel::unbounded::<Result<Value, creditia_desktop_service::Fail>>();
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.details_loader = Some(Arc::new(move |id| {
+                    let started_tx = started_tx.clone();
+                    let release_rx = release_rx.clone();
+                    Box::pin(async move {
+                        let _ = started_tx.send(id).await;
+                        release_rx.recv().await.unwrap()
+                    })
+                }));
+                view.open_panel(Panel::Project, window, cx);
+                view.operation(|| Ok(json!({"ok": true})), cx);
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(started_rx.try_recv().ok().as_deref(), Some("proj-a"));
+
+        // Close panel before fetch_details returns, then complete fetch while panel is closed.
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| view.close_panel(window, cx));
+        });
+        release_tx
+            .send_blocking(Ok(hook_details("proj-a", true)))
+            .unwrap();
+        vcx.run_until_parked();
+
+        // Reopen with ProjectSettings shortcut: updated hook state is already present.
+        vcx.update(|window, cx| {
+            window.dispatch_action(Box::new(ProjectSettings), cx);
+        });
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| {
+            let view = view.read(cx);
+            assert!(view.panel == Some(Panel::Project));
+            assert!(!view.details_loading);
+            assert_eq!(
+                view.settings_data()
+                    .and_then(|d| d["integrations"]["hook"]["enabled"].as_bool()),
+                Some(true)
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn switching_project_drops_stale_delayed_details_and_prevents_overwrite(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, vcx) = setup(cx);
+        let (started_tx, started_rx) = async_channel::unbounded::<String>();
+        let (release_tx, release_rx) =
+            async_channel::unbounded::<Result<Value, creditia_desktop_service::Fail>>();
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.details_loader = Some(Arc::new(move |id| {
+                    let started_tx = started_tx.clone();
+                    let release_rx = release_rx.clone();
+                    Box::pin(async move {
+                        let _ = started_tx.send(id).await;
+                        release_rx.recv().await.unwrap()
+                    })
+                }));
+                view.open_panel(Panel::Project, window, cx);
+                view.operation(|| Ok(json!({"ok": true})), cx);
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(started_rx.try_recv().ok().as_deref(), Some("proj-a"));
+
+        // Close panel and switch to proj-b while proj-a's delayed refresh is still in flight.
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.close_panel(window, cx);
+                view.select("proj-b".into(), cx);
+                // Seed proj-b details (simulating proj-b loaded) and clear its archive task so
+                // background SQLite isn't touched.
+                view.archive_task = None;
+                view.loading = false;
+                view.details = Some(hook_details("proj-b", false));
+            });
+        });
+
+        // Release stale proj-a result; it must never overwrite proj-b details.
+        release_tx
+            .send_blocking(Ok(hook_details("proj-a", true)))
+            .unwrap();
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| {
+            let view = view.read(cx);
+            assert_eq!(view.selected.as_deref(), Some("proj-b"));
+            assert!(!view.details_loading);
+            assert_eq!(
+                view.details.as_ref().and_then(|d| d["project"].as_str()),
+                Some("proj-b")
+            );
+            assert_eq!(
+                view.details
+                    .as_ref()
+                    .and_then(|d| d["integrations"]["hook"]["enabled"].as_bool()),
+                Some(false)
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn late_completion_preserves_other_project_settings_load(cx: &mut TestAppContext) {
+        let (view, vcx) = setup(cx);
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.details_loader = Some(Arc::new(|id| {
+                    Box::pin(async move { Ok(hook_details(&id, id == "proj-a")) })
+                }));
+                view.open_project_settings("proj-b".into(), false, window, cx);
+                // A finishes after B's request starts, before B's response is delivered.
+                view.refresh_details_for("proj-a".into(), cx);
+                assert_eq!(view.details_task_project.as_deref(), Some("proj-b"));
+            });
+        });
+        vcx.run_until_parked();
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                assert_eq!(view.settings_data().unwrap()["project"], "proj-b");
+                assert!(view.details_stale);
+                view.close_panel(window, cx);
+            });
+            window.dispatch_action(Box::new(ProjectSettings), cx);
+        });
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| {
+            let view = view.read(cx);
+            let details = view.settings_data().unwrap();
+            assert_eq!(details["project"], "proj-a");
+            assert_eq!(details["integrations"]["hook"]["enabled"], true);
+            assert!(!view.details_stale);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn stale_selected_details_refetch_on_shortcut_reopen_after_inspecting_other_project(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, vcx) = setup(cx);
+        let (started_tx, started_rx) = async_channel::unbounded::<String>();
+        let (release_tx, release_rx) =
+            async_channel::unbounded::<Result<Value, creditia_desktop_service::Fail>>();
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.details_loader = Some(Arc::new(move |id| {
+                    let started_tx = started_tx.clone();
+                    let release_rx = release_rx.clone();
+                    Box::pin(async move {
+                        let _ = started_tx.send(id).await;
+                        release_rx.recv().await.unwrap()
+                    })
+                }));
+                view.open_panel(Panel::Project, window, cx);
+                view.operation(|| Ok(json!({"ok": true})), cx);
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(started_rx.try_recv().ok().as_deref(), Some("proj-a"));
+
+        // Close panel, inspect proj-b settings (superseding proj-a's in-flight refresh), then close.
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.close_panel(window, cx);
+                view.open_project_settings("proj-b".into(), false, window, cx);
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(started_rx.try_recv().ok().as_deref(), Some("proj-b"));
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.close_panel(window, cx);
+                assert!(view.details_stale);
+                assert!(view.details_task.is_none());
+            });
+            // Reopen proj-a via ProjectSettings shortcut: stale flag triggers a fresh fetch.
+            window.dispatch_action(Box::new(ProjectSettings), cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(started_rx.try_recv().ok().as_deref(), Some("proj-a"));
+
+        release_tx
+            .send_blocking(Ok(hook_details("proj-a", true)))
+            .unwrap();
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| {
+            let view = view.read(cx);
+            assert!(!view.details_loading);
+            assert!(!view.details_stale);
+            assert_eq!(
+                view.settings_data()
+                    .and_then(|d| d["integrations"]["hook"]["enabled"].as_bool()),
+                Some(true)
+            );
+        });
     }
 }
