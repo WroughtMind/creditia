@@ -2,7 +2,7 @@
 //! earendil-works/pi 698a2d2, can1357/oh-my-pi 470b7ef and command-code npm 1.83.0.
 //! Only a paired successful tool result is evidence. OMP hashline edits use the
 //! actual old/new snapshots (or numbered result diff), never the requested patch.
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -135,9 +135,6 @@ pub(crate) fn read_jsonl(path: &Path) -> Vec<Value> {
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
-}
-pub(crate) fn abs(cwd: &str, path: &str) -> String {
-    crate::harness_paths::target(path, cwd)
 }
 fn text(v: &Value) -> String {
     v.as_str().map(str::to_string).unwrap_or_else(|| {
@@ -379,7 +376,7 @@ pub(crate) fn parse(src: Src, rows: &[Value], pm: &PathMap) -> FileGroup {
                 crate::push_text(
                     &mut g.evs,
                     pm,
-                    &abs(cwd, &p),
+                    &crate::harness_paths::target(&p, cwd),
                     &s,
                     src,
                     &call.model,
@@ -449,7 +446,7 @@ pub fn scan(src: Src, store: &mut Store, pm: &PathMap, _st: &mut Stats) {
     }
 }
 pub fn discover(src: Src) -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for p in files(src) {
         let rows = read_jsonl(&p);
         if !belongs(src, &rows) {
@@ -466,17 +463,9 @@ pub fn discover(src: Src) -> Vec<Activity> {
             .filter_map(|v| any_ts(&v["timestamp"]))
             .max()
             .unwrap_or(0);
-        let e = out.entry(cwd.into()).or_insert(Activity {
-            src,
-            cwd: cwd.into(),
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        e.sessions += 1;
-        e.last = e.last.max(last);
+        out.record(src, cwd, last);
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor(src: Src) -> Health {
     let activities = discover(src);

@@ -5,12 +5,12 @@
 //! Rejected approvals also return normally: state=rejected/accepted=false is not
 //! success. Selected payload.model can change on retries, so remains unknown.
 
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -62,18 +62,12 @@ fn decode(v: &Value, dir: &Path) -> Result<Value, String> {
 }
 #[derive(Default)]
 struct Parsed { id: String, cwd: String, start: i64, end: i64, prompts: i64, edits: Vec<(String, String, i64)> }
-fn abs(cwd: &str, path: &str) -> String {
-    let path = crate::file_uri_path(path);
-    if Path::new(&path).is_absolute() || path.get(1..2) == Some(":") { path }
-    else if cwd.is_empty() { String::new() }
-    else { format!("{}/{path}",cwd.trim_end_matches('/')) }
-}
 fn receipt(meta: &Value, cwd: &str, moved: bool) -> Option<(String,String)> {
     let after = meta["content"].as_str()?;
     let before = if meta.get("originalContent")?.is_null() { "" } else { meta["originalContent"].as_str()? };
     let path = if moved { meta["movePath"].as_str().filter(|s| !s.is_empty()).or(meta["absolutePath"].as_str())? }
         else { meta["absolutePath"].as_str()? };
-    let path = abs(cwd,path); let text = added_lines(before,after);
+    let path = crate::harness_paths::lexical_join(cwd, path, crate::harness_paths::JoinOptions::FILE_URI); let text = added_lines(before,after);
     (!path.is_empty() && !text.is_empty()).then_some((path,text))
 }
 fn tools(node: &Value, cwd: &str, ts: i64, dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<(String,String,i64)>) -> Result<(),String> {
@@ -166,10 +160,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
     }
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out:HashMap<String,Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for p in files().iter().filter_map(|f|load(f).ok().flatten()).filter(|p|!p.cwd.is_empty()) {
-        let a = out.entry(p.cwd.clone()).or_insert(Activity{src:Src::Comate,cwd:p.cwd,remote:None,sessions:0,last:0}); a.sessions+=1;a.last=a.last.max(p.end);
-    } out.into_values().collect()
+        out.record(Src::Comate, p.cwd, p.end);
+    } out.into_vec()
 }
 pub fn doctor() -> Health {
     let all=files();let parsed:Vec<_>=all.iter().filter_map(|f|load(f).ok().flatten()).collect();

@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { creditsBlock, mergeCreditsMd, MARK_START, MARK_END } from '../../render/src/text.ts';
 import { buildModel } from '../../render/src/data.ts';
 
@@ -22,18 +21,58 @@ test('help and doc work without graphic engines or font assets', () => {
       }
     });
   `;
-  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
-  const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
+  const fixture = path.resolve(import.meta.dirname, '../../render/fixtures/catnap.json');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
-  const run = (...args: string[]) => execFileSync(process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
+  const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => execFileSync(process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8', env });
   try {
-    assert.match(run('--help'), /creditia </);
-    run('doc', '--credits', fixture, '--out', 'CREDITS.md');
+    const helpZh = run(['--help']);
+    assert.match(helpZh, /creditia </);
+    assert.ok(!helpZh.includes('--harness'), 'zh help should not expose --harness');
+    assert.match(helpZh, /capture\s+--agent/);
+    assert.match(helpZh, /stamp\s+--agent/);
+    const helpEn = run(['--help', '--lang', 'en']);
+    assert.ok(!helpEn.includes('--harness'), 'en help should not expose --harness');
+    assert.match(helpEn, /capture\s+--agent/);
+    assert.match(helpEn, /stamp\s+--agent/);
+    run(['doc', '--credits', fixture, '--out', 'CREDITS.md']);
     assert.ok(readFileSync(path.join(cwd, 'CREDITS.md'), 'utf8').includes(MARK_START));
+    const card = run(['fetch', '--credits', fixture], { ...process.env, NO_COLOR: '1' });
+    assert.ok(card.includes('╭') && card.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(card), 'NO_COLOR=1 时不应包含 ANSI 转义符');
+    const compactCard = run(['fetch', '--credits', fixture, '--compact'], { ...process.env, NO_COLOR: '1' });
+    assert.ok(!compactCard.includes('╭') && compactCard.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(compactCard), '--compact + NO_COLOR=1 不应包含 ANSI 转义符');
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test('export --list shows unified catalog in zh and en while keeping --json compatible', () => {
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
+  const run = (...args: string[]) => execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
+  const listZh = run('export', '--list');
+  assert.ok(listZh.includes('卡片\n'));
+  assert.ok(listZh.includes('\n风格\n'));
+  assert.ok(!listZh.includes('原版主题'));
+  assert.ok(!listZh.includes('新风格'));
+  assert.ok(listZh.includes('minimal-light'));
+  assert.ok(listZh.includes('ink'));
+
+  const listEn = run('export', '--list', '--lang', 'en');
+  assert.ok(listEn.includes('Cards\n'));
+  assert.ok(listEn.includes('\nStyles\n'));
+  assert.ok(!listEn.includes('Cards (classic themes)'));
+  assert.ok(!listEn.includes('Classic themes'));
+  assert.ok(!listEn.includes('Newer styles'));
+  assert.ok(listEn.includes('minimal-light'));
+  assert.ok(listEn.includes('ink'));
+
+  const listJson = JSON.parse(run('export', '--list', '--json'));
+  assert.ok(Array.isArray(listJson.pieces) && listJson.pieces.length > 0);
+  assert.ok(Array.isArray(listJson.v2pieces) && listJson.v2pieces.length > 0);
+  assert.equal(listJson.styles.length, 29);
 });
 
 function fakeModel() {

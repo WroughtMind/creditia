@@ -6,25 +6,15 @@
 //! Q IDE records fsWrite/fileText and fsReplace/diffs oldStr/newStr. A tab's
 //! current modelId is mutable, so it is deliberately not assigned to old calls.
 
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 fn read(path: &Path) -> Result<Value, String> {
     let t = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     serde_json::from_str(&t).map_err(|e| e.to_string())
-}
-fn abs(cwd: &str, path: &str) -> String {
-    let path = crate::file_uri_path(path);
-    if Path::new(&path).is_absolute() || path.get(1..2) == Some(":") {
-        path
-    } else if cwd.is_empty() {
-        String::new()
-    } else {
-        format!("{}/{path}", cwd.trim_end_matches('/'))
-    }
 }
 fn s(v: &Value, key: &str) -> String {
     v[key].as_str().unwrap_or("").into()
@@ -208,7 +198,7 @@ fn parse_costrict(v: &Value, id: &str) -> Parsed {
                 _ => None,
             };
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                p.edits.push((abs(&p.cwd, &path), text, model.clone(), ts));
+                p.edits.push((crate::harness_paths::lexical_join(&p.cwd, &path, crate::harness_paths::JoinOptions::FILE_URI), text, model.clone(), ts));
             }
         }
     }
@@ -302,7 +292,7 @@ fn parse_q(v: &Value) -> Vec<Parsed> {
                             _ => None,
                         };
                         if let Some(text) = text.filter(|t| !t.is_empty()) {
-                            p.edits.push((abs("", &path), text, String::new(), ts));
+                            p.edits.push((crate::harness_paths::lexical_join("", &path, crate::harness_paths::JoinOptions::FILE_URI), text, String::new(), ts));
                         }
                     }
                 }
@@ -359,27 +349,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for task in costrict_tasks() {
         if let Ok(v) = read(&task.join("api_conversation_history.json")) {
             let p = parse_costrict(&v, "");
             if p.cwd.is_empty() {
                 continue;
             }
-            let e = out.entry(p.cwd.clone()).or_insert(Activity {
-                src: Src::Costrict,
-                cwd: p.cwd,
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            e.sessions += 1;
-            e.last = e.last.max(p.end);
+            out.record(Src::Costrict, p.cwd, p.end);
         }
     }
     // Q's native history filenames hash workspace identities; it does not
     // persist plaintext workspace paths. Don't invent a project from a filename.
-    out.into_values().collect()
+    out.into_vec()
 }
 
 pub fn doctor() -> Vec<Health> {

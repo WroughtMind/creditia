@@ -7,7 +7,7 @@
 //! Completed file-change blocks hold actual before/after contents. Approval,
 //! in-progress, rejected/canceled/failed blocks and generic patch text do not count.
 
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -50,16 +50,6 @@ struct Parsed {
     tokens: i64,
     models: HashSet<String>,
     edits: Vec<(String, String, String)>,
-}
-fn abs(cwd: &str, path: &str) -> String {
-    let p = crate::file_uri_path(path);
-    if Path::new(&p).is_absolute() || p.get(1..2) == Some(":") {
-        p
-    } else if cwd.is_empty() {
-        String::new()
-    } else {
-        format!("{}/{p}", cwd.trim_end_matches('/'))
-    }
 }
 fn parse(text: &str, summary: &Value) -> Parsed {
     let mut p = Parsed {
@@ -137,7 +127,7 @@ fn parse(text: &str, summary: &Value) -> Parsed {
                     else {
                         continue;
                     };
-                    let path = abs(&p.cwd, path);
+                    let path = crate::harness_paths::lexical_join(&p.cwd, path, crate::harness_paths::JoinOptions::FILE_URI);
                     if path.is_empty()
                         || !seen.insert((
                             e["stepId"].as_str().unwrap_or("").to_string(),
@@ -217,24 +207,16 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 pub fn discover() -> Vec<Activity> {
     let summaries = index();
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for f in files() {
         if let Ok((_, p)) = load(&f, &summaries) {
             if p.cwd.is_empty() {
                 continue;
             }
-            let e = out.entry(p.cwd.clone()).or_insert(Activity {
-                src: Src::Junie,
-                cwd: p.cwd,
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            e.sessions += 1;
-            e.last = e.last.max(p.end);
+            out.record(Src::Junie, p.cwd, p.end);
         }
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     let summaries = index();

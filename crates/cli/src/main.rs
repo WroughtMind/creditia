@@ -12,6 +12,7 @@ use creditia_core::tr;
 use creditia_store::{Library, Project};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 type R<T> = Result<T, String>;
@@ -36,7 +37,7 @@ fn parse_args() -> Args {
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
                 a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named") {
+            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color") {
                 a.flags.insert(k.into(), raw[i + 1].clone());
                 i += 1;
             } else {
@@ -76,10 +77,10 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   agents    [--agent ID] [--tier tier1|tier2]  agent 的入口、读取范围与 skill 安装命令
   run       --agent ID -- <命令>   在指定 agent 身份下启动命令（不自动安装 hook）
   doctor                           检查各数据源
-  capture   --harness H [--out F] -- <ACP agent 命令> [参数]
+  capture   --agent ID [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
   blame     <路径>:<行号> [--repo P]  这一行是谁写的
-  stamp     --harness H [--model M] [--share S]   给下一次提交盖章
+  stamp     --agent ID [--model M] [--share S]   给下一次提交盖章
   hook      install|uninstall|status [--repo P]    提交盖章 hook：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
   release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
   integrations [--repo P]          上面两项的现状
@@ -109,10 +110,10 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   agents    [--agent ID] [--tier tier1|tier2]  agent catalogue, history scope and skill installation
   run       --agent ID -- <cmd>    run with an explicit agent identity (no hook installation)
   doctor                           check every data source
-  capture   --harness H [--out F] -- <ACP agent command> [args]
+  capture   --agent ID [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
   blame     <path>:<line> [--repo P]  which tool and model wrote this line
-  stamp     --harness H [--model M] [--share S]   stamp the next commit
+  stamp     --agent ID [--model M] [--share S]   stamp the next commit
   hook      install|uninstall|status [--repo P]    commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
   release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
   integrations [--repo P]          where those two stand
@@ -192,6 +193,13 @@ fn main() {
                     v["warnings"] = json!(warnings);
                 }
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            } else if a.cmd == "blame" && use_color(&a) {
+                let rel = v["file"].as_str().unwrap_or("");
+                let line = v["line"].as_u64().unwrap_or(1) as usize;
+                println!("{}", format_blame(rel, line, &v, true));
+                for w in &warnings {
+                    eprintln!("{}{w}", tr!("警告：", "warning: "));
+                }
             } else if let Some(s) = v["summary"].as_str() {
                 println!("{s}");
                 for w in &warnings {
@@ -301,16 +309,21 @@ fn cmd_discover(a: &Args) -> R<(Value, Vec<String>)> {
 
 /// 自动探测项目配置：主分支、主导者（最常见的人类提交者）、远程、路径关键词
 pub fn detect_config(repo: &Path) -> Config {
-    let mut c = Config { repo: repo.display().to_string(), name: project_name(repo), ..Default::default() };
+    let meta = analyze::RepoMeta::new(repo);
+    detect_config_with_meta(repo, &meta)
+}
+
+pub(crate) fn detect_config_with_meta(repo: &Path, meta: &analyze::RepoMeta<'_>) -> Config {
+    let (root, remotes) = meta.identity();
+    let mut c = Config { repo: repo.display().to_string(), name: project_name_from_remotes(repo, remotes), ..Default::default() };
     let cur = ad::git::git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_string();
     // A detached checkout (CI, a tag, or a specific commit) must analyze that
     // commit, rather than inventing a local main/master branch.
     c.branch = if cur.is_empty() || cur == "HEAD" { "HEAD".into() } else { cur };
-    let (_, remotes) = ad::git::identity(repo);
     c.remotes = remotes.clone();
     // 主导者：把 (名字, 邮箱) 聚成"同一个人"——同名、同邮箱、同 GitHub 登录名（123+login@users.noreply）、
     // 名字等于某个邮箱的用户名，都视为同一人；提交最多的那个人是主导者，收集 TA 用过的全部邮箱
-    let log = ad::git::git(repo, &["log", "--format=%aN%x00%aE", &c.branch]);
+    let log = ad::git::git(repo, &["log", "--format=%aN%x00%aE", "--end-of-options", &c.branch]);
     let mut pairs: Vec<(String, String)> = vec![];
     let mut count: HashMap<(String, String), usize> = HashMap::new();
     for l in log.lines() {
@@ -390,14 +403,19 @@ pub fn detect_config(repo: &Path) -> Config {
             }
         }
     }
-    c.markers = derive_markers(repo, &remotes);
-    c.exclude_markers = detect_excludes(repo, &remotes);
+    c.markers = derive_markers_with_worktrees(repo, remotes, meta.worktrees());
+    c.exclude_markers = detect_excludes_with_root(repo, remotes, root);
     c
 }
 
 /// 项目名：有远程地址就用远程仓库名（克隆进什么目录都一样），否则用目录名
+#[allow(dead_code)]
 pub fn project_name(repo: &Path) -> String {
-    let (_, remotes) = ad::git::identity(repo);
+    let meta = analyze::RepoMeta::new(repo);
+    project_name_from_remotes(repo, &meta.identity().1)
+}
+
+pub(crate) fn project_name_from_remotes(repo: &Path, remotes: &[String]) -> String {
     let pick = remotes.iter().find(|r| r.contains("github.com")).or(remotes.first());
     pick.and_then(|r| r.rsplit('/').next()).map(String::from).filter(|s| !s.is_empty())
         .unwrap_or_else(|| repo.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())
@@ -406,7 +424,13 @@ pub fn project_name(repo: &Path) -> String {
 /// 判断日志路径是否属于本项目的关键词：目录名、各 worktree 目录、远程仓库名。
 /// `/name/` 按目录边界匹配；`/name-` 匹配 Codex 等工具的临时克隆（如 `/tmp/demo-<任务>/`），
 /// 同名前缀的无关目录（如 `demo-film`）由 `detect_excludes` 排除
+#[allow(dead_code)]
 pub fn derive_markers(repo: &Path, remotes: &[String]) -> Vec<String> {
+    let meta = analyze::RepoMeta::new(repo);
+    derive_markers_with_worktrees(repo, remotes, meta.worktrees())
+}
+
+pub(crate) fn derive_markers_with_worktrees(repo: &Path, remotes: &[String], worktrees: &[String]) -> Vec<String> {
     let mut m: Vec<String> = vec![];
     let mut push = |s: String| {
         let s = s.to_lowercase();
@@ -419,7 +443,7 @@ pub fn derive_markers(repo: &Path, remotes: &[String]) -> Vec<String> {
         push(format!("/{n}/"));
         push(format!("/{n}-"));
     }
-    for w in ad::git::worktrees(repo) {
+    for w in worktrees {
         push(format!("{}/", w.trim_end_matches('/')));
     }
     for r in remotes {
@@ -432,8 +456,13 @@ pub fn derive_markers(repo: &Path, remotes: &[String]) -> Vec<String> {
 }
 
 /// 同级目录里名字以仓库名开头、但不是本仓库的克隆或 worktree 的目录（如 `demo-film`），自动排除
+#[allow(dead_code)]
 pub fn detect_excludes(repo: &Path, remotes: &[String]) -> Vec<String> {
-    let (root, _) = ad::git::identity(repo);
+    let meta = analyze::RepoMeta::new(repo);
+    detect_excludes_with_root(repo, remotes, &meta.identity().0)
+}
+
+pub(crate) fn detect_excludes_with_root(repo: &Path, remotes: &[String], root: &str) -> Vec<String> {
     let mut prefixes: Vec<String> = vec![];
     if let Some(n) = repo.file_name() {
         prefixes.push(n.to_string_lossy().to_lowercase());
@@ -591,6 +620,94 @@ fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── blame ─────────────────────────
 
+fn use_color(a: &Args) -> bool {
+    !a.on("no-color")
+        && !a.on("json")
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+        && std::io::stdout().is_terminal()
+}
+
+/// 主流工具品牌色（24-bit RGB），与 packages/render/src/agent-brands.ts 对齐
+fn brand_rgb(harness: &str) -> Option<(u8, u8, u8)> {
+    let key = harness.split('/').next().unwrap_or(harness);
+    match key {
+        "claude-code" => Some((0xD9, 0x77, 0x57)),
+        "codex" => Some((0x10, 0xA3, 0x7F)),
+        "cursor" => Some((0x3B, 0x82, 0xF6)),
+        "grok" => Some((0x6B, 0x6B, 0x70)),
+        "kimi" => Some((0x2F, 0x6B, 0xFF)),
+        "gemini" | "gemini-cli" => Some((0x8E, 0x75, 0xB2)),
+        "qwen" => Some((0x61, 0x5C, 0xED)),
+        "opencode" => Some((0xE8, 0xA3, 0x3D)),
+        "cline" => Some((0x5B, 0x8D, 0xEF)),
+        "roo" => Some((0xC2, 0x41, 0x0C)),
+        "kilo" => Some((0xE5, 0x48, 0x4D)),
+        "copilot" => Some((0x6E, 0x40, 0xC9)),
+        "aider" => Some((0x14, 0xB0, 0x14)),
+        "amp" => Some((0xF3, 0x4E, 0x3F)),
+        "windsurf" => Some((0x0F, 0xBF, 0x8F)),
+        "trae" | "trae-ide" => Some((0xFF, 0x4D, 0x4F)),
+        "crush" => Some((0x6B, 0x50, 0xFF)),
+        "zed" => Some((0x08, 0x4C, 0xCF)),
+        "amazon-q" => Some((0x8C, 0x4F, 0xFF)),
+        "antigravity" | "antigravity-ide" => Some((0x32, 0x79, 0xF9)),
+        "deepseek" => Some((0x4D, 0x6B, 0xFE)),
+        "github-actions" => Some((0x20, 0x88, 0xFF)),
+        "jules" => Some((0x7C, 0x5C, 0xFF)),
+        "kiro" => Some((0x90, 0x46, 0xFF)),
+        "codebuddy" => Some((0x6C, 0x4D, 0xFF)),
+        "mistral-vibe" => Some((0xFA, 0x52, 0x0F)),
+        "minimax-code" => Some((0xF2, 0x3F, 0x5D)),
+        "replit" => Some((0xFD, 0x54, 0x02)),
+        "zencoder" => Some((0xE6, 0x5C, 0x2C)),
+        "junie" => Some((0x47, 0xE0, 0x54)),
+        "codeflicker" => Some((0x32, 0xED, 0xDA)),
+        "openclaw" => Some((0xFF, 0x4D, 0x4D)),
+        _ => None,
+    }
+}
+
+fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
+    let who = b["harness"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| b["name"].as_str().map(String::from))
+        .unwrap_or_else(|| tr!("未确认", "unattributed"));
+    let model = b["model"].as_str().map(|m| format!("  {m}")).unwrap_or_default();
+    let commit = b["commit"].as_str().unwrap_or("");
+    let date = b["date"].as_str().unwrap_or("");
+    let unit = b["unit"].as_str();
+    let unit_title = b["unitTitle"].as_str().unwrap_or("");
+    let evidence = b["evidence"].as_str().unwrap_or("");
+
+    if !colored {
+        return tr!(
+            "{rel}:{line}\n作者  {who}{model}\n提交  {commit} {date}\n{}证据  {evidence}",
+            "{rel}:{line}\nwritten by  {who}{model}\ncommit      {commit} {date}\n{}evidence    {evidence}",
+            unit.map(|u| tr!("项    {u}  {unit_title}\n", "item        {u}  {unit_title}\n")).unwrap_or_default()
+        );
+    }
+
+    let dim = |s: &str| format!("\x1b[2m{s}\x1b[0m");
+    let bold = |s: &str| format!("\x1b[1m{s}\x1b[0m");
+    let header = bold(&format!("{rel}:{line}"));
+    let who_styled = match b["harness"].as_str().and_then(brand_rgb) {
+        Some((r, g, b_ch)) => format!("\x1b[1;38;2;{r};{g};{b_ch}m{who}\x1b[0m"),
+        None => bold(&who),
+    };
+    let model_styled = if model.is_empty() { String::new() } else { dim(&model) };
+    let date_styled = if date.is_empty() { String::new() } else { format!(" {}", dim(date)) };
+    let (l_author, l_commit, l_item, l_evidence) = if creditia_core::i18n::en() {
+        (dim("written by  "), dim("commit      "), dim("item        "), dim("evidence    "))
+    } else {
+        (dim("作者  "), dim("提交  "), dim("项    "), dim("证据  "))
+    };
+    let unit_line = unit
+        .map(|u| format!("{l_item}{u}  {unit_title}\n"))
+        .unwrap_or_default();
+    format!("{header}\n{l_author}{who_styled}{model_styled}\n{l_commit}{commit}{date_styled}\n{unit_line}{l_evidence}{evidence}")
+}
+
 fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>:<行号>", "usage: creditia-core blame <path>:<line>"))?;
@@ -604,16 +721,7 @@ fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
     let r = analyze::run(&repo, &opts)?;
     let b = r.blame.ok_or_else(|| tr!("没找到 {rel}:{line}", "not found: {rel}:{line}"))?;
-    let who = b["harness"].as_str().map(|h| h.to_string()).or(b["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
-    let summary = tr!(
-        "{rel}:{line}\n作者  {who}{}\n提交  {} {}\n{}证据  {}",
-        "{rel}:{line}\nwritten by  {who}{}\ncommit      {} {}\n{}evidence    {}",
-        b["model"].as_str().map(|m| format!("  {m}")).unwrap_or_default(),
-        b["commit"].as_str().unwrap_or(""),
-        b["date"].as_str().unwrap_or(""),
-        b["unit"].as_str().map(|u| tr!("项    {u}  {}\n", "item        {u}  {}\n", b["unitTitle"].as_str().unwrap_or(""))).unwrap_or_default(),
-        b["evidence"].as_str().unwrap_or("")
-    );
+    let summary = format_blame(&rel, line, &b, false);
     let mut v = b;
     v["summary"] = json!(summary);
     Ok((v, r.warnings))
@@ -1046,14 +1154,17 @@ fn split_comments(msg: &str) -> (String, String) {
 
 fn cmd_evidence(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new));
+    let meta = analyze::RepoMeta::new(&repo);
+    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
     let mut lib = Library::open()?;
-    let proj = analyze::project_of(&repo, &cfg, Some(&lib));
+    let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     match a.pos.first().map(String::as_str) {
         Some("export") => {
             let (evs, sessions) = lib.load_evidence(&proj.id)?;
             let v = json!({ "creditia": "evidence", "version": 1, "project": proj.id, "name": proj.name, "rootCommit": proj.root_commit, "evidence": evs, "sessions": sessions });
-            let out = a.flags.get("out").map(PathBuf::from).unwrap_or(PathBuf::from(format!("creditia-evidence-{}.json", proj.id)));
+            let out = a.flags.get("out").map(PathBuf::from).unwrap_or_else(|| {
+                PathBuf::from(format!("creditia-evidence-{}.json", creditia_store::safe_project_id(&proj.id)))
+            });
             std::fs::write(&out, serde_json::to_string(&v).unwrap()).map_err(|e| e.to_string())?;
             Ok((json!({ "path": out, "evidence": evs.len(), "sessions": sessions.len(), "summary": tr!("已导出 {} 条证据、{} 个会话到 {}（只含路径、行哈希和元数据）", "exported {} pieces of evidence and {} sessions to {} (paths, line hashes and metadata only)", evs.len(), sessions.len(), out.display()) }), vec![]))
         }
@@ -1113,9 +1224,10 @@ fn cmd_all_credits(_a: &Args) -> R<(Value, Vec<String>)> {
 
 fn cmd_paths(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new));
+    let meta = analyze::RepoMeta::new(&repo);
+    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
     let lib = Library::open()?;
-    let proj = analyze::project_of(&repo, &cfg, Some(&lib));
+    let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     let mut list: Vec<Value> = lib.paths(&proj.id)?.into_iter().map(|(p, k)| json!({ "path": p, "kind": k, "exists": Path::new(&p).is_dir() })).collect();
     for p in &cfg.paths {
         list.push(json!({ "path": p, "kind": "config", "exists": Path::new(p).is_dir() }));
@@ -1127,12 +1239,13 @@ fn cmd_paths(a: &Args) -> R<(Value, Vec<String>)> {
 fn cmd_link(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let target = a.pos.first().ok_or_else(|| tr!("用法：creditia-core link <路径>", "usage: creditia-core link <path>"))?;
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new));
+    let meta = analyze::RepoMeta::new(&repo);
+    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
     let lib = Library::open()?;
-    let proj = analyze::project_of(&repo, &cfg, Some(&lib));
+    let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     lib.upsert_project(&proj)?;
     let path = |s: &str| PathBuf::from(s).canonicalize().unwrap_or_else(|_| PathBuf::from(s.trim_end_matches('/')));
-    let automatic = ad::git::worktrees(&repo).into_iter().chain(cfg.paths.iter().cloned()).any(|p| path(&p) == path(target));
+    let automatic = meta.worktrees().iter().chain(cfg.paths.iter()).any(|p| path(p) == path(target));
     if automatic {
         if a.cmd == "unlink" {
             return Err(tr!("{target} 由 Git 工作树或项目配置自动关联；请在来源处移除后再分析", "{target} is linked by Git worktrees or project configuration; remove it at its source before analyzing again"));
@@ -1213,5 +1326,30 @@ mod hook_tests {
         assert!(!ends_with_trailers("fix: 模型名归一"));
         assert!(!ends_with_trailers("feat: x\n\n说明: 这是正文"));
         assert!(ends_with_trailers("feat: x\n\nSigned-off-by: a <a@b.c>\nCo-authored-by: b <b@c.d>"));
+    }
+
+    #[test]
+    fn blame_plain_has_zero_ansi_and_colored_uses_brand_rgb() {
+        let b = serde_json::json!({
+            "harness": "claude-code",
+            "model": "claude-opus-4-6",
+            "commit": "0e75065abc",
+            "date": "2026-03-01",
+            "unit": "pr:42",
+            "unitTitle": "feat: upgrade terminal card",
+            "evidence": "verified"
+        });
+        let plain = super::format_blame("src/main.rs", 12, &b, false);
+        assert!(!plain.contains('\x1b'), "plain blame must not contain ANSI escapes: {plain}");
+        assert!(plain.contains("src/main.rs:12"));
+        assert!(plain.contains("claude-code"));
+        assert!(plain.contains("claude-opus-4-6"));
+        assert!(plain.contains("0e75065abc"));
+
+        let colored = super::format_blame("src/main.rs", 12, &b, true);
+        assert!(colored.contains("\x1b[1msrc/main.rs:12\x1b[0m"));
+        assert!(colored.contains("\x1b[1;38;2;217;119;87mclaude-code\x1b[0m"));
+        assert!(colored.contains("\x1b[2m"));
+        assert_eq!(super::brand_rgb("codex/gpt-5"), Some((0x10, 0xA3, 0x7F)));
     }
 }

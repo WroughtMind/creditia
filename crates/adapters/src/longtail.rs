@@ -5,7 +5,7 @@
 //! VTCode eec794a / Minion 26e373e / Stakpak 760cd2b, Autohand d01ef07,
 //! Dirac 3615882 and IBM Bob 2.0.8: native successful edits are parsed in
 //! longtail_edits.rs, with source-specific receipts and retained-model limits.
-use crate::{any_ts, open_ro, Activity, Health, Stats};
+use crate::{any_ts, open_ro, Activity, ActivityMap, Health, Stats};
 #[path = "longtail_edits.rs"]
 mod edits;
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
@@ -307,7 +307,7 @@ fn parse(r: &Record, pm: &PathMap) -> FileGroup {
         crate::push_text(
             &mut g.evs,
             pm,
-            &crate::pi::abs(&r.cwd, path),
+            &crate::harness_paths::target(path, &r.cwd),
             &text,
             r.src,
             "",
@@ -365,7 +365,7 @@ fn crow(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
                 if v["content"] != "diff" { continue; }
                 if let (Some(p), Some(n)) = (v["path"].as_str(), v["new_text"].as_str()) {
                     let added = crate::added_lines(v["old_text"].as_str().unwrap_or(""), n);
-                    crate::push_text(&mut g.evs, pm, &crate::pi::abs(&cwd,p), &added, Src::Crow, "", &id, time);
+                    crate::push_text(&mut g.evs, pm, &crate::harness_paths::target(p, &cwd), &added, Src::Crow, "", &id, time);
                 }
             }
         }
@@ -588,7 +588,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, _st: &mut Stats) {
     }
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<(Src, String), Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for src in [
         Src::GlmAgent,
         Src::SiGit,
@@ -598,15 +598,7 @@ pub fn discover() -> Vec<Activity> {
         Src::Dirac,
     ] {
         for (_, r) in records(src) {
-            let e = out.entry((src, r.cwd.clone())).or_insert(Activity {
-                src,
-                cwd: r.cwd,
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            e.sessions += 1;
-            e.last = e.last.max(r.end);
+            out.record(src, r.cwd, r.end);
         }
     }
     for p in crate::pi::jsonl_files(&data_dir(Src::Kimchi)) {
@@ -618,15 +610,7 @@ pub fn discover() -> Vec<Activity> {
                     .filter_map(|r| any_ts(&r["timestamp"]))
                     .max()
                     .unwrap_or(0);
-                let e = out.entry((Src::Kimchi, cwd.into())).or_insert(Activity {
-                    src: Src::Kimchi,
-                    cwd: cwd.into(),
-                    remote: None,
-                    sessions: 0,
-                    last: 0,
-                });
-                e.sessions += 1;
-                e.last = e.last.max(last);
+                out.record(Src::Kimchi, cwd, last);
             }
         }
     }
@@ -655,21 +639,12 @@ pub fn discover() -> Vec<Activity> {
                     .flatten()
                     .flatten()
                 {
-                    out.insert(
-                        (src, cwd.clone()),
-                        Activity {
-                            src,
-                            cwd,
-                            remote: None,
-                            sessions: n,
-                            last: time.and_then(|s| any_ts(&json!(s))).unwrap_or(0),
-                        },
-                    );
+                    out.record_sessions(src, cwd, n, time.and_then(|s| any_ts(&json!(s))).unwrap_or(0));
                 }
             }
         }
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Vec<Health> {
     let activities = discover();

@@ -7,7 +7,7 @@
 //! Droid: @factory/droid-sdk 0.9.1, session-discovery.ts and FactoryDroidMessageSchema.
 //! Only matching successful results produce evidence; unknown models stay unknown.
 
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -138,9 +138,6 @@ fn json_arg(v: &Value) -> Value {
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_else(|| v.clone())
 }
-fn abs(cwd: &str, path: &str) -> String {
-    crate::harness_paths::target(path, cwd)
-}
 
 impl Parsed {
     fn time(&mut self, ts: i64) {
@@ -172,7 +169,7 @@ impl Parsed {
                 .map(String::from)
                 .unwrap_or_else(|| string(args, &["patch", "patchText", "input"]));
             for (path, text) in crate::apply_patch_files(&patch) {
-                self.edits.push((abs(cwd, &path), text, model.into(), ts));
+                self.edits.push((crate::harness_paths::target(&path, cwd), text, model.into(), ts));
             }
             return;
         }
@@ -223,7 +220,7 @@ impl Parsed {
             if old || edits_have_old { crate::new_text(name,args) } else { None }
         };
         if let Some(text) = text.filter(|s| !s.is_empty()) {
-            self.edits.push((abs(cwd, &path), text, model.into(), ts));
+            self.edits.push((crate::harness_paths::target(&path, cwd), text, model.into(), ts));
         }
     }
 }
@@ -449,7 +446,7 @@ fn parse_auggie(v: &Value) -> Parsed {
                     let args=json_arg(&call["input_json"]);
                     if created.contains(id) {
                         if let (Some(path),Some(text))=(args["path"].as_str(),args["file_content"].as_str()) {
-                            if !text.is_empty(){p.edits.push((abs(&p.cwd,path),text.into(),model.into(),ts));}
+                            if !text.is_empty(){p.edits.push((crate::harness_paths::target(path,&p.cwd),text.into(),model.into(),ts));}
                         }
                     }
                     continue;
@@ -592,50 +589,26 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<(Src, String), Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for s in sources() {
         for f in files(&s) {
             if let Ok(p) = parse_file(&s, &f) {
                 if !p.cwd.is_empty() {
-                    let e = out.entry((s.src, p.cwd.clone())).or_insert(Activity {
-                        src: s.src,
-                        cwd: p.cwd,
-                        remote: None,
-                        sessions: 0,
-                        last: 0,
-                    });
-                    e.sessions += 1;
-                    e.last = e.last.max(p.end);
+                    out.record(s.src, p.cwd, p.end);
                 }
             }
         }
     }
     for c in cline_sessions() {
         if !c.cwd.is_empty() {
-            let e = out.entry((Src::Cline, c.cwd.clone())).or_insert(Activity {
-                src: Src::Cline,
-                cwd: c.cwd,
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            e.sessions += 1;
-            e.last = e.last.max(c.end);
+            out.record(Src::Cline, c.cwd, c.end);
         }
     }
     for (f, cwd) in tabnine_files() {
         let v = crate::gemini::load(&f);
-        let e = out.entry((Src::Tabnine, cwd.clone())).or_insert(Activity {
-            src: Src::Tabnine,
-            cwd,
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        e.sessions += 1;
-        e.last = e.last.max(any_ts(&v["lastUpdated"]).unwrap_or(0));
+        out.record(Src::Tabnine, cwd, any_ts(&v["lastUpdated"]).unwrap_or(0));
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 
 pub fn doctor() -> Vec<Health> {
