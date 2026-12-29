@@ -179,6 +179,7 @@ function corePath(): string | null {
 }
 /** 第一次用分析功能时，从 GitHub Releases 下载对应平台的核心并校验固定 SHA-256（只下一次） */
 async function ensureCore(): Promise<string> {
+  if (!PASS.has(cmd) && !LOCAL.has(cmd)) die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
   const found = corePath();
   if (found) return found;
   const target = TARGETS[`${process.platform}-${process.arch}`];
@@ -337,10 +338,22 @@ function write(out: string | undefined, data: string | Uint8Array) {
 // ───────────────────────── 命令 ─────────────────────────
 const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'status', 'diff', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
 
+const LOCAL = new Set(['vibe', 'doc', 'release-notes', 'pr-comment', 'summary', 'badge-json', 'pack', 'export', 'board', 'site', 'publish', 'fetch']);
+
+function needsRepo(command: string): boolean {
+  if (command === 'analyze' || command === 'update') return true;
+  if (['init', 'blame', 'status', 'diff', 'hook', 'release', 'integrations', 'evidence', 'paths', 'link', 'unlink'].includes(command)
+      || (command === 'collect' && !on.has('all'))) return !corePath();
+  if (!LOCAL.has(command) || command === 'summary' || on.has('all-projects') || flags.credits) return false;
+  return !(command === 'export' && on.has('list'));
+}
+
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
   if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
   if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
+  // Validate repository requirements before requesting a core.
+  if (needsRepo(cmd)) repoOf();
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
   const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
