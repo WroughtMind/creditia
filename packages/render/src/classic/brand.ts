@@ -48,7 +48,14 @@ export function logoSvg(key: string): string | null {
   if (!b?.logo) return null;
   if (!svgCache.has(b.logo)) {
     const entry = LOGOS[b.logo];
-    svgCache.set(b.logo, entry ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${entry.vb}"><path d="${entry.d}"${entry.rule ? ` fill-rule="${entry.rule}"` : ''}/></svg>` : null);
+    svgCache.set(
+      b.logo,
+      !entry
+        ? null
+        : 'svg' in entry
+          ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${entry.vb}" fill="currentColor">${entry.svg}</svg>`
+          : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${entry.vb}"><path d="${entry.d}"${entry.rule ? ` fill-rule="${entry.rule}"` : ''}/></svg>`,
+    );
   }
   return svgCache.get(b.logo)!;
 }
@@ -57,7 +64,12 @@ export function logoUri(key: string, fill: string): string | null {
   const svg = logoSvg(key);
   if (!svg) return null;
   const k = key + fill;
-  if (!uriCache.has(k)) uriCache.set(k, 'data:image/svg+xml;base64,' + b64(svg.replace('<svg ', `<svg fill="${fill}" `)));
+  if (!uriCache.has(k)) {
+    const colored = svg.includes('currentColor')
+      ? svg.replaceAll('currentColor', fill)
+      : svg.replace('<svg ', `<svg fill="${fill}" `);
+    uriCache.set(k, 'data:image/svg+xml;base64,' + b64(colored));
+  }
   return uriCache.get(k)!;
 }
 function b64(s: string) {
