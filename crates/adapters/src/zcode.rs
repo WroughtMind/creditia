@@ -1,7 +1,7 @@
 //! ZCode 的实际会话库。只读 session/message/part，按完成的工具调用提取编辑；
 //! model_usage/tool_usage 是诊断与用量记录，不把同一次调用再算一遍。
 
-use crate::{any_ts, new_text, open_ro, path_arg, Activity, Health, Stats};
+use crate::{any_ts, new_text, open_ro, path_arg, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use rusqlite::Connection;
@@ -234,19 +234,11 @@ pub fn discover() -> Vec<Activity> {
     let all = open_ro(&database())
         .and_then(|c| sessions(&c))
         .unwrap_or_default();
-    let mut by: HashMap<String, Activity> = HashMap::new();
+    let mut by = ActivityMap::new();
     for s in all.into_iter().filter(|s| !s.cwd.is_empty()) {
-        let a = by.entry(s.cwd.clone()).or_insert(Activity {
-            src: Src::Zcode,
-            cwd: s.cwd,
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        a.sessions += 1;
-        a.last = a.last.max(s.end);
+        by.record(Src::Zcode, s.cwd, s.end);
     }
-    by.into_values().collect()
+    by.into_vec()
 }
 
 pub fn doctor() -> Health {

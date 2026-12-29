@@ -1290,6 +1290,14 @@ function placeNow() {
       el.innerHTML = `<div class="name">${labelHtml(t.id, state.style.variants(t.id), t.v)}</div>
         <div class="bar glass"><button data-act="export">${L('导出', 'Export')}</button></div><div class="art"></div>`;
       const artEl = el.querySelector('.art') as HTMLElement;
+      tileA11y(el, t.id);
+      artEl.addEventListener('keydown', (e) => {
+        if (e.target === artEl && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          adopt(t);
+          openFocus(t.id, t.k);
+        }
+      });
       mountRoamPreview(artEl, t.a, t.p, Math.ceil(t.w * devicePixelRatio));
       mountRoamHits(artEl, t.a);
       (el as any)._item = t;
@@ -1298,7 +1306,27 @@ function placeNow() {
       loaded();
     }
   }
-  for (const [key, el] of roam.els) if (!want.has(key)) { releaseRoamPreview(el.querySelector('.art') as HTMLElement); el.remove(); roam.els.delete(key); }
+  const active = document.activeElement;
+  let lostFocus = false;
+  for (const [key, el] of roam.els) if (!want.has(key)) {
+    if (active && el.contains?.(active)) lostFocus = true;
+    releaseRoamPreview(el.querySelector('.art') as HTMLElement);
+    el.remove();
+    roam.els.delete(key);
+  }
+  if (lostFocus) {
+    const vx = roam.x + innerWidth / 2, vy = roam.y + innerHeight / 2;
+    let bestArt: HTMLElement | null = null, bestDist = Infinity;
+    for (const [key, el] of roam.els) {
+      const t = (el as any)._item as RItem | undefined;
+      const art = el.querySelector<HTMLElement>('.art');
+      if (!t || !art) continue;
+      const X = Number(key.split(':')[0]);
+      const d = (X * P + cw / 2 - vx) ** 2 + (t.y + t.h / 2 - vy) ** 2;
+      if (d < bestDist) { bestDist = d; bestArt = art; }
+    }
+    (bestArt ?? ($('#roam-controls') as HTMLElement | null))?.focus?.({ preventScroll: true });
+  }
   if (typeof syncRoamNav === 'function') syncRoamNav();
 }
 /** 全屏和调整窗口时原地重排，保留已有图像和视口中心，避免清空后再画一整屏。 */
@@ -1476,6 +1504,13 @@ function wireRoam() {
     const tile = b.closest('.rt') as HTMLElement, t = (tile as any)._item as RItem;
     adopt(t); toggleFormats(tile, t.id, (f) => doExport(f, t.id, t.k));
   });
+  const panDirs: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  const panBy = (dx: number, dy: number) => glide(roam.x + dx * pitch(), roam.y + dy * innerHeight * 0.6);
+  $('#roam-controls').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-pan]');
+    const d = b?.dataset.pan ? panDirs[b.dataset.pan] : undefined;
+    if (d) panBy(d[0], d[1]);
+  };
   $('#home').onclick = () => glide(...home());
   const mapToggle = $('#roam-map-toggle'), mapPanel = $('#roam-panel'), mapEl = $('#roam-map'), jumpsEl = $('#roam-jumps');
   if (mapToggle && mapPanel) {
@@ -1515,8 +1550,8 @@ function wireRoam() {
   addEventListener('keydown', (e) => {
     if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
-    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (d) { e.preventDefault(); glide(roam.x + d[0] * pitch(), roam.y + d[1] * innerHeight * 0.6); }
+    const d = { ArrowLeft: panDirs.left, ArrowRight: panDirs.right, ArrowUp: panDirs.up, ArrowDown: panDirs.down }[e.key];
+    if (d) { e.preventDefault(); panBy(d[0], d[1]); }
     if (e.key === 'Home' || e.key === '0') glide(...home());
   });
 }
@@ -1529,7 +1564,7 @@ function applyView() {
   const was = document.body.classList.contains('roam');
   document.body.classList.toggle('roam', on);
   if (!on && was) clearRoamElements();
-  $('#roam').hidden = !on; $('#home').hidden = !on;
+  $('#roam').hidden = !on; $('#roam-controls').hidden = !on;
   const nav = $('#roam-nav'); if (nav) nav.hidden = !on;
   if (on && !roam.ready) { roam.ready = true; [roam.x, roam.y] = home(); roamViewport?.moveTo(roam.x, roam.y); roamReset(); }
   else if (on && !was) { roamViewport?.moveTo(roam.x, roam.y); place(); }
@@ -1597,6 +1632,20 @@ function applyLang() {
   w.setAttribute('aria-label', L('墙', 'Wall')); r.setAttribute('aria-label', L('漫游', 'Roam'));
   w.title = `${L('墙', 'Wall')} (${MOD}1)`; r.title = `${L('漫游', 'Roam')} (${MOD}2)`;
   $('#view').setAttribute('aria-label', L('视图', 'View'));
+  const roamControls = $('#roam-controls');
+  roamControls.setAttribute('aria-label', L('漫游导航', 'Roam navigation'));
+  const panLabels: Record<string, string> = {
+    left: L('向左平移', 'Pan left'),
+    right: L('向右平移', 'Pan right'),
+    up: L('向上平移', 'Pan up'),
+    down: L('向下平移', 'Pan down'),
+  };
+  roamControls.querySelectorAll<HTMLElement>('button[data-pan]').forEach((b) => {
+    const label = panLabels[b.dataset.pan ?? ''];
+    if (!label) return;
+    b.setAttribute('aria-label', label);
+    b.title = label;
+  });
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
   const mapToggle = $('#roam-map-toggle');
   if (mapToggle) {
@@ -1607,6 +1656,10 @@ function applyLang() {
   $('#roam-map')?.setAttribute('aria-label', L('点击小地图跳转到对应画布位置', 'Click minimap to glide to canvas position'));
   $('#roam-jumps')?.setAttribute('aria-label', L('作品快捷跳转', 'Quick jump to artwork'));
   if (!$('#roam-panel')?.hidden) { renderRoamJumps(); syncRoamNav(); }
+  for (const el of roam.els.values()) {
+    const t = (el as any)._item as RItem | undefined;
+    if (t) tileA11y(el, t.id);
+  }
 }
 function wireTop() {
   $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
@@ -1663,7 +1716,7 @@ function exportHere() {
   if (exportsOpen) { exportsOpen = false; renderExports(); }
   const fb = document.querySelector<HTMLElement>('#focus:not([hidden]) [data-act="export"]');
   if (fb) return fb.click();
-  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:hover');
+  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:focus-within, #roam .rt:hover');
   if (tile?.closest('[inert]')) return;
   tile?.querySelector<HTMLElement>('.bar [data-act="export"]')?.click();
 }
