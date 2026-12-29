@@ -3,18 +3,17 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type View } from '../../render/src/text.ts';
 import { stampedOf } from './stamps.ts';
 import { installGithubCi, uninstallGithubCi, statusGithubCi, runGithubCi, installGitlabCi, uninstallGitlabCi, statusGitlabCi, runGitlabCi, runLocalCi, type CiResult } from './ci.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
-import { check, redact, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
+import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
@@ -484,9 +483,13 @@ async function publishCmd() {
   const rep = check(raw);
   const risky = (c: Cat) => rep.risks.some((r) => r.cat === c);
   const note = L('只含行数、工具、模型、时间与上面这些字段；不含代码、prompt、邮箱、本机路径', 'Only line counts, tools, models, times and the fields above; no code, prompts, emails or local paths');
+  const samplesOf = (c: Cat) => (c === 'repos' ? rep.cats[c].samples.map(maskRepoCredentials) : rep.cats[c].samples);
   const lines = () => [
     L(`将公开：项目名「${m.project}」`, `This makes public: the project name "${m.project}"`),
-    ...CATS.filter((c) => rep.cats[c].n > 0).map((c) => `  ${hide.has(c) ? '✕' : '·'} ${name(c)}${c === 'hours' ? '' : ` ${rep.cats[c].n}`}${rep.cats[c].samples.length ? L(`，例如：${rep.cats[c].samples.join('、')}`, `, e.g. ${rep.cats[c].samples.join(', ')}`) : ''}${hide.has(c) ? L('（隐藏）', ' (hidden)') : ''}`),
+    ...CATS.filter((c) => rep.cats[c].n > 0).map((c) => {
+      const samples = samplesOf(c);
+      return `  ${hide.has(c) ? '✕' : '·'} ${name(c)}${c === 'hours' ? '' : ` ${rep.cats[c].n}`}${samples.length ? L(`，例如：${samples.join('、')}`, `, e.g. ${samples.join(', ')}`) : ''}${hide.has(c) ? L('（隐藏）', ' (hidden)') : ''}`;
+    }),
     ...(rep.risks.some((r) => !hide.has(r.cat)) ? [L('看起来不该公开的：', 'Looks like it should stay private:'), ...rep.risks.filter((r) => !hide.has(r.cat)).map((r) => `  ! ${name(r.cat)} · ${RISK_NAMES[r.kind][lang === 'zh' ? 0 : 1]}${L('：', ': ')}${r.text}`)] : []),
   ];
   const report = () => ({ path: out, project: m.project, write: !on.has('check'), categories: Object.fromEntries(CATS.map((c) => [c, { ...rep.cats[c], hidden: hide.has(c) }])), risks: rep.risks.filter((r) => !hide.has(r.cat)), hidden: [...hide], note });
@@ -538,8 +541,9 @@ async function siteCmd() {
   const main = lookOf(graphics, flags.style);
   const lang = LANG();
   const nav = (cur: string) => `<nav style="position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)">${LOOKS.map((l) => `<a href="${lookId(l) === lookId(main) ? 'index' : lookId(l)}.html" title="${lookName(graphics, l, lang)}" style="display:block;width:22px;height:22px;border-radius:99px;${lookId(l) === cur ? 'outline:2px solid currentColor;outline-offset:3px' : ''}"><svg viewBox="0 0 24 24" width="22" height="22">${lookDot(graphics, l)}</svg></a>`).join('')}</nav>`;
+  const options = modelOptions();
   const page = async (l: Look, ids: string[]) => {
-    const arts = await artsOf(ids, raw, l, modelOptions());
+    const arts = await artsOf(ids, raw, l, options);
     return exOf(l).html(arts, { title: `${m.project} · credits · ${lookName(graphics, l, lang)}`, lang, bg: lookBg(l), note: `${m.project} · ${lookName(graphics, l, lang)}` }).replace('<body', `<body style="color:${lookDark(l) ? '#eee' : '#111'}"`).replace(/(<body[^>]*>)/, `$1${nav(lookId(l))}`);
   };
   writeFileSync(path.join(out, 'index.html'), await page(main, boardIds(main)));
