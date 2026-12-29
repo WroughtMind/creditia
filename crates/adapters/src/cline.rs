@@ -130,7 +130,7 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, st: &mut Stats) {
             crate::push_text(&mut g.evs, pm, &abs, &text, src, &model, &id, ts);
         }
         if start != i64::MAX {
-            g.sessions.push(Session { src, id, model, start, end, tokens, branch: None, prompts: prompts.max(1), reviewer: false, has_content: true, provider });
+            g.sessions.push(Session { src, id, model, start, end, tokens, input_tokens: None, output_tokens: None, cache_read_tokens: None, cache_write_tokens: None, branch: None, prompts: prompts.max(1), reviewer: false, has_content: true, provider });
         }
         n += 1;
         store.groups.insert(gk, g);
