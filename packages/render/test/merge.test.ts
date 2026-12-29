@@ -71,4 +71,3 @@ test('filterCreditsByDateRange 与 mergeCredits 按日期窗口过滤项目数�
   const compactHeaderRev = fetchSegs(mRev, 'tool', { compact: true })[0].map((s) => s.text).join('');
   assert.match(compactHeaderRev, /v1\.0\.0\.\.HEAD/);
 });
-
