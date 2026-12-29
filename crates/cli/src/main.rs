@@ -90,7 +90,7 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   doctor                           检查各数据源
   capture   --agent ID [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
-  blame     <路径>:<行号> [--repo P]  这一行是谁写的
+  blame     <路径>[:<行号>] [--repo P]  这一行或整个文件是谁写的
   status    [--repo P] [--staged] [--level strict|standard|loose]
                                    查看未提交（或已暂存）变更的实时 AI 行级归因与活跃 agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
@@ -129,7 +129,7 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   doctor                           check every data source
   capture   --agent ID [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
-  blame     <path>:<line> [--repo P]  which tool and model wrote this line
+  blame     <path>[:<line>] [--repo P]  which tool and model wrote this line or file
   status    [--repo P] [--staged] [--level strict|standard|loose]
                                    live AI line-level attribution for uncommitted (or staged) changes and active agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
@@ -219,7 +219,7 @@ fn main() {
                     v["warnings"] = json!(warnings);
                 }
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
-            } else if a.cmd == "blame" && use_color(&a) {
+            } else if a.cmd == "blame" && use_color(&a) && v["line"].as_u64().is_some() {
                 let rel = v["file"].as_str().unwrap_or("");
                 let line = v["line"].as_u64().unwrap_or(1) as usize;
                 println!("{}", format_blame(rel, line, &v, true));
@@ -550,14 +550,38 @@ fn cmd_init(a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── analyze / update ─────────────────────────
 
+fn format_usd(v: f64) -> String {
+    if v > 0.0 && v < 0.01 {
+        "<$0.01".to_string()
+    } else if v < 100.0 {
+        format!("${v:.2}")
+    } else {
+        format!("${v:.0}")
+    }
+}
+
 fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let invoked = a.flags.get("repo").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).and_then(|p| p.canonicalize().ok());
     let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), blame: None, config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked };
     let r = analyze::run(&repo, &opts)?;
+    let mut roi_parts = vec![];
+    if let Some(usd) = r.cost_usd {
+        let prefix = if r.cost_source == "blended" { "~" } else { "" };
+        let formatted = format!("{prefix}{}", format_usd(usd));
+        roi_parts.push(tr!("费用 {formatted}", "cost {formatted}"));
+    }
+    if let Some(rate) = r.acceptance_rate {
+        let pct = rate * 100.0;
+        roi_parts.push(tr!("AI 采纳率 {pct:.1}%", "AI acceptance {pct:.1}%"));
+    }
+    if r.human_overrides > 0 {
+        roi_parts.push(tr!("人工覆盖 {} 行", "human overrides {} lines", r.human_overrides));
+    }
+    let roi_line = if roi_parts.is_empty() { String::new() } else { format!("\n{}", roi_parts.join(" · ")) };
     let summary = tr!(
-        "{}：{} 个提交（新增 {}），{} 项，{} 行；{:.1}s\n{}\n写入 {}",
-        "{}: {} commits ({} new), {} items, {} lines; {:.1}s\n{}\nwrote {}",
+        "{}：{} 个提交（新增 {}），{} 项，{} 行；{:.1}s\n{}{}\n写入 {}",
+        "{}: {} commits ({} new), {} items, {} lines; {:.1}s\n{}{}\nwrote {}",
         r.name,
         r.commits,
         r.new_commits,
@@ -565,9 +589,26 @@ fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
         r.lines,
         r.secs,
         r.tier,
+        roi_line,
         r.out.display()
     );
-    let mut out = json!({ "project": r.name, "head": r.head, "commits": r.commits, "newCommits": r.new_commits, "units": r.units, "linesAdded": r.lines, "secs": r.secs, "out": r.out, "tier": r.tier, "notes": r.notes, "summary": summary });
+    let mut out = json!({
+        "project": r.name,
+        "head": r.head,
+        "commits": r.commits,
+        "newCommits": r.new_commits,
+        "units": r.units,
+        "linesAdded": r.lines,
+        "costUsd": r.cost_usd,
+        "costSource": r.cost_source,
+        "acceptanceRate": r.acceptance_rate,
+        "humanOverrides": r.human_overrides,
+        "secs": r.secs,
+        "out": r.out,
+        "tier": r.tier,
+        "notes": r.notes,
+        "summary": summary
+    });
     mark_ask(&repo, &mut out);
     Ok((out, r.warnings))
 }
@@ -644,6 +685,19 @@ fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 // ───────────────────────── blame ─────────────────────────
+
+fn parse_blame_target(q: &str) -> (String, Option<usize>) {
+    if let Some((f, l)) = q.rsplit_once(':') {
+        if !f.is_empty() {
+            if let Ok(line) = l.parse::<usize>() {
+                if line > 0 {
+                    return (f.to_string(), Some(line));
+                }
+            }
+        }
+    }
+    (q.to_string(), None)
+}
 
 fn use_color(a: &Args) -> bool {
     !a.on("no-color")
@@ -735,18 +789,41 @@ fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
 
 fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>:<行号>", "usage: creditia-core blame <path>:<line>"))?;
-    let (file, line) = q.rsplit_once(':').map(|(f, l)| (f.to_string(), l.parse::<usize>().unwrap_or(1))).unwrap_or((q.clone(), 1));
+    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>[:<行号>]", "usage: creditia-core blame <path>[:<line>]"))?;
+    let (file, line) = parse_blame_target(q);
     // 路径允许是绝对路径或相对 cwd 的路径，统一成仓库内相对路径
     let abs = PathBuf::from(&file);
-    let rel = if abs.is_absolute() { abs.strip_prefix(&repo).map(|p| p.display().to_string()).unwrap_or(file.clone()) } else {
+    let rel = if abs.is_absolute() {
+        abs.canonicalize().unwrap_or(abs).strip_prefix(&repo).map(|p| p.display().to_string()).unwrap_or(file.clone())
+    } else {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         cwd.join(&file).canonicalize().ok().and_then(|p| p.strip_prefix(&repo).ok().map(|p| p.display().to_string())).unwrap_or(file.clone())
     };
+    let rel = rel.replace('\\', "/");
     let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
     let r = analyze::run(&repo, &opts)?;
-    let b = r.blame.ok_or_else(|| tr!("没找到 {rel}:{line}", "not found: {rel}:{line}"))?;
-    let summary = format_blame(&rel, line, &b, false);
+    let b = r.blame.ok_or_else(|| match line {
+        Some(ln) => tr!("没找到 {rel}:{ln}", "not found: {rel}:{ln}"),
+        None => tr!("没找到 {rel}", "not found: {rel}"),
+    })?;
+    let summary = match line {
+        Some(ln) => format_blame(&rel, ln, &b, false),
+        None => {
+            let lines = b["lines"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let mut out = Vec::with_capacity(lines.len() + 1);
+            out.push(format!("{rel} ({})", b["head"].as_str().map(|h| &h[..10.min(h.len())]).unwrap_or("")));
+            for entry in lines {
+                let ln = entry["line"].as_u64().unwrap_or(0);
+                let who = entry["harness"].as_str().map(|h| h.to_string()).or(entry["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
+                let model = entry["model"].as_str().map(|m| format!(" {m}")).unwrap_or_default();
+                let ev = entry["evidence"].as_str().unwrap_or("");
+                let commit = entry["commit"].as_str().unwrap_or("");
+                let date = entry["date"].as_str().unwrap_or("");
+                out.push(format!("{ln:>5}  {who}{model}  [{ev}]  {commit}  {date}"));
+            }
+            out.join("\n")
+        }
+    };
     let mut v = b;
     v["summary"] = json!(summary);
     Ok((v, r.warnings))
@@ -1706,6 +1783,15 @@ mod hook_tests {
         assert!(!ends_with_trailers("fix: 模型名归一"));
         assert!(!ends_with_trailers("feat: x\n\n说明: 这是正文"));
         assert!(ends_with_trailers("feat: x\n\nSigned-off-by: a <a@b.c>\nCo-authored-by: b <b@c.d>"));
+    }
+
+    #[test]
+    fn blame_target_parses_line_and_whole_file() {
+        assert_eq!(super::parse_blame_target("src/main.rs:42"), ("src/main.rs".into(), Some(42)));
+        assert_eq!(super::parse_blame_target("src/main.rs"), ("src/main.rs".into(), None));
+        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs"), (r"C:\repo\src\main.rs".into(), None));
+        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs:12"), (r"C:\repo\src\main.rs".into(), Some(12)));
+        assert_eq!(super::parse_blame_target("src/main.rs:0"), ("src/main.rs:0".into(), None));
     }
 
     #[test]

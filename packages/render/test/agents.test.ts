@@ -47,8 +47,8 @@ test('new sourced marks resolve identically in both renderers, including model g
     assert.equal(LOGO_OF[id], BRANDS[id].logo, id);
     const entry = LOGOS[brand.logo];
     assert.ok(entry, `missing LOGOS entry for ${id} (${brand.logo})`);
-    const payload = 'svg' in entry ? entry.svg : entry.d;
-    assert.ok(payload.length > 0, id);
+    const payload = entry.d;
+    assert.ok(payload.length > 0 && Buffer.byteLength(payload) <= 4096, id);
     assert.ok(logoSvg(`${id}/some-model`)?.includes(payload), id);
     assert.ok(logoUri(`${id}/some-model`, '#252525')?.startsWith('data:image/svg+xml;base64,'), id);
     if (brand.onDark) assert.equal(colorOf(id, classic.themeById('cinema')!), brand.onDark, id);
@@ -66,11 +66,11 @@ test('catalog brand logo coverage matches schema with explicit 4-agent allowlist
     if (modernLogo && classicLogo && LOGOS[modernLogo]) {
       assert.equal(modernLogo, classicLogo, `${agent.id}: modern vs classic logo mismatch`);
       assert.ok(logoSvg(agent.harness), `${agent.id}: classic logoSvg missing`);
-      assert.ok(!logo(agent.harness, 12, 12, 24, '#252525').startsWith('<text'), `${agent.id}: modern logo fell back to initials`);
+      assert.ok(!logo(agent.harness, 12, 12, 24, '#252525').includes('<text'), `${agent.id}: modern logo fell back to initials`);
       resolved++;
     } else {
       missing.push(agent.id);
-      assert.ok(logo(agent.harness, 12, 12, 24, '#252525').startsWith('<text'), `${agent.id}: expected initials fallback`);
+      assert.ok(logo(agent.harness, 12, 12, 24, '#252525').includes('<text'), `${agent.id}: expected initials fallback`);
     }
   }
 
@@ -84,17 +84,17 @@ test('catalog brand logo coverage matches schema with explicit 4-agent allowlist
   assert.equal(catalogue.agents.length, 78);
 });
 
-test('all synced SVG and raster marks rasterize cleanly in light and dark themes (modern resvg + classic satori)', async () => {
+test('all shared agent marks rasterize cleanly in light and dark themes (modern resvg + classic satori)', async () => {
   const lightStyle = styleById('ink')!;
   const darkStyle = styleById('noir')!;
   const lightTheme = classic.themeById('minimal-light')!;
   const darkTheme = classic.themeById('minimal-dark')!;
 
-  const syncedIds = Object.keys(AGENT_BRANDS).filter((id) => 'svg' in LOGOS[AGENT_BRANDS[id].logo]);
-  assert.equal(syncedIds.length, 37);
+  const syncedIds = Object.keys(AGENT_BRANDS);
+  assert.equal(syncedIds.length, 53);
 
   for (const id of syncedIds) {
-    // 1. Direct modern logo() nested-SVG rasterization in light & dark ink
+    // 1. Direct modern logo() rasterization in light & dark ink
     for (const [bg, fill] of [['#FFFFFF', '#252525'], ['#111111', '#E6E6E3']] as const) {
       const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" fill="${bg}"/>${logo(id, 24, 24, 32, fill)}</svg>`;
       const rgba = classic.raster.rgba(doc, 48);
