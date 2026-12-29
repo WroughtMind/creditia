@@ -3159,13 +3159,13 @@ async function settings(tab: Tab = settingsTab) {
     sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
       <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${(
         [
-          ['zh', '中文'],
-          ['en', 'English'],
+          ['zh', '中文', 'zh-CN'],
+          ['en', 'English', 'en'],
         ] as const
       )
         .map(
-          ([v, n]) =>
-            `<button data-lang="${v}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`,
+          ([v, n, bcp]) =>
+            `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`,
         )
         .join('')}</div></div>
       <div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(
