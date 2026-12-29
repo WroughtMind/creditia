@@ -211,6 +211,16 @@ pub struct Fixture {
     pub blame: Option<Value>,
 }
 
+#[cfg(test)]
+type DetailsLoader = Arc<
+    dyn Fn(
+            String,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Value, service::Fail>> + Send>,
+        > + Send
+        + Sync,
+>;
+
 pub struct Creditia {
     live_mark: crate::live_mark::LiveMark,
     center_mark: crate::live_mark::LiveMark,
@@ -334,7 +344,12 @@ pub struct Creditia {
     panel: Option<Panel>,
     details: Option<Value>,
     details_loading: bool,
+    details_generation: u64,
+    details_task_project: Option<String>,
+    details_stale: bool,
     details_task: Option<Task<()>>,
+    #[cfg(test)]
+    details_loader: Option<DetailsLoader>,
     report_task: Option<Task<()>>,
     collect: Value,
     report: Option<Value>,
@@ -582,7 +597,12 @@ impl Creditia {
             panel: None,
             details: None,
             details_loading: false,
+            details_generation: 0,
+            details_task_project: None,
+            details_stale: false,
             details_task: None,
+            #[cfg(test)]
+            details_loader: None,
             report_task: None,
             collect: Value::Null,
             report: None,

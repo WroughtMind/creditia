@@ -663,17 +663,15 @@ impl Creditia {
                         .or_else(|| d["integrations"][which]["installed"].as_bool())
                 })
                 .unwrap_or(false);
-            let enabled = !self.operation_busy && known && project_exists;
+            let enabled = !self.operation_busy && !details_loading && known && project_exists;
             let integration_tip = if !project_exists {
                 Some(self.text("项目目录不存在", "Project folder is missing"))
             } else if self.operation_busy {
                 Some(self.text("操作进行中…", "Operation in progress…"))
+            } else if details_loading {
+                Some(self.text("正在加载项目详情…", "Loading project details…"))
             } else if !known {
-                Some(if details_loading {
-                    self.text("正在加载项目详情…", "Loading project details…")
-                } else {
-                    self.text("接入状态不可用", "Integration status unavailable")
-                })
+                Some(self.text("接入状态不可用", "Integration status unavailable"))
             } else {
                 None
             };
