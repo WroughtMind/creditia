@@ -18,9 +18,7 @@ export function heroIcons() {
   return ids.map((id) => {
     const mark = LOGOS[LOGO_OF[id] ?? ''];
     if (!mark) throw new Error(`Missing Hero mark: ${id}`);
-    const svg = 'svg' in mark
-      ? `<svg viewBox="${mark.vb}" aria-hidden="true" fill="currentColor">${mark.svg}</svg>`
-      : `<svg viewBox="${mark.vb}" aria-hidden="true"><path d="${mark.d}"${mark.rule ? ` fill-rule="${mark.rule}"` : ''}/></svg>`;
+    const svg = `<svg viewBox="${mark.vb}" aria-hidden="true"><path d="${mark.d}"${mark.rule ? ` fill-rule="${mark.rule}"` : ''}/></svg>`;
     return { id, name: TOOL_NAMES[id] ?? id, svg };
   });
 }

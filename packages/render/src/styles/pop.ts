@@ -76,7 +76,7 @@ export const manga: Style = defineStyle({
     s.text(text, x + size * 0.06, y + size * 0.06, { font: manga.f.display, size: size * 1.1, fill: K, anchor, maxW: o.maxW, stroke: K, strokeW: size * 0.12 });
     return s.text(text, x, y, { font: manga.f.display, size: size * 1.1, fill: o.fill ?? YEL, anchor, maxW: o.maxW, stroke: K, strokeW: size * 0.1 });
   },
-  num(s, text, x, y, size, anchor = 'end', o = {}) { return s.text(text, x, y, { font: manga.f.num, size: size * 1.2, fill: o.fill ?? K, anchor, track: 0.02 }); },
+  num(s, text, x, y, size, anchor = 'end', o = {}) { return s.text(text, x, y, { font: manga.f.num, size: size * 1.2, fill: o.fill ?? K, anchor, track: 0.02, tabularNums: true }); },
   bar(s, x, y, w, h, color, i) {
     if (w <= 0) return;
     const hh = Math.max(h, 14);
