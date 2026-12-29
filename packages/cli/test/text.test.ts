@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { creditsBlock, fetchSegs, mergeCreditsMd, MARK_START, MARK_END } from '../../render/src/text.ts';
 import { buildModel } from '../../render/src/data.ts';
 
@@ -22,8 +21,8 @@ test('help and doc work without graphic engines or font assets', () => {
       }
     });
   `;
-  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
-  const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
+  const fixture = path.resolve(import.meta.dirname, '../../render/fixtures/catnap.json');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
   const run = (...args: string[]) => execFileSync(process.execPath,
     ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
@@ -114,7 +113,7 @@ test('fetchSegs 在 --group model 下输出规范工具键，CLI 终端卡片保
   assert.deepEqual(rowColors, ['codex', 'goose', 'unattributed']);
   assert.ok(segs.flat().every((s) => !s.color || !s.color.includes('/')));
 
-  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-fetch-color-'));
   const creditsFile = path.join(cwd, 'credits.json');
   writeFileSync(creditsFile, JSON.stringify(raw));
