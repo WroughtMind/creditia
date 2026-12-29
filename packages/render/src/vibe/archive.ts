@@ -189,11 +189,13 @@ export function buildReplay(input: unknown, named = true) {
   const prompts = count(raw.human?.prompts) || (raw.sessions ?? []).reduce((n, s) => n + count(s.prompts), 0);
   const toolCount = new Set([...agents.map(a => a.tool), ...roll.entries.map(e => e.tool)].filter(t => t && !isBotTool(t))).size;
   const coOpResult = detectCoOp(raw, new Set(agents.map(a => a.tool)), agents.map(a => a.pct / 100));
+  const costUsd = validCount(raw.totals?.costUsd) ? raw.totals.costUsd : null;
+  const costSource = typeof raw.totals?.costSource === 'string' ? raw.totals.costSource : null;
   return {
     name: raw.project.name, from, to, commits: validCount(raw.totals?.commits) ? raw.totals.commits : null,
     activeDays: validCount(raw.totals?.days) ? raw.totals.days : days.length || null,
     lines, surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
-    tokens, sessionTokens, sessions, prompts, agents, agentLines, directors: [...directors], humans,
+    tokens, sessionTokens, sessions, costUsd, costSource, prompts, agents, agentLines, directors: [...directors], humans,
     humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak, nightShare,
     toolCount,
     modelCount: new Set(namedModels.map(e => splitModel(e.model, e.family).name)).size,
