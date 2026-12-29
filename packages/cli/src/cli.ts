@@ -5,7 +5,9 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
-import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, summaryProjectsSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
+import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, summaryProjectsSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type View } from '../../render/src/text.ts';
+import { stampedOf } from './stamps.ts';
+import { installGithubCi, uninstallGithubCi, statusGithubCi, runGithubCi, installGitlabCi, uninstallGitlabCi, statusGitlabCi, runGitlabCi, runLocalCi, type CiResult } from './ci.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
@@ -15,7 +17,7 @@ const HERE = import.meta.dirname;
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'compact', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion']);
+const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'compact', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'staged']);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
 const pos: string[] = [];
@@ -58,11 +60,15 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   doctor                            检查各数据源
   capture   --agent ID -- <ACP agent 命令> [参数]   按需采集 ACP 成功编辑
   blame     <路径>:<行号>           这一行是谁写的
+  status    [--repo P] [--staged] [--level strict|standard|loose]  查看未提交（或已暂存）变更的 AI 归因与活跃 agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]  带 AI 标注的统一差异视图
   paths | link <路径> | unlink <路径>   一个项目的多处路径
   whoami                            当前在哪个 agent 里运行
   stamp     --agent ID [--model M]  给下一次提交盖章
   hook      install|uninstall|status   提交盖章：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
-  release   install|uninstall|status   跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
+  ci        github|gitlab install|uninstall|status|run | local [--base R]
+                                       统一 CI 归因：安装/运行 GitHub Actions（含 Fork 安全评论）与 GitLab CI，或本地预览
+  release   install|uninstall|status   跟着发版：写 .github/workflows/creditia.yml（ci github install 的兼容别名）
   schedule  install|uninstall|status   每小时把各项目的新记录收进作品库：工具会清理旧日志，收进来的证据不会跟着没
   integrations                      上面两项的现状（init / analyze 在终端里会问一次要不要装）
   projects                          本地已记录的项目
@@ -106,11 +112,15 @@ Analysis (Rust core, all local, never calls a model)
   doctor                            check every data source
   capture   --agent ID -- <ACP agent command> [args]   opt-in capture of completed ACP edits
   blame     <path>:<line>           which tool and model wrote this line
+  status    [--repo P] [--staged] [--level strict|standard|loose]  live AI attribution for uncommitted (or staged) changes and active agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]  unified diff with inline AI annotations
   paths | link <path> | unlink <path>   one project in several places
   whoami                            which agent this is running in
   stamp     --agent ID [--model M]  stamp the next commit
   hook      install|uninstall|status   commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
-  release   install|uninstall|status   release credits: write .github/workflows/creditia.yml (release notes, PR comments)
+  ci        github|gitlab install|uninstall|status|run | local [--base R]
+                                       unified CI attribution: install/run GitHub Actions (fork-safe) & GitLab CI, or preview locally
+  release   install|uninstall|status   release credits: write .github/workflows/creditia.yml (alias for ci github install)
   schedule  install|uninstall|status   every hour, collect new records from every project into the library: tools delete old logs, collected evidence stays
   integrations                      where those two stand (init / analyze ask once in a terminal)
   projects                          projects in the library
@@ -240,23 +250,6 @@ function existingCredits(repo: string): any | null {
 function resolveCommit(repo: string, rev: string): string {
   return sh(repo, ['rev-parse', '--verify', '-q', '--end-of-options', `${rev}^{commit}`]);
 }
-/** 提交上的盖章和各提交新增的行数。walk 为假时 revs 就是那几个提交，否则是一个范围 */
-function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
-  if (!revs.length) return [];
-  const fmt = '--format=@@@%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)';
-  const out = sh(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, '--end-of-options', ...revs]);
-  const cs: Stamped[] = [];
-  for (const line of out.split('\n')) {
-    if (line.startsWith('@@@\0')) {
-      const [, l, h, m] = line.split('\0').map((x) => x.split('|')[0].trim() || undefined);
-      cs.push({ lines: l, harness: h, model: m, added: 0 });
-    } else {
-      const m = /^(\d+)\t\d+\t/.exec(line);
-      if (m && cs.length) cs[cs.length - 1].added += Number(m[1]);
-    }
-  }
-  return cs;
-}
 /** 一个版本包含的提交范围：上一个 tag 到这个 tag；unreleased 是最后一个 tag 到 HEAD */
 function releaseRange(repo: string, tag: string): string[] {
   const end = resolveCommit(repo, tag === 'unreleased' ? 'HEAD' : tag);
@@ -291,7 +284,7 @@ function write(out: string | undefined, data: string | Uint8Array) {
 }
 
 // ───────────────────────── 命令 ─────────────────────────
-const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
+const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'status', 'diff', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
 
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
@@ -300,11 +293,15 @@ async function main() {
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
   const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
-  // CI 里写 PR 评论、Release 说明：没有档案时读提交盖章，不用核心
-  const stampsOnly = (cmd === 'pr-comment' && flags.commits !== undefined) || (cmd === 'release-notes' && flags.into !== undefined) || cmd === 'badge-json';
+  // CI 里写 PR 评论、Release 说明以及 `creditia ci ...`：没有档案时读提交盖章，不用核心
+  const stampsOnly = cmd === 'ci' || (cmd === 'pr-comment' && flags.commits !== undefined) || (cmd === 'release-notes' && flags.into !== undefined) || cmd === 'badge-json';
   if (PASS.has(cmd) || on.has('refresh') || on.has('all-projects') || cmd === 'summary' || (!hasCredits && !on.has('list') && !stampsOnly)) coreBin = await ensureCore();
   if (PASS.has(cmd)) process.exit(core(argv).code);
   switch (cmd) {
+    case 'ci': {
+      await ciCmd();
+      return;
+    }
     case 'vibe': {
       const raw = loadCredits(flags.credits ? process.cwd() : repoOf(), on.has('refresh'));
       const { exportVibe } = await import('./vibe.ts');
@@ -327,7 +324,7 @@ async function main() {
       // --into FILE：把这一段放进已有的说明（换掉上次放的那段），输出整篇。CI 里用：档案里没有这一版就读这一版提交上的盖章
       if (flags.into !== undefined) {
         const repo = repoOf(), raw = existingCredits(repo);
-        const s = (raw && releaseNotes(textModel(raw), tag)) || stampedComment(stampedOf(repo, releaseRange(repo, tag), true), LANG());
+        const s = (raw && releaseNotes(textModel(raw), tag)) || stampedComment(stampedOf(repo, releaseRange(repo, tag), true), LANG(), GROUP());
         if (!s) die(L(`档案里没有 ${tag}，这一版的提交上也没有盖章`, `${tag} isn't in the credits and its commits carry no stamps`));
         return write(flags.out, mergeMarked(existsSync(flags.into) ? readFileSync(flags.into, 'utf8') : '', s));
       }
@@ -341,7 +338,8 @@ async function main() {
         const repo = repoOf(), raw = existingCredits(repo);
         const shas = flags.commits.split(/[\s,]+/).filter((x) => x && !x.startsWith('-'));
         const resolved = shas.map((r) => resolveCommit(repo, r)).filter(Boolean);
-        const s = (raw && commitsComment(textModel(raw), shas)) || stampedComment(stampedOf(repo, resolved, false), LANG());
+        const stamped = stampedOf(repo, resolved, false);
+        const s = (raw && commitsComment(textModel(raw), shas, { commits: stamped, group: GROUP() })) || stampedComment(stamped, LANG(), GROUP());
         if (!s) die(L('档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交', 'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit'));
         return write(flags.out, s);
       }
@@ -384,6 +382,50 @@ async function main() {
     case 'fetch': { const { raw } = modelOf(repoOf()); const tm = textModel(raw); console.log(ansi(fetchSegs(tm, VIEW(tm), { compact: on.has('compact') }))); return; }
     default: die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
   }
+}
+
+async function ciCmd() {
+  const target = (pos[0] ?? '').toLowerCase();
+  const action = (pos[1] ?? '').toLowerCase();
+  const lang = LANG();
+  const group = GROUP();
+  const usage = L(
+    '用法：creditia ci github install|uninstall|status|run | gitlab install|uninstall|status|run | local [--base R] [--head R]',
+    'usage: creditia ci github install|uninstall|status|run | gitlab install|uninstall|status|run | local [--base R] [--head R]',
+  );
+  const finish = (res: CiResult) => {
+    if (!res.ok) die(res.message);
+    if (json) console.log(JSON.stringify(res.data));
+    else if (res.message) process.stdout.write(res.message.endsWith('\n') ? res.message : `${res.message}\n`);
+  };
+  if (target === 'local') {
+    const repo = repoOf();
+    finish(runLocalCi({ repo, lang, group, creditsPath: flags.credits, base: flags.base, head: flags.head, out: flags.out, json }));
+    return;
+  }
+  if (target === 'github') {
+    const repo = repoOf();
+    if (action === 'install') return finish(installGithubCi(repo, lang));
+    if (action === 'uninstall') return finish(uninstallGithubCi(repo, lang));
+    if (action === 'status') return finish(statusGithubCi(repo, lang));
+    if (action === 'run') {
+      finish(await runGithubCi({ repo, lang, group, creditsPath: flags.credits, base: flags.base, head: flags.head, out: flags.out, artifactDir: flags['artifact-dir'], json }));
+      return;
+    }
+    die(usage);
+  }
+  if (target === 'gitlab') {
+    const repo = repoOf();
+    if (action === 'install') return finish(installGitlabCi(repo, lang));
+    if (action === 'uninstall') return finish(uninstallGitlabCi(repo, lang));
+    if (action === 'status') return finish(statusGitlabCi(repo, lang));
+    if (action === 'run') {
+      finish(await runGitlabCi({ repo, lang, group, creditsPath: flags.credits, base: flags.base, head: flags.head, out: flags.out, json }));
+      return;
+    }
+    die(usage);
+  }
+  die(usage);
 }
 
 const FORMAT_EN: Record<string, string> = { png: 'social posts, chats, documents', svg: 'README, web pages, lossless scaling', pdf: 'print, résumés, portfolios', gif: 'animated: bars grow, credits roll', html: 'single file, hover for details, works offline', md: 'CREDITS.md block' };
