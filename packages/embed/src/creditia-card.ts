@@ -128,8 +128,9 @@ class CreditiaCard extends HTMLElement {
   private reduced = () => {
     this.lastTick = 0;
     this.stop(); this.index = -1;
-    if (this.media.matches && this.animation?.frames.length) {
-      this.show(this.animation.frames.at(-1)!); this.updateControl();
+    if (this.media.matches) {
+      if (this.animation?.frames.length) this.show(this.animation.frames.at(-1)!);
+      this.updateControl();
     } else if (this.animation?.timeline.durationMs === 0 && this.hasAttribute('animated')) {
       void this.paint();
     } else { this.updateControl(); this.schedule(); }
@@ -306,10 +307,12 @@ class CreditiaCard extends HTMLElement {
   }
   private stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.lastTick = 0; }
   private schedule() {
-    if (this.raf || !this.animation || this.paused || !this.visible || document.hidden || this.media.matches || !this.isConnected) return;
+    if (this.raf || !this.animation || this.paused || !this.visible || document.hidden || !this.isConnected) return;
+    if (this.media.matches) { this.reduced(); return; }
     this.raf = requestAnimationFrame(now => {
       this.raf = 0;
-      if (!this.animation || this.paused || !this.visible || document.hidden || this.media.matches) { this.lastTick = 0; return; }
+      if (this.media.matches) { this.reduced(); return; }
+      if (!this.animation || this.paused || !this.visible || document.hidden) { this.lastTick = 0; return; }
       if (this.lastTick) this.elapsed += Math.max(0, now - this.lastTick);
       this.lastTick = now; const time = timeAt(this.elapsed, this.animation.timeline); let index = 0;
       for (let i = 0; i < this.animation.times.length; i++) if (this.animation.times[i] <= time) index = i;

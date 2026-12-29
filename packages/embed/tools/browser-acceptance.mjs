@@ -353,7 +353,7 @@ try {
 
   await page.evaluate(() => {
     const card = document.querySelector('creditia-card');
-    card.animation.timeline = { ...card.animation.timeline, loop: false, durationMs: 220, holdMs: 0 };
+    card.animation.timeline = { ...card.animation.timeline, loop: false, durationMs: 800, holdMs: 0 };
     card.replay();
   });
   await page.waitForFunction(() => document.querySelector('creditia-card .ct-play')?.textContent === 'Replay', { timeout: 5000 });
@@ -373,7 +373,7 @@ try {
   });
   assert.equal(replayingState.paused, false, 'Clicking Replay must resume playback');
   assert.equal(replayingState.label, 'Pause', 'Replaying timeline must show Pause');
-  assert(replayingState.elapsed < 220, 'Clicking Replay must reset elapsed time');
+  assert(replayingState.elapsed < 800, 'Clicking Replay must reset elapsed time');
   assert.notEqual(replayingState.svg, endedSvg, 'Clicking Replay must advance frames from the start');
   await page.waitForFunction(() => document.querySelector('creditia-card .ct-play')?.textContent === 'Replay', { timeout: 5000 });
   report.lifecycle = { skeleton: 'passed', errorRetry: 'passed', emptyState: 'passed', defensiveButton: 'passed', nonLoopingReplay: 'passed' };
