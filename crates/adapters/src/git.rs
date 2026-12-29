@@ -271,8 +271,9 @@ pub(crate) fn read_commits_checked(repo: &Path, rev: &str, range: Option<&str>) 
     read_history(repo, rev, range, None)
 }
 
-/// Maximum lines expanded from a single `refs/notes/ai` range spec to guard against malformed notes.
-const MAX_NOTE_RANGE_LEN: u32 = 100_000;
+/// Limit both total rows and repeated string data across all ranges in one note.
+const MAX_NOTE_LINES: usize = 100_000;
+const MAX_NOTE_STRING_BYTES: usize = 16 * 1024 * 1024;
 
 /// Parse a `git-ai` `refs/notes/ai` authorship note into line-level declarations.
 /// Returns `None` on malformed or unsupported payloads so callers can safely fall back to trailers.
@@ -334,6 +335,7 @@ pub fn parse_ai_note(note: &str) -> Option<Vec<LineDeclaration>> {
         return None;
     }
     let mut declarations = Vec::new();
+    let mut bytes_left = MAX_NOTE_STRING_BYTES;
     let mut current_file: Option<String> = None;
     for line in header_lines {
         if line.trim().is_empty() {
@@ -348,7 +350,7 @@ pub fn parse_ai_note(note: &str) -> Option<Vec<LineDeclaration>> {
             for token in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                 let (start, end) = match token.split_once('-') {
                     Some((a, b)) => match (a.parse::<u32>(), b.parse::<u32>()) {
-                        (Ok(s), Ok(e)) if s > 0 && s <= e && e - s <= MAX_NOTE_RANGE_LEN => (s, e),
+                        (Ok(s), Ok(e)) if s > 0 && s <= e => (s, e),
                         _ => return None,
                     },
                     None => match token.parse::<u32>() {
@@ -356,6 +358,12 @@ pub fn parse_ai_note(note: &str) -> Option<Vec<LineDeclaration>> {
                         _ => return None,
                     },
                 };
+                let count = (end - start + 1) as usize;
+                if count > MAX_NOTE_LINES - declarations.len() {
+                    return None;
+                }
+                let bytes = rel.len() + harness.len() + model.as_ref().map_or(0, String::len);
+                bytes_left = bytes_left.checked_sub(count.checked_mul(bytes)?)?;
                 for at in start..=end {
                     declarations.push(LineDeclaration {
                         rel: rel.to_string(),
@@ -810,6 +818,9 @@ mod tests {
         assert_eq!(decls[5].rel, "src/with space.rs");
         assert_eq!(decls[5].at, 2);
 
+        // Several individually valid ranges must also fit the per-note budget.
+        assert!(parse_ai_note(&valid.replace("1-3,5", "1-1,1-100000")).is_none());
+        assert!(parse_ai_note(&valid.replace("1-3,5", "1-4294967295")).is_none());
         // Malformed / unsupported notes must soft-fail to None.
         assert!(parse_ai_note("").is_none());
         assert!(parse_ai_note("not a note").is_none());

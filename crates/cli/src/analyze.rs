@@ -48,6 +48,9 @@ struct CommitCache {
     /// 提交缓存的格式版本：读法变了（比如开始记改动块）就整份重读
     #[serde(default)]
     version: u32,
+    /// Git notes are mutable independently of the source branch.
+    #[serde(default)]
+    ai_notes_head: Option<String>,
     head: Option<String>,
     commits: Vec<Commit>,
     #[serde(default)]
@@ -374,8 +377,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("setup");
     let commits_path = cache.join("commits.json.zst");
     let (mut cc, packed): (CommitCache, _) = load_cache(&commits_path);
-    if cc.version != COMMIT_CACHE_VERSION {
-        cc = CommitCache { version: COMMIT_CACHE_VERSION, ..Default::default() };
+    let ai_notes_head = ad::git::resolve_commit(repo, "refs/notes/ai");
+    if cc.version != COMMIT_CACHE_VERSION || cc.ai_notes_head != ai_notes_head {
+        cc = CommitCache { version: COMMIT_CACHE_VERSION, ai_notes_head, ..Default::default() };
     }
     let complete = ad::git::git(repo, &["rev-parse", "--is-shallow-repository"]).trim() == "false";
     let standard_paths = complete && ad::git::git(repo, &[
