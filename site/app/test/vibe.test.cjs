@@ -91,6 +91,12 @@ test('Scene 4 discloses pricing basis inline and price modal lists per-model rat
   const linesOnly = buildReplay({ project: { name: 'lines-only' }, totals: { linesAdded: 5000 } });
   assert.match(renderScene(linesOnly, { ...initial('en'), scene: 3 }, art), /20 tok\/line &amp; \$1\/M floor/);
   assert.match(renderScene(linesOnly, { ...initial('zh'), scene: 3 }, art), /每行 20 Token 与 \$1\/M 下限/);
+
+  // Recorded catalog costUsd archive discloses offline catalog pricing inline.
+  const recorded = buildReplay({ project: { name: 'catalog-priced' }, totals: { tokens: 1e6, costUsd: 12.5, costSource: 'catalog' } });
+  assert.match(renderScene(recorded, { ...initial('en'), scene: 3 }, art), /Calculated from offline model pricing catalog/);
+  assert.match(renderScene(recorded, { ...initial('zh'), scene: 3 }, art), /按归档离线模型价目表计算/);
+  assert.match(details(recorded, 'en', 'price'), /costUsd/);
 });
 
 test('user-supplied markup stays text in titles, SVG lettering and credits',()=>{

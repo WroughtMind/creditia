@@ -1,6 +1,6 @@
 //! 分析流水线：git → 日志证据 → 归因 → 存活代码 → credits.json。增量：提交按 base..head，日志按文件指纹。
 
-use crate::detect_config;
+use crate::detect_config_with_meta;
 use creditia_adapters as ad;
 use creditia_core::config::Config;
 use creditia_core::engine::{self, Engine};
@@ -8,6 +8,7 @@ use creditia_core::model::{area, vendor, BlameFile, Commit, CommitAttr, FileGrou
 use creditia_core::util::{date_at, date_local, now_iso, week_at};
 use creditia_store::{cache_dir, load_json, safe_project_id, save_json, Library, Project};
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::BufWriter;
@@ -18,7 +19,7 @@ pub struct Opts {
     pub fresh: bool,
     pub github: bool,
     pub out: Option<PathBuf>,
-    pub blame: Option<(String, usize)>,
+    pub blame: Option<(String, Option<usize>)>,
     /// 用仓库外的配置文件（测试、不想往仓库里写的时候）
     pub config: Option<PathBuf>,
     /// 覆盖配置里的口径：strict / standard / loose
@@ -27,6 +28,7 @@ pub struct Opts {
     pub invoked: Option<PathBuf>,
 }
 
+#[derive(Default)]
 pub struct Report {
     pub name: String,
     pub head: String,
@@ -37,6 +39,10 @@ pub struct Report {
     pub secs: f64,
     pub out: PathBuf,
     pub tier: String,
+    pub cost_usd: Option<f64>,
+    pub cost_source: String,
+    pub acceptance_rate: Option<f64>,
+    pub human_overrides: usize,
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
     pub blame: Option<Value>,
@@ -47,6 +53,9 @@ struct CommitCache {
     /// 提交缓存的格式版本：读法变了（比如开始记改动块）就整份重读
     #[serde(default)]
     version: u32,
+    /// Git notes are mutable independently of the source branch.
+    #[serde(default)]
+    ai_notes_head: Option<String>,
     head: Option<String>,
     commits: Vec<Commit>,
     #[serde(default)]
@@ -56,7 +65,7 @@ struct CommitCache {
     paths: Option<HashSet<String>>,
 }
 
-const COMMIT_CACHE_VERSION: u32 = 7;
+const COMMIT_CACHE_VERSION: u32 = 8;
 
 fn load_cache<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, bool) {
     let packed = File::open(path).ok()
@@ -88,24 +97,50 @@ fn save_cache(path: &Path, value: &impl serde::Serialize) -> Result<(), String> 
     result
 }
 
+/// 请求级仓库元数据缓存：同一命令内对目标仓库最多查询一次 `identity` 与 `worktrees`
+pub struct RepoMeta<'a> {
+    repo: &'a Path,
+    identity: OnceCell<(String, Vec<String>)>,
+    worktrees: OnceCell<Vec<String>>,
+}
+
+impl<'a> RepoMeta<'a> {
+    pub fn new(repo: &'a Path) -> Self {
+        Self { repo, identity: OnceCell::new(), worktrees: OnceCell::new() }
+    }
+
+    pub fn identity(&self) -> &(String, Vec<String>) {
+        self.identity.get_or_init(|| ad::git::identity(self.repo))
+    }
+
+    pub fn worktrees(&self) -> &[String] {
+        self.worktrees.get_or_init(|| ad::git::worktrees(self.repo))
+    }
+}
+
 /// 读配置：指定了就用指定的；仓库里有就用仓库的；都没有就现场探测（不落盘）。空着的字段自动补
-pub fn load_config(repo: &Path, override_path: Option<&Path>) -> Config {
+pub fn load_config(repo: &Path, override_path: Option<&Path>, meta: &RepoMeta<'_>) -> Config {
     let p = override_path.map(|x| x.to_path_buf()).unwrap_or(repo.join(".creditia/config.json"));
-    let mut c = Config::load(&p).unwrap_or_else(|_| detect_config(repo));
-    c.repo = repo.display().to_string();
-    if c.name.is_empty() {
-        c.name = crate::project_name(repo);
+    match Config::load(&p) {
+        Err(_) => detect_config_with_meta(repo, meta),
+        Ok(mut c) => {
+            c.merge_catalogue_defaults();
+            c.repo = repo.display().to_string();
+            if c.name.is_empty() {
+                c.name = crate::project_name_from_remotes(repo, &meta.identity().1);
+            }
+            if c.remotes.is_empty() {
+                c.remotes = meta.identity().1.clone();
+            }
+            if c.markers.is_empty() {
+                c.markers = crate::derive_markers_with_worktrees(repo, &c.remotes, meta.worktrees());
+            }
+            if c.exclude_markers.is_empty() {
+                c.exclude_markers = crate::detect_excludes_with_root(repo, &c.remotes, &meta.identity().0);
+            }
+            c
+        }
     }
-    if c.remotes.is_empty() {
-        c.remotes = ad::git::identity(repo).1;
-    }
-    if c.markers.is_empty() {
-        c.markers = crate::derive_markers(repo, &c.remotes);
-    }
-    if c.exclude_markers.is_empty() {
-        c.exclude_markers = crate::detect_excludes(repo, &c.remotes);
-    }
-    c
 }
 
 fn analysis_head(repo: &Path, revision: &str) -> Result<String, String> {
@@ -120,12 +155,12 @@ fn analysis_head(repo: &Path, revision: &str) -> Result<String, String> {
 
 /// 项目身份：根提交 + 远程地址。同一仓库的不同克隆、worktree、搬过家的目录认作同一个项目；
 /// 根提交相同但远程地址完全不同的（fork）分开记
-pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>) -> Project {
-    let (root, remotes) = ad::git::identity(repo);
+pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>, meta: &RepoMeta<'_>) -> Project {
+    let (root, remotes) = meta.identity();
     let base = if root.is_empty() { safe_project_id(&cfg.name) } else { root[..12.min(root.len())].to_string() };
     let mut id = base.clone();
     if !root.is_empty() {
-        let same: Vec<Project> = lib.and_then(|l| l.project_identities().ok()).unwrap_or_default().into_iter().filter(|p| p.root_commit == root).collect();
+        let same: Vec<Project> = lib.and_then(|l| l.project_identities().ok()).unwrap_or_default().into_iter().filter(|p| p.root_commit == *root).collect();
         let fits = |p: &Project| p.remotes.is_empty() || remotes.is_empty() || p.remotes.iter().any(|r| remotes.contains(r));
         if let Some(p) = same.iter().find(|p| fits(p)) {
             id = p.id.clone();
@@ -135,13 +170,13 @@ pub fn project_of(repo: &Path, cfg: &Config, lib: Option<&Library>) -> Project {
             id = format!("{base}-{:06x}", h & 0xffffff);
         }
     }
-    Project { id, name: cfg.name.clone(), path: repo.display().to_string(), root_commit: root, remotes, last_head: None, last_analyzed: None }
+    Project { id, name: cfg.name.clone(), path: repo.display().to_string(), root_commit: root.clone(), remotes: remotes.clone(), last_head: None, last_analyzed: None }
 }
 
 /// 本项目所有已知的根路径：当前目录、各 worktree、作品库登记过的路径、配置里手写的路径
-pub fn known_roots(repo: &Path, cfg: &Config, lib: Option<&Library>, project: &str) -> Vec<String> {
+pub fn known_roots(repo: &Path, cfg: &Config, lib: Option<&Library>, project: &str, meta: &RepoMeta<'_>) -> Vec<String> {
     let mut v: Vec<String> = vec![repo.display().to_string()];
-    v.extend(ad::git::worktrees(repo));
+    v.extend(meta.worktrees().iter().cloned());
     if let Some(l) = lib {
         v.extend(l.paths(project).unwrap_or_default().into_iter().map(|(p, _)| p));
     }
@@ -167,10 +202,10 @@ fn scan_all(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut ad::Stat
 }
 
 /// 把这次见到的路径登记进作品库：以后这些目录删了、日志里还留着它们，也能认出是本项目
-fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Path>) {
+fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Path>, meta: &RepoMeta<'_>) {
     let _ = lib.add_path(project, &repo.display().to_string(), "main");
-    for w in ad::git::worktrees(repo) {
-        let _ = lib.add_path(project, &w, "worktree");
+    for w in meta.worktrees() {
+        let _ = lib.add_path(project, w, "worktree");
     }
     if let Some(p) = invoked {
         if p != repo {
@@ -181,12 +216,13 @@ fn register_paths(lib: &Library, project: &str, repo: &Path, invoked: Option<&Pa
 
 /// collect：只采集证据进证据库
 pub fn collect(repo: &Path, lib: &mut Library, config: Option<&Path>) -> Result<(usize, Vec<String>, String), String> {
-    let cfg = load_config(repo, config);
-    let proj = project_of(repo, &cfg, Some(lib));
+    let meta = RepoMeta::new(repo);
+    let cfg = load_config(repo, config, &meta);
+    let proj = project_of(repo, &cfg, Some(lib), &meta);
     let head = analysis_head(repo, &cfg.branch)?;
     lib.upsert_project(&proj)?;
-    register_paths(lib, &proj.id, repo, None);
-    let roots = known_roots(repo, &cfg, Some(lib), &proj.id);
+    register_paths(lib, &proj.id, repo, None, &meta);
+    let roots = known_roots(repo, &cfg, Some(lib), &proj.id, &meta);
     let pm = path_map(repo, &head, &cfg, &roots, None);
     let cache = cache_dir(&proj.id);
     let mut store: Store = load_json(&cache.join("store.json"));
@@ -214,9 +250,9 @@ fn tabnine_owners(store: &Store) -> HashSet<String> {
 }
 
 /// 证据：日志（增量扫描）+ 证据库（日志被清理后仍在）
-fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &str, history: Option<HashSet<String>>) -> Result<(Store, ad::Stats), String> {
+fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &str, history: Option<HashSet<String>>, meta: &RepoMeta<'_>) -> Result<(Store, ad::Stats), String> {
     let cache = cache_dir(project);
-    let roots = known_roots(repo, cfg, Some(lib), project);
+    let roots = known_roots(repo, cfg, Some(lib), project, meta);
     let pm = path_map(repo, head, cfg, &roots, history);
     let mut store: Store = load_json(&cache.join("store.json"));
     if store.version != STORE_VERSION {
@@ -273,13 +309,109 @@ fn evidence(repo: &Path, cfg: &Config, lib: &mut Library, project: &str, head: &
     Ok((store, st))
 }
 
-/// 暂存区里各工具写了几行（提交盖章 hook 用）：返回 (贡献者 id, 行数) 和暂存区新增的总行数
-pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
-    let cfg = load_config(repo, None);
+pub struct DiffOpts<'a> {
+    pub target: ad::git::DiffTarget<'a>,
+    pub config: Option<&'a Path>,
+    pub level: Option<&'a str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LineAttr {
+    pub line: u32,
+    pub kind: &'static str,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    pub level: Level,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineRange {
+    pub start: u32,
+    pub end: u32,
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub level: Level,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ModelCount {
+    pub model: Option<String>,
+    pub lines: usize,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ToolCount {
+    pub harness: String,
+    pub lines: usize,
+    pub models: Vec<ModelCount>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FileAttr {
+    pub rel: String,
+    pub binary: bool,
+    pub lines: Vec<LineAttr>,
+    pub ranges: Vec<LineRange>,
+    pub total: usize,
+    pub ai: usize,
+    pub human: usize,
+    pub unattributed: usize,
+    pub by: Vec<(String, usize)>,
+}
+
+pub struct DiffAttribution {
+    pub files: Vec<FileAttr>,
+    pub total: usize,
+    pub ai: usize,
+    pub human: usize,
+    pub unattributed: usize,
+    pub by: Vec<(String, usize)>,
+    pub tools: Vec<ToolCount>,
+    pub warnings: Vec<String>,
+    pub skipped_generated: HashSet<String>,
+}
+
+fn build_ranges(lines: &[LineAttr]) -> Vec<LineRange> {
+    let mut ranges: Vec<LineRange> = Vec::new();
+    for l in lines {
+        if let Some(last) = ranges.last_mut() {
+            if l.line == last.end.saturating_add(1)
+                && last.kind == l.kind
+                && last.harness == l.harness
+                && last.model == l.model
+                && last.level == l.level
+            {
+                last.end = l.line;
+                continue;
+            }
+        }
+        ranges.push(LineRange {
+            start: l.line,
+            end: l.line,
+            kind: l.kind,
+            harness: l.harness.clone(),
+            model: l.model.clone(),
+            level: l.level,
+        });
+    }
+    ranges
+}
+
+/// 共享的差异归因辅助函数：支持工作区、暂存区和指定提交/范围，返回逐文件、逐行、行范围与按工具/模型汇总。
+pub fn diff_attribution(repo: &Path, opts: &DiffOpts<'_>) -> Result<DiffAttribution, String> {
+    let meta = RepoMeta::new(repo);
+    let mut cfg = load_config(repo, opts.config, &meta);
+    if let Some(lv) = opts.level {
+        cfg.level = lv.to_string();
+    }
     let mut lib = Library::open()?;
-    let proj = project_of(repo, &cfg, Some(&lib));
+    let proj = project_of(repo, &cfg, Some(&lib), &meta);
     lib.upsert_project(&proj)?;
-    let head = ad::git::git(repo, &["rev-parse", "HEAD"]).trim().to_string();
+    let head = ad::git::resolve_commit(repo, "HEAD").unwrap_or_default();
     // 这次提交的作者和时间：和 git 自己用的一样（认 GIT_AUTHOR_DATE、--date）
     let ident = ad::git::git(repo, &["var", "GIT_AUTHOR_IDENT"]);
     let email = ident.split_once('<').and_then(|(_, r)| r.split_once('>')).map(|(e, _)| e.trim().to_lowercase()).unwrap_or_default();
@@ -287,31 +419,174 @@ pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
     let ident = if ident.trim().is_empty() { ad::git::git(repo, &["-c", "user.name=-", "-c", "user.email=-", "var", "GIT_AUTHOR_IDENT"]) } else { ident };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let ts = ident.rsplit_once('>').and_then(|(_, r)| r.split_whitespace().next()?.parse().ok()).unwrap_or(now);
-    let c = ad::git::staged_commit(repo, &email, ts);
+    let (mut c, stamps) = ad::git::diff_commit(repo, opts.target, &email, ts)?;
+    // Match the snapshot on the added side of the diff, even when HEAD has newer rules.
+    let attributes_at = match opts.target {
+        ad::git::DiffTarget::Rev(spec) => {
+            let spec = spec.trim();
+            let tip = spec.split_once("...").or_else(|| spec.split_once(".."))
+                .map_or(spec, |(_, right)| right);
+            let tip = if tip.is_empty() { "HEAD" } else { tip };
+            ad::git::resolve_commit(repo, tip).ok_or_else(|| format!("cannot resolve revision: {tip}"))?
+        }
+        _ => head.clone(),
+    };
+    let generated = ad::git::generated_patterns(repo, &attributes_at);
+    let mut skipped_generated = HashSet::new();
+    if !generated.is_empty() {
+        c.files.retain(|f| {
+            let skip = generated.iter().any(|re| re.is_match(&f.rel));
+            if skip {
+                skipped_generated.insert(f.rel.clone());
+            }
+            !skip
+        });
+    }
     let total: usize = c.files.iter().filter(|f| !f.binary).map(|f| f.keys.len()).sum();
     if total == 0 {
-        return Ok((vec![], 0));
+        let mut files: Vec<FileAttr> = c
+            .files
+            .iter()
+            .map(|f| FileAttr {
+                rel: f.rel.clone(),
+                binary: f.binary,
+                lines: vec![],
+                ranges: vec![],
+                total: 0,
+                ai: 0,
+                human: 0,
+                unattributed: 0,
+                by: vec![],
+            })
+            .collect();
+        files.sort_by(|a, b| a.rel.cmp(&b.rel));
+        return Ok(DiffAttribution {
+            files,
+            total: 0,
+            ai: 0,
+            human: 0,
+            unattributed: 0,
+            by: vec![],
+            tools: vec![],
+            warnings: vec![],
+            skipped_generated,
+        });
     }
-    let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &head, None)?;
+    let (store, st) = evidence(repo, &cfg, &mut lib, &proj.id, &head, None, &meta)?;
     let idx = Index::build(&store);
     let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
-    let mut eng = Engine::new(&cfg, &idx, &sessions, &[], HashMap::new());
+    let mut eng = Engine::new(&cfg, &idx, &sessions, &[], stamps);
     let a = eng.attribute(&c);
-    let mut by: BTreeMap<String, usize> = BTreeMap::new();
+
+    let mut by_all: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_tool: BTreeMap<String, (usize, BTreeMap<Option<String>, usize>)> = BTreeMap::new();
+    let mut ai_total = 0usize;
+    let mut human_total = 0usize;
+    let mut unattr_total = 0usize;
+    let mut files = Vec::with_capacity(c.files.len());
+
     for (f, lines) in c.files.iter().zip(&a.lines) {
         if f.binary {
+            files.push(FileAttr {
+                rel: f.rel.clone(),
+                binary: true,
+                lines: vec![],
+                ranges: vec![],
+                total: 0,
+                ai: 0,
+                human: 0,
+                unattributed: 0,
+                by: vec![],
+            });
             continue;
         }
-        for x in lines {
+        let mut file_lines = Vec::with_capacity(lines.len());
+        let mut file_by: BTreeMap<String, usize> = BTreeMap::new();
+        let mut f_ai = 0usize;
+        let mut f_human = 0usize;
+        let mut f_unattr = 0usize;
+        for (i, x) in lines.iter().enumerate() {
             let w = &eng.reg.list[x.who];
-            if w.kind == "agent" {
-                *by.entry(w.id.trim_start_matches("a:").to_string()).or_default() += 1;
+            let line_no = f.at.get(i).copied().unwrap_or(0);
+            file_lines.push(LineAttr {
+                line: line_no,
+                kind: w.kind,
+                harness: w.harness.clone(),
+                model: w.model.clone(),
+                level: x.level,
+            });
+            match w.kind {
+                "agent" => {
+                    f_ai += 1;
+                    ai_total += 1;
+                    let key = w.id.trim_start_matches("a:").to_string();
+                    *file_by.entry(key.clone()).or_default() += 1;
+                    *by_all.entry(key).or_default() += 1;
+                    if let Some(h) = &w.harness {
+                        let entry = by_tool.entry(h.clone()).or_insert_with(|| (0, BTreeMap::new()));
+                        entry.0 += 1;
+                        *entry.1.entry(w.model.clone()).or_default() += 1;
+                    }
+                }
+                "human" => {
+                    f_human += 1;
+                    human_total += 1;
+                }
+                _ => {
+                    f_unattr += 1;
+                    unattr_total += 1;
+                }
             }
         }
+        let mut f_by_vec: Vec<(String, usize)> = file_by.into_iter().collect();
+        f_by_vec.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let ranges = build_ranges(&file_lines);
+        files.push(FileAttr {
+            rel: f.rel.clone(),
+            binary: false,
+            total: file_lines.len(),
+            lines: file_lines,
+            ranges,
+            ai: f_ai,
+            human: f_human,
+            unattributed: f_unattr,
+            by: f_by_vec,
+        });
     }
-    let mut v: Vec<(String, usize)> = by.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    Ok((v, total))
+    files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let mut by: Vec<(String, usize)> = by_all.into_iter().collect();
+    by.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+
+    let mut tools: Vec<ToolCount> = by_tool
+        .into_iter()
+        .map(|(harness, (count, models_map))| {
+            let mut models: Vec<ModelCount> = models_map
+                .into_iter()
+                .map(|(model, lines)| ModelCount { model, lines })
+                .collect();
+            models.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.model.cmp(&b.model)));
+            ToolCount { harness, lines: count, models }
+        })
+        .collect();
+    tools.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.harness.cmp(&b.harness)));
+
+    Ok(DiffAttribution {
+        files,
+        total,
+        ai: ai_total,
+        human: human_total,
+        unattributed: unattr_total,
+        by,
+        tools,
+        warnings: st.warnings,
+        skipped_generated,
+    })
+}
+
+/// 暂存区里各工具写了几行（提交盖章 hook 用）：返回 (贡献者 id, 行数) 和暂存区新增的总行数
+pub fn staged(repo: &Path) -> Result<(Vec<(String, usize)>, usize), String> {
+    let res = diff_attribution(repo, &DiffOpts { target: ad::git::DiffTarget::Staged, config: None, level: None })?;
+    Ok((res.by, res.total))
 }
 
 pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
@@ -325,16 +600,17 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             last = now;
         }
     };
-    let mut cfg = load_config(repo, opts.config.as_deref());
+    let meta = RepoMeta::new(repo);
+    let mut cfg = load_config(repo, opts.config.as_deref(), &meta);
     if let Some(lv) = &opts.level {
         cfg.level = lv.clone();
     }
     let mut lib = Library::open()?;
-    let proj = project_of(repo, &cfg, Some(&lib));
+    let proj = project_of(repo, &cfg, Some(&lib), &meta);
     // ---- git：提交（增量）
     let head = analysis_head(repo, &cfg.branch)?;
     lib.upsert_project(&proj)?;
-    register_paths(&lib, &proj.id, repo, opts.invoked.as_deref());
+    register_paths(&lib, &proj.id, repo, opts.invoked.as_deref(), &meta);
     let cache = cache_dir(&proj.id);
     if opts.fresh {
         let _ = std::fs::remove_dir_all(&cache);
@@ -344,8 +620,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("setup");
     let commits_path = cache.join("commits.json.zst");
     let (mut cc, packed): (CommitCache, _) = load_cache(&commits_path);
-    if cc.version != COMMIT_CACHE_VERSION {
-        cc = CommitCache { version: COMMIT_CACHE_VERSION, ..Default::default() };
+    let ai_notes_head = ad::git::resolve_commit(repo, "refs/notes/ai");
+    if cc.version != COMMIT_CACHE_VERSION || cc.ai_notes_head != ai_notes_head {
+        cc = CommitCache { version: COMMIT_CACHE_VERSION, ai_notes_head, ..Default::default() };
     }
     let complete = ad::git::git(repo, &["rev-parse", "--is-shallow-repository"]).trim() == "false";
     let standard_paths = complete && ad::git::git(repo, &[
@@ -432,7 +709,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("graph");
 
     // ---- 证据：日志（增量）+ 证据库（日志被清理后仍在）
-    let (store, mut st) = evidence(repo, &cfg, &mut lib, &proj.id, &head, cc.paths.take())?;
+    let (store, mut st) = evidence(repo, &cfg, &mut lib, &proj.id, &head, cc.paths.take(), &meta)?;
     warnings.extend(st.warnings.clone());
     if !recovered.declarations.is_empty() {
         let pulls = recovered.declarations.len();
@@ -543,31 +820,91 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     // ---- 逐行溯源
     let mut blame_out = None;
-    if let Some((fpath, ln)) = &opts.blame {
+    if let Some((fpath, line_opt)) = &opts.blame {
+        let mut unit_by_commit = HashMap::new();
+        for u in &units {
+            for h in &u.commits {
+                unit_by_commit.entry(h.as_str()).or_insert(u);
+            }
+        }
+        let tz_offset = creditia_core::util::offset();
+        let build_line = |ln: usize, b: creditia_core::model::BlameLine<'_>, a: creditia_core::model::Attr| {
+            let w = &eng.reg.list[a.who];
+            let c = commit_by_hash.get(b.commit);
+            let ev = idx.get(b.rel, b.key).and_then(|v| {
+                let ts = c.map(|c| c.author_ts).unwrap_or(0);
+                v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
+            });
+            let unit = unit_by_commit.get(b.commit).copied();
+            json!({
+                "line": ln,
+                "contributor": w.id,
+                "harness": w.harness,
+                "model": w.model,
+                "name": w.name,
+                "evidence": a.level,
+                "commit": &b.commit[..10.min(b.commit.len())],
+                "date": c.map(|c| date_local(c.author_ts)),
+                "subject": c.map(|c| if cfg.privacy.hide_titles { String::new() } else { c.subject.clone() }),
+                "unit": unit.map(|u| u.id.clone()),
+                "unitTitle": unit.map(|u| if cfg.privacy.hide_titles { String::new() } else { u.title.clone() }),
+                "session": ev.map(|e| e.session.clone()),
+                "sessionTime": ev.map(|e| e.ts),
+            })
+        };
         let mut i = 0;
         for (path, lines) in &blame {
             if path == fpath {
-                if let Some(b) = lines.get(ln.saturating_sub(1)) {
-                    let a = surv[i + ln - 1];
-                    let w = &eng.reg.list[a.who];
-                    let c = commit_by_hash.get(b.commit);
-                    let ev = idx.get(b.rel, b.key).and_then(|v| {
-                        let ts = c.map(|c| c.author_ts).unwrap_or(0);
-                        v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
-                    });
-                    let unit = units.iter().find(|u| u.commits.iter().any(|x| x == b.commit));
-                    blame_out = Some(json!({
-                        "file": fpath, "line": ln, "contributor": w.id, "harness": w.harness, "model": w.model, "name": w.name,
-                        "evidence": a.level, "commit": &b.commit[..10.min(b.commit.len())], "date": c.map(|c| date_local(c.author_ts)),
-                        "subject": c.map(|c| if cfg.privacy.hide_titles { String::new() } else { c.subject.clone() }),
-                        "unit": unit.map(|u| u.id.clone()), "unitTitle": unit.map(|u| if cfg.privacy.hide_titles { String::new() } else { u.title.clone() }),
-                        "session": ev.map(|e| e.session.clone()), "sessionTime": ev.map(|e| e.ts), "tzOffset": creditia_core::util::offset(),
-                    }));
+                match line_opt {
+                    Some(ln) => {
+                        let idx_line = ln.saturating_sub(1);
+                        if let Some(b) = lines.get(idx_line) {
+                            let mut entry = build_line(*ln, b, surv[i + idx_line]);
+                            entry["file"] = json!(fpath);
+                            entry["tzOffset"] = json!(tz_offset);
+                            blame_out = Some(entry);
+                        }
+                    }
+                    None => {
+                        let entries: Vec<Value> = lines
+                            .iter()
+                            .enumerate()
+                            .map(|(k, b)| build_line(k + 1, b, surv[i + k]))
+                            .collect();
+                        blame_out = Some(json!({
+                            "file": fpath,
+                            "head": head,
+                            "tzOffset": tz_offset,
+                            "lines": entries,
+                        }));
+                    }
                 }
                 break;
             }
             i += lines.len();
         }
+        if head_blame.cache_changed || !packed {
+            save_cache(&blame_path, &bc)?;
+        }
+        let secs = t0.elapsed().as_secs_f64();
+        if timing {
+            eprintln!("@timing phase=total seconds={secs:.6}");
+        }
+        let out = opts.out.clone().unwrap_or(repo.join(".creditia/credits.json"));
+        return Ok(Report {
+            name: cfg.name.clone(),
+            head,
+            commits: cc.commits.len(),
+            new_commits: n_new,
+            units: units.len(),
+            lines: surv.len(),
+            secs,
+            out,
+            notes: st.notes,
+            warnings,
+            blame: blame_out,
+            ..Report::default()
+        });
     }
 
     // ---- 汇总
@@ -761,17 +1098,119 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             contributors.push(json!({ "id": format!("a:{h}/{m}"), "kind": "agent", "harness": h, "model": m, "roles": ["reviewer"], "reviews": n }));
         }
     }
+    // 分项 token、离线费用与按会话/按贡献者写入行统计
+    let mut written_by_session: HashMap<(Src, String), HashSet<(&str, u32)>> = HashMap::new();
+    let mut written_by_contrib: HashMap<String, HashSet<(&str, u32, &str)>> = HashMap::new();
+    let mut all_written: HashSet<(&str, u32, &str)> = HashSet::new();
+    for e in store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab) {
+        all_written.insert((e.rel.as_str(), e.key, e.session.as_str()));
+        written_by_session.entry((e.src, e.session.clone())).or_default().insert((e.rel.as_str(), e.key));
+        let cid = if e.model.is_empty() {
+            format!("a:{}", e.src.harness())
+        } else {
+            format!("a:{}/{}", e.src.harness(), creditia_core::model::normalize_model(&e.model))
+        };
+        written_by_contrib.entry(cid).or_default().insert((e.rel.as_str(), e.key, e.session.as_str()));
+    }
+    let lines_written = all_written.len();
+
+    #[derive(Default)]
+    struct ContribSessionStats {
+        tokens: i64,
+        input_tokens: i64,
+        output_tokens: i64,
+        cache_read_tokens: i64,
+        cache_write_tokens: i64,
+        has_split: bool,
+        cost: creditia_core::pricing::CostAccumulator,
+    }
+    let mut contrib_sessions: HashMap<String, ContribSessionStats> = HashMap::new();
+    let mut total_cost = creditia_core::pricing::CostAccumulator::default();
+    let (mut total_in, mut total_out, mut total_cr, mut total_cw) = (0i64, 0i64, 0i64, 0i64);
+    let mut has_total_split = false;
+
+    let sess_json: Vec<Value> = {
+        let mut v: Vec<&Session> = sessions.iter().collect();
+        v.sort_by_key(|s| s.start);
+        v.iter()
+            .map(|s| {
+                let id = if s.model.is_empty() { format!("a:{}", s.src.harness()) } else { format!("a:{}/{}", s.src.harness(), creditia_core::model::normalize_model(&s.model)) };
+                let est = creditia_core::pricing::estimate_session(s);
+                total_cost.add(est);
+                let cs = contrib_sessions.entry(id.clone()).or_default();
+                cs.tokens += s.tokens;
+                cs.cost.add(est);
+                let split = s.input_tokens.is_some() || s.output_tokens.is_some() || s.cache_read_tokens.is_some() || s.cache_write_tokens.is_some();
+                if split {
+                    has_total_split = true;
+                    cs.has_split = true;
+                    let (i, o, cr, cw) = (s.input_tokens.unwrap_or(0), s.output_tokens.unwrap_or(0), s.cache_read_tokens.unwrap_or(0), s.cache_write_tokens.unwrap_or(0));
+                    total_in += i;
+                    total_out += o;
+                    total_cr += cr;
+                    total_cw += cw;
+                    cs.input_tokens += i;
+                    cs.output_tokens += o;
+                    cs.cache_read_tokens += cr;
+                    cs.cache_write_tokens += cw;
+                }
+                let mut sv = json!({
+                    "contributor": id,
+                    "start": s.start,
+                    "end": s.end,
+                    "tokens": s.tokens,
+                    "review": s.reviewer,
+                    "prompts": s.prompts,
+                    "costUsd": est.cost_usd,
+                    "costSource": est.cost_source,
+                });
+                if let Some(x) = s.input_tokens { sv["inputTokens"] = json!(x); }
+                if let Some(x) = s.output_tokens { sv["outputTokens"] = json!(x); }
+                if let Some(x) = s.cache_read_tokens { sv["cacheReadTokens"] = json!(x); }
+                if let Some(x) = s.cache_write_tokens { sv["cacheWriteTokens"] = json!(x); }
+                if let Some(w) = written_by_session.get(&(s.src, s.id.clone())) {
+                    sv["linesWritten"] = json!(w.len());
+                }
+                sv
+            })
+            .collect()
+    };
+
     let breakdown: Vec<Value> = by_who
         .iter()
         .map(|(w, lv)| {
             let ev = |l: Level| lv.get(&l).copied().unwrap_or(0);
-            json!({
+            let added = lv.values().sum::<usize>();
+            let surviving = surv_by.get(w).copied().unwrap_or(0);
+            let mut b = json!({
                 "contributor": reg.list[*w].id,
-                "linesAdded": lv.values().sum::<usize>(),
-                "linesSurviving": surv_by.get(w).copied().unwrap_or(0),
+                "linesAdded": added,
+                "linesSurviving": surviving,
                 "byEvidence": { "verified": { "linesAdded": ev(Level::Verified) }, "manual": { "linesAdded": ev(Level::Manual) }, "declared": { "linesAdded": ev(Level::Declared) }, "inferred": { "linesAdded": ev(Level::Inferred) }, "unattributed": { "linesAdded": ev(Level::Unattributed) } },
                 "byArea": by_area.get(w), "byVersion": by_ver.get(w),
-            })
+            });
+            if reg.list[*w].kind == "agent" {
+                let cid = &reg.list[*w].id;
+                let cw = written_by_contrib.get(cid).map(HashSet::len).unwrap_or(0);
+                let acc = (cw > 0).then(|| ((added as f64 / cw as f64).min(1.0) * 1000.0).round() / 1000.0);
+                let overrides = cw.saturating_sub(added) + added.saturating_sub(surviving);
+                b["linesWritten"] = json!(cw);
+                b["acceptanceRate"] = json!(acc);
+                b["humanOverrides"] = json!(overrides);
+                if let Some(cs) = contrib_sessions.get(cid) {
+                    let est = cs.cost.finish();
+                    b["tokens"] = json!(cs.tokens);
+                    if cs.has_split {
+                        b["inputTokens"] = json!(cs.input_tokens);
+                        b["outputTokens"] = json!(cs.output_tokens);
+                        b["cacheReadTokens"] = json!(cs.cache_read_tokens);
+                        b["cacheWriteTokens"] = json!(cs.cache_write_tokens);
+                    }
+                    b["costUsd"] = json!(est.cost_usd);
+                    b["costSource"] = json!(est.cost_source);
+                }
+            }
+            b
         })
         .collect();
     let mut authors_json: Vec<(usize, Value)> = authors
@@ -788,30 +1227,21 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         .collect();
     authors_json.sort_by(|a, b| b.0.cmp(&a.0).then(a.1["id"].as_str().cmp(&b.1["id"].as_str())));
     let timeline: Vec<Value> = by_week.iter().map(|(w, m)| json!({ "week": w, "byContributor": m })).collect();
-    let sess_json: Vec<Value> = {
-        let mut v: Vec<&Session> = sessions.iter().collect();
-        v.sort_by_key(|s| s.start);
-        v.iter()
-            .map(|s| {
-                let id = if s.model.is_empty() { format!("a:{}", s.src.harness()) } else { format!("a:{}/{}", s.src.harness(), creditia_core::model::normalize_model(&s.model)) };
-                json!({ "contributor": id, "start": s.start, "end": s.end, "tokens": s.tokens, "review": s.reviewer, "prompts": s.prompts })
-            })
-            .collect()
-    };
     let total_lines: usize = by_who.values().flat_map(|m| m.values()).sum();
+    let ai_lines_added: usize = by_who.iter().filter(|(w, _)| reg.list[**w].kind == "agent").flat_map(|(_, m)| m.values()).sum();
+    let ai_lines_surviving: usize = by_who.iter().filter(|(w, _)| reg.list[**w].kind == "agent").map(|(w, _)| surv_by.get(w).copied().unwrap_or(0)).sum();
+    let acceptance_rate = (lines_written > 0).then(|| ((ai_lines_added as f64 / lines_written as f64).min(1.0) * 1000.0).round() / 1000.0);
+    let human_overrides = lines_written.saturating_sub(ai_lines_added) + ai_lines_added.saturating_sub(ai_lines_surviving);
+    let total_est = total_cost.finish();
     let tokens: i64 = sessions.iter().map(|s| s.tokens).sum();
     let days: HashSet<String> = cc.commits.iter().map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz))).collect();
     let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
     let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
     let prompts: i64 = sessions.iter().filter(|s| !s.reviewer).map(|s| s.prompts).sum();
-    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和已知的 review 应用，其余都是人
-    const REVIEW_APPS: [&str; 7] = ["copilot-pull-request-reviewer", "chatgpt-codex-connector", "coderabbitai", "gemini-code-assist", "cursor", "sourcery-ai", "greptile-apps"];
+    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和目录/已知的 review 应用，其余都是人
     let (human_reviews, bot_reviews) = prs.iter().flat_map(|p| p.reviews.iter()).fold((0usize, 0usize), |(h, b), r| {
-        let r = r.to_lowercase();
-        let is_bot = r.ends_with("[bot]") || REVIEW_APPS.contains(&r.as_str()) || r.starts_with("app/");
-        if is_bot { (h, b + 1) } else { (h + 1, b) }
+        if creditia_core::agents::is_review_bot(r) { (h, b + 1) } else { (h + 1, b) }
     });
-    let lines_written: usize = store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab).map(|e| (e.rel.as_str(), e.key, e.session.as_str())).collect::<HashSet<_>>().len();
     let coverage: Vec<Value> = seg
         .iter()
         .map(|(n, s)| {
@@ -820,6 +1250,28 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         })
         .collect();
     let generated_at = now_iso();
+    let mut totals_json = json!({
+        "commits": cc.commits.len(),
+        "units": unit_json.len(),
+        "linesAdded": total_lines,
+        "linesSurviving": surv.len(),
+        "linesWritten": lines_written,
+        "tokens": tokens,
+        "costUsd": total_est.cost_usd,
+        "costSource": total_est.cost_source,
+        "pricingVersion": creditia_core::pricing::PRICING_CATALOG_VERSION,
+        "acceptanceRate": acceptance_rate,
+        "humanOverrides": human_overrides,
+        "sessions": sessions.iter().filter(|s| !s.reviewer).count(),
+        "days": days.len(),
+        "binaryFiles": binary_files.values().sum::<usize>(),
+    });
+    if has_total_split {
+        totals_json["inputTokens"] = json!(total_in);
+        totals_json["outputTokens"] = json!(total_out);
+        totals_json["cacheReadTokens"] = json!(total_cr);
+        totals_json["cacheWriteTokens"] = json!(total_cw);
+    }
     let credits = json!({
         "$schema": "https://creditia.dev/schema/v0.json",
         "schemaVersion": 0,
@@ -832,10 +1284,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         "versions": tags.iter().map(|(t, ts)| json!({ "tag": t, "date": date_local(*ts) })).collect::<Vec<_>>(),
         "coverage": coverage,
         "contributors": contributors,
-        "totals": { "commits": cc.commits.len(), "units": unit_json.len(), "linesAdded": total_lines, "linesSurviving": surv.len(), "linesWritten": lines_written, "tokens": tokens, "sessions": sessions.iter().filter(|s| !s.reviewer).count(), "days": days.len(), "binaryFiles": binary_files.values().sum::<usize>() },
+        "totals": totals_json,
         "breakdown": breakdown,
         "authors": authors_json.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-        "human": { "prompts": prompts, "plans": doc_lines_director, "reviews": human_reviews, "tabAssistedLines": tab_total, "agentReviews": reviews + bot_reviews },
+        "human": { "prompts": prompts, "plans": doc_lines_director, "reviews": human_reviews, "tabAssistedLines": tab_total, "agentReviews": reviews + bot_reviews, "overrides": human_overrides },
         "timeline": timeline,
         "days": by_day.iter().map(|(d, m)| json!({ "date": d, "by": m })).collect::<Vec<_>>(),
         "clock": clock,
@@ -883,12 +1335,29 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if timing {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
-    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: blame_out })
+    Ok(Report {
+        name: cfg.name.clone(),
+        head,
+        commits: cc.commits.len(),
+        new_commits: n_new,
+        units: unit_json.len(),
+        lines: total_lines,
+        secs,
+        out,
+        tier,
+        cost_usd: total_est.cost_usd,
+        cost_source: total_est.cost_source.as_str().to_string(),
+        acceptance_rate,
+        human_overrides,
+        notes: st.notes,
+        warnings,
+        blame: blame_out,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::project_of;
+    use super::{project_of, RepoMeta};
     use creditia_core::config::Config;
     use std::process::Command;
 
@@ -900,9 +1369,10 @@ mod tests {
         let status = Command::new("git").arg("-C").arg(&dir).args(["init", "-q"]).status().unwrap();
         assert!(status.success());
 
+        let meta = RepoMeta::new(&dir);
         for name in ["", ".", "..", "/tmp/canary_abs", "../../canary_rel", "..\\..\\canary_win", "C:\\evil", "foo/bar"] {
             let cfg = Config { name: name.to_string(), ..Default::default() };
-            let proj = project_of(&dir, &cfg, None);
+            let proj = project_of(&dir, &cfg, None, &meta);
             assert!(proj.root_commit.is_empty());
             assert_eq!(proj.name, name);
             assert!(!proj.id.is_empty());
@@ -917,7 +1387,7 @@ mod tests {
         }
 
         let safe_cfg = Config { name: "safe_repo-1".to_string(), ..Default::default() };
-        assert_eq!(project_of(&dir, &safe_cfg, None).id, "safe_repo-1");
+        assert_eq!(project_of(&dir, &safe_cfg, None, &meta).id, "safe_repo-1");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -47,6 +47,7 @@ test('empty archives, explicit zero, missing metrics and a lines-based estimate 
   assert.equal(r.lines,null);assert.equal(r.tokens,null);assert.equal(burn(r).dollars,null);assert.equal(headline(r,'en').id,'opening');
   assert.equal(burn(buildReplay({...sparse,totals:{tokens:0,linesAdded:1000}})).dollars,0);
   assert.deepEqual(burn(buildReplay({...sparse,totals:{linesAdded:1000}})),{estimatedTokens:true,dollars:.02,coffees:0,rows:[],matchedShare:0,usedFallback:true,mode:'lines'});
+  assert.deepEqual(burn(buildReplay({...sparse,totals:{tokens:1000000,costUsd:12.5,costSource:'catalog'}})),{estimatedTokens:false,dollars:12.5,coffees:3,rows:[],matchedShare:1,usedFallback:false,mode:'recorded'});
   assert.throws(()=>buildReplay({}));assert.throws(()=>buildReplay({...sparse,schemaVersion:2}));
 });
 

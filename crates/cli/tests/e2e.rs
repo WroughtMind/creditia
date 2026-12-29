@@ -97,6 +97,33 @@ fn run(env: &Env, args: &[&str]) -> (bool, serde_json::Value) {
 }
 
 #[test]
+fn notes_add_replace_and_remove_invalidate_cached_attribution_at_same_head() {
+    let env = setup();
+    let repo = &env.repo;
+    fs::write(repo.join("example.rs"), "pub fn greeting() { println!(\"hello\"); }\n").unwrap();
+    let head = commit(repo, "example", "me@example.com", "2026-10-01T12:00:00+0800");
+    let analyze = || {
+        let (ok, report) = run(&env, &["analyze", "--repo", repo.to_str().unwrap()]);
+        assert!(ok, "{report}");
+        assert_eq!(report["head"], head);
+        let data = fs::read_to_string(repo.join(".creditia/credits.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&data).unwrap();
+        v["contributors"].as_array().unwrap().iter()
+            .filter_map(|c| c["harness"].as_str().map(String::from)).collect::<Vec<_>>()
+    };
+    assert!(analyze().is_empty());
+    for tool in ["cursor", "codex"] {
+        let meta = serde_json::json!({"schema_version":"authorship/3.0.0","prompts":{"p1":{"agent_id":{"tool":tool}}}});
+        let note = format!("example.rs\n  p1 1\n---\n{meta}");
+        git(repo, &["notes", "--ref=ai", "add", "-f", "-m", &note, "HEAD"]);
+        assert_eq!(analyze(), [tool]);
+        assert_eq!(analyze(), [tool]);
+    }
+    git(repo, &["notes", "--ref=ai", "remove", "HEAD"]);
+    assert!(analyze().is_empty());
+}
+
+#[test]
 fn worktree_links_cannot_claim_to_unlink_an_automatic_path() {
     let env = setup();
     fs::write(env.repo.join("README.md"), "# worktree fixture\n").unwrap();
@@ -642,12 +669,31 @@ fn end_to_end() {
     assert_eq!(v["newCommits"], 1);
     assert_eq!(v["commits"], 7);
 
-    // blame：agent.rs 第 1 行是 Codex 写的
+    // blame：agent.rs 第 1 行是 Codex 写的；整文件 blame 与单行 blame 一致
     let (ok, v) = run(&env, &["blame", "src/agent.rs:1", "--repo", &repo.display().to_string()]);
     assert!(ok, "{v}");
     assert_eq!(v["harness"], "codex");
     assert_eq!(v["model"], "gpt-test");
     assert_eq!(v["evidence"], "verified");
+
+    let (ok, vf) = run(&env, &["blame", "src/agent.rs", "--repo", &repo.display().to_string()]);
+    assert!(ok, "{vf}");
+    assert_eq!(vf["file"], "src/agent.rs");
+    let head = git(repo, &["rev-parse", "HEAD"]);
+    assert_eq!(vf["head"], head);
+    let flines = vf["lines"].as_array().unwrap();
+    assert!(!flines.is_empty());
+    assert_eq!(flines[0]["line"], 1);
+    assert_eq!(flines[0]["harness"], v["harness"]);
+    assert_eq!(flines[0]["model"], v["model"]);
+    assert_eq!(flines[0]["evidence"], v["evidence"]);
+    assert_eq!(flines[0]["commit"], v["commit"]);
+    assert_eq!(flines[0]["date"], v["date"]);
+    assert_eq!(flines[0]["subject"], v["subject"]);
+    assert_eq!(flines[0]["unit"], v["unit"]);
+    assert_eq!(flines[0]["unitTitle"], v["unitTitle"]);
+    assert_eq!(flines[0]["session"], v["session"]);
+    assert_eq!(flines[0]["sessionTime"], v["sessionTime"]);
 
     // 证据库里有记录；projects 列出项目
     let (ok, v) = run(&env, &["projects"]);
@@ -2544,6 +2590,371 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_setup_queries_git_identity_and_worktrees_at_most_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let env = setup();
+    fs::write(env.repo.join("README.md"), "# repo meta test\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-10-01T12:00:00+0800");
+    git(&env.repo, &["remote", "add", "origin", "https://github.com/acme/demo.git"]);
+
+    let orig_path = std::env::var("PATH").unwrap();
+    let real_git = orig_path
+        .split(':')
+        .map(|d| Path::new(d).join("git"))
+        .find(|p| p.is_file())
+        .expect("git binary must exist on PATH");
+
+    let bin_dir = env.root.join("fake-bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let log_path = env.root.join("git-invocations.log");
+    let wrapper = bin_dir.join("git");
+    fs::write(
+        &wrapper,
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CREDITIA_GIT_LOG\"\nexec \"$CREDITIA_REAL_GIT\" \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let wrapped_path = format!("{}:{orig_path}", bin_dir.display());
+    let rs = env.repo.to_str().unwrap();
+
+    let run_logged = |label: &str, args: &[&str]| -> serde_json::Value {
+        fs::write(&log_path, "").unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_creditia-core"))
+            .args(args)
+            .arg("--json")
+            .env_clear()
+            .envs(&env.vars)
+            .env("PATH", &wrapped_path)
+            .env("CREDITIA_GIT_LOG", &log_path)
+            .env("CREDITIA_REAL_GIT", &real_git)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&o.stdout);
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{label}: non-JSON output: {stdout}\n{stderr}"));
+        assert!(o.status.code() != Some(1), "{label}: command failed: {v}");
+
+        let log = fs::read_to_string(&log_path).unwrap();
+        let count = |needle: &str| log.lines().filter(|l| l.contains(needle)).count();
+        let rev_list = count("rev-list --max-parents=0 HEAD");
+        let remote_v = count("remote -v");
+        let worktrees = count("worktree list --porcelain");
+        assert!(rev_list <= 1, "{label}: expected rev-list --max-parents=0 HEAD <= 1, got {rev_list}\nlog:\n{log}");
+        assert!(remote_v <= 1, "{label}: expected remote -v <= 1, got {remote_v}\nlog:\n{log}");
+        assert!(worktrees <= 1, "{label}: expected worktree list --porcelain <= 1, got {worktrees}\nlog:\n{log}");
+        v
+    };
+
+    // 1. Zero-config repository: no .creditia/config.json
+    run_logged("zero-config analyze", &["analyze", "--repo", rs]);
+    run_logged("zero-config collect", &["collect", "--repo", rs]);
+    run_logged("zero-config init", &["init", "--repo", rs]);
+
+    // 2. Partial-config repository: config exists with empty name/remotes/markers/exclude_markers
+    let cfg_path = env.repo.join(".creditia/config.json");
+    fs::write(&cfg_path, r#"{"branch":"main","name":"","remotes":[],"markers":[],"excludeMarkers":[]}"#).unwrap();
+    run_logged("partial-config analyze", &["analyze", "--repo", rs]);
+    run_logged("partial-config collect", &["collect", "--repo", rs]);
+    run_logged("partial-config init --force", &["init", "--force", "--repo", rs]);
+
+    // 3. Partial-config repository with custom remotes and empty markers/exclude_markers
+    fs::write(&cfg_path, r#"{"branch":"main","name":"custom","remotes":["github.com/custom-org/custom-repo"],"markers":[],"excludeMarkers":[]}"#).unwrap();
+    run_logged("custom-remotes analyze", &["analyze", "--repo", rs]);
+    run_logged("custom-remotes collect", &["collect", "--repo", rs]);
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+
+#[test]
+fn whole_file_blame_respects_hide_titles_and_uses_cache_for_1000_lines() {
+    let env = setup();
+    let repo = &env.repo;
+    let rs = repo.display().to_string();
+    let body: String = (1..=1000).map(|i| format!("pub fn generated_line_{i}() -> usize {{ {i} }}\n")).collect();
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join("src/big.rs"), &body).unwrap();
+    commit(repo, "Secret commit subject\n\nCreditia-Harness: claude-code\nCreditia-Model: claude-opus-4-6", "me@example.com", "2026-06-01T12:00:00Z");
+
+    // Warm cache via analyze
+    let (ok, v) = run(&env, &["analyze", "--repo", &rs]);
+    assert!(ok, "{v}");
+
+    // Whole-file blame on cached 1,000-line file
+    let t0 = std::time::Instant::now();
+    let (ok, vf) = run(&env, &["blame", "src/big.rs", "--repo", &rs]);
+    let elapsed = t0.elapsed();
+    assert!(ok, "{vf}");
+    assert_eq!(vf["file"], "src/big.rs");
+    assert_eq!(vf["head"], git(repo, &["rev-parse", "HEAD"]));
+    let lines = vf["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1000);
+    assert_eq!(lines[0]["line"], 1);
+    assert_eq!(lines[999]["line"], 1000);
+    assert_eq!(lines[0]["harness"], "claude-code");
+    assert_eq!(lines[0]["model"], "claude-opus-4-6");
+    assert_eq!(lines[0]["evidence"], "declared");
+    assert_eq!(lines[0]["subject"], "Secret commit subject");
+    assert!(elapsed.as_millis() < 2000, "cached whole-file blame took {}ms", elapsed.as_millis());
+
+    // Privacy: hide_titles must suppress subject and unitTitle
+    let cfg_path = env.root.join("hide-titles.json");
+    fs::write(&cfg_path, r#"{"name":"big","repo":".","branch":"main","privacy":{"hideTitles":true}}"#).unwrap();
+    let (ok, vp) = run(&env, &["blame", "src/big.rs", "--repo", &rs, "--config", &cfg_path.display().to_string()]);
+    assert!(ok, "{vp}");
+    let plines = vp["lines"].as_array().unwrap();
+    assert_eq!(plines.len(), 1000);
+    assert_eq!(plines[0]["subject"], "");
+    assert_eq!(plines[0]["unitTitle"], "");
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+
+#[test]
+fn unified_ci_subcommands_and_forge_detection() {
+    let env = setup();
+    let repo = env.repo.display().to_string();
+    fs::write(env.repo.join("base.txt"), "base\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-10-01T10:00:00Z");
+
+    git(&env.repo, &["remote", "add", "origin", "https://gitlab.com/team/project.git"]);
+    git(&env.repo, &["remote", "add", "mirror", "git@github.com:team/project.git"]);
+
+    let (ok, v) = run(&env, &["integrations", "--repo", &repo]);
+    assert!(ok, "{v}");
+    assert_eq!(v["release"]["github"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["release"]["gitlab"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["gitlab"]["gitlab"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["forges"], serde_json::json!(["github", "gitlab"]), "{v}");
+
+    // ci github install writes both main workflow and fork-safe workflow_run workflow
+    let (ok, v) = run(&env, &["ci", "github", "install", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    assert_eq!(v["installed"].as_bool(), Some(true), "{v}");
+    let gh_wf = fs::read_to_string(env.repo.join(".github/workflows/creditia.yml")).unwrap();
+    let fork_wf = fs::read_to_string(env.repo.join(".github/workflows/creditia-pr-comment.yml")).unwrap();
+    assert!(gh_wf.contains("types: [opened, synchronize, reopened, closed]"), "{gh_wf}");
+    assert!(fork_wf.contains("workflow_run:") && !fork_wf.contains("actions/checkout"), "{fork_wf}");
+
+    // ci gitlab install writes .gitlab-ci.yml
+    let (ok, v) = run(&env, &["ci", "gitlab", "install", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    assert_eq!(v["installed"].as_bool(), Some(true), "{v}");
+    let gl_wf = fs::read_to_string(env.repo.join(".gitlab-ci.yml")).unwrap();
+    assert!(gl_wf.contains("# creditia-gitlab") && gl_wf.contains("creditia ci gitlab run"), "{gl_wf}");
+
+    let (ok, v) = run(&env, &["integrations", "--repo", &repo]);
+    assert!(ok, "{v}");
+    assert_eq!(v["release"]["installed"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["release"]["forkSafe"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["gitlab"]["installed"].as_bool(), Some(true), "{v}");
+
+    // ci local previews stamped commits offline
+    let (ok, _) = run(&env, &["ci", "github", "uninstall", "--repo", &repo]);
+    assert!(ok);
+    assert!(!env.repo.join(".github/workflows/creditia.yml").exists());
+    assert!(!env.repo.join(".github/workflows/creditia-pr-comment.yml").exists());
+
+    let (ok, _) = run(&env, &["ci", "gitlab", "uninstall", "--repo", &repo]);
+    assert!(ok);
+    assert!(!env.repo.join(".gitlab-ci.yml").exists());
+
+    git(&env.repo, &["checkout", "-q", "-b", "feat/ci"]);
+    fs::write(env.repo.join("app.rs"), "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    commit(&env.repo, "feat: add app\n\nCreditia-Lines: claude-code/claude-opus-5-5 3 / 4", "me@example.com", "2026-10-02T10:00:00Z");
+    let (ok, v) = run(&env, &["ci", "local", "--base", "main", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    let md = v["markdown"].as_str().unwrap_or("");
+    assert!(md.starts_with("**creditia** · "), "{md}");
+    assert!(md.contains("Commit breakdown (1 commit)"), "{md}");
+    assert!(md.contains("File breakdown ("), "{md}");
+    assert!(md.contains("`app.rs`"), "{md}");
+
+    let _ = fs::remove_dir_all(&env.root);
+}
+
+#[test]
+fn offline_pricing_acceptance_and_overrides_from_claude_logs() {
+    use serde_json::json;
+    let env = setup();
+    let rs = env.repo.to_str().unwrap().to_string();
+    let f = env.repo.join("src/app.rs");
+    fs::create_dir_all(f.parent().unwrap()).unwrap();
+
+    // Claude wrote 4 distinct long lines, of which 3 are committed initially and 1 is discarded before commit.
+    let claude_written = [
+        "pub fn pricing_alpha_step() -> i32 { 101 }",
+        "pub fn pricing_beta_step() -> i32 { 202 }",
+        "pub fn pricing_gamma_step() -> i32 { 303 }",
+        "pub fn pricing_discarded_step() -> i32 { 404 }",
+    ]
+    .join("\n")
+        + "\n";
+    let committed_first = [
+        "pub fn pricing_alpha_step() -> i32 { 101 }",
+        "pub fn pricing_beta_step() -> i32 { 202 }",
+        "pub fn pricing_gamma_step() -> i32 { 303 }",
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&f, &committed_first).unwrap();
+    commit(&env.repo, "add claude feature", "me@example.com", "2026-10-05T10:05:00+0800");
+
+    // Follow-up human commit overrides one of the 3 committed AI lines.
+    let committed_second = [
+        "pub fn pricing_alpha_step() -> i32 { 101 }",
+        "pub fn pricing_beta_step() -> i32 { 202 }",
+        "pub fn pricing_gamma_step_human_override() -> i32 { 999 }",
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&f, &committed_second).unwrap();
+    commit(&env.repo, "human override", "me@example.com", "2026-10-05T11:00:00+0800");
+
+    // Write Claude Code JSONL transcript with split token usage.
+    let proj_dir = env.root.join("claude/projects/demo");
+    fs::create_dir_all(&proj_dir).unwrap();
+    let log_lines = [
+        json!({
+            "type": "user",
+            "cwd": rs,
+            "sessionId": "sess-pricing",
+            "timestamp": "2026-10-05T02:00:00Z",
+            "message": { "role": "user", "content": "implement pricing steps" }
+        }),
+        json!({
+            "type": "assistant",
+            "cwd": rs,
+            "sessionId": "sess-pricing",
+            "timestamp": "2026-10-05T02:01:00Z",
+            "message": {
+                "id": "msg_pricing_1",
+                "model": "claude-sonnet-4-5-20250929",
+                "usage": {
+                    "input_tokens": 100000,
+                    "output_tokens": 100000,
+                    "cache_read_input_tokens": 1000000,
+                    "cache_creation_input_tokens": 400000
+                },
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu_1",
+                    "name": "Write",
+                    "input": { "file_path": f.to_str().unwrap(), "content": claude_written }
+                }]
+            }
+        }),
+        json!({
+            "type": "user",
+            "cwd": rs,
+            "sessionId": "sess-pricing",
+            "timestamp": "2026-10-05T02:01:05Z",
+            "message": {
+                "role": "user",
+                "content": [{ "type": "tool_result", "tool_use_id": "tu_1", "is_error": false }]
+            },
+            "toolUseResult": { "type": "create", "content": claude_written }
+        }),
+    ];
+    let log_text = log_lines.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n") + "\n";
+    fs::write(proj_dir.join("sess-pricing.jsonl"), log_text).unwrap();
+
+    run(&env, &["init", "--repo", &rs]);
+    let (ok, out) = run(&env, &["analyze", "--repo", &rs, "--lang", "en"]);
+    assert!(ok, "{out}");
+    assert_eq!(out["costUsd"].as_f64(), Some(3.6), "{out}");
+    assert_eq!(out["costSource"].as_str(), Some("catalog"), "{out}");
+    assert_eq!(out["acceptanceRate"].as_f64(), Some(0.75), "{out}");
+    // 1 discarded before commit + 1 overwritten in follow-up commit = 2 overrides.
+    assert_eq!(out["humanOverrides"].as_u64(), Some(2), "{out}");
+    let summary = out["summary"].as_str().unwrap_or("");
+    assert!(summary.contains("$3.60"), "summary missing USD cost: {summary}");
+    assert!(summary.contains("75.0%"), "summary missing acceptance rate: {summary}");
+    assert!(summary.contains("2"), "summary missing human overrides: {summary}");
+
+    let credits: serde_json::Value = serde_json::from_slice(&fs::read(env.repo.join(".creditia/credits.json")).unwrap()).unwrap();
+    assert_eq!(credits["totals"]["inputTokens"], 100000);
+    assert_eq!(credits["totals"]["outputTokens"], 100000);
+    assert_eq!(credits["totals"]["cacheReadTokens"], 1000000);
+    assert_eq!(credits["totals"]["cacheWriteTokens"], 400000);
+    assert_eq!(credits["totals"]["costUsd"], 3.6);
+    assert_eq!(credits["totals"]["costSource"], "catalog");
+    assert_eq!(credits["totals"]["acceptanceRate"], 0.75);
+    assert_eq!(credits["totals"]["humanOverrides"], 2);
+    assert_eq!(credits["human"]["overrides"], 2);
+
+    let sess = &credits["sessions"][0];
+    assert_eq!(sess["inputTokens"], 100000);
+    assert_eq!(sess["outputTokens"], 100000);
+    assert_eq!(sess["cacheReadTokens"], 1000000);
+    assert_eq!(sess["cacheWriteTokens"], 400000);
+    assert_eq!(sess["costUsd"], 3.6);
+    assert_eq!(sess["costSource"], "catalog");
+    assert_eq!(sess["linesWritten"], 4);
+
+    let claude_bd = credits["breakdown"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["contributor"] == "a:claude-code/claude-sonnet-4-5")
+        .expect("claude breakdown entry");
+    assert_eq!(claude_bd["linesWritten"], 4);
+    assert_eq!(claude_bd["costUsd"], 3.6);
+    assert_eq!(claude_bd["costSource"], "catalog");
+    assert_eq!(claude_bd["acceptanceRate"], 0.75);
+    assert_eq!(claude_bd["humanOverrides"], 2);
+
+    // Also test unknown model completes without error and records costSource = "unknown" and costUsd = null.
+    let env2 = setup();
+    let rs2 = env2.repo.to_str().unwrap().to_string();
+    let f2 = env2.repo.join("src/unknown.rs");
+    fs::create_dir_all(f2.parent().unwrap()).unwrap();
+    let body2 = "pub fn unknown_model_line_one() -> i32 { 7 }\n";
+    fs::write(&f2, body2).unwrap();
+    commit(&env2.repo, "add unknown model file", "me@example.com", "2026-10-06T10:05:00+0800");
+    let proj_dir2 = env2.root.join("claude/projects/demo2");
+    fs::create_dir_all(&proj_dir2).unwrap();
+    let log2 = [
+        json!({
+            "type": "assistant",
+            "cwd": rs2,
+            "sessionId": "sess-unk",
+            "timestamp": "2026-10-06T02:01:00Z",
+            "message": {
+                "id": "msg_unk_1",
+                "model": "mystery-custom-llm-70b",
+                "usage": { "input_tokens": 5000, "output_tokens": 1000 },
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu_u1",
+                    "name": "Write",
+                    "input": { "file_path": f2.to_str().unwrap(), "content": body2 }
+                }]
+            }
+        }),
+        json!({
+            "type": "user",
+            "cwd": rs2,
+            "sessionId": "sess-unk",
+            "timestamp": "2026-10-06T02:01:05Z",
+            "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "tu_u1", "is_error": false }] },
+            "toolUseResult": { "type": "create", "content": body2 }
+        }),
+    ];
+    fs::write(proj_dir2.join("sess-unk.jsonl"), log2.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n") + "\n").unwrap();
+    run(&env2, &["init", "--repo", &rs2]);
+    let (ok2, out2) = run(&env2, &["analyze", "--repo", &rs2]);
+    assert!(ok2, "{out2}");
+    assert!(out2["costUsd"].is_null(), "{out2}");
+    assert_eq!(out2["costSource"].as_str(), Some("unknown"), "{out2}");
+
+    fs::remove_dir_all(env.root).unwrap();
+    fs::remove_dir_all(env2.root).unwrap();
+}
+
 #[test]
 fn empty_repo_traversal_name_cannot_escape_cache_or_export_paths() {
     let env = setup();
@@ -2599,7 +3010,6 @@ fn empty_repo_traversal_name_cannot_escape_cache_or_export_paths() {
     fs::remove_dir_all(env.root).unwrap();
 }
 
-
 #[test]
 fn init_on_dash_prefixed_branch_does_not_inject_git_flags() {
     let env = setup();
@@ -2616,4 +3026,3 @@ fn init_on_dash_prefixed_branch_does_not_inject_git_flags() {
     assert_eq!(v["config"]["branch"], branch);
     fs::remove_dir_all(env.root).unwrap();
 }
-

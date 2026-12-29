@@ -22,7 +22,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   const aux = (s: string) => `<p class="note">${s}</p>`;
   const hint = (action: string, label: string) => `<button class="detail-link" data-act="${action}" aria-haspopup="dialog">${esc(label)} <span aria-hidden="true">↗</span></button>`;
   const name = r.name || t('未命名项目','Untitled project');
-  const stage = (html: string, cls = '') => `<section class="scene ${cls}" data-scene="${scene + 1}" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0,sequence-1)*105+930}ms">${html}</section>`;
+  const stage = (html: string, cls = '') => `<section class="scene ${cls}" data-scene="${scene + 1}" tabindex="-1" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0,sequence-1)*105+930}ms">${html}</section>`;
   if (scene === 0) {
     const meta = [r.commits !== null ? t(`${number(r.commits)} 次提交`,`${number(r.commits)} commits`) : '', r.activeDays !== null ? t(`${number(r.activeDays)} 天有提交`,`${number(r.activeDays)} active days`) : ''].filter(Boolean).join('  /  ');
     return stage(`<div class="cover-composition">${toy('pencils','satellite left')}${toy('laptop','satellite right')}`
@@ -39,7 +39,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
       const icon = e.model ? logoSvg(mat.logo) : toolLogo(e.tool);
       return `<div class="roll-row" style="--drift:${[-1.25,-.36,.55,1.13,.1][j%5]}em;--i:${Math.min(j,6)}"><button class="capsule" style="--hue:${mat.color};--shine:${mat.light};--shade:${mat.shade};--tilt:${[-2.5,-1.6,1.2,-2,1.7][j%5]}deg" data-act="model" data-p="${pi}" data-j="${j}" aria-haspopup="dialog">${icon}<span class="wordmark"><b>${esc(m.family)}</b>${m.series ? `<b>${esc(m.series)}</b>` : ''}</span>${m.variant ? `<small>${esc(m.variant)}</small>` : ''}</button></div>`;
     }).join('')}</div>`).join('');
-    return stage(`<h1 class="roll-heading">${t('按时间看，谁先后上过场','Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型','Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻','Scroll up')}">↑</button><span>${t('点名字看具体行数','Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻','Scroll down')}">↓</button></div>`, 'casting');
+    return stage(`<h1 class="roll-heading" tabindex="-1">${t('按时间看，谁先后上过场','Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型','Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻','Scroll up')}">↑</button><span>${t('点名字看具体行数','Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻','Scroll down')}">↓</button></div>`, 'casting');
   }
   if (scene === 2) {
     const lead = r.agents[0];
@@ -53,20 +53,26 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
     const b = burn(r);
     if (b.dollars === null) return stage(line(t('没有 Token 记录','No token total'))+line(mark(t('这份档案没有记录 Token 用量。','Token usage wasn’t recorded in this archive.')))+toy('laptop'));
     const roast = b.coffees ? t(`四舍五入够买 ${number(b.coffees)} 杯冰美式。`,`Roughly ${number(b.coffees)} iced americanos.`) : t('还不到一杯冰美式的钱。','Still less than one iced americano.');
-    const aside = b.mode === 'lines'
-      ? t('按行数粗算，差不多是','roughly estimated from lines at')
-      : b.mode === 'weighted'
-        ? t('按各模型公开输入单价，差不多是','at model list input rates, around')
-        : b.mode === 'mixed'
-          ? t('按模型公开输入单价，差不多是','at model input rates, around')
-          : t(`按 $${pricing.fallbackUsdPerMillion}/M 输入下限算，差不多是`,`at the $${pricing.fallbackUsdPerMillion}/M input floor, around`);
-    const basis = b.mode === 'lines'
-      ? t(`按每行 ${pricing.tokensPerLine} Token 与 $${pricing.fallbackUsdPerMillion}/M 下限粗算`,`Estimated at ${pricing.tokensPerLine} tok/line & $${pricing.fallbackUsdPerMillion}/M floor`)
-      : b.mode === 'weighted'
-        ? t('按各模型公开输入价加权估算','Model-weighted list input rates')
-        : b.mode === 'mixed'
-          ? t(`按模型输入价加权，其余按 $${pricing.fallbackUsdPerMillion}/M 下限估算`,`Model-weighted input rates; rest at $${pricing.fallbackUsdPerMillion}/M floor`)
-          : t(`未匹配到价目表，按 ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M 下限估算`,`Unmatched models at $${pricing.fallbackUsdPerMillion}/M ${pricing.fallbackModel} floor`);
+    const aside = b.mode === 'recorded'
+      ? t('按归档记录费用，大约是','from recorded archive pricing, around')
+      : b.mode === 'lines'
+        ? t('按行数粗算，差不多是','roughly estimated from lines at')
+        : b.mode === 'weighted'
+          ? t('按各模型公开输入单价，差不多是','at model list input rates, around')
+          : b.mode === 'mixed'
+            ? t('按模型公开输入单价，差不多是','at model input rates, around')
+            : t(`按 $${pricing.fallbackUsdPerMillion}/M 输入下限算，差不多是`,`at the $${pricing.fallbackUsdPerMillion}/M input floor, around`);
+    const basis = b.mode === 'recorded'
+      ? (r.costSource === 'catalog'
+        ? t('按归档离线模型价目表计算','Calculated from offline model pricing catalog')
+        : t('按归档记录费用汇总','From recorded archive cost estimate'))
+      : b.mode === 'lines'
+        ? t(`按每行 ${pricing.tokensPerLine} Token 与 $${pricing.fallbackUsdPerMillion}/M 下限粗算`,`Estimated at ${pricing.tokensPerLine} tok/line & $${pricing.fallbackUsdPerMillion}/M floor`)
+        : b.mode === 'weighted'
+          ? t('按各模型公开输入价加权估算','Model-weighted list input rates')
+          : b.mode === 'mixed'
+            ? t(`按模型输入价加权，其余按 $${pricing.fallbackUsdPerMillion}/M 下限估算`,`Model-weighted input rates; rest at $${pricing.fallbackUsdPerMillion}/M floor`)
+            : t(`未匹配到价目表，按 ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M 下限估算`,`Unmatched models at $${pricing.fallbackUsdPerMillion}/M ${pricing.fallbackModel} floor`);
     return stage(line(t('一共跑了 ','Total volume: ')+candy(shortNumber(b.estimatedTokens?r.lines:r.tokens,lang),'orange','inline-stat')+t(b.estimatedTokens?' 行代码，':' Token，',b.estimatedTokens?' lines,':' tokens,'))
       +line(aside,'aside')
       +line(candy(dollarsText(b.dollars),'pink','large-stat','price'))+line(mark(roast),'punch')+toy('laptop')
@@ -94,7 +100,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   if (scene === 6) {
     const traits = personas(r,lang), h = traits[v.trait] ?? headline(r,lang), year = r.from && r.from.slice(0,4)===r.to.slice(0,4) ? r.from.slice(0,4) : '';
     return stage(line(t('这个项目的 ','Your ')+(year ? candy(year,'pink','inline-stat') : '')+t(' 写法画像',' builder persona'),'persona-intro')
-      +`<h1 class="persona-name">${mark(h.title)}</h1>`+toy(h.toy,'persona-toy')+aux(esc(h.reason))
+      +`<h1 class="persona-name" tabindex="-1">${mark(h.title)}</h1>`+toy(h.toy,'persona-toy')+aux(esc(h.reason))
       +(traits.length>1?`<div class="traits" aria-label="${t('其他符合的特征','Other matching traits')}">${traits.map((a,i)=>`<button data-act="trait" data-i="${i}" aria-pressed="${v.trait===i}" class="${v.trait===i?'on':''}">${esc(a.short)}</button>`).join('')}</div>`:''),'persona');
   }
   if (!v.deck) return stage(line(t('关键数字','Key numbers,'))+line(mark(t('一页贴齐','on stickers')),'punch')
@@ -114,19 +120,24 @@ export function details(r: Replay, lang: Lang, action: string, pi = 0, j = 0) {
   if (action === 'price') {
     const b = burn(r);
     const rateText = (usd: number) => '$' + usd.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '/M';
-    const summary = b.estimatedTokens
-      ? t(`档案未记录 Token 总量，这里按每新增一行折合 ${pricing.tokensPerLine} 个 Token，并以 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 的下限费率粗算。`, `Token total wasn’t recorded; estimated here at ${pricing.tokensPerLine} tokens per added line using the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
-      : b.mode === 'weighted'
-        ? t(`按各模型已记录 Token 与参考价目表中的公开输入单价加权折算；未识别或未归属 Token 按 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 下限计。`, `Weighted by recorded per-model tokens using reference list input rates; unrecognized or unattributed tokens fall back to the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
-        : b.mode === 'mixed'
-          ? t(`已识别模型按参考价目表中的公开输入单价折算，其余未识别或未归属 Token 按 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 下限计。`, `Recognized models use reference list input rates; remaining unrecognized or unattributed tokens use the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
-          : t(`归档未匹配到价目表中的模型，按 ${pricing.fallbackModel} 的公开输入价每百万 $${pricing.fallbackUsdPerMillion} 下限折算。`, `No archive models matched the reference rate table; estimated at ${pricing.fallbackModel}’s listed input floor of $${pricing.fallbackUsdPerMillion} per million tokens.`);
+    const summary = b.mode === 'recorded'
+      ? t('费用直接取自归档记录的离线价目表汇总（costUsd）。', 'Cost is taken directly from the archive’s recorded offline pricing total (costUsd).')
+      : b.estimatedTokens
+        ? t(`档案未记录 Token 总量，这里按每新增一行折合 ${pricing.tokensPerLine} 个 Token，并以 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 的下限费率粗算。`, `Token total wasn’t recorded; estimated here at ${pricing.tokensPerLine} tokens per added line using the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
+        : b.mode === 'weighted'
+          ? t(`按各模型已记录 Token 与参考价目表中的公开输入单价加权折算；未识别或未归属 Token 按 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 下限计。`, `Weighted by recorded per-model tokens using reference list input rates; unrecognized or unattributed tokens fall back to the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
+          : b.mode === 'mixed'
+            ? t(`已识别模型按参考价目表中的公开输入单价折算，其余未识别或未归属 Token 按 ${pricing.fallbackModel} 每百万 $${pricing.fallbackUsdPerMillion} 下限计。`, `Recognized models use reference list input rates; remaining unrecognized or unattributed tokens use the ${pricing.fallbackModel} $${pricing.fallbackUsdPerMillion}/M floor.`)
+            : t(`归档未匹配到价目表中的模型，按 ${pricing.fallbackModel} 的公开输入价每百万 $${pricing.fallbackUsdPerMillion} 下限折算。`, `No archive models matched the reference rate table; estimated at ${pricing.fallbackModel}’s listed input floor of $${pricing.fallbackUsdPerMillion} per million tokens.`);
     const breakdown = b.rows.length
       ? `<h3>${t('按模型明细','Per-model rates')}</h3><dl class="price-table">${b.rows.map(row =>
         `<dt>${esc(row.model || t('未归属 / 其他','Unattributed / other'))}<small>${(row.share * 100).toFixed(1)}% · ${esc(rateText(row.usdPerMillion))}${row.fallback ? ` (${t('下限','floor')})` : ''}</small></dt><dd>${esc(dollarsText(row.dollars))}</dd>`
       ).join('')}</dl>`
       : '';
-    return `<h2>${t('折算说明','Behind the estimate')}</h2><p>${esc(summary)}</p>${breakdown}<p>${esc(t(`参考价目表日期：${pricing.effectiveDate}。归档未拆分输入、输出与缓存 Token，实际费用会随输出占比和缓存命中变化。`, `Reference rate table as of ${pricing.effectiveDate}. Archives do not split input, output, and cached tokens; actual billing varies by output mix and cache hits.`))}</p><p>${esc(t(`冰美式按每杯 ${pricing.usdPerCoffee} 美元取整。`, `Iced americanos are rounded at $${pricing.usdPerCoffee} per cup.`))}</p><a href="${pricing.source}" target="_blank" rel="noopener noreferrer">${t('查看参考单价','Reference pricing')} ↗</a>`;
+    const caveat = b.mode === 'recorded'
+      ? ''
+      : `<p>${esc(t(`参考价目表日期：${pricing.effectiveDate}。归档未拆分输入、输出与缓存 Token，实际费用会随输出占比和缓存命中变化。`, `Reference rate table as of ${pricing.effectiveDate}. Archives do not split input, output, and cached tokens; actual billing varies by output mix and cache hits.`))}</p>`;
+    return `<h2>${t('折算说明','Behind the estimate')}</h2><p>${esc(summary)}</p>${breakdown}${caveat}<p>${esc(t(`冰美式按每杯 ${pricing.usdPerCoffee} 美元取整。`, `Iced americanos are rounded at $${pricing.usdPerCoffee} per cup.`))}</p><a href="${pricing.source}" target="_blank" rel="noopener noreferrer">${t('查看参考单价','Reference pricing')} ↗</a>`;
   }
   if (action === 'model') {
     const row = r.roll.groups[pi].rows[j], entry = r.roll.entries[row.index];

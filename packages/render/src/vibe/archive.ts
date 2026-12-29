@@ -216,11 +216,13 @@ export function buildReplay(input: unknown, named = true) {
   const namedModels = roll.entries.filter(e => e.model);
   const tokens = validCount(raw.totals?.tokens) ? raw.totals.tokens : null;
   const modelTokens = sessionModelTokens(raw, contributors);
+  const costUsd = validCount(raw.totals?.costUsd) ? raw.totals.costUsd : null;
+  const costSource = typeof raw.totals?.costSource === 'string' ? raw.totals.costSource : null;
   return {
     name: raw.project.name, from, to, commits: validCount(raw.totals?.commits) ? raw.totals.commits : null,
     activeDays: validCount(raw.totals?.days) ? raw.totals.days : days.length || null,
     lines, surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
-    tokens, modelTokens, prompts: count(raw.human?.prompts), agents, agentLines, directors: [...directors], humans,
+    tokens, modelTokens, costUsd, costSource, prompts: count(raw.human?.prompts), agents, agentLines, directors: [...directors], humans,
     humanLines, unknownLines, botLines, roll, days, streak, quiet, hours, peak,
     modelCount: new Set(namedModels.map(e => splitModel(e.model, e.family).name)).size,
     brandCount: new Set(namedModels.map(e => splitModel(e.model, e.family).brand).filter(b => b !== 'unknown')).size,

@@ -42,10 +42,22 @@ export interface BurnEstimate {
   rows: BurnRow[];
   matchedShare: number;
   usedFallback: boolean;
-  mode: 'none' | 'lines' | 'weighted' | 'mixed' | 'fallback';
+  mode: 'none' | 'lines' | 'weighted' | 'mixed' | 'fallback' | 'recorded';
 }
 
+// Prefer recorded offline catalog costUsd; otherwise estimate from per-model reference rates.
 export function burn(r: Replay): BurnEstimate {
+  if (r.costUsd !== null) {
+    return {
+      estimatedTokens: false,
+      dollars: r.costUsd,
+      coffees: Math.round(r.costUsd / pricing.usdPerCoffee),
+      rows: [],
+      matchedShare: r.costSource === 'catalog' ? 1 : 0,
+      usedFallback: r.costSource !== 'catalog',
+      mode: 'recorded',
+    };
+  }
   if (r.tokens === null) {
     if (r.lines === null) {
       return { estimatedTokens: true, dollars: null, coffees: null, rows: [], matchedShare: 0, usedFallback: false, mode: 'none' };
