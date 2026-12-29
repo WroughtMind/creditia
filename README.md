@@ -168,6 +168,8 @@ jobs:
 
 桌面版使用 GPUI。macOS 提供 Apple 芯片和 Intel 两种 DMG，Windows x64 提供安装程序和便携 ZIP，Linux x64 提供 DEB 和 tar.gz。[桌面下载](https://github.com/WroughtMind/creditia/releases/tag/gpui-v0.1.0-rc.1) · [安装与回退](packaging/gpui/INSTALL.md)
 
+完整的 `creditia` CLI 提供终端展示和图形导出，`creditia-core` 负责分析。在 Git 仓库内运行 `creditia analyze` 和 `creditia fetch`。如果已有档案，直接运行 `creditia fetch --credits FILE`。
+
 源码安装需要 Git、Rust 和 Node 22.18+：
 
 ```bash

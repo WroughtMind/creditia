@@ -830,8 +830,8 @@ pub fn file_line_count(repo: &Path, rev: &str, path: &str) -> Result<usize, Stri
         })
         .ok_or_else(|| {
             creditia_core::tr!(
-                "在版本 {rev} 中未找到文件：{path}",
-                "file not found at {rev}: {path}"
+                "没找到：{path}（版本 {rev}）",
+                "not found: {path} (at {rev})"
             )
         })?;
     let blob_out = Command::new("git")
