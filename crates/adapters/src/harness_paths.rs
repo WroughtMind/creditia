@@ -191,7 +191,13 @@ pub(crate) fn lexical_join(cwd: &str, path: &str, opts: JoinOptions) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RootOverflow { Clamp, Reject }
+pub(crate) enum RootOverflow {
+    Clamp,
+    Reject,
+    // Warp historically clamps unmatched parents even when the recorded cwd
+    // is empty. Its file keys also collapse repeated leading separators.
+    Warp,
+}
 
 pub(crate) fn normalize_lexical(path: &str, overflow: RootOverflow) -> Option<String> {
     let (unc, rooted, drive) = (path.starts_with("//"), path.starts_with('/'), path.as_bytes().get(1) == Some(&b':'));
@@ -200,6 +206,11 @@ pub(crate) fn normalize_lexical(path: &str, overflow: RootOverflow) -> Option<St
     for part in path.split('/') {
         match part {
             "" | "." => {}
+            ".." if overflow == RootOverflow::Warp => {
+                if parts.last().is_some_and(|p: &&str| !p.ends_with(':')) {
+                    parts.pop();
+                }
+            }
             ".." if overflow == RootOverflow::Reject => {
                 if parts.len() <= floor { return None; }
                 parts.pop();
@@ -210,7 +221,7 @@ pub(crate) fn normalize_lexical(path: &str, overflow: RootOverflow) -> Option<St
             _ => parts.push(part),
         }
     }
-    let prefix = if unc { "//" } else if rooted { "/" } else { "" };
+    let prefix = if unc && overflow != RootOverflow::Warp { "//" } else if rooted { "/" } else { "" };
     Some(format!("{prefix}{}", parts.join("/")))
 }
 
@@ -238,7 +249,7 @@ pub(crate) fn lexical_join_normalized(cwd: &str, path: &str) -> String {
     } else {
         path.to_string()
     };
-    lexical(&raw)
+    normalize_lexical(&raw, RootOverflow::Warp).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -325,7 +336,10 @@ mod tests {
 
     #[test]
     fn absolute_predicates_distinguish_strict_windows_drives() {
-        for p in ["/repo/a.rs", "C:/repo/a.rs", "C:\\repo\\a.rs"] {
+        // A rooted path with no drive is not absolute to std::path on Windows.
+        assert_eq!(is_absolute("/repo/a.rs"), !cfg!(windows));
+        assert!(is_absolute_strict("/repo/a.rs"));
+        for p in ["C:/repo/a.rs", "C:\\repo\\a.rs"] {
             assert!(is_absolute(p), "{p}");
             assert!(is_absolute_strict(p), "{p}");
         }
@@ -346,6 +360,18 @@ mod tests {
         assert_eq!(lexical_join("/repo", "", JoinOptions::FILE_URI_NON_EMPTY), "");
         assert_eq!(lexical_join("C:\\repo\\", "a.rs", JoinOptions::RAW_SLASH_CWD), "C:/repo/a.rs");
         assert_eq!(lexical_join("", "file:///repo/a.rs", JoinOptions::RAW_SLASH_CWD), "/file:///repo/a.rs");
+    }
+
+    #[test]
+    fn warp_join_preserves_relative_parent_and_root_rules() {
+        assert_eq!(lexical_join_normalized("", "../../a.rs"), "a.rs");
+        assert_eq!(lexical_join_normalized("src", "../../a.rs"), "a.rs");
+        assert_eq!(lexical_join_normalized("", "file:///../a.rs"), "file:/a.rs");
+        assert_eq!(lexical_join_normalized("", "//srv/share/a.rs"), "/srv/share/a.rs");
+        assert_eq!(lexical_join_normalized("C:/repo", "../../a.rs"), "C:/a.rs");
+        // The other adapters still keep their own relative and network root policies.
+        assert_eq!(lexical("../../a.rs"), "../../a.rs");
+        assert_eq!(lexical("//srv/share/a.rs"), "//srv/share/a.rs");
     }
 
     #[test]
