@@ -569,10 +569,12 @@ function badgeScene(m: Model, t: Theme): string {
   const list = (a: string[], and: string, sep: string) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(sep)}${and}${a[a.length - 1]}`);
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const meas = (s: string, size: number, f: number) => [...s].reduce((a, ch) => a + (/[一-鿿]/.test(ch) ? size : /[ilj.,:;'!|·]/.test(ch) ? size * 0.32 : /[A-Z%]/.test(ch) ? size * 0.68 : size * f), 0);
-  const icon = (key: string) => {
+  const icon = (key: string, x: number, y: number, size: number, fill: string) => {
     const s = logoSvg(key);
     if (!s) return '';
-    return s.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').replace(/<title>.*?<\/title>/, '');
+    const vb = /viewBox="([^"]+)"/.exec(s)?.[1] ?? '0 0 24 24';
+    const inner = s.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').replace(/<title>.*?<\/title>/, '').replaceAll('currentColor', fill);
+    return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="${vb}" fill="${fill}">${inner}</svg>`;
   };
 
   switch (t.family) {
@@ -596,7 +598,7 @@ function badgeScene(m: Model, t: Theme): string {
     case 'glass': {
       const c1 = top[0] ? colorOf(top[0].key, t) : '#5B7CFA', c2 = top[1] ? colorOf(top[1].key, t) : '#8EA2FF';
       const fs = 11.5, W = Math.ceil(meas(vtext, fs, 0.56) + (top.length ? 26 : 0) + 40), H = 24;
-      const chip = top.length ? `<circle cx="16" cy="12" r="7.5" fill="rgba(255,255,255,0.28)"/><svg x="11" y="7" width="10" height="10" viewBox="0 0 24 24" fill="#FFFFFF">${icon(top[0].key)}</svg>` : '';
+      const chip = top.length ? `<circle cx="16" cy="12" r="7.5" fill="rgba(255,255,255,0.28)"/>${icon(top[0].key, 11, 7, 10, '#FFFFFF')}` : '';
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" role="img" aria-label="${esc(vtext)}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
 <rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="12" fill="url(#g)" stroke="rgba(255,255,255,0.45)"/>
@@ -713,7 +715,7 @@ ${chip}<text x="${top.length ? 30 : 20}" y="15.5" font-family="-apple-system,Seg
       const ink = t.dark ? '#F0EEE9' : '#161514', soft = t.dark ? '#8F8B84' : '#76726B';
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" role="img" aria-label="built with ${esc(vtext)}">
 <rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="5" fill="${bg}" stroke="${bd}"/>
-${top.length ? `<svg x="10" y="4" width="12" height="12" viewBox="0 0 24 24" fill="${ink}">${icon(top[0].key)}</svg>` : ''}
+${top.length ? icon(top[0].key, 10, 4, 12, ink) : ''}
 <text x="${10 + (top.length ? 18 : 0)}" y="14" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="${fs}" fill="${soft}">built with · </text>
 <text x="${Math.ceil(10 + (top.length ? 18 : 0) + lw)}" y="14" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="${fs}" font-weight="600" fill="${ink}">${esc(vtext)}</text></svg>`;
     }
