@@ -34,7 +34,7 @@ test('toast pauses auto-dismiss on focusin, resumes on focusout, and keeps actio
     addEventListener: (type, fn) => listeners.set(type, fn),
   };
   const childBtn = { dataset: { i: '0' } };
-  const doc = { activeElement: null };
+  const doc = { activeElement: null, querySelector: () => null };
 
   const ctx = vm.createContext({
     $: () => toastEl,

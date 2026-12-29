@@ -193,7 +193,9 @@ html.zoom #looks { margin-top: -100vh; padding-top: 0; }
 .thead h2::before { content: ""; position: absolute; z-index: -1; inset: -70% -40% -80% -30%; background: radial-gradient(closest-side, var(--tbg, var(--bg)) 35%, transparent); }
 .thead p { margin: 12px 0 0; color: var(--soft); }
 /* 放大看 */
-#lb { position: fixed; inset: 0; z-index: 50; background: rgba(8,8,8,.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; grid-template-rows: 1fr auto; padding: 4vh 4vw 3vh; color: #EEE9DF; }
+#lb { position: fixed; inset: 0; z-index: 50; margin: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: rgba(8,8,8,.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; grid-template-rows: 1fr auto; padding: 4vh 4vw 3vh; color: #EEE9DF; }
+#lb:not([open]) { display: none; }
+#lb::backdrop { background: transparent; }
 #lb .big { display: grid; place-items: center; min-height: 0; }
 #lb.tall .big { overflow-y: auto; place-items: start center; overscroll-behavior: contain; }
 #lb.tall .big img { max-height: none; width: min(560px, 92vw); }
@@ -431,13 +433,14 @@ html.zoom #zcard { display: block; position: absolute; z-index: 5; left: 50%; to
 @keyframes bounce { 40% { transform: translateY(-16px); } }
 .ddock .ic .tip { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 6px; background: rgba(40,40,40,.85); color: #fff; font-size: 12px; white-space: nowrap; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, visibility 0s .15s; }
 .ddock .ic .tip.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .15s; }
-.ql { position: absolute; z-index: 45; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.18); }
-.ql[hidden] { display: none; }
-.ql .card { max-width: 820px; padding: 34px 12px 12px; border-radius: 14px; background: rgba(236,236,236,.88); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 30px 90px rgba(0,0,0,.5); position: relative; }
+.ql { position: fixed; inset: 0; z-index: 45; margin: 0; border: 0; padding: 24px; width: 100%; height: 100%; max-width: none; max-height: none; display: grid; place-items: center; background: transparent; color: inherit; }
+.ql:not([open]) { display: none; }
+.ql::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.ql .card { max-width: min(820px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 34px 12px 12px; border-radius: 14px; background: rgba(236,236,236,.92); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 30px 90px rgba(0,0,0,.5); position: relative; }
 .ql .card b { position: absolute; top: 9px; left: 0; right: 0; text-align: center; font-size: 12.5px; font-weight: 600; color: #333; pointer-events: none; }
 .ql .card .x { --ts: max(24px, calc(25px / var(--ds, 1))); position: absolute; top: 0; left: 4px; min-width: var(--ts); min-height: var(--ts); padding: 0; border-radius: 50%; background: transparent; border: 0; cursor: pointer; display: grid; place-items: center; }
 .ql .card .x::before { content: ""; width: 13px; height: 13px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.2); }
-.ql .card img { display: block; max-width: 796px; max-height: 560px; }
+.ql .card img { display: block; max-width: min(796px, calc(100vw - 72px)); max-height: min(560px, calc(100vh - 104px)); object-fit: contain; }
 .dcur { position: absolute; z-index: 60; left: 0; top: 0; width: 22px; height: 22px; pointer-events: none; opacity: 0; transition: opacity .3s; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
 .dcur.on { opacity: 1; }
 .dstep { margin-left: auto; min-width: 0; font-size: 12.5px; font-weight: 400; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -720,11 +723,11 @@ html.motion-paused .caret, html.motion-paused .tw .c, html.motion-paused .dots i
 <div id="toast"></div>
 <div id="agtip" class="uttip" role="tooltip" hidden></div>
 <div id="peek" role="tooltip"></div>
-<div id="lb" hidden role="dialog" aria-modal="true">
-  <button class="x" aria-label="close">✕</button>
+<dialog id="lb" aria-labelledby="lbname">
+  <button class="x" type="button" aria-label="close">✕</button>
   <div class="big"><img id="lbimg" alt=""></div>
-  <div class="bar"><button data-d="-1" aria-label="previous">←</button><span class="n" id="lbn"></span><b id="lbname"></b><span id="lbnote"></span><button class="cp" id="lbcmd" aria-label="copy command"></button><button data-d="1" aria-label="next">→</button></div>
-</div>
+  <div class="bar"><button type="button" data-d="-1" aria-label="previous">←</button><span class="n" id="lbn"></span><b id="lbname"></b><span id="lbnote"></span><button type="button" class="cp" id="lbcmd" aria-label="copy command"></button><button type="button" data-d="1" aria-label="next">→</button></div>
+</dialog>
 
 <script>
 /*__DATA__*/
@@ -951,6 +954,7 @@ function trapModalFocus(e, root) {
   }
   return true;
 }
+const isModalOpen = (d) => !!d && ('open' in d ? !!d.open : !d.hidden);
 
 // 一个 rAF 循环带所有会动的东西；页面不可见时浏览器自己会停
 const tickers = new Set();
@@ -1681,10 +1685,18 @@ function show(x) {
   $('lbnote').textContent = lang() === 'en' ? st.noteEn || '' : st.note;
   lb.querySelector('.big').scrollTop = 0;
 }
+let lbClosing = false;
 function openLb(i, from) {
-  cur = (i + ALL.length) % ALL.length; src = opener = from || null;
+  cur = (i + ALL.length) % ALL.length;
+  src = from || null;
+  opener = from || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const en = lang() === 'en';
+  lb.querySelector('.x').setAttribute('aria-label', en ? 'Close' : '关闭');
+  lb.querySelector('[data-d="-1"]').setAttribute('aria-label', en ? 'Previous' : '上一张');
+  lb.querySelector('[data-d="1"]').setAttribute('aria-label', en ? 'Next' : '下一张');
+  $('lbcmd').setAttribute('aria-label', en ? 'Copy command' : '复制命令');
   show(ALL[cur]);
-  lb.hidden = false;
+  if (!lb.open) lb.showModal();
   document.documentElement.style.overflow = 'hidden';
   lb.querySelector('.x').focus({ preventScroll: true });
   if (RM) return;
@@ -1700,7 +1712,8 @@ function step(d) {
   if (!RM) lbimg.animate([{ opacity: 0, transform: `translateX(${d * 48}px)` }, { opacity: 1, transform: 'none' }], { duration: 450, easing: EASE });
 }
 async function closeLb() {
-  if (lb.hidden) return;
+  if (!lb.open || lbClosing) return;
+  lbClosing = true;
   if (!RM) {
     const a = src?.getBoundingClientRect(), b = lbimg.getBoundingClientRect();
     const onScreen = a && a.right > 0 && a.left < innerWidth && a.bottom > 0 && a.top < innerHeight && ALL[cur].kind !== 'live';
@@ -1711,10 +1724,17 @@ async function closeLb() {
     await Promise.race([Promise.all(anims.map((x) => x.finished)).catch(() => {}), sleep(520)]); // 主线程忙（大图在解码）时也别卡住
     anims.forEach((x) => x.cancel());
   }
-  lb.hidden = true;
-  document.documentElement.style.overflow = '';
-  opener?.focus({ preventScroll: true });
+  lbClosing = false;
+  if (lb.open) lb.close();
 }
+lb.addEventListener('cancel', (e) => { e.preventDefault(); closeLb(); });
+lb.addEventListener('close', () => {
+  lbClosing = false;
+  document.documentElement.style.overflow = '';
+  const target = opener;
+  opener = null;
+  if (target?.isConnected) target.focus({ preventScroll: true });
+});
 lb.onclick = (e) => { if (swiped) return; const b = e.target.closest('button'); if (b?.dataset.copy) return; if (b?.dataset.d) return step(+b.dataset.d); if (b || e.target === lb || e.target.classList.contains('big')) closeLb(); };
 // 手机上：左右滑翻页，往下拉关掉
 let sw = null, swiped = false;
@@ -1734,7 +1754,7 @@ lb.addEventListener('pointerup', (e) => {
   else if (dy > 90 && !lb.classList.contains('tall')) closeLb();
   setTimeout(() => (swiped = false), 0);
 });
-addEventListener('keydown', (e) => { if (lb.hidden) return; if (trapModalFocus(e, lb)) return; if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+addEventListener('keydown', (e) => { if (!lb.open) return; if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
 
 // ───────── 一行一行：进到视野里时像在逐行比对 ─────────
 const SRC = { verified: ['日志确认', 'Verified'], declared: ['提交声明', 'Declared'], inferred: ['改动推断', 'Inferred'], unknown: ['未确认', 'Unattributed'] };
@@ -2026,9 +2046,14 @@ function deskFrame() {
   <div class="win tw" id="tw">${lightsHtml('tw')}<div class="tb">${SP.name} — zsh</div><pre id="twp"><span class="p">~/code/${SP.name} ❯</span> <span class="c"></span></pre></div>
   <div class="win aw" id="aw" hidden>${lightsHtml('aw')}<div class="boot" id="aboot"><img src="assets/app-icon.png" alt=""></div><iframe id="appf" title="creditia app"></iframe></div>
   <div class="ddock" id="ddock"><button type="button" class="ic" data-open="files" aria-label="${en ? 'Files' : '文件'}">${FOLDER.replace('viewBox="0 0 64 56"', 'viewBox="0 -4 64 64" aria-hidden="true"')}<span class="tip" id="dtip-files" role="tooltip">${en ? 'Files' : '文件'}</span></button><button type="button" class="ic run" data-open="tw" aria-label="${en ? 'Terminal' : '终端'}">${TERM_IC.replace('<svg ', '<svg aria-hidden="true" ')}<span class="tip" id="dtip-tw" role="tooltip">${en ? 'Terminal' : '终端'}</span></button><button type="button" class="ic" data-open="aw" aria-label="creditia"><img src="assets/app-icon.png" alt=""><span class="tip" id="dtip-aw" role="tooltip">creditia</span></button><i class="sep" aria-hidden="true"></i><button type="button" class="ic" aria-label="${en ? 'Trash' : '废纸篓'}">${TRASH_IC.replace('<svg ', '<svg aria-hidden="true" ')}<span class="tip" id="dtip-trash" role="tooltip">${en ? 'Trash' : '废纸篓'}</span></button></div>
-  <div class="ql" id="ql" hidden><div class="card" role="dialog" aria-modal="true" aria-label="${en ? 'Quick Look' : '快速预览'}"><button type="button" class="x" aria-label="${en ? 'Close preview' : '关闭预览'}"></button><b></b><img alt=""></div></div>
+  <dialog class="ql" id="ql" aria-labelledby="ql-title"><div class="card"><button type="button" class="x" aria-label="${en ? 'Close preview' : '关闭预览'}"></button><b id="ql-title"></b><img alt=""></div></dialog>
   <div class="dcur" id="dcur">${CURSOR}</div>`;
   $('desk').querySelector('.wp').style.backgroundImage = WP(dark);
+  $('ql').addEventListener('close', () => {
+    const target = D.qlOpener;
+    D.qlOpener = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+  });
   D.files = []; D.qlOpener = null;
   tickClock(); deskScale(); dsteps(-1);
 }
@@ -2071,20 +2096,27 @@ addEventListener('message', (e) => {
 });
 function quickLook(el) {
   if (!el.dataset.img) { const a = document.createElement('a'); a.href = el.dataset.url; a.download = el.dataset.name; a.click(); return; }
-  D.qlOpener = el;
-  const q = $('ql'); q.querySelector('b').textContent = el.dataset.name; q.querySelector('img').src = el.dataset.url; q.querySelector('img').alt = el.dataset.name; q.hidden = false;
+  D.qlOpener = el || (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const q = $('ql');
+  q.querySelector('b').textContent = el.dataset.name;
+  q.querySelector('img').src = el.dataset.url;
+  q.querySelector('img').alt = el.dataset.name;
+  if (typeof q.showModal === 'function') { if (!q.open) q.showModal(); }
+  else q.hidden = false;
   q.querySelector('.x')?.focus({ preventScroll: true });
   if (!RM) q.querySelector('.card').animate([{ transform: 'scale(.85)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: EASE });
 }
 function closeQl() {
-  const q = $('ql'); if (!q || q.hidden) return;
-  q.hidden = true;
-  if (D.qlOpener?.isConnected) D.qlOpener.focus({ preventScroll: true });
+  const q = $('ql'); if (!isModalOpen(q)) return;
+  if (typeof q.close === 'function') q.close();
+  else q.hidden = true;
+  const target = D.qlOpener;
   D.qlOpener = null;
+  if (target?.isConnected) target.focus({ preventScroll: true });
 }
 addEventListener('keydown', (e) => {
   const q = $('ql');
-  if (!q || q.hidden || !lb.hidden) return;
+  if (!isModalOpen(q) || isModalOpen(lb)) return;
   if (trapModalFocus(e, q)) return;
   if (e.key === 'Escape') { e.preventDefault(); closeQl(); }
 });
