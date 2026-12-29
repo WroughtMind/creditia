@@ -1,10 +1,9 @@
 //! Grok（grok build）：`~/.grok/sessions/<URL 编码的 cwd>/<uuid>/`，summary.json 有 cwd 和模型，chat_history.jsonl 有 search_replace / write 的内容。
 
-use crate::{any_ts, percent_decode, source_dir, Activity, Health, Stats};
+use crate::{any_ts, percent_decode, source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 struct Sess {
@@ -120,13 +119,11 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for s in sessions() {
-        let e = m.entry(s.cwd.clone()).or_insert(Activity { src: Src::Grok, cwd: s.cwd, remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(s.end);
+        m.record(Src::Grok, s.cwd, s.end);
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {

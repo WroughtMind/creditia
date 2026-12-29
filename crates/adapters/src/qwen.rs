@@ -5,7 +5,7 @@
 //! tool_result 带 toolCallResult（callId、status）。只认 status 为 success 的调用：
 //! write_file / edit 写下的文本是证据，run_shell_command 的命令原文是候选证据。
 
-use crate::{any_ts, new_text, path_arg, source_dir, Activity, Health, Stats};
+use crate::{any_ts, new_text, path_arg, source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -143,17 +143,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for f in chat_files() {
         let p = parse(&std::fs::read_to_string(&f).unwrap_or_default());
         if p.cwd.is_empty() {
             continue;
         }
-        let e = m.entry(p.cwd.clone()).or_insert(Activity { src: Src::Qwen, cwd: p.cwd.clone(), remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(p.end);
+        m.record(Src::Qwen, p.cwd, p.end);
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 /// 旧版（tmp/ 下的哈希目录）的体检结果加上新版 projects/ 下的会话
