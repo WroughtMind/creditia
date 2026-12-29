@@ -7,7 +7,7 @@
 //! 被拒绝、失败的编辑也会出现在 ui_messages 里：每次编辑都要在对话记录里找到对应的工具结果（`[write_to_file for 'a.ts'] Result:`），
 //! 结果是成功写入才算证据；找不到结果、被拒绝、报错的一律不算（人后来自己写了同样的行，不会被记成 agent 的逐行证据）。
 
-use crate::{added_from_diff, any_ts, vscode_user_dirs, Activity, Health, Stats};
+use crate::{added_from_diff, any_ts, vscode_user_dirs, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -147,17 +147,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<(String, Src), Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for (src, _) in EXT {
         for task in tasks(src) {
             let Some(cwd) = cwd_of(&task) else { continue };
             let last = std::fs::metadata(task.join("ui_messages.json")).ok().and_then(|x| x.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
-            let e = m.entry((cwd.clone(), src)).or_insert(Activity { src, cwd, remote: None, sessions: 0, last: 0 });
-            e.sessions += 1;
-            e.last = e.last.max(last);
+            m.record(src, cwd, last);
         }
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor(src: Src) -> Health {
