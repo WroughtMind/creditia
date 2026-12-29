@@ -264,6 +264,14 @@ pub struct Session {
     pub start: i64,
     pub end: i64,
     pub tokens: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<i64>,
     pub branch: Option<String>,
     pub prompts: i64,
     /// codex-auto-review 这类只审阅不写代码的会话
@@ -331,7 +339,7 @@ impl Store {
 }
 
 /// 日志缓存的格式版本：adapter 的读法变了就加一，升级后整份重新解析（2：编辑只记新增的行）
-pub const STORE_VERSION: u32 = 6;
+pub const STORE_VERSION: u32 = 7;
 
 pub fn fingerprint(path: &std::path::Path) -> (u64, u64) {
     match std::fs::metadata(path) {
@@ -827,13 +835,17 @@ impl Registry {
         self.by_id.insert(id, self.list.len() - 1);
         self.list.len() - 1
     }
-    /// 带模型的分组：agent 用贡献者 id（工具 + 模型），人按人；按天、按文件的统计用它，渲染时再按工具或模型归并
-    pub fn fine(&self, i: usize) -> String {
+    /// 带模型的分组（借用版本）：agent 用贡献者 id（工具 + 模型），人按人；其余归为未确认
+    pub fn fine_str(&self, i: usize) -> &str {
         let w = &self.list[i];
         match w.kind {
-            "agent" | "human" => w.id.clone(),
-            _ => UNATTR.into(),
+            "agent" | "human" => w.id.as_str(),
+            _ => UNATTR,
         }
+    }
+    /// 带模型的分组：agent 用贡献者 id（工具 + 模型），人按人；按天、按文件的统计用它，渲染时再按工具或模型归并
+    pub fn fine(&self, i: usize) -> String {
+        self.fine_str(i).to_string()
     }
     /// 展示用的分组：agent 按工具，人按人
     pub fn group(&self, i: usize) -> String {
@@ -1080,6 +1092,39 @@ mod tests {
             ("q", "amazon-q"), ("agy", "antigravity"), ("Antigravity CLI", "antigravity"), ("cascade", "windsurf"), ("my-own-bot", "my-own-bot"),
         ] {
             assert_eq!(canonical_harness(raw), want, "{raw}");
+        }
+    }
+
+    #[test]
+    fn registry_fine_str_matches_fine_and_borrows_without_allocating() {
+        let mut reg = Registry::default();
+        let a_model = reg.agent("claude-code", Some("claude-sonnet-4-5"));
+        let a_plain = reg.agent("codex", None);
+        let human = reg.human("h:alice", "Alice");
+        let unattr = reg.unattributed();
+        // Simulate an entry with another kind that should map to UNATTR.
+        reg.list.push(Who {
+            id: "other:custom".into(),
+            kind: "other",
+            harness: None,
+            model: None,
+            name: None,
+        });
+        let other = reg.list.len() - 1;
+
+        assert_eq!(reg.fine_str(a_model), "a:claude-code/claude-sonnet-4-5");
+        assert_eq!(reg.fine_str(a_plain), "a:codex");
+        assert_eq!(reg.fine_str(human), "h:alice");
+        assert_eq!(reg.fine_str(unattr), UNATTR);
+        assert_eq!(reg.fine_str(other), UNATTR);
+
+        // Borrowed slice for agent/human points directly into Who::id.
+        assert_eq!(reg.fine_str(a_model).as_ptr(), reg.list[a_model].id.as_ptr());
+        assert_eq!(reg.fine_str(a_plain).as_ptr(), reg.list[a_plain].id.as_ptr());
+        assert_eq!(reg.fine_str(human).as_ptr(), reg.list[human].id.as_ptr());
+
+        for i in 0..reg.list.len() {
+            assert_eq!(reg.fine(i), reg.fine_str(i));
         }
     }
 
