@@ -82,13 +82,14 @@ jobs:
           release-notes: true
           pr-comment: true
           lang: ${lang}
-          pr-artifact-dir: .creditia-ci-artifact
+          pr-artifact-dir: \${{ runner.temp }}/creditia-ci-artifact
       - name: Upload fork PR attribution artifact
-        if: \${{ github.event_name == 'pull_request' && hashFiles('.creditia-ci-artifact/pr-comment.json') != '' }}
+        if: \${{ github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: creditia-pr-comment
-          path: .creditia-ci-artifact/pr-comment.json
+          path: \${{ runner.temp }}/creditia-ci-artifact/pr-comment.json
+          if-no-files-found: ignore
           retention-days: 1
 `;
 }
@@ -105,6 +106,7 @@ on:
     workflows: ["creditia"]
     types: [completed]
 permissions:
+  actions: read
   pull-requests: write
 jobs:
   comment:
@@ -116,37 +118,48 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const runId = context.payload.workflow_run.id;
-            const artifacts = await github.rest.actions.listWorkflowRunArtifacts({ owner, repo, run_id: runId });
+            const run = context.payload.workflow_run;
+            if (run.path !== '.github/workflows/creditia.yml' || !run.head_repository?.id || !run.head_sha || !run.head_branch) return;
+            const artifacts = await github.rest.actions.listWorkflowRunArtifacts({ owner, repo, run_id: run.id });
             const art = artifacts.data.artifacts.find((a) => a.name === 'creditia-pr-comment' && !a.expired);
-            if (!art) {
-              core.info('creditia: no fork PR comment artifact for this run.');
-              return;
-            }
+            if (!art || art.size_in_bytes > 262144) return;
             const dl = await github.rest.actions.downloadArtifact({ owner, repo, artifact_id: art.id, archive_format: 'zip' });
             const fs = require('node:fs');
             const path = require('node:path');
             const { execFileSync } = require('node:child_process');
             const tmp = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || '/tmp', 'creditia-art-'));
-            const zipPath = path.join(tmp, 'artifact.zip');
-            fs.writeFileSync(zipPath, Buffer.from(dl.data));
-            execFileSync('unzip', ['-q', '-o', zipPath, '-d', tmp]);
-            const payload = JSON.parse(fs.readFileSync(path.join(tmp, 'pr-comment.json'), 'utf8'));
-            const prNumber = Number(payload.pr);
-            if (!Number.isInteger(prNumber) || prNumber <= 0) {
-              throw new Error('Invalid PR number in artifact');
+            let payload;
+            try {
+              const zipPath = path.join(tmp, 'artifact.zip');
+              fs.writeFileSync(zipPath, Buffer.from(dl.data));
+              const raw = execFileSync('unzip', ['-p', zipPath, 'pr-comment.json'], { maxBuffer: 262144, timeout: 5000 });
+              payload = JSON.parse(raw.toString('utf8'));
+            } finally {
+              fs.rmSync(tmp, { recursive: true, force: true });
             }
-            let body = String(payload.body || '');
-            if (!body.startsWith('${PR_COMMENT_MARKER}')) {
-              throw new Error('Invalid creditia comment marker in artifact');
+            const prNumber = payload.pr;
+            if (!Number.isSafeInteger(prNumber) || prNumber <= 0) return;
+            const { data: pull } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+            if (pull.base.repo.id !== context.payload.repository.id || pull.head.repo?.id !== run.head_repository.id ||
+                pull.head.sha !== run.head_sha || pull.head.ref !== run.head_branch || payload.head !== run.head_sha) return;
+            const linked = run.pull_requests || [];
+            if (linked.length) {
+              if (!linked.some((pr) => pr.number === prNumber)) return;
+            } else {
+              // Fork runs can omit pull_requests. Require a unique open PR on the exact branch.
+              const head = pull.head.repo.owner.login + ':' + run.head_branch;
+              const { data: matches } = await github.rest.pulls.list({ owner, repo, state: 'open', head, per_page: 2 });
+              if (matches.length !== 1 || matches[0].number !== prNumber) return;
             }
-            body = body
-              .replace(/<\\s*(script|iframe|object|embed|style|form|input|button|meta|link|base)\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>/gi, '')
-              .replace(/<\\s*(script|iframe|object|embed|style|form|input|button|meta|link|base)\\b[^>]*\\/?>/gi, '')
-              .replace(/\\son[a-z]+\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/gi, '')
-              .replace(/javascript\\s*:/gi, '');
+            const marker = '<!-- creditia:pr -->';
+            if (typeof payload.body !== 'string' || !payload.body.startsWith(marker) || payload.body.length > 50000) return;
+            // Render untrusted attribution as literal text, including links and mentions.
+            const content = payload.body.slice(marker.length).trim().replace(/\\r\\n?/g, '\\n');
+            if (!content) return;
+            const body = marker + '\\n**Creditia**\\n\\n    ' + content.split('\\n').join('\\n    ');
+            if (body.length > 65000) return;
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: prNumber, per_page: 100 });
-            const existing = comments.find((c) => typeof c.body === 'string' && c.body.startsWith('${PR_COMMENT_MARKER}'));
+            const existing = comments.find((c) => c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.startsWith(marker));
             if (existing) {
               await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
             } else {
@@ -366,8 +379,8 @@ async function upsertGitHubPrComment(
   };
   const listRes = await fetchImpl(`${apiBase}/repos/${repoFull}/issues/${prNumber}/comments?per_page=100`, { headers });
   if (!listRes.ok) return { ok: false, status: listRes.status, error: await listRes.text() };
-  const comments = (await listRes.json()) as { id: number; body?: string }[];
-  const existing = comments.find((c) => typeof c.body === 'string' && c.body.startsWith(PR_COMMENT_MARKER));
+  const comments = (await listRes.json()) as { id: number; body?: string; user?: { login?: string } }[];
+  const existing = comments.find((c) => c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.startsWith(PR_COMMENT_MARKER));
   if (existing) {
     const patchRes = await fetchImpl(`${apiBase}/repos/${repoFull}/issues/comments/${existing.id}`, {
       method: 'PATCH',
@@ -448,7 +461,7 @@ export async function runGithubCi(opts: CiOptions): Promise<CiResult> {
     const dir = path.resolve(opts.repo, opts.artifactDir ?? env.CREDITIA_PR_ARTIFACT_DIR ?? '.creditia-ci-artifact');
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'pr-comment.json');
-    writeFileSync(file, JSON.stringify({ pr: prNumber, body, fork: isFork, merged: !!pr.merged }, null, 2) + '\n');
+    writeFileSync(file, JSON.stringify({ pr: prNumber, head: headSha, body, fork: isFork, merged: !!pr.merged }, null, 2) + '\n');
     return file;
   };
 

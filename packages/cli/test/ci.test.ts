@@ -65,6 +65,13 @@ test('ci github install / status / uninstall generates fork-safe workflows', () 
     assert.ok(mainWf.includes('types: [opened, synchronize, reopened, closed]'));
     assert.ok(mainWf.includes('actions/upload-artifact@v4'));
     assert.ok(forkWf.includes('workflow_run:'));
+    assert.ok(forkWf.includes('actions: read'));
+    assert.ok(forkWf.includes('pull.head.sha !== run.head_sha'));
+    assert.ok(forkWf.includes('matches.length !== 1'));
+    assert.ok(forkWf.includes('pull.head.repo?.id !== run.head_repository.id'));
+    assert.ok(forkWf.includes('github-actions[bot]'));
+    assert.ok(forkWf.includes("['-p', zipPath, 'pr-comment.json']"));
+    assert.ok(mainWf.includes('runner.temp'));
     assert.ok(forkWf.includes('pull-requests: write'));
     assert.ok(!forkWf.includes('actions/checkout'), 'fork commenter must never check out untrusted fork code');
 
@@ -187,7 +194,7 @@ test('ci github run handles same-repo PR idempotent updates, fork PR artifacts, 
       return new Response(JSON.stringify(comments), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (method === 'POST' && url.includes('/comments')) {
-      const created = { id: 101, body: body.body };
+      const created = { id: 101, body: body.body, user: { login: 'github-actions[bot]' } };
       comments.push(created);
       return new Response(JSON.stringify(created), { status: 201, headers: { 'Content-Type': 'application/json' } });
     }
@@ -261,6 +268,7 @@ test('ci github run handles same-repo PR idempotent updates, fork PR artifacts, 
     assert.equal(r3.data.fork, true);
     const payload = JSON.parse(readFileSync(path.join(artDir, 'pr-comment.json'), 'utf8'));
     assert.equal(payload.pr, 99);
+    assert.equal(payload.head, JSON.parse(readFileSync(eventFile, 'utf8')).pull_request.head.sha);
     assert.ok(payload.body.startsWith(PR_COMMENT_MARKER));
     assert.ok(payload.body.includes('File breakdown'));
 

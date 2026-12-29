@@ -73,7 +73,7 @@ pub fn github_workflow(lang: &str) -> String {
         "# 由 `creditia ci github install`（别名 `creditia release install`）写入；卸载请运行 `creditia ci github uninstall`。\n# 在 Pull Request 上发表富文本归因评论（Fork PR 通过安全产物交接发布），发 Release 时更新版本说明。\n# CI 里没有本地 agent 日志：仅读取提交尾标（`creditia hook install`）或仓库里的 credits.json。"
     };
     format!(
-        "{RELEASE_MARK}\n{head}\nname: creditia\non:\n  pull_request:\n    types: [opened, synchronize, reopened, closed]\n  release:\n    types: [published]\npermissions:\n  contents: write\n  pull-requests: write\njobs:\n  credits:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - uses: WroughtMind/creditia@main\n        with:\n          release-notes: true\n          pr-comment: true\n          lang: {lang}\n          pr-artifact-dir: .creditia-ci-artifact\n      - name: Upload fork PR attribution artifact\n        if: ${{{{ github.event_name == 'pull_request' && hashFiles('.creditia-ci-artifact/pr-comment.json') != '' }}}}\n        uses: actions/upload-artifact@v4\n        with:\n          name: creditia-pr-comment\n          path: .creditia-ci-artifact/pr-comment.json\n          retention-days: 1\n"
+        "{RELEASE_MARK}\n{head}\nname: creditia\non:\n  pull_request:\n    types: [opened, synchronize, reopened, closed]\n  release:\n    types: [published]\npermissions:\n  contents: write\n  pull-requests: write\njobs:\n  credits:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - uses: WroughtMind/creditia@main\n        with:\n          release-notes: true\n          pr-comment: true\n          lang: {lang}\n          pr-artifact-dir: ${{{{ runner.temp }}}}/creditia-ci-artifact\n      - name: Upload fork PR attribution artifact\n        if: ${{{{ github.event_name == 'pull_request' }}}}\n        uses: actions/upload-artifact@v4\n        with:\n          name: creditia-pr-comment\n          path: ${{{{ runner.temp }}}}/creditia-ci-artifact/pr-comment.json\n          if-no-files-found: ignore\n          retention-days: 1\n"
     )
 }
 
@@ -92,6 +92,7 @@ on:
     workflows: ["creditia"]
     types: [completed]
 permissions:
+  actions: read
   pull-requests: write
 jobs:
   comment:
@@ -103,37 +104,48 @@ jobs:
         with:
           script: |
             const {{ owner, repo }} = context.repo;
-            const runId = context.payload.workflow_run.id;
-            const artifacts = await github.rest.actions.listWorkflowRunArtifacts({{ owner, repo, run_id: runId }});
+            const run = context.payload.workflow_run;
+            if (run.path !== '.github/workflows/creditia.yml' || !run.head_repository?.id || !run.head_sha || !run.head_branch) return;
+            const artifacts = await github.rest.actions.listWorkflowRunArtifacts({{ owner, repo, run_id: run.id }});
             const art = artifacts.data.artifacts.find((a) => a.name === 'creditia-pr-comment' && !a.expired);
-            if (!art) {{
-              core.info('creditia: no fork PR comment artifact for this run.');
-              return;
-            }}
+            if (!art || art.size_in_bytes > 262144) return;
             const dl = await github.rest.actions.downloadArtifact({{ owner, repo, artifact_id: art.id, archive_format: 'zip' }});
             const fs = require('node:fs');
             const path = require('node:path');
             const {{ execFileSync }} = require('node:child_process');
             const tmp = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || '/tmp', 'creditia-art-'));
-            const zipPath = path.join(tmp, 'artifact.zip');
-            fs.writeFileSync(zipPath, Buffer.from(dl.data));
-            execFileSync('unzip', ['-q', '-o', zipPath, '-d', tmp]);
-            const payload = JSON.parse(fs.readFileSync(path.join(tmp, 'pr-comment.json'), 'utf8'));
-            const prNumber = Number(payload.pr);
-            if (!Number.isInteger(prNumber) || prNumber <= 0) {{
-              throw new Error('Invalid PR number in artifact');
+            let payload;
+            try {{
+              const zipPath = path.join(tmp, 'artifact.zip');
+              fs.writeFileSync(zipPath, Buffer.from(dl.data));
+              const raw = execFileSync('unzip', ['-p', zipPath, 'pr-comment.json'], {{ maxBuffer: 262144, timeout: 5000 }});
+              payload = JSON.parse(raw.toString('utf8'));
+            }} finally {{
+              fs.rmSync(tmp, {{ recursive: true, force: true }});
             }}
-            let body = String(payload.body || '');
-            if (!body.startsWith('{PR_COMMENT_MARKER}')) {{
-              throw new Error('Invalid creditia comment marker in artifact');
+            const prNumber = payload.pr;
+            if (!Number.isSafeInteger(prNumber) || prNumber <= 0) return;
+            const {{ data: pull }} = await github.rest.pulls.get({{ owner, repo, pull_number: prNumber }});
+            if (pull.base.repo.id !== context.payload.repository.id || pull.head.repo?.id !== run.head_repository.id ||
+                pull.head.sha !== run.head_sha || pull.head.ref !== run.head_branch || payload.head !== run.head_sha) return;
+            const linked = run.pull_requests || [];
+            if (linked.length) {{
+              if (!linked.some((pr) => pr.number === prNumber)) return;
+            }} else {{
+              // Fork runs can omit pull_requests. Require a unique open PR on the exact branch.
+              const head = pull.head.repo.owner.login + ':' + run.head_branch;
+              const {{ data: matches }} = await github.rest.pulls.list({{ owner, repo, state: 'open', head, per_page: 2 }});
+              if (matches.length !== 1 || matches[0].number !== prNumber) return;
             }}
-            body = body
-              .replace(/<\s*(script|iframe|object|embed|style|form|input|button|meta|link|base)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-              .replace(/<\s*(script|iframe|object|embed|style|form|input|button|meta|link|base)\b[^>]*\/?>/gi, '')
-              .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-              .replace(/javascript\s*:/gi, '');
+            const marker = '{PR_COMMENT_MARKER}';
+            if (typeof payload.body !== 'string' || !payload.body.startsWith(marker) || payload.body.length > 50000) return;
+            // Render untrusted attribution as literal text, including links and mentions.
+            const content = payload.body.slice(marker.length).trim().replace(/\r\n?/g, '\n');
+            if (!content) return;
+            const body = marker + '\n**Creditia**\n\n    ' + content.split('\n').join('\n    ');
+            if (body.length > 65000) return;
             const comments = await github.paginate(github.rest.issues.listComments, {{ owner, repo, issue_number: prNumber, per_page: 100 }});
-            const existing = comments.find((c) => typeof c.body === 'string' && c.body.startsWith('{PR_COMMENT_MARKER}'));
+            const existing = comments.find((c) => c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.startsWith(marker));
             if (existing) {{
               await github.rest.issues.updateComment({{ owner, repo, comment_id: existing.id, body }});
             }} else {{
@@ -635,6 +647,12 @@ mod tests {
         assert!(gh.contains("creditia-pr-comment"));
         let fork = github_fork_workflow("en");
         assert!(fork.contains("workflow_run:"));
+        assert!(fork.contains("actions: read"));
+        assert!(fork.contains("pull.head.sha !== run.head_sha"));
+        assert!(fork.contains("pull.head.repo?.id !== run.head_repository.id"));
+        assert!(fork.contains("matches.length !== 1"));
+        assert!(fork.contains("github-actions[bot]"));
+        assert!(fork.contains("['-p', zipPath, 'pr-comment.json']"));
         assert!(fork.contains("pull-requests: write"));
         assert!(!fork.contains("actions/checkout"));
         let gl = gitlab_ci_workflow("en");
