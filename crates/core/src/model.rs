@@ -744,24 +744,56 @@ pub fn provider_hint(raw: &str) -> Option<String> {
     None
 }
 
-/// 模型出自哪家（不是谁提供的）：用于分组和配色，按名字规则判断，不调用任何服务
+#[derive(Deserialize)]
+struct VendorSchema {
+    vendors: Vec<VendorEntry>,
+}
+
+#[derive(Deserialize)]
+struct VendorEntry {
+    vendor: String,
+    pattern: String,
+}
+
+struct VendorRule {
+    vendor: String,
+    regex: regex::Regex,
+}
+
+fn vendor_rules() -> &'static [VendorRule] {
+    use std::sync::OnceLock;
+    static RULES: OnceLock<Vec<VendorRule>> = OnceLock::new();
+    RULES.get_or_init(|| {
+        let schema: VendorSchema =
+            serde_json::from_str(include_str!("../../../packages/schema/vendors.json"))
+                .expect("bundled model vendor schema");
+        schema
+            .vendors
+            .into_iter()
+            .map(|entry| {
+                let regex = regex::Regex::new(&format!("(?i){}", entry.pattern))
+                    .unwrap_or_else(|e| panic!("invalid vendor regex for {}: {e}", entry.vendor));
+                VendorRule {
+                    vendor: entry.vendor,
+                    regex,
+                }
+            })
+            .collect()
+    })
+}
+
+/// 模型出自哪家（不是谁提供的）：用于分组和配色，按共享 schema 规则判断，不调用任何服务
 pub fn vendor(model: &str) -> &'static str {
     let m = normalize_model(model);
-    let has = |s: &str| m.contains(s);
-    if m.starts_with("gpt") || has("codex") || m.starts_with("o1") || m.starts_with("o3") || m.starts_with("o4") || has("chatgpt") { "openai" }
-    else if has("claude") || has("opus") || has("sonnet") || has("fable") || has("haiku") { "anthropic" }
-    else if has("gemini") || has("gemma") { "google" }
-    else if has("grok") { "xai" }
-    else if has("kimi") || m.starts_with("k2") || m.starts_with("k3") || has("moonshot") { "moonshot" }
-    else if has("deepseek") { "deepseek" }
-    else if has("qwen") || has("qwq") { "alibaba" }
-    else if has("glm") || has("zhipu") { "zhipu" }
-    else if has("minimax") || m.starts_with("abab") { "minimax" }
-    else if has("doubao") || m.starts_with("seed-") { "bytedance" }
-    else if has("mistral") || has("codestral") || has("devstral") { "mistral" }
-    else if has("llama") { "meta" }
-    else if has("composer") || m == "auto" || m == "default" { "cursor" }
-    else { "unknown" }
+    let rules = vendor_rules();
+    if let Some(rule) = rules.iter().find(|r| r.regex.is_match(&m)) {
+        return rule.vendor.as_str();
+    }
+    let raw = model.trim().to_lowercase();
+    if let Some(rule) = rules.iter().find(|r| r.regex.is_match(&raw)) {
+        return rule.vendor.as_str();
+    }
+    "unknown"
 }
 
 impl Registry {
@@ -1062,6 +1094,79 @@ mod tests {
         assert_eq!(pm.to_rel("/home/me/demo/.claude/worktrees/x/src/b.rs").as_deref(), Some("src/b.rs"));
         assert_eq!(pm.to_rel("/home/me/demo"), None);
         assert_eq!(pm.to_rel("/home/me/demo/../etc/passwd"), None);
+    }
+
+    #[test]
+    fn vendor_schema_covers_all_fifteen_vendors_and_aliases() {
+        let rules = vendor_rules();
+        assert_eq!(rules.len(), 15, "shared vendors.json should define 15 vendors");
+
+        let cases: &[(&str, &str)] = &[
+            // 15 canonical vendors + key aliases
+            ("claude-sonnet-4-5", "anthropic"),
+            ("anthropic/claude-opus-4-6", "anthropic"),
+            ("sonnet-4", "anthropic"),
+            ("gpt-5.1-codex", "openai"),
+            ("o3-mini", "openai"),
+            ("o4-mini", "openai"),
+            ("chatgpt-4o", "openai"),
+            ("google/gemini-2.5-pro", "google"),
+            ("gemma-3-27b", "google"),
+            ("deepseek-v3", "deepseek"),
+            ("qwen3-coder-plus", "alibaba"),
+            ("qwq-32b", "alibaba"),
+            ("qvq-72b-preview", "alibaba"),
+            ("kimi-k2", "moonshot"),
+            ("kimi-k3", "moonshot"),
+            ("k2-thinking", "moonshot"),
+            ("grok-4", "xai"),
+            ("x-ai/grok-code-fast-1", "xai"),
+            ("composer-2", "cursor"),
+            ("auto", "cursor"),
+            ("default", "cursor"),
+            ("glm-5", "zhipu"),
+            ("chatglm-6b", "zhipu"),
+            ("z.ai/glm-4.6", "zhipu"),
+            ("z.ai", "zhipu"),
+            ("minimax-m2", "minimax"),
+            ("abab6.5", "minimax"),
+            ("doubao-seed-1.6", "bytedance"),
+            ("seedance-1.0", "bytedance"),
+            ("seed-coder-8b", "bytedance"),
+            ("llama-3.3-70b", "meta"),
+            ("meta-llama-3", "meta"),
+            ("mistral-large", "mistral"),
+            ("mixtral-8x7b", "mistral"),
+            ("codestral-2501", "mistral"),
+            ("devstral-small", "mistral"),
+            ("ministral-8b", "mistral"),
+            ("magistral-medium", "mistral"),
+            ("amazon.nova-pro", "aws"),
+            ("nova-lite", "aws"),
+            ("aws/nova-micro", "aws"),
+            ("command-r-plus", "cohere"),
+            ("cohere/command-a", "cohere"),
+            // unknown
+            ("indigo-7-xl", "unknown"),
+            ("", "unknown"),
+        ];
+
+        let mut covered: HashSet<&str> = HashSet::new();
+        for (model, expected) in cases {
+            let got = vendor(model);
+            assert_eq!(got, *expected, "vendor({model:?})");
+            if got != "unknown" {
+                covered.insert(got);
+            }
+        }
+        // Drift guard: every vendor defined in packages/schema/vendors.json must be exercised.
+        for rule in rules {
+            assert!(
+                covered.contains(rule.vendor.as_str()),
+                "vendor {} in packages/schema/vendors.json has no test coverage",
+                rule.vendor
+            );
+        }
     }
 }
 
