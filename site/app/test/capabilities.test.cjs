@@ -43,7 +43,7 @@ test('settings() hides Data tab, App icon, and Catch up toggle in web mode while
   const sheet = { hidden: true, innerHTML: '', onclick: null, querySelector: (s) => (s === '.sec' ? sec : null) };
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
-    $: () => sheet, closeMenu() {}, closeBtn: () => '', markEl: () => '', BRAND: [],
+    $: () => sheet, closeMenu() {}, closeToolsMenu() {}, closeBtn: () => '', markEl: () => '', BRAND: [],
     L: (_, en) => en, esc: String, icon: () => '', autoDefault: () => true, logoNow: () => 'star',
     LOGOS: { star: { svg: '<svg/>', name: ['星号', 'Asterisk'] } },
     namesOn: () => true, setNamed() {}, roamReset() {}, rebuildModel() {}, paint: async () => {},
@@ -142,10 +142,10 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
     $: (s) => nodes[s],
-    closeFocus() {}, closeSheet() {}, icon: () => '', L: (_, en) => en, esc: String, short: String,
+    closeFocus() {}, closeSheet() {}, closeToolsMenu() {}, icon: () => '', L: (_, en) => en, esc: String, short: String,
     MOD: '⌘', analyzing: false, found: null, demo: true, ALL_ID: '__all__',
     markEl: () => '', markOf: () => null, UNREAD: [], revealLabel: () => 'Show in Finder',
-    canAnalyze: () => false, innerHeight: 900,
+    canAnalyze: () => false, innerWidth: 1280, innerHeight: 900,
     state: { projects: [project], current: project, lang: 'en' },
     discover: async () => { discoverCalls++; return []; },
     fillMarks: async () => {},
