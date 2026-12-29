@@ -131,7 +131,8 @@ impl Library {
              create index if not exists idx_ev_project_src_session on evidence(project, src, session);
              create table if not exists sessions(
                project text not null, src text not null, id text not null, model text not null, start integer not null, end integer not null,
-               tokens integer not null, branch text, prompts integer not null, reviewer integer not null, has_content integer not null,
+               tokens integer not null, input_tokens integer, output_tokens integer, cache_read_tokens integer, cache_write_tokens integer,
+               branch text, prompts integer not null, reviewer integer not null, has_content integer not null,
                primary key(project, src, id));
              create table if not exists paths(
                project text not null, path text not null, kind text not null, last_seen integer not null,
@@ -141,8 +142,18 @@ impl Library {
                primary key(project, head));",
         )
         .map_err(|e| e.to_string())?;
-        // 旧库补列：会话的渠道
+        // 旧库补列：会话的渠道与分项 token
         let _ = conn.execute("alter table sessions add column provider text", []);
+        let _ = conn.execute("alter table sessions add column input_tokens integer", []);
+        let _ = conn.execute("alter table sessions add column output_tokens integer", []);
+        let _ = conn.execute(
+            "alter table sessions add column cache_read_tokens integer",
+            [],
+        );
+        let _ = conn.execute(
+            "alter table sessions add column cache_write_tokens integer",
+            [],
+        );
         // 证据的下一行
         let _ = conn.execute(
             "alter table evidence add column next integer not null default 0",
@@ -294,7 +305,7 @@ impl Library {
                 params![project, from.harness(), id],
             )
             .map_err(|e| e.to_string())?;
-            tx.execute("insert or replace into sessions(project,src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider) select project,?3,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1 and src=?2 and id=?4", params![project, from.harness(), to.harness(), id]).map_err(|e| e.to_string())?;
+            tx.execute("insert or replace into sessions(project,src,id,model,start,end,tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,branch,prompts,reviewer,has_content,provider) select project,?3,id,model,start,end,tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1 and src=?2 and id=?4", params![project, from.harness(), to.harness(), id]).map_err(|e| e.to_string())?;
             tx.execute(
                 "delete from sessions where project=?1 and src=?2 and id=?3",
                 params![project, from.harness(), id],
@@ -405,7 +416,7 @@ impl Library {
                 .prepare("insert or ignore into evidence(project,rel,key,src,model,session,ts,tab,next,single_use,occurrence) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)")
                 .map_err(|e| e.to_string())?;
             let mut ses = tx
-                .prepare("insert or replace into sessions(project,src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
+                .prepare("insert or replace into sessions(project,src,id,model,start,end,tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,branch,prompts,reviewer,has_content,provider) values(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)")
                 .map_err(|e| e.to_string())?;
             for g in store.groups.values() {
                 for e in &g.evs {
@@ -460,6 +471,10 @@ impl Library {
                         s.start,
                         s.end,
                         s.tokens,
+                        s.input_tokens,
+                        s.output_tokens,
+                        s.cache_read_tokens,
+                        s.cache_write_tokens,
                         s.branch,
                         s.prompts,
                         s.reviewer as i64,
@@ -623,36 +638,40 @@ impl Library {
                 evs.push(e);
             }
         }
-        let mut st2 = self.conn.prepare("select src,id,model,start,end,tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1").map_err(|e| e.to_string())?;
+        let mut st2 = self.conn.prepare("select src,id,model,start,end,tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,branch,prompts,reviewer,has_content,provider from sessions where project=?1").map_err(|e| e.to_string())?;
         let sessions = st2
             .query_map([project], |r| {
                 Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, i64>(3)?,
-                    r.get::<_, i64>(4)?,
-                    r.get::<_, i64>(5)?,
-                    r.get::<_, Option<String>>(6)?,
-                    r.get::<_, i64>(7)?,
-                    r.get::<_, i64>(8)?,
-                    (r.get::<_, i64>(9)?, r.get::<_, Option<String>>(10)?),
+                    (
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
+                    ),
+                    (
+                        r.get::<_, Option<i64>>(6)?,
+                        r.get::<_, Option<i64>>(7)?,
+                        r.get::<_, Option<i64>>(8)?,
+                        r.get::<_, Option<i64>>(9)?,
+                    ),
+                    (
+                        r.get::<_, Option<String>>(10)?,
+                        r.get::<_, i64>(11)?,
+                        r.get::<_, i64>(12)?,
+                        r.get::<_, i64>(13)?,
+                        r.get::<_, Option<String>>(14)?,
+                    ),
                 ))
             })
             .map_err(|e| e.to_string())?
             .flatten()
             .filter_map(
                 |(
-                    src,
-                    id,
-                    model,
-                    start,
-                    end,
-                    tokens,
-                    branch,
-                    prompts,
-                    reviewer,
-                    (has_content, provider),
+                    (src, id, model, start, end, tokens),
+                    (input_tokens, output_tokens, cache_read_tokens, cache_write_tokens),
+                    (branch, prompts, reviewer, has_content, provider),
                 )| {
                     src_of(&src).map(|src| Session {
                         src,
@@ -661,6 +680,10 @@ impl Library {
                         start,
                         end,
                         tokens,
+                        input_tokens,
+                        output_tokens,
+                        cache_read_tokens,
+                        cache_write_tokens,
                         branch,
                         prompts,
                         reviewer: reviewer != 0,
@@ -867,6 +890,10 @@ mod tests {
             start: 10,
             end: 20,
             tokens: 30,
+            input_tokens: Some(10),
+            output_tokens: Some(5),
+            cache_read_tokens: Some(12),
+            cache_write_tokens: Some(3),
             branch: Some("main".into()),
             prompts: 2,
             reviewer: false,
@@ -936,6 +963,10 @@ mod tests {
         assert_eq!(ses.len(), 1);
         assert_eq!(ses[0].provider.as_deref(), Some("bedrock"));
         assert_eq!(ses[0].branch.as_deref(), Some("main"));
+        assert_eq!(ses[0].input_tokens, Some(10));
+        assert_eq!(ses[0].output_tokens, Some(5));
+        assert_eq!(ses[0].cache_read_tokens, Some(12));
+        assert_eq!(ses[0].cache_write_tokens, Some(3));
         // 别的项目看不到
         assert_eq!(l.evidence_count("p-other"), 0);
     }

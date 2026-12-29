@@ -305,15 +305,18 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             }
         }
         let u = &v["cumulative_token_usage"];
-        let tokens = [
-            "input_tokens",
-            "output_tokens",
-            "cache_creation_input_tokens",
-            "cache_read_input_tokens",
-        ]
-        .iter()
-        .map(|k| u[*k].as_i64().unwrap_or(0))
-        .sum();
+        let inp = u["input_tokens"].as_i64();
+        let out = u["output_tokens"].as_i64();
+        let cw = u["cache_creation_input_tokens"].as_i64();
+        let cr = u["cache_read_input_tokens"].as_i64();
+        let has_split = inp.is_some() || out.is_some() || cw.is_some() || cr.is_some();
+        let (inp, out, cw, cr) = (
+            inp.unwrap_or(0),
+            out.unwrap_or(0),
+            cw.unwrap_or(0),
+            cr.unwrap_or(0),
+        );
+        let tokens = inp + out + cw + cr;
         g.sessions.push(Session {
             src: Src::Zed,
             id: r.id.clone(),
@@ -321,6 +324,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             start,
             end: r.updated.max(start),
             tokens,
+            input_tokens: has_split.then_some(inp),
+            output_tokens: has_split.then_some(out),
+            cache_read_tokens: has_split.then_some(cr),
+            cache_write_tokens: has_split.then_some(cw),
             branch: None,
             prompts: p.prompts,
             reviewer: false,
