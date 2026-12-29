@@ -12,6 +12,7 @@ export interface ModalDialogOptions {
 interface ModalState {
   opener: HTMLElement | null;
   skipRestore: boolean;
+  finalized: boolean;
   onCancel?: (event: Event) => void;
   onRequestClose?: () => void;
   onClose?: () => void;
@@ -85,6 +86,8 @@ export function setModalOpener(dialog: HTMLElement, opener: HTMLElement | null):
 }
 
 function finalizeModalClose(dialog: HTMLElement, state: ModalState): void {
+  if (state.finalized) return;
+  state.finalized = true;
   const opener = state.opener;
   const skip = state.skipRestore;
   const restore = state.restoreFocus;
@@ -117,12 +120,14 @@ export function openModalDialog(dialog: HTMLDialogElement, options: ModalDialogO
     };
     const closeListener = () => {
       const current = modalStates.get(dialog);
-      if (!current) return;
+      // A native close event is queued. The same dialog may already display the next card.
+      if (!current || isDialogOpen(dialog)) return;
       finalizeModalClose(dialog, current);
     };
     state = {
       opener: null,
       skipRestore: false,
+      finalized: false,
       cancelListener,
       closeListener,
     };
@@ -137,6 +142,7 @@ export function openModalDialog(dialog: HTMLDialogElement, options: ModalDialogO
     state.opener = options.opener;
   }
   state.skipRestore = false;
+  state.finalized = false;
   state.onCancel = options.onCancel;
   state.onRequestClose = options.onRequestClose;
   state.onClose = options.onClose;
@@ -175,6 +181,8 @@ export function closeModalDialog(
   if (typeof dialog.close === 'function') {
     if (dialog.open) {
       dialog.close();
+      // Finish this session before its handlers are replaced by a synchronous reopen.
+      if (state && !isDialogOpen(dialog)) finalizeModalClose(dialog, state);
       return;
     }
   } else {

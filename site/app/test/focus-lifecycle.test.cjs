@@ -117,3 +117,24 @@ test('withPreservedFocus captures stable control keys and restores focus after r
     delete global.document;
   }
 });
+
+test('a queued close event cannot clear the next card or restore its opener twice', () => {
+  const doc = { activeElement: null };
+  const opener = makeElement({ doc });
+  const button = makeElement({ doc });
+  const dialog = makeDialog(doc, [button]);
+  dialog.close = () => { dialog.open = false; }; // Native close events arrive in a later task.
+  const closed = [];
+  openModalDialog(dialog, { opener, onClose: () => closed.push('first') });
+  closeModalDialog(dialog, { restoreFocus: false });
+  openModalDialog(dialog, { opener, onClose: () => closed.push('second') });
+  dialog.dispatch('close');
+  assert.deepEqual(closed, ['first']);
+  assert.equal(dialog.open, true);
+  assert.equal(doc.activeElement, button);
+  assert.equal(opener.focused, 0);
+  closeModalDialog(dialog);
+  dialog.dispatch('close');
+  assert.deepEqual(closed, ['first', 'second']);
+  assert.equal(opener.focused, 1);
+});
