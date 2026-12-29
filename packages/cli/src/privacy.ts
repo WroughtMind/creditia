@@ -12,10 +12,39 @@ export interface Report {
   risks: Risk[];
 }
 
+const SCHEME_CREDENTIAL_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/]+@/i;
+const REPO_SCHEMELESS_CREDENTIAL_RE = /^(?:[^\s/@]+\/[^\s/]+|[^\s/]+)@(?=[^\s/@]+[/:])/;
+
+export function stripRepoCredentials(raw: string): string {
+  const s = String(raw);
+  const scheme = /^([a-z][a-z0-9+.-]*:\/\/)(.*)$/i.exec(s);
+  if (scheme) {
+    const [, prefix, rest] = scheme;
+    const slash = rest.search(/[/?#]/);
+    const authority = slash === -1 ? rest : rest.slice(0, slash);
+    const tail = slash === -1 ? '' : rest.slice(slash);
+    const at = authority.lastIndexOf('@');
+    return at === -1 ? s : `${prefix}${authority.slice(at + 1)}${tail}`;
+  }
+  const m = REPO_SCHEMELESS_CREDENTIAL_RE.exec(s);
+  return m ? s.slice(m[0].length) : s;
+}
+
+export function maskRepoCredentials(raw: string): string {
+  const s = String(raw);
+  if (SCHEME_CREDENTIAL_RE.test(s)) {
+    return s.replace(new RegExp(SCHEME_CREDENTIAL_RE.source, 'gi'), '$1***@');
+  }
+  if (REPO_SCHEMELESS_CREDENTIAL_RE.test(s)) {
+    return s.replace(REPO_SCHEMELESS_CREDENTIAL_RE, '***@');
+  }
+  return s;
+}
+
 const PATTERNS: [string, RegExp][] = [
   ['key', /\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,})/],
   ['key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ['credential', /[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i],
+  ['credential', SCHEME_CREDENTIAL_RE],
   ['email', /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/],
   ['local-path', /(?:^|[\s"'(])(?:\/Users\/|\/home\/|\/root\/|[A-Za-z]:\\Users\\)[^\s"')]+/],
   ['internal-host', /\b(?:localhost|[a-z0-9-]+\.(?:local|internal|corp|lan|intranet))\b|\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/i],
@@ -35,13 +64,20 @@ export function check(raw: any): Report {
     paths: { n: paths.length, samples: paths.slice(0, 3) },
     people: { n: people.length, samples: people.slice(0, 5) },
     hours: { n: hours, samples: [] },
-    repos: { n: repos.length, samples: repos.slice(0, 3) },
+    repos: { n: repos.length, samples: repos.slice(0, 3).map(maskRepoCredentials) },
   };
   const risks: Risk[] = [];
   const scan = (cat: Cat, list: string[]) => {
-    for (const text of list) for (const [kind, re] of PATTERNS) if (re.test(text)) {
+    const patterns: [string, RegExp][] = cat === 'repos'
+      ? [...PATTERNS.slice(0, 3), ['credential', REPO_SCHEMELESS_CREDENTIAL_RE], ...PATTERNS.slice(3)]
+      : PATTERNS;
+    for (const text of list) for (const [kind, re] of patterns) if (re.test(text)) {
       // 密钥、密码不原样印出来
-      const shown = kind === 'key' || kind === 'credential' ? text.replace(new RegExp(re.source, re.flags.replace('g', '') + 'g'), (x) => x.slice(0, 6) + '…') : text;
+      const shown = kind === 'credential'
+        ? maskRepoCredentials(text)
+        : kind === 'key'
+          ? text.replace(new RegExp(re.source, re.flags.replace('g', '') + 'g'), (x) => x.slice(0, 6) + '…')
+          : text;
       risks.push({ cat, kind, text: shown.length > 120 ? shown.slice(0, 117) + '…' : shown });
       break;
     }
@@ -63,7 +99,7 @@ export function redact(raw: any, hide: Set<Cat>): any {
   if (hide.has('hours')) { delete out.sessions; delete out.clock; }
   if (out.project) {
     if (hide.has('repos')) delete out.project.repos;
-    else if (Array.isArray(out.project.repos)) out.project.repos = out.project.repos.map((r: string) => String(r).replace(/(\/\/)[^/@\s]+@/, '$1'));
+    else if (Array.isArray(out.project.repos)) out.project.repos = out.project.repos.map(stripRepoCredentials);
   }
   return out;
 }

@@ -2,7 +2,7 @@
 //! driver, native session identity, per-run model and completed file-change diff.
 //! Run LAST: prefer native adapters for (executor, native session id). Rebuild
 //! host groups even when DB is unchanged so newly available native logs win.
-use crate::{any_ts, open_ro, Activity, Health, Stats};
+use crate::{any_ts, open_ro, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
 use rusqlite::Connection;
 use serde_json::Value;
@@ -274,7 +274,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, _st: &mut Stats) {
     }
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     let mut seen = HashSet::new();
     for p in dbs() {
         let Ok(c) = open_ro(&p) else {
@@ -301,18 +301,10 @@ pub fn discover() -> Vec<Activity> {
             if cwd.is_empty() {
                 continue;
             }
-            let e = out.entry(cwd.into()).or_insert(Activity {
-                src: Src::T3,
-                cwd: cwd.into(),
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            e.sessions += 1;
-            e.last = e.last.max(any_ts(&pt["updatedAt"]).unwrap_or(0));
+            out.record(Src::T3, cwd, any_ts(&pt["updatedAt"]).unwrap_or(0));
         }
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     let v2=dbs().iter().filter_map(|p|open_ro(p).ok()).any(|c|c.query_row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orchestration_v2_projection_provider_threads'",[], |_|Ok(())).is_ok());
