@@ -25,6 +25,9 @@ impl Creditia {
         if panel == Panel::Project {
             self.settings_project = self.selected.clone();
             self.settings_details = None;
+            if !self.has_selected_details_task() {
+                self.cancel_details_task();
+            }
         }
         if self.panel == Some(panel) && !self.panel_closing {
             self.close_panel(window, cx);
@@ -55,6 +58,9 @@ impl Creditia {
                 .to_string();
             self.sign_input = cx.new(|cx| InputState::new(window, cx).default_value(sign));
             self.sign_loaded_for = self.details.as_ref().and(self.selected.clone());
+            if self.details_stale && !self.has_selected_details_task() {
+                self.fetch_details(cx);
+            }
         }
         if panel == Panel::Projects {
             self.picker_selected = None;
@@ -84,6 +90,9 @@ impl Creditia {
         self.row_mark_generation = self.row_mark_generation.wrapping_add(1);
         if let Some(cancel) = self.row_mark_cancellation.take() {
             cancel.cancel();
+        }
+        if !self.has_selected_details_task() {
+            self.cancel_details_task();
         }
         if self.reduced_motion {
             self.panel = None;
