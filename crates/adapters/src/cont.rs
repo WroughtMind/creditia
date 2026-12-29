@@ -6,7 +6,7 @@
 //! run_terminal_command / Bash 的命令原文作为命令里提到的文件的候选证据。
 //! 模型优先取 promptLogs 的 completionOptions.model（本次请求的模型标识），缺失时才用同次记录的 modelTitle；渠道取 modelProvider。
 
-use crate::{file_uri_path, new_text, Activity, Health, Stats};
+use crate::{file_uri_path, new_text, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -178,17 +178,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for (f, _) in files() {
         let ws = workspace(&read(&f));
         if ws.is_empty() {
             continue;
         }
-        let e = m.entry(ws.clone()).or_insert(Activity { src: Src::Continue, cwd: ws, remote: None, sessions: 0, last: 0 });
-        e.sessions += 1;
-        e.last = e.last.max(mtime(&f));
+        m.record(Src::Continue, ws, mtime(&f));
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {
