@@ -583,3 +583,15 @@ body.roam #top::before { opacity: 1; }
   #sheet .row.kv .k { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   #sheet .seg { flex-wrap: wrap; max-width: 100%; }
 }
+
+@media (forced-colors: active) {
+  .sw button, #sheet .switch { border: 1.5px solid ButtonBorder; }
+  .sw button i, #sheet .switch i { top: 1.5px; left: 1.5px; border: 2px solid ButtonText; background: ButtonText; }
+  .sw.on button, #sheet .switch[aria-checked="true"] { border-color: Highlight; outline: 1px solid Highlight; }
+  .sw.on button i, #sheet .switch[aria-checked="true"] i { border-color: Highlight; background: Highlight; }
+  #welcome input[type=checkbox] { border: 1.5px solid ButtonBorder; }
+  #welcome input[type=checkbox]:checked { border-color: Highlight; outline: 1px solid Highlight; }
+  #welcome input[type=checkbox]:checked::after { border-color: Highlight; }
+  #sheet .logos button { border: 1.5px solid ButtonBorder; }
+  #sheet .logos button[aria-checked="true"] { border-color: Highlight; outline: 2px solid Highlight; outline-offset: 2px; }
+}
