@@ -36,6 +36,8 @@ fn git(repo: &Path, args: &[&str]) -> String {
     let o = Command::new("git")
         .arg("-C")
         .arg(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .args([
             "-c",
             "user.name=Tester",
@@ -67,10 +69,18 @@ fn setup(label: &str) -> TestEnv {
 
     let mut vars = HashMap::new();
     vars.insert("HOME".into(), root.display().to_string());
+    vars.insert("USERPROFILE".into(), root.display().to_string());
     vars.insert("XDG_CONFIG_HOME".into(), root.join(".config").display().to_string());
     vars.insert("XDG_DATA_HOME".into(), root.join(".local/share").display().to_string());
+    vars.insert("XDG_STATE_HOME".into(), root.join(".local/state").display().to_string());
+    vars.insert("XDG_CACHE_HOME".into(), root.join(".cache").display().to_string());
     vars.insert("APPDATA".into(), root.join("AppData/Roaming").display().to_string());
+    vars.insert("LOCALAPPDATA".into(), root.join("AppData/Local").display().to_string());
+    vars.insert("GH_CONFIG_DIR".into(), root.join("gh-config").display().to_string());
+    vars.insert("GIT_CONFIG_GLOBAL".into(), root.join(".gitconfig").display().to_string());
+    vars.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
     vars.insert("CREDITIA_HOME".into(), root.join("lib").display().to_string());
+    vars.insert("CREDITIA_CAPTURE_DIR".into(), root.join("captures").display().to_string());
     vars.insert("CODEX_HOME".into(), root.join("codex").display().to_string());
     vars.insert("CLAUDE_CONFIG_DIR".into(), root.join("claude").display().to_string());
     vars.insert("CREDITIA_CURSOR_DIR".into(), root.join("cursor").display().to_string());
@@ -81,22 +91,54 @@ fn setup(label: &str) -> TestEnv {
     vars.insert("CREDITIA_QWEN_DIR".into(), root.join("qwen").display().to_string());
     vars.insert("CREDITIA_OPENCODE_DIR".into(), root.join("opencode").display().to_string());
     vars.insert("CREDITIA_VSCODE_STORAGE".into(), root.join("vscode").display().to_string());
+    vars.insert("CREDITIA_VSCODE_USER".into(), root.join("vscode-user").display().to_string());
     vars.insert("CREDITIA_GOOSE_DIR".into(), root.join("goose").display().to_string());
     vars.insert("CREDITIA_CONTINUE_DIR".into(), root.join("continue").display().to_string());
     vars.insert("CREDITIA_ZED_DIR".into(), root.join("zed").display().to_string());
     vars.insert("CREDITIA_AMAZONQ_DIR".into(), root.join("amazon-q").display().to_string());
     vars.insert("CREDITIA_ANTIGRAVITY_DIR".into(), root.join("agy").display().to_string());
+    vars.insert("CREDITIA_WARP_DIR".into(), root.join("warp").display().to_string());
+    vars.insert("CREDITIA_ADAL_DIR".into(), root.join("adal").display().to_string());
+    vars.insert("CREDITIA_FIREBENDER_DIR".into(), root.join("firebender").display().to_string());
     TestEnv { root, repo, vars }
 }
 
 fn run_raw(env: &TestEnv, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_creditia-core"))
         .args(args)
+        .current_dir(&env.repo)
         .env_clear()
         .envs(&env.vars)
         .env("PATH", std::env::var("PATH").unwrap())
         .output()
         .unwrap()
+}
+
+/// Summarize source diagnostics without exposing local filesystem paths.
+fn sanitized_sources_summary(v: &serde_json::Value) -> String {
+    let mut problematic = Vec::new();
+    if let Some(sources) = v["sources"].as_array() {
+        for s in sources {
+            let source = s["source"].as_str().unwrap_or("?");
+            let readable = s["readable"].as_bool().unwrap_or(false);
+            let unsupported = s["unsupported"].as_bool().unwrap_or(false);
+            let scope = s["scope"].as_str().unwrap_or("?");
+            let path_exists = s["path"]
+                .as_str()
+                .is_some_and(|p| !p.is_empty() && Path::new(p).exists());
+            if !readable && !unsupported && scope != "capture" && path_exists {
+                problematic.push(format!(
+                    "{source}(scope={scope}, readable={readable}, unsupported={unsupported}, exists=true)"
+                ));
+            }
+        }
+    }
+    let status = v["checks"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|c| c["id"] == "sources"))
+        .and_then(|c| c["status"].as_str())
+        .unwrap_or("?");
+    format!("sources.status={status}, unreadable_existing={problematic:?}")
 }
 
 fn run_json(env: &TestEnv, args: &[&str]) -> (i32, serde_json::Value) {
@@ -225,7 +267,12 @@ fn doctor_reports_structured_checks_and_repairs_with_fix_force() {
             .find(|c| c["id"] == id)
             .unwrap_or_else(|| panic!("missing check {id}: {v}"))
     };
-    assert_eq!(by_id("sources")["status"], "ok");
+    assert_eq!(
+        by_id("sources")["status"],
+        "ok",
+        "{}",
+        sanitized_sources_summary(&v)
+    );
     assert_eq!(by_id("toolchain.git")["status"], "ok");
     assert_eq!(by_id("library")["status"], "ok");
     assert_eq!(by_id("config")["status"], "ok");
@@ -234,6 +281,15 @@ fn doctor_reports_structured_checks_and_repairs_with_fix_force() {
     assert_eq!(by_id("hook")["fixable"], true);
     assert_eq!(by_id("cache")["status"], "warn");
     assert_eq!(by_id("cache")["fixable"], true);
+    // Verify read-only: plain `doctor` must not mutate drifted hook or corrupt cache
+    assert!(bad_json.exists(), "plain doctor must not remove corrupt store.json");
+    assert!(bad_zst.exists(), "plain doctor must not remove corrupt commits.json.zst");
+    assert!(
+        fs::read_to_string(&hook)
+            .unwrap()
+            .contains("/old/path/creditia-core"),
+        "plain doctor must not mutate drifted hook"
+    );
     #[cfg(unix)]
     {
         assert_eq!(by_id("shim")["status"], "warn");
