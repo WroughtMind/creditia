@@ -123,7 +123,7 @@ export const baroque: Style = defineStyle({
     return s.text(text, x, y, { font: baroque.f.display, size: size * 1.08, fill: o.fill ?? goldFill(s), anchor, maxW: o.maxW, track: 0.02 });
   },
   num(s, text, x, y, size, anchor = 'end', o = {}) {
-    return s.text(text, x, y, { font: baroque.f.num, size: size * 1.05, fill: o.fill ?? '#F6E7C4', anchor });
+    return s.text(text, x, y, { font: baroque.f.num, size: size * 1.05, fill: o.fill ?? '#F6E7C4', anchor, tabularNums: true });
   },
   bar(s, x, y, w, h, color, i) {
     if (w <= 0) return;
