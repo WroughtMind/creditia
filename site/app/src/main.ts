@@ -613,7 +613,8 @@ function tileHtml(id: string, vs: string[], cur?: string) {
  *  提前的距离计入代价，尽量保留作品顺序，不按等待次数强行留下空洞 */
 function layout(board: HTMLElement = $('#board')) {
   const tiles = [...board.querySelectorAll('.tile')] as HTMLElement[];
-  const available = Math.min(innerWidth - 120, 1680);
+  const margin = innerWidth <= 640 ? 32 : 120;
+  const available = Math.min(innerWidth - margin, 1680);
   const gap = 40;
   // 普通窗口按三栏缩略预览；窄窗口保留可辨认的作品尺寸，剩余空间留在墙的两侧。
   const cw = Math.min(available, 360, Math.max(300, Math.floor((available - gap * 2) / 3)));
@@ -652,8 +653,11 @@ function layout(board: HTMLElement = $('#board')) {
     }
     const t = queue.splice(pick, 1)[0];
     const x = f.best * (cw + gap) + (f.full - f.w) / 2;
-    t.style.left = `${x}px`; t.style.top = `${f.y}px`; t.style.width = `${f.w}px`;
-    for (let c = f.best; c < f.best + f.span; c++) hs[c] = f.y + f.h + gap + 22;
+    t.style.width = `${f.w}px`;
+    const nameH = t.querySelector?.<HTMLElement>('.name')?.offsetHeight ?? 0;
+    const y = f.y + Math.max(0, nameH - 18);
+    t.style.left = `${x}px`; t.style.top = `${y}px`;
+    for (let c = f.best; c < f.best + f.span; c++) hs[c] = y + f.h + gap + 22;
     if (!t.classList.contains('placed')) requestAnimationFrame(() => t.classList.add('placed')); // 第一次放好之后，再挪位置才有过渡
   }
   board.style.width = `${W}px`;
