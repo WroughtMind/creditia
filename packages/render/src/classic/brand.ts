@@ -44,7 +44,14 @@ export const BOTS = new Set(['github-actions', 'dependabot', 'renovate']);
 /** logo 源。Node 端从磁盘读（index.ts 注册），App / 网页端从内存注册，forms 不碰文件系统。 */
 export interface LogoSource { svg(name: string): string | null }
 // 默认用内置的标志数据（由 assets/logos 生成），Node、浏览器、打包后的 CLI 都能用
-let source: LogoSource | null = { svg: (n) => (LOGOS[n] ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LOGOS[n].vb}"><path d="${LOGOS[n].d}"${LOGOS[n].rule ? ` fill-rule="${LOGOS[n].rule}"` : ''}/></svg>` : null) };
+let source: LogoSource | null = {
+  svg: (n) => {
+    const lg = LOGOS[n];
+    if (!lg) return null;
+    if ('svg' in lg) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${lg.vb}" fill="currentColor">${lg.svg}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${lg.vb}"><path d="${lg.d}"${lg.rule ? ` fill-rule="${lg.rule}"` : ''}/></svg>`;
+  },
+};
 export function useLogoSource(s: LogoSource) { source = s; }
 
 const svgCache = new Map<string, string | null>();
@@ -60,7 +67,12 @@ export function logoUri(key: string, fill: string): string | null {
   const svg = logoSvg(key);
   if (!svg) return null;
   const k = key + fill;
-  if (!uriCache.has(k)) uriCache.set(k, 'data:image/svg+xml;base64,' + b64(svg.replace('<svg ', `<svg fill="${fill}" `)));
+  if (!uriCache.has(k)) {
+    const colored = svg.includes('currentColor')
+      ? svg.replaceAll('currentColor', fill)
+      : svg.replace('<svg ', `<svg fill="${fill}" `);
+    uriCache.set(k, 'data:image/svg+xml;base64,' + b64(colored));
+  }
   return uriCache.get(k)!;
 }
 function b64(s: string) {
