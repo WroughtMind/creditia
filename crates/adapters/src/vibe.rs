@@ -132,7 +132,7 @@ fn parse(meta: &Value, rows: &[Value], pm: &PathMap) -> FileGroup {
             crate::push_text(
                 &mut g.evs,
                 pm,
-                &crate::pi::abs(cwd(meta), path),
+                &crate::harness_paths::target(path, cwd(meta)),
                 &s,
                 Src::Vibe,
                 "",

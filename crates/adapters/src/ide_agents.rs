@@ -16,16 +16,6 @@ fn read(path: &Path) -> Result<Value, String> {
     let t = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     serde_json::from_str(&t).map_err(|e| e.to_string())
 }
-fn abs(cwd: &str, path: &str) -> String {
-    let path = crate::file_uri_path(path);
-    if Path::new(&path).is_absolute() || path.get(1..2) == Some(":") {
-        path
-    } else if cwd.is_empty() {
-        String::new()
-    } else {
-        format!("{}/{path}", cwd.trim_end_matches('/'))
-    }
-}
 fn s(v: &Value, key: &str) -> String {
     v[key].as_str().unwrap_or("").into()
 }
@@ -208,7 +198,7 @@ fn parse_costrict(v: &Value, id: &str) -> Parsed {
                 _ => None,
             };
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                p.edits.push((abs(&p.cwd, &path), text, model.clone(), ts));
+                p.edits.push((crate::harness_paths::lexical_join(&p.cwd, &path, crate::harness_paths::JoinOptions::FILE_URI), text, model.clone(), ts));
             }
         }
     }
@@ -302,7 +292,7 @@ fn parse_q(v: &Value) -> Vec<Parsed> {
                             _ => None,
                         };
                         if let Some(text) = text.filter(|t| !t.is_empty()) {
-                            p.edits.push((abs("", &path), text, String::new(), ts));
+                            p.edits.push((crate::harness_paths::lexical_join("", &path, crate::harness_paths::JoinOptions::FILE_URI), text, String::new(), ts));
                         }
                     }
                 }
