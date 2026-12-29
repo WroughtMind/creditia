@@ -97,6 +97,33 @@ fn run(env: &Env, args: &[&str]) -> (bool, serde_json::Value) {
 }
 
 #[test]
+fn notes_add_replace_and_remove_invalidate_cached_attribution_at_same_head() {
+    let env = setup();
+    let repo = &env.repo;
+    fs::write(repo.join("example.rs"), "pub fn greeting() { println!(\"hello\"); }\n").unwrap();
+    let head = commit(repo, "example", "me@example.com", "2026-10-01T12:00:00+0800");
+    let analyze = || {
+        let (ok, report) = run(&env, &["analyze", "--repo", repo.to_str().unwrap()]);
+        assert!(ok, "{report}");
+        assert_eq!(report["head"], head);
+        let data = fs::read_to_string(repo.join(".creditia/credits.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&data).unwrap();
+        v["contributors"].as_array().unwrap().iter()
+            .filter_map(|c| c["harness"].as_str().map(String::from)).collect::<Vec<_>>()
+    };
+    assert!(analyze().is_empty());
+    for tool in ["cursor", "codex"] {
+        let meta = serde_json::json!({"schema_version":"authorship/3.0.0","prompts":{"p1":{"agent_id":{"tool":tool}}}});
+        let note = format!("example.rs\n  p1 1\n---\n{meta}");
+        git(repo, &["notes", "--ref=ai", "add", "-f", "-m", &note, "HEAD"]);
+        assert_eq!(analyze(), [tool]);
+        assert_eq!(analyze(), [tool]);
+    }
+    git(repo, &["notes", "--ref=ai", "remove", "HEAD"]);
+    assert!(analyze().is_empty());
+}
+
+#[test]
 fn worktree_links_cannot_claim_to_unlink_an_automatic_path() {
     let env = setup();
     fs::write(env.repo.join("README.md"), "# worktree fixture\n").unwrap();
@@ -2544,6 +2571,148 @@ fn relative_cloud_repository_conflicts_retract_persisted_attribution() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_setup_queries_git_identity_and_worktrees_at_most_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let env = setup();
+    fs::write(env.repo.join("README.md"), "# repo meta test\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-10-01T12:00:00+0800");
+    git(&env.repo, &["remote", "add", "origin", "https://github.com/acme/demo.git"]);
+
+    let orig_path = std::env::var("PATH").unwrap();
+    let real_git = orig_path
+        .split(':')
+        .map(|d| Path::new(d).join("git"))
+        .find(|p| p.is_file())
+        .expect("git binary must exist on PATH");
+
+    let bin_dir = env.root.join("fake-bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let log_path = env.root.join("git-invocations.log");
+    let wrapper = bin_dir.join("git");
+    fs::write(
+        &wrapper,
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CREDITIA_GIT_LOG\"\nexec \"$CREDITIA_REAL_GIT\" \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let wrapped_path = format!("{}:{orig_path}", bin_dir.display());
+    let rs = env.repo.to_str().unwrap();
+
+    let run_logged = |label: &str, args: &[&str]| -> serde_json::Value {
+        fs::write(&log_path, "").unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_creditia-core"))
+            .args(args)
+            .arg("--json")
+            .env_clear()
+            .envs(&env.vars)
+            .env("PATH", &wrapped_path)
+            .env("CREDITIA_GIT_LOG", &log_path)
+            .env("CREDITIA_REAL_GIT", &real_git)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&o.stdout);
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{label}: non-JSON output: {stdout}\n{stderr}"));
+        assert!(o.status.code() != Some(1), "{label}: command failed: {v}");
+
+        let log = fs::read_to_string(&log_path).unwrap();
+        let count = |needle: &str| log.lines().filter(|l| l.contains(needle)).count();
+        let rev_list = count("rev-list --max-parents=0 HEAD");
+        let remote_v = count("remote -v");
+        let worktrees = count("worktree list --porcelain");
+        assert!(rev_list <= 1, "{label}: expected rev-list --max-parents=0 HEAD <= 1, got {rev_list}\nlog:\n{log}");
+        assert!(remote_v <= 1, "{label}: expected remote -v <= 1, got {remote_v}\nlog:\n{log}");
+        assert!(worktrees <= 1, "{label}: expected worktree list --porcelain <= 1, got {worktrees}\nlog:\n{log}");
+        v
+    };
+
+    // 1. Zero-config repository: no .creditia/config.json
+    run_logged("zero-config analyze", &["analyze", "--repo", rs]);
+    run_logged("zero-config collect", &["collect", "--repo", rs]);
+    run_logged("zero-config init", &["init", "--repo", rs]);
+
+    // 2. Partial-config repository: config exists with empty name/remotes/markers/exclude_markers
+    let cfg_path = env.repo.join(".creditia/config.json");
+    fs::write(&cfg_path, r#"{"branch":"main","name":"","remotes":[],"markers":[],"excludeMarkers":[]}"#).unwrap();
+    run_logged("partial-config analyze", &["analyze", "--repo", rs]);
+    run_logged("partial-config collect", &["collect", "--repo", rs]);
+    run_logged("partial-config init --force", &["init", "--force", "--repo", rs]);
+
+    // 3. Partial-config repository with custom remotes and empty markers/exclude_markers
+    fs::write(&cfg_path, r#"{"branch":"main","name":"custom","remotes":["github.com/custom-org/custom-repo"],"markers":[],"excludeMarkers":[]}"#).unwrap();
+    run_logged("custom-remotes analyze", &["analyze", "--repo", rs]);
+    run_logged("custom-remotes collect", &["collect", "--repo", rs]);
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+
+#[test]
+fn unified_ci_subcommands_and_forge_detection() {
+    let env = setup();
+    let repo = env.repo.display().to_string();
+    fs::write(env.repo.join("base.txt"), "base\n").unwrap();
+    commit(&env.repo, "init", "me@example.com", "2026-10-01T10:00:00Z");
+
+    git(&env.repo, &["remote", "add", "origin", "https://gitlab.com/team/project.git"]);
+    git(&env.repo, &["remote", "add", "mirror", "git@github.com:team/project.git"]);
+
+    let (ok, v) = run(&env, &["integrations", "--repo", &repo]);
+    assert!(ok, "{v}");
+    assert_eq!(v["release"]["github"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["release"]["gitlab"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["gitlab"]["gitlab"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["forges"], serde_json::json!(["github", "gitlab"]), "{v}");
+
+    // ci github install writes both main workflow and fork-safe workflow_run workflow
+    let (ok, v) = run(&env, &["ci", "github", "install", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    assert_eq!(v["installed"].as_bool(), Some(true), "{v}");
+    let gh_wf = fs::read_to_string(env.repo.join(".github/workflows/creditia.yml")).unwrap();
+    let fork_wf = fs::read_to_string(env.repo.join(".github/workflows/creditia-pr-comment.yml")).unwrap();
+    assert!(gh_wf.contains("types: [opened, synchronize, reopened, closed]"), "{gh_wf}");
+    assert!(fork_wf.contains("workflow_run:") && !fork_wf.contains("actions/checkout"), "{fork_wf}");
+
+    // ci gitlab install writes .gitlab-ci.yml
+    let (ok, v) = run(&env, &["ci", "gitlab", "install", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    assert_eq!(v["installed"].as_bool(), Some(true), "{v}");
+    let gl_wf = fs::read_to_string(env.repo.join(".gitlab-ci.yml")).unwrap();
+    assert!(gl_wf.contains("# creditia-gitlab") && gl_wf.contains("creditia ci gitlab run"), "{gl_wf}");
+
+    let (ok, v) = run(&env, &["integrations", "--repo", &repo]);
+    assert!(ok, "{v}");
+    assert_eq!(v["release"]["installed"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["release"]["forkSafe"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["gitlab"]["installed"].as_bool(), Some(true), "{v}");
+
+    // ci local previews stamped commits offline
+    let (ok, _) = run(&env, &["ci", "github", "uninstall", "--repo", &repo]);
+    assert!(ok);
+    assert!(!env.repo.join(".github/workflows/creditia.yml").exists());
+    assert!(!env.repo.join(".github/workflows/creditia-pr-comment.yml").exists());
+
+    let (ok, _) = run(&env, &["ci", "gitlab", "uninstall", "--repo", &repo]);
+    assert!(ok);
+    assert!(!env.repo.join(".gitlab-ci.yml").exists());
+
+    git(&env.repo, &["checkout", "-q", "-b", "feat/ci"]);
+    fs::write(env.repo.join("app.rs"), "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
+    commit(&env.repo, "feat: add app\n\nCreditia-Lines: claude-code/claude-opus-5-5 3 / 4", "me@example.com", "2026-10-02T10:00:00Z");
+    let (ok, v) = run(&env, &["ci", "local", "--base", "main", "--repo", &repo, "--lang", "en"]);
+    assert!(ok, "{v}");
+    let md = v["markdown"].as_str().unwrap_or("");
+    assert!(md.starts_with("**creditia** · "), "{md}");
+    assert!(md.contains("Commit breakdown (1 commit)"), "{md}");
+    assert!(md.contains("File breakdown ("), "{md}");
+    assert!(md.contains("`app.rs`"), "{md}");
+
+    let _ = fs::remove_dir_all(&env.root);
+}
+
 #[test]
 fn empty_repo_traversal_name_cannot_escape_cache_or_export_paths() {
     let env = setup();
@@ -2599,7 +2768,6 @@ fn empty_repo_traversal_name_cannot_escape_cache_or_export_paths() {
     fs::remove_dir_all(env.root).unwrap();
 }
 
-
 #[test]
 fn init_on_dash_prefixed_branch_does_not_inject_git_flags() {
     let env = setup();
@@ -2616,4 +2784,3 @@ fn init_on_dash_prefixed_branch_does_not_inject_git_flags() {
     assert_eq!(v["config"]["branch"], branch);
     fs::remove_dir_all(env.root).unwrap();
 }
-

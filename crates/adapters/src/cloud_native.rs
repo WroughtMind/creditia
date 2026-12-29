@@ -20,9 +20,6 @@ struct Block {
 fn bytes_json(v: &Value) -> Option<Value> {
     serde_json::from_slice(&STANDARD.decode(v.as_str()?).ok()?).ok()
 }
-fn absolute(p: &str) -> bool {
-    std::path::Path::new(p).is_absolute() || p.as_bytes().get(1) == Some(&b':')
-}
 // BlockPatch uses JSON Pointer paths and ADD/REPLACE/REMOVE. A missing target or
 // unsupported operation invalidates this block instead of inventing partial state.
 fn patch(v: &mut Value, p: &Value) -> Option<()> {
@@ -360,7 +357,7 @@ fn parse_recordings(rows: &[Value], pm: &PathMap, g: &mut FileGroup) {
         } else {
             key.as_str()
         };
-        let Some(path) = b.content["path"].as_str().filter(|p| absolute(p)) else {
+        let Some(path) = b.content["path"].as_str().filter(|p| crate::harness_paths::is_absolute(p)) else {
             continue;
         };
         let text = match b.raw["kind"].as_str() {
