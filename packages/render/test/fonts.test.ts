@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS, referencedFonts, portableFontFamilies, familiesIn } from '../src/fonts.ts';
+import { FONTS, referencedFonts, nativeFonts, portableFontFamilies, familiesIn } from '../src/fonts.ts';
 import { CLASSIC_FONTS, deriveClassicFonts, fontsFor } from '../src/classic/fonts.ts';
 
 test('font selection includes actual fallback faces and inherited tspan weights without loading unrelated families', () => {
@@ -26,6 +26,17 @@ test('legacy badges and unspecified font families use the bundled native fallbac
 test('SVG entity-quoted families resolve the same bundled faces as CSS stacks', () => {
   assert.deepEqual(familiesIn('&quot;Press Start 2P&quot;, &#39;Noto Sans SC&#39;'), ['Press Start 2P', 'Noto Sans SC']);
   assert.deepEqual(referencedFonts('<svg><text font-family="&quot;Press Start 2P&quot;, &apos;Noto Sans SC&apos;">字</text></svg>').map(f => f.family), ['Press Start 2P', 'Noto Sans SC']);
+});
+
+test('nativeFonts skips Noto Sans SC 400Regular for Latin-only text and includes it when CJK fallback is needed', () => {
+  const latinOnly = '<svg><text font-family="Inter" font-weight="700">Creditia — 734 commits · ❯</text></svg>';
+  assert.equal(nativeFonts(latinOnly).some(f => f.family === 'Noto Sans SC' && f.weight === 400), false);
+
+  const cjkFallback = '<svg><text font-family="Inter">Creditia 中文</text></svg>';
+  assert.equal(nativeFonts(cjkFallback).some(f => f.family === 'Noto Sans SC' && f.weight === 400), true);
+
+  const numericEntityCjk = '<svg><text font-family="Inter">Creditia &#x4e2d;</text></svg>';
+  assert.equal(nativeFonts(numericEntityCjk).some(f => f.family === 'Noto Sans SC' && f.weight === 400), true);
 });
 
 test('CLASSIC_FONTS derives 35 faces across 22 families from FONTS in exact fallback order', () => {
