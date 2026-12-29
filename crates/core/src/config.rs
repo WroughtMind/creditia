@@ -142,8 +142,7 @@ impl Default for Config {
             ],
             level: "standard".into(),
             paths: vec![],
-            branch_prefixes: [("codex/", "codex"), ("cursor/", "cursor"), ("claude/", "claude-code"), ("grok/", "grok"), ("kimi/", "kimi"), ("copilot/", "copilot"), ("devin/", "devin"), ("jules/", "jules"), ("opencode/", "opencode")]
-                .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            branch_prefixes: default_branch_prefixes(),
             segments: vec![],
             ignore_tags: default_ignore_tags(),
             privacy: Privacy::default(),
@@ -156,20 +155,12 @@ impl Default for Config {
 
 /// 已知的 agent 提交邮箱。不写死用户是谁，只做工具映射。
 pub fn default_agent_emails() -> HashMap<String, String> {
-    [
-        ("cursoragent@cursor.com", "cursor"),
-        ("noreply@anthropic.com", "claude-code"),
-        ("codex@users.noreply.github.com", "codex"),
-        ("codex@openai.com", "codex"),
-        ("198982749+copilot@users.noreply.github.com", "copilot"),
-        ("167198135+copilot@users.noreply.github.com", "copilot"),
-        ("158243242+devin-ai-integration[bot]@users.noreply.github.com", "devin"),
-        ("161369871+google-labs-jules[bot]@users.noreply.github.com", "jules"),
-        ("noreply@aider.chat", "aider"),
-    ]
-    .iter()
-    .map(|(a, b)| (a.to_string(), b.to_string()))
-    .collect()
+    crate::agents::default_agent_emails()
+}
+
+/// 已知的 agent 分支前缀映射。
+pub fn default_branch_prefixes() -> HashMap<String, String> {
+    crate::agents::default_branch_prefixes()
 }
 
 impl Config {
@@ -183,6 +174,21 @@ impl Config {
         }
         let s = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         std::fs::write(path, s + "\n").map_err(|e| e.to_string())
+    }
+    /// Merge catalogue Git attribution defaults at runtime without overwriting user overrides.
+    pub fn merge_catalogue_defaults(&mut self) {
+        let existing_emails: std::collections::HashSet<String> = self.agent_emails.keys().map(|k| k.to_lowercase()).collect();
+        for (email, harness) in default_agent_emails() {
+            if !existing_emails.contains(&email) {
+                self.agent_emails.insert(email, harness);
+            }
+        }
+        let existing_prefixes: std::collections::HashSet<String> = self.branch_prefixes.keys().map(|k| k.to_lowercase()).collect();
+        for (prefix, harness) in default_branch_prefixes() {
+            if !existing_prefixes.contains(&prefix) {
+                self.branch_prefixes.insert(prefix, harness);
+            }
+        }
     }
     pub fn director_emails(&self) -> Vec<String> {
         self.directors.iter().flat_map(|d| d.emails.iter().map(|e| e.to_lowercase())).collect()
@@ -267,5 +273,18 @@ mod tests {
         let back = Config::load(&dir.join(".creditia/config.json")).unwrap();
         assert_eq!((back.level.as_str(), back.integrations.hook), ("strict", Some(true)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_catalogue_defaults_preserves_user_overrides() {
+        let mut c: Config = serde_json::from_str(
+            r#"{"name":"demo","repo":"/tmp/demo","branch":"main","agentEmails":{"amp@ampcode.com":"custom-amp"},"branchPrefixes":{"cursor/":"custom-cursor"}}"#,
+        )
+        .unwrap();
+        c.merge_catalogue_defaults();
+        assert_eq!(c.agent_emails.get("amp@ampcode.com").map(String::as_str), Some("custom-amp"));
+        assert_eq!(c.agent_emails.get("windsurf@codeium.com").map(String::as_str), Some("windsurf"));
+        assert_eq!(c.branch_prefixes.get("cursor/").map(String::as_str), Some("custom-cursor"));
+        assert_eq!(c.branch_prefixes.get("amp/").map(String::as_str), Some("amp"));
     }
 }
