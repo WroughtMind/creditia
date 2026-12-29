@@ -3,7 +3,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
@@ -12,7 +11,7 @@ import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type C
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
@@ -237,11 +236,15 @@ function existingCredits(repo: string): any | null {
   const f = [flags.credits && path.resolve(flags.credits), path.join(repo, '.creditia/credits.json'), path.join(repo, 'credits.json')].find((x) => x && existsSync(x));
   return f ? JSON.parse(readFileSync(f, 'utf8')) : null;
 }
+/** 解析为已验证的提交 SHA；拒绝选项注入和非提交引用 */
+function resolveCommit(repo: string, rev: string): string {
+  return sh(repo, ['rev-parse', '--verify', '-q', '--end-of-options', `${rev}^{commit}`]);
+}
 /** 提交上的盖章和各提交新增的行数。walk 为假时 revs 就是那几个提交，否则是一个范围 */
 function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
   if (!revs.length) return [];
   const fmt = '--format=@@@%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)';
-  const out = sh(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, ...revs]);
+  const out = sh(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, '--end-of-options', ...revs]);
   const cs: Stamped[] = [];
   for (const line of out.split('\n')) {
     if (line.startsWith('@@@\0')) {
@@ -256,9 +259,10 @@ function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
 }
 /** 一个版本包含的提交范围：上一个 tag 到这个 tag；unreleased 是最后一个 tag 到 HEAD */
 function releaseRange(repo: string, tag: string): string[] {
-  const end = tag === 'unreleased' ? 'HEAD' : tag;
-  if (!sh(repo, ['rev-parse', '--verify', '-q', end])) return [];
-  const prev = sh(repo, ['describe', '--tags', '--abbrev=0', tag === 'unreleased' ? 'HEAD' : `${tag}^`]);
+  const end = resolveCommit(repo, tag === 'unreleased' ? 'HEAD' : tag);
+  if (!end) return [];
+  const prevTag = sh(repo, ['describe', '--tags', '--abbrev=0', '--end-of-options', tag === 'unreleased' ? end : `${end}^`]);
+  const prev = prevTag ? resolveCommit(repo, prevTag) : '';
   return [prev ? `${prev}..${end}` : end];
 }
 
@@ -335,8 +339,9 @@ async function main() {
       // 先找档案；档案里没有（CI 里通常没有）就读这些提交上的盖章（提交盖章 hook 记下的各工具行数）
       if (flags.commits !== undefined) {
         const repo = repoOf(), raw = existingCredits(repo);
-        const shas = flags.commits.split(/[\s,]+/).filter(Boolean);
-        const s = (raw && commitsComment(textModel(raw), shas)) || stampedComment(stampedOf(repo, shas, false), LANG());
+        const shas = flags.commits.split(/[\s,]+/).filter((x) => x && !x.startsWith('-'));
+        const resolved = shas.map((r) => resolveCommit(repo, r)).filter(Boolean);
+        const s = (raw && commitsComment(textModel(raw), shas)) || stampedComment(stampedOf(repo, resolved, false), LANG());
         if (!s) die(L('档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交', 'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit'));
         return write(flags.out, s);
       }
@@ -504,8 +509,9 @@ async function siteCmd() {
   const main = lookOf(graphics, flags.style);
   const lang = LANG();
   const nav = (cur: string) => `<nav style="position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)">${LOOKS.map((l) => `<a href="${lookId(l) === lookId(main) ? 'index' : lookId(l)}.html" title="${lookName(graphics, l, lang)}" style="display:block;width:22px;height:22px;border-radius:99px;${lookId(l) === cur ? 'outline:2px solid currentColor;outline-offset:3px' : ''}"><svg viewBox="0 0 24 24" width="22" height="22">${lookDot(graphics, l)}</svg></a>`).join('')}</nav>`;
+  const options = modelOptions();
   const page = async (l: Look, ids: string[]) => {
-    const arts = await artsOf(ids, raw, l, modelOptions());
+    const arts = await artsOf(ids, raw, l, options);
     return exOf(l).html(arts, { title: `${m.project} · credits · ${lookName(graphics, l, lang)}`, lang, bg: lookBg(l), note: `${m.project} · ${lookName(graphics, l, lang)}` }).replace('<body', `<body style="color:${lookDark(l) ? '#eee' : '#111'}"`).replace(/(<body[^>]*>)/, `$1${nav(lookId(l))}`);
   };
   writeFileSync(path.join(out, 'index.html'), await page(main, boardIds(main)));
