@@ -672,8 +672,9 @@ fn check_schedule() -> Check {
 }
 
 fn project_cache_dir(repo: &Path, lib: Option<&Library>) -> PathBuf {
-    let cfg = analyze::load_config(repo, None);
-    let proj = analyze::project_of(repo, &cfg, lib);
+    let meta = analyze::RepoMeta::new(repo);
+    let cfg = analyze::load_config(repo, None, &meta);
+    let proj = analyze::project_of(repo, &cfg, lib, &meta);
     creditia_store::cache_dir(&proj.id)
 }
 
