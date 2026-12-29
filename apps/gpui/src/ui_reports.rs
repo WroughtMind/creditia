@@ -98,6 +98,22 @@ pub fn failure(error: &creditia_desktop_service::Fail, language: &Language) -> S
     failure_parts(error.code, error.detail.as_deref(), language)
 }
 
+pub fn wrap_error(
+    zh: &'static str,
+    en: &'static str,
+    detail: impl std::fmt::Display,
+    language: &Language,
+) -> String {
+    let message = language.text(zh, en);
+    let detail = detail.to_string();
+    let detail = detail.trim();
+    if detail.is_empty() {
+        message.to_string()
+    } else {
+        format!("{message}{}{detail}", language.text("：", ": "))
+    }
+}
+
 pub fn error_text(value: &Value, language: &Language) -> Option<String> {
     if let Some(text) = value.as_str() {
         return Some(text.to_owned());
@@ -339,5 +355,54 @@ mod tests {
             .unwrap(),
             "future_error: original"
         );
+    }
+
+    #[test]
+    fn wrap_error_formats_bilingual_messages_without_raw_error_codes() {
+        let zh = wrap_error(
+            "无法打开保存对话框",
+            "Could not open save dialog",
+            "permission denied",
+            &Language::Zh,
+        );
+        assert_eq!(zh, "无法打开保存对话框：permission denied");
+        assert!(!zh.starts_with("io:"));
+        assert!(!zh.starts_with("core_failed:"));
+
+        let en = wrap_error(
+            "无法打开保存对话框",
+            "Could not open save dialog",
+            "permission denied",
+            &Language::En,
+        );
+        assert_eq!(en, "Could not open save dialog: permission denied");
+        assert!(!en.starts_with("io:"));
+
+        assert_eq!(
+            wrap_error(
+                "加载项目印记失败",
+                "Could not load project mark",
+                "   ",
+                &Language::Zh
+            ),
+            "加载项目印记失败"
+        );
+        assert_eq!(
+            wrap_error(
+                "加载项目印记失败",
+                "Could not load project mark",
+                "",
+                &Language::En
+            ),
+            "Could not load project mark"
+        );
+
+        let io_fail = creditia_desktop_service::Fail::with("io", "disk full");
+        let io_zh = failure(&io_fail, &Language::Zh);
+        let io_en = failure(&io_fail, &Language::En);
+        assert_eq!(io_zh, "读写文件失败：disk full");
+        assert_eq!(io_en, "Could not read or write the file: disk full");
+        assert!(!io_zh.contains("io:"));
+        assert!(!io_en.contains("io:"));
     }
 }
