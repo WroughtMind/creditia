@@ -1,33 +1,58 @@
-// 原版渲染器用到的字体：Node 端（index.ts）直接读包里的 ttf，App 端由 tools/fonts.mjs 按这份清单做子集。
+// 原版渲染器用到的字体：从主清单 FONTS 派生，Node 端（index.ts）直接读包里的 ttf，App 端由 tools/fonts.mjs 按这份清单做子集。
+import { FONTS, type FontFace } from '../fonts.ts';
+
 export interface ClassicFont { family: string; weight: number; pkg: string; dir: string; cjk?: boolean }
 
-const F = (family: string, pkg: string, faces: [number, string][], cjk = false): ClassicFont[] =>
-  faces.map(([weight, dir]) => ({ family, weight, pkg, dir, cjk }));
+type ClassicFamilySpec = readonly [family: string, weights?: readonly number[]];
 
-export const CLASSIC_FONTS: ClassicFont[] = [
-  ...F('Inter', 'inter', [[400, '400Regular'], [500, '500Medium'], [600, '600SemiBold'], [700, '700Bold']]),
-  ...F('JetBrains Mono', 'jetbrains-mono', [[400, '400Regular'], [700, '700Bold']]),
-  ...F('Instrument Serif', 'instrument-serif', [[400, '400Regular']]),
-  ...F('Newsreader', 'newsreader', [[400, '400Regular'], [500, '500Medium']]),
-  ...F('Noto Sans SC', 'noto-sans-sc', [[400, '400Regular'], [500, '500Medium'], [700, '700Bold']], true),
-  ...F('Noto Serif SC', 'noto-serif-sc', [[400, '400Regular'], [500, '500Medium']], true),
-  ...F('Cinzel', 'cinzel', [[500, '500Medium'], [700, '700Bold']]),
-  ...F('Cinzel Decorative', 'cinzel-decorative', [[700, '700Bold']]),
-  ...F('Playfair Display', 'playfair-display', [[500, '500Medium'], [700, '700Bold'], [900, '900Black']]),
-  ...F('Libre Baskerville', 'libre-baskerville', [[400, '400Regular'], [700, '700Bold']]),
-  ...F('Oswald', 'oswald', [[400, '400Regular'], [600, '600SemiBold']]),
-  ...F('Poiret One', 'poiret-one', [[400, '400Regular']]),
-  ...F('Limelight', 'limelight', [[400, '400Regular']]),
-  ...F('UnifrakturMaguntia', 'unifrakturmaguntia', [[400, '400Regular']]),
-  ...F('VT323', 'vt323', [[400, '400Regular']]),
-  ...F('Press Start 2P', 'press-start-2p', [[400, '400Regular']]),
-  ...F('Monoton', 'monoton', [[400, '400Regular']]),
-  ...F('Archivo Black', 'archivo-black', [[400, '400Regular']]),
-  ...F('Anton', 'anton', [[400, '400Regular']]),
-  ...F('ZCOOL XiaoWei', 'zcool-xiaowei', [[400, '400Regular']], true),
-  ...F('ZCOOL QingKe HuangYou', 'zcool-qingke-huangyou', [[400, '400Regular']], true),
-  ...F('Ma Shan Zheng', 'ma-shan-zheng', [[400, '400Regular']], true),
+// 保持原有字体族顺序（Satori 按此顺序做字形回退），并限制 CJK 字重以控制 Satori 内存占用。
+const CLASSIC_FAMILIES: readonly ClassicFamilySpec[] = [
+  ['Inter'],
+  ['JetBrains Mono'],
+  ['Instrument Serif'],
+  ['Newsreader'],
+  ['Noto Sans SC', [400, 500, 700]],
+  ['Noto Serif SC', [400, 500]],
+  ['Cinzel'],
+  ['Cinzel Decorative'],
+  ['Playfair Display'],
+  ['Libre Baskerville'],
+  ['Oswald'],
+  ['Poiret One'],
+  ['Limelight'],
+  ['UnifrakturMaguntia'],
+  ['VT323'],
+  ['Press Start 2P'],
+  ['Monoton'],
+  ['Archivo Black'],
+  ['Anton'],
+  ['ZCOOL XiaoWei'],
+  ['ZCOOL QingKe HuangYou'],
+  ['Ma Shan Zheng'],
 ];
+
+const toClassicFont = ({ family, weight, pkg, dir, cjk }: FontFace): ClassicFont => ({ family, weight, pkg, dir, cjk });
+
+export function deriveClassicFonts(manifest: readonly FontFace[], specs: readonly ClassicFamilySpec[]): ClassicFont[] {
+  const result: ClassicFont[] = [];
+  for (const [family, weights] of specs) {
+    const faces = manifest.filter((f) => f.family === family && !f.italic);
+    if (!faces.length) throw new Error(`Classic font family missing from FONTS: ${family}`);
+    if (weights) {
+      if (!weights.length) throw new Error(`Classic font weights missing for family: ${family}`);
+      for (const weight of weights) {
+        const face = faces.find((f) => f.weight === weight);
+        if (!face) throw new Error(`Classic font face missing from FONTS: ${family} ${weight}`);
+        result.push(toClassicFont(face));
+      }
+    } else {
+      for (const face of faces) result.push(toClassicFont(face));
+    }
+  }
+  return result;
+}
+
+export const CLASSIC_FONTS: ClassicFont[] = deriveClassicFonts(FONTS, CLASSIC_FAMILIES);
 
 /** 一个主题实际用到的字体：主题自己的字体 + 各形式里直接写死的（等宽、窄体、首字母）。
  *  satori 会把给它的每个字体都解析进内存，全给的话出一张图要六七百 MB */
