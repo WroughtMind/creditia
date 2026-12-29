@@ -1,5 +1,5 @@
 // Browser embedding shares the desktop artwork, layout and animation requests.
-import { styleById } from '../../render/src/styles/index.ts';
+import { DEFAULT_STYLE, resolveStyle } from '../../render/src/style-resolver.ts';
 import { INTERACT_CSS, mountHits } from '../../render/src/interact.ts';
 import { a11yLabels, createStatusRegion, SR_ONLY_CSS } from '../../render/src/a11y.ts';
 import type { Art } from '../../render/src/export.ts';
@@ -104,11 +104,16 @@ function errorReason(error: unknown, lang: 'zh' | 'en'): string {
   return lang === 'zh' ? '加载或渲染作品时发生错误，请重试' : 'An error occurred while loading or rendering the artwork';
 }
 
+const styleName = (value: string | null) => {
+  const trimmed = value?.trim();
+  return trimmed && !trimmed.includes(':') && !trimmed.includes(';') ? trimmed : undefined;
+};
+
 /** The same immutable archive and optional context accepted by the shared renderer. */
 export interface ArtworkSource { raw: unknown; projects?: unknown[]; person?: string; blame?: unknown }
 
 class CreditiaCard extends HTMLElement {
-  static observedAttributes = ['src', 'piece', 'form', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
+  static observedAttributes = ['src', 'piece', 'form', 'style', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
   private raw: unknown;
   private source: ArtworkSource | null = null;
   private generation = 0;
@@ -156,6 +161,7 @@ class CreditiaCard extends HTMLElement {
   }
   attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (!this.isConnected || previous === next) return;
+    if (name === 'style' && styleName(previous) === styleName(next)) return;
     if (name === 'src') void this.load(); else void this.paint();
   }
   private language(): 'zh' | 'en' { return this.getAttribute('lang') === 'en' ? 'en' : 'zh'; }
@@ -235,12 +241,17 @@ class CreditiaCard extends HTMLElement {
     if (this.isConnected) { if (source) void this.paint(); else void this.load(); }
   }
   private selection() {
-    const style = this.getAttribute('theme') || 'minimal', group = this.getAttribute('group');
+    const explicitStyle = styleName(this.getAttribute('style')) || this.getAttribute('theme') || undefined;
+    const explicitRenderer = this.getAttribute('renderer');
+    const rendererHint = explicitRenderer === 'classic' || explicitRenderer === 'svg' ? explicitRenderer : undefined;
+    const resolved = resolveStyle(explicitStyle, rendererHint);
+    const group = this.getAttribute('group');
     return {
       raw: this.raw, ...(this.source?.projects ? { projects: this.source.projects } : {}),
       ...(this.source?.person ? { person: this.source.person } : {}),
       ...(this.source?.blame ? { blame: this.source.blame } : {}),
-      style, renderer: this.getAttribute('renderer') || (styleById(style) ? 'svg' : 'classic'),
+      style: resolved?.id ?? explicitStyle ?? DEFAULT_STYLE,
+      ...(resolved ? { renderer: resolved.renderer } : explicitRenderer ? { renderer: explicitRenderer } : {}),
       piece: this.pieceId(),
       ...(this.getAttribute('variant') ? { variant: this.getAttribute('variant') } : {}),
       lang: this.language(), group: group === 'tool' || group === 'model' ? group : 'auto',
