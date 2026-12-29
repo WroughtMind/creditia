@@ -119,29 +119,46 @@ fn finish(shared: &Shared, generation: u64) {
     }
 }
 
-fn archived_head(
-    lib: &Library,
-    proj: &creditia_store::Project,
-    modified_ms: u128,
-) -> Option<String> {
-    let modified_secs = (modified_ms / 1000) as i64;
-    if let (Some(last_head), Some(last_analyzed)) = (&proj.last_head, proj.last_analyzed) {
-        if !last_head.is_empty() && modified_ms > 0 && modified_secs <= last_analyzed {
-            return Some(last_head.clone());
+// An archive can be replaced in the same second as the last analysis, or
+// restored with an older modification time. The live file is authoritative.
+// Deserialize only the head field instead of allocating every attribution row.
+fn archived_head(live: Option<&str>, snapshot: impl FnOnce() -> Option<String>) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Archive {
+        #[serde(default)]
+        head: serde_json::Value,
+    }
+
+    fn parse(text: &str) -> Option<serde_json::Value> {
+        if text.trim_start().starts_with('{') {
+            if let Ok(archive) = serde_json::from_str::<Archive>(text) {
+                return Some(archive.head);
+            }
         }
+        // Match live_credits for valid non-object JSON and duplicate keys.
+        let raw = serde_json::from_str::<serde_json::Value>(text).ok()?;
+        Some(raw["head"].clone())
     }
-    if let Some(raw) = crate::live_credits(Path::new(&proj.path)) {
-        return raw["head"]
-            .as_str()
-            .filter(|h| !h.is_empty())
-            .map(str::to_string);
+
+    let value = live.and_then(parse).or_else(|| parse(&snapshot()?))?;
+    value.as_str().filter(|h| !h.is_empty()).map(str::to_owned)
+}
+
+#[test]
+fn archive_head_prefers_live_content_and_only_falls_back_for_unreadable_archives() {
+    let unexpected = || panic!("a valid live archive must not query the snapshot");
+    assert_eq!(
+        archived_head(Some(r#"{"head":"live","rows":[1,2,3]}"#), unexpected).as_deref(),
+        Some("live")
+    );
+    assert_eq!(archived_head(Some(r#"{"head":""}"#), unexpected), None);
+    assert_eq!(archived_head(Some(r#"{"rows":[]}"#), unexpected), None);
+    for live in [None, Some("{broken")] {
+        assert_eq!(
+            archived_head(live, || Some(r#"{"head":"cached"}"#.into())).as_deref(),
+            Some("cached")
+        );
     }
-    let snapshot = lib.snapshot_json(&proj.id).ok().flatten();
-    let raw = crate::credits_for_project(proj, snapshot.as_deref()).ok()?;
-    raw["head"]
-        .as_str()
-        .filter(|h| !h.is_empty())
-        .map(str::to_string)
 }
 
 fn run(shared: Arc<Shared>, events: ProgressSink) {
@@ -187,7 +204,16 @@ fn run(shared: Arc<Shared>, events: ProgressSink) {
                                     .unwrap_or(true),
                             );
                         if auto && !crate::analysis_running() && current(&shared, generation) {
-                            if let Some(archived) = archived_head(&lib, &proj, modified_ms) {
+                            let archived = {
+                                let live = std::fs::read_to_string(
+                                    Path::new(&proj.path).join(".creditia/credits.json"),
+                                )
+                                .ok();
+                                archived_head(live.as_deref(), || {
+                                    lib.snapshot_json(&proj.id).ok().flatten()
+                                })
+                            };
+                            if let Some(archived) = archived {
                                 let head = crate::head_for_project(&proj);
                                 if !head.is_empty()
                                     && head != archived
