@@ -242,11 +242,16 @@ function existingCredits(repo: string): any | null {
   const f = [flags.credits && path.resolve(flags.credits), path.join(repo, '.creditia/credits.json'), path.join(repo, 'credits.json')].find((x) => x && existsSync(x));
   return f ? JSON.parse(readFileSync(f, 'utf8')) : null;
 }
+/** 解析为已验证的提交 SHA；拒绝选项注入和非提交引用 */
+function resolveCommit(repo: string, rev: string): string {
+  return sh(repo, ['rev-parse', '--verify', '-q', '--end-of-options', `${rev}^{commit}`]);
+}
 /** 一个版本包含的提交范围：上一个 tag 到这个 tag；unreleased 是最后一个 tag 到 HEAD */
 function releaseRange(repo: string, tag: string): string[] {
-  const end = tag === 'unreleased' ? 'HEAD' : tag;
-  if (!sh(repo, ['rev-parse', '--verify', '-q', end])) return [];
-  const prev = sh(repo, ['describe', '--tags', '--abbrev=0', tag === 'unreleased' ? 'HEAD' : `${tag}^`]);
+  const end = resolveCommit(repo, tag === 'unreleased' ? 'HEAD' : tag);
+  if (!end) return [];
+  const prevTag = sh(repo, ['describe', '--tags', '--abbrev=0', '--end-of-options', tag === 'unreleased' ? end : `${end}^`]);
+  const prev = prevTag ? resolveCommit(repo, prevTag) : '';
   return [prev ? `${prev}..${end}` : end];
 }
 
@@ -327,8 +332,9 @@ async function main() {
       // 先找档案；档案里没有（CI 里通常没有）就读这些提交上的盖章（提交盖章 hook 记下的各工具行数）
       if (flags.commits !== undefined) {
         const repo = repoOf(), raw = existingCredits(repo);
-        const shas = flags.commits.split(/[\s,]+/).filter(Boolean);
-        const stamped = stampedOf(repo, shas, false);
+        const shas = flags.commits.split(/[\s,]+/).filter((x) => x && !x.startsWith('-'));
+        const resolved = shas.map((r) => resolveCommit(repo, r)).filter(Boolean);
+        const stamped = stampedOf(repo, resolved, false);
         const s = (raw && commitsComment(textModel(raw), shas, { commits: stamped, group: GROUP() })) || stampedComment(stamped, LANG(), GROUP());
         if (!s) die(L('档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交', 'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit'));
         return write(flags.out, s);

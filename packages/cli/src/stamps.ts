@@ -21,7 +21,7 @@ export function gitOut(cwd: string, args: string[]): string {
 export function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
   if (!revs.length) return [];
   const fmt = '--format=@@@%x00%H%x00%s%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)';
-  const out = gitOut(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, ...revs]);
+  const out = gitOut(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, '--end-of-options', ...revs]);
   if (!out) return [];
   const cs: Stamped[] = [];
   for (const line of out.split('\n')) {
@@ -120,7 +120,7 @@ export function ensureCommitRange(repo: string, base: string, head: string, opts
 /** 列出 base..head 的提交 SHA；若为单提交（例如 squash merge 提交）则回退返回 [head] */
 export function rangeShas(repo: string, base: string, head: string, fallbackSha?: string): string[] {
   if (base && head) {
-    const out = gitOut(repo, ['log', '--format=%H', '--no-merges', `${base}..${head}`]);
+    const out = gitOut(repo, ['log', '--format=%H', '--no-merges', '--end-of-options', `${base}..${head}`]);
     const list = out.split('\n').map((s) => s.trim()).filter(Boolean);
     if (list.length) return list;
   }
