@@ -168,6 +168,10 @@ export function highlights(r: Replay, lang: Lang) {
     level = autopilot(r);
   const pct = r.surviving !== null && r.lines ? `${Math.round((100 * r.surviving) / r.lines)}%` : '—';
   const stop = r.roll.lastStop === null ? '—' : time(r.roll.lastStop);
+  const aiRatio = r.lines && r.agents.length ? r.agentLines / r.lines : null;
+  const aiPct = aiRatio !== null ? `${Math.round(100 * aiRatio)}%` : null;
+  const tier = aiRatio !== null ? Math.min(5, Math.ceil(5 * aiRatio)) : null;
+  const band = tier !== null ? (tier === 0 ? '0%' : `${(tier - 1) * 20}–${tier * 20}%`) : null;
   return [
     {
       label: t('主力工具', 'Main tool'),
@@ -214,8 +218,18 @@ export function highlights(r: Replay, lang: Lang) {
     {
       label: t('AI 参与度', 'AI share'),
       value: level,
-      detail: t('按 AI 代码占全部新增行的比例分五档', 'Five levels based on AI share of added lines'),
-      unit: t('最高 L5', 'out of L5'),
+      detail:
+        aiPct !== null && band !== null
+          ? t(
+              `AI 写了 ${aiPct} 新增代码（L1–L5 按每 20% 分档，${level} 为 ${band}）`,
+              `AI wrote ${aiPct} of added lines (L1–L5 in 20% bands; ${level} = ${band})`,
+            )
+          : t(
+              '按 AI 代码占全部新增行的比例每 20% 分 L1–L5 五档',
+              'Five levels (L1–L5) in 20% bands of AI share of added lines',
+            ),
+      unit: aiPct !== null && band !== null ? `${aiPct} · ${band}` : t('L1–L5 五档', 'L1–L5 scale'),
+      note: t('L1–L5 每档 20%', 'L1–L5: 20% steps'),
       color: 'violet',
     },
     {

@@ -685,3 +685,65 @@ fn explicit_background_cancel_waits_for_a_new_head_despite_forced_refresh() {
     }
     assert!(!service::analysis_running());
 }
+
+#[test]
+fn head_does_not_evaluate_flag_like_branch_in_config() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("head-flags");
+    let project = fixture.project();
+    let repo = Path::new(&project.path);
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("a.txt"), "hello\n").unwrap();
+    git(&["add", "a.txt"]);
+    git(&["commit", "-q", "-m", "initial"]);
+    let actual_head = git(&["rev-parse", "HEAD"]);
+
+    let lib = Library::open().unwrap();
+    lib.upsert_project(&project).unwrap();
+
+    for flag in ["--show-toplevel", "--git-dir"] {
+        std::fs::write(
+            repo.join(".creditia/config.json"),
+            json!({ "branch": flag }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            service::head(project.id.clone()).unwrap(),
+            actual_head,
+            "flag-like branch {flag} must not be evaluated by git rev-parse"
+        );
+    }
+
+    // A legitimate dash-prefixed branch should still resolve to its commit SHA.
+    git(&["update-ref", "refs/heads/--feature", "HEAD"]);
+    std::fs::write(
+        repo.join(".creditia/config.json"),
+        json!({ "branch": "--feature" }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(service::head(project.id.clone()).unwrap(), actual_head);
+}
+

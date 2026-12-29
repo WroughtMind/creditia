@@ -54,6 +54,9 @@ function highlighted(s: string, y: number, size: number, maxW: number) {
 function sized(s: string, max: number, width: number) {
   return Math.min(max, (max * width) / Math.max(1, measure(s, black, max, -0.055)));
 }
+function fitType(s: string, max: number, width: number) {
+  return Math.min(max, (max * width) / Math.max(1, measure(s, type, max)));
+}
 export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
   const t = pick(lang),
     h = headline(r, lang),
@@ -101,8 +104,12 @@ export function posterSvg(r: Replay, lang: Lang, id: PosterId, art: ToyArt) {
               lettering(parts[1], 'ink-' + b.color, b.color, x, y + sz * 0.98, sz)
             );
           })()
-        : lettering(v, 'ink-' + b.color, b.color, x, y + 10, sized(v, 33, 109));
-      body += `<g transform="rotate(${[-7, 3, -4, 4, 0, -3, -5, 6, -4][i]} ${x} ${y})"><circle cx="${x + 1}" cy="${y + 3}" r="64" fill="#e4e2e9"/><circle cx="${x}" cy="${y}" r="64" fill="#fff" stroke="#f0eef2"/>${text(b.label, x, y - 27, 13)}${centerArt}${text(b.unit, x, y + 37, 12, 600)}</g>`;
+        : lettering(v, 'ink-' + b.color, b.color, x, y + (b.note ? 7 : 10), sized(v, 33, 109));
+      const footer = b.note
+        ? text(b.unit, x, y + 33, fitType(b.unit, 11.5, 98), 700) +
+          text(b.note, x, y + 47, fitType(b.note, 9.5, 78), 600, '#575561')
+        : text(b.unit, x, y + 37, fitType(b.unit, 12, 96), 600);
+      body += `<g transform="rotate(${[-7, 3, -4, 4, 0, -3, -5, 6, -4][i]} ${x} ${y})"><circle cx="${x + 1}" cy="${y + 3}" r="64" fill="#e4e2e9"/><circle cx="${x}" cy="${y}" r="64" fill="#fff" stroke="#f0eef2"/>${text(b.label, x, y - 27, 13)}${centerArt}${footer}</g>`;
     }
   } else {
     const quote = r.work?.title || t('从第一次提交开始记录', 'Recorded from the first commit');
