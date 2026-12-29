@@ -195,13 +195,12 @@ export function mergeMarked(existing: string, block: string, start = RELEASE_STA
 export function embedSnippet(piece: string, style: string, src = '/.creditia/credits.json', variant?: string,
   options: { renderer?: 'classic' | 'svg'; lang?: 'zh' | 'en'; group?: 'auto' | 'tool' | 'model'; named?: boolean; sign?: string; transparent?: boolean } = {}): string {
   const escape = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-  const { renderer, named, ...rest } = options;
+  const { renderer, ...rest } = options;
   const attributes = Object.entries({
     src, piece, style,
     ...(variant ? { variant } : {}),
     ...(renderer ? { renderer } : {}),
     ...rest,
-    ...(named === false ? { named: false } : {}),
   }).filter(([, value]) => value !== undefined).map(([key, value]) => ` ${key}="${escape(value)}"`).join('');
   return `<script type="module" src="https://cdn.jsdelivr.net/npm/@creditia/embed@0/dist/creditia-card.js"></script>\n<creditia-card${attributes}></creditia-card>\n`;
 }

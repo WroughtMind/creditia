@@ -356,6 +356,8 @@ test('shared style resolver maps minimal to classic minimal-light and omits rend
   assert.ok(!snippetDefault.includes('theme='));
   assert.ok(!snippetDefault.includes('renderer='));
   assert.ok(!snippetDefault.includes('named='));
+  const snippetNamed = embedSnippet('tier', 'minimal', '/credits.json', undefined, { named: true });
+  assert.ok(snippetNamed.includes('named="true"'));
   const snippetUnnamed = embedSnippet('tier', 'minimal', '/credits.json', undefined, { named: false });
   assert.ok(snippetUnnamed.includes('named="false"'));
 });
@@ -373,7 +375,7 @@ test('text, archive, embed and cross-project output use the shared data model', 
       assert.ok(!text.includes('renderer='));
       assert.ok(text.includes('lang="en"'));
       assert.ok(text.includes('group="auto"'));
-      assert.ok(!text.includes('named='));
+      assert.ok(text.includes('named="true"'));
     }
   }
   const hiddenEmbed = unwrap(await renderRequest({ ...request, op: 'export', format: 'embed', named: false }));

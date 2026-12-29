@@ -12,8 +12,9 @@ it does not require a font CDN.
 
 `style`, `piece`, and `variant` use the shared artwork catalog (legacy `theme`
 and `renderer` attributes remain supported for backward compatibility).
-`named` defaults to `true` (set `named="false"` to hide contributor names);
-`sign` and `transparent` have the same meaning as desktop exports.
+`named` defaults to `false` (omit it or set `named="false"` to hide contributor
+names; set `named="true"` to show them); `sign` and `transparent` have the same
+meaning as desktop exports.
 Use `animated` to play the shared motion definition; the element exposes
 `play()`, `pause()`, and `replay()`, pauses while hidden, and honors the system's
 reduced-motion preference.

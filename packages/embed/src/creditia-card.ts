@@ -233,7 +233,7 @@ class CreditiaCard extends HTMLElement {
       ...(this.getAttribute('variant') ? { variant: this.getAttribute('variant') } : {}),
       lang: this.language(), group: group === 'tool' || group === 'model' ? group : 'auto',
       transparent: this.hasAttribute('transparent') && this.getAttribute('transparent') !== 'false',
-      named: this.getAttribute('named') !== 'false', sign: this.getAttribute('sign') || '',
+      named: this.hasAttribute('named') && this.getAttribute('named') !== 'false', sign: this.getAttribute('sign') || '',
     };
   }
   private async load() {
