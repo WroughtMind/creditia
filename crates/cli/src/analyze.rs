@@ -28,6 +28,7 @@ pub struct Opts {
     pub invoked: Option<PathBuf>,
 }
 
+#[derive(Default)]
 pub struct Report {
     pub name: String,
     pub head: String,
@@ -809,8 +810,8 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("dump");
 
     // ---- 逐行溯源
+    let mut blame_out = None;
     if let Some((fpath, line_opt)) = &opts.blame {
-        let mut blame_out = None;
         let mut unit_by_commit = HashMap::new();
         for u in &units {
             for h in &u.commits {
@@ -890,10 +891,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             lines: surv.len(),
             secs,
             out,
-            tier: String::new(),
             notes: st.notes,
             warnings,
             blame: blame_out,
+            ..Report::default()
         });
     }
 
@@ -1210,7 +1211,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if timing {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
-    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: None })
+    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: blame_out })
 }
 
 #[cfg(test)]
