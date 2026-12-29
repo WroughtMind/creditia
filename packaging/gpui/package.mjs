@@ -6,11 +6,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { installMacIcons } from './mac-icons.mjs';
 import { copyRuntimeFonts } from '../../packages/render/tools/font-assets.mjs';
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const repo = path.resolve(import.meta.dirname, '../..');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const executable = process.platform === 'win32' ? '.exe' : '';
 const safe = value => /^[a-zA-Z0-9_.-]+$/.test(value);
