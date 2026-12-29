@@ -244,7 +244,11 @@ npm test --prefix packages/render             # 全部作品、风格、版式�
 npm run gallery --prefix packages/render      # 样张：packages/render/gallery/index.html
 CREDITIA_CORE="$PWD/target/release/creditia-core" cargo run --manifest-path apps/gpui/Cargo.toml
 node --test packaging/gpui/package.test.mjs    # 独立打包与资源校验
-npm ci --prefix site/app && npm run fonts --prefix site/app
+npm ci --prefix site/app
+node --test site/*.test.mjs                   # 官网辅助脚本测试
+npm test --prefix site/app                    # 网页演示测试
+npm run build --prefix site/app               # 网页演示 Vite 构建（无需预生成字体）
+npm run fonts --prefix site/app               # 生成字体子集（完整官网构建用，需 Python fonttools）
 node site/build.ts                            # 官网 → _site/
 node site/readme.ts                           # README 的图 → .github/readme/
 ```
@@ -252,7 +256,7 @@ node site/readme.ts                           # README 的图 → .github/readme
 以上命令从仓库根目录运行。GPUI 的系统依赖、Windows 命令和原生截图检查见
 [桌面开发文档](apps/gpui/README.md)；安装、升级和回退见
 [安装说明](packaging/gpui/INSTALL.md)。桌面候选的安装、交互和性能验收见
-[发布步骤](packaging/gpui/RELEASE.md)。网页演示可用 `npm run dev --prefix site/app` 单独启动，依赖 `packages/render` 的字体和 Python `fonttools` 生成字体子集。
+[发布步骤](packaging/gpui/RELEASE.md)。网页演示测试与 `npm run build --prefix site/app` 在干净检出目录中可直接运行；如需完整字体子集或运行 `node site/build.ts`，请先执行 `npm run fonts --prefix site/app`（依赖 `packages/render` 的字体和 Python `fonttools`），也可用 `npm run dev --prefix site/app` 单独启动开发服务器。
 
 
 </details>

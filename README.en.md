@@ -242,7 +242,11 @@ npm test --prefix packages/render             # artwork, style and layout contra
 npm run gallery --prefix packages/render      # proof sheet: packages/render/gallery/index.html
 CREDITIA_CORE="$PWD/target/release/creditia-core" cargo run --manifest-path apps/gpui/Cargo.toml
 node --test packaging/gpui/package.test.mjs    # standalone packaging and resource checks
-npm ci --prefix site/app && npm run fonts --prefix site/app
+npm ci --prefix site/app
+node --test site/*.test.mjs                   # website helper script tests
+npm test --prefix site/app                    # website demo tests
+npm run build --prefix site/app               # website demo Vite build (no pre-generated fonts required)
+npm run fonts --prefix site/app               # font subsets (for full website build; requires Python fonttools)
 node site/build.ts                            # website → _site/
 node site/readme.ts                           # README images → .github/readme/
 ```
@@ -251,8 +255,10 @@ Run these commands from the repository root. See the [desktop development guide]
 for platform dependencies, Windows commands and native screenshot checks, and the
 [installation guide](packaging/gpui/INSTALL.md) for upgrades and rollback. The
 [release guide](packaging/gpui/RELEASE.md) covers installation, interaction and
-performance checks. Start the demo independently with `npm run dev --prefix site/app`.
-Font subsetting uses the fonts from `packages/render` and Python `fonttools`.
+performance checks. Website demo tests and `npm run build --prefix site/app` run directly
+on a clean checkout; run `npm run fonts --prefix site/app` (using the fonts from `packages/render`
+and Python `fonttools`) when you need full font subsets or `node site/build.ts`. Start the demo
+independently with `npm run dev --prefix site/app`.
 
 
 </details>

@@ -54,7 +54,7 @@ pub fn blame_head(
         }
     };
     let tree = git(repo, &["ls-tree", "-r", rev]);
-    let files: Vec<_> = tree
+    let tree_files: Vec<_> = tree
         .lines()
         .filter_map(|line| {
             let (meta, path) = line.split_once('\t')?;
@@ -62,8 +62,7 @@ pub fn blame_head(
             if !regular(mode) || excluded(path) || generated.iter().any(|re| re.is_match(path)) {
                 return None;
             }
-            // 缓存按「blob 路径」存：内容一样的两个文件路径不同，行哈希和 blame 也不同
-            Some((blob, path, format!("{blob} {path}")))
+            Some((blob, path))
         })
         .collect();
     let config = git(
@@ -77,16 +76,31 @@ pub fn blame_head(
     );
     let uses_custom_blame = config.lines().any(|k| !k.ends_with(".binary"));
     let uses_custom_binary = config.lines().any(|k| k.ends_with(".binary"));
-    let overrides = text_overrides(repo, rev, &files, uses_custom_binary);
+    let overrides = text_overrides(repo, rev, &tree_files, uses_custom_binary);
+    // 缓存按「版本 + 文本判定方式 + blob 路径」存：内容一样的两个文件路径不同，行哈希和 blame 也不同；
+    // 给两种键都加 v2 前缀，使旧版 `<blob> <path>` 缓存首次升级时重新检测，
+    // 并将 .gitattributes / diff 配置强制判为文本的文件与自动检测区分开，撤销属性后会重新检测内容。
+    let files: Vec<_> = tree_files
+        .into_iter()
+        .map(|(blob, path)| {
+            let explicit_text = overrides.get(path).copied();
+            let key = if explicit_text == Some(true) {
+                format!("v2:text:{blob} {path}")
+            } else {
+                format!("v2:auto:{blob} {path}")
+            };
+            (blob, path, explicit_text, key)
+        })
+        .collect();
     phase("blame_select");
 
     // 创建以后再没改过的文件不用跑 blame；只有少量缓存未命中时直接跑 Git。
     let candidates: Vec<_> = files
         .iter()
-        .filter(|(_, path, key)| {
-            !cache.contains_key(key) && overrides.get(path).is_none_or(|&text| text)
+        .filter(|(_, _, explicit_text, key)| {
+            *explicit_text != Some(false) && !cache.contains_key(key)
         })
-        .map(|&(blob, path, _)| (blob, path))
+        .map(|&(blob, path, _, _)| (blob, path))
         .collect();
     let histories = if !uses_custom_blame && candidates.len() > 50 {
         linear_histories(repo, rev, graph, &candidates)
@@ -95,7 +109,9 @@ pub fn blame_head(
     };
     let sizes = removed_sizes(repo, &histories);
 
-    let mut cat = BlobBatch::open(repo);
+    let mut cat = (!candidates.is_empty())
+        .then(|| BlobBatch::open(repo))
+        .flatten();
     let mut buffer = Vec::new();
     let total = files.len();
     let mut live = Vec::with_capacity(total);
@@ -105,9 +121,15 @@ pub fn blame_head(
     let mut cache_changed = false;
     let mut saved = Instant::now();
     creditia_core::progress::tick("blame", 0, total);
-    for (i, (blob, path, key)) in files.into_iter().enumerate() {
+    for (i, (blob, path, explicit_text, key)) in files.into_iter().enumerate() {
+        if explicit_text == Some(false) {
+            continue;
+        }
+        if cache.contains_key(&key) {
+            live.push((key, path));
+            continue;
+        }
         let history = histories.get(path);
-        let explicit_text = overrides.get(path).copied();
         let size = if history.is_some() || explicit_text.is_none() {
             let limit = if history.is_some() {
                 MAX_FAST_BLOB
@@ -126,20 +148,18 @@ pub fn blame_head(
         if !is_text {
             continue;
         }
-        if !cache.contains_key(&key) {
-            let fast = history
-                .filter(|_| size.is_some_and(|n| n <= MAX_FAST_BLOB))
-                .and_then(|h| fast_blame(path, h, cat.as_mut()?, &buffer, &sizes));
-            if let Some(result) = fast {
-                cache.insert(key.clone(), result);
-                cache_changed = true;
-                fast_count += 1;
-                unchanged_count += usize::from(history.is_some_and(|h| h.revisions.len() == 1));
-                creditia_core::progress::tick("blame", i + 1 - todo.len(), total);
-                checkpoint(cache, save, &mut saved);
-            } else {
-                todo.push((key.clone(), path));
-            }
+        let fast = history
+            .filter(|_| size.is_some_and(|n| n <= MAX_FAST_BLOB))
+            .and_then(|h| fast_blame(path, h, cat.as_mut()?, &buffer, &sizes));
+        if let Some(result) = fast {
+            cache.insert(key.clone(), result);
+            cache_changed = true;
+            fast_count += 1;
+            unchanged_count += usize::from(history.is_some_and(|h| h.revisions.len() == 1));
+            creditia_core::progress::tick("blame", i + 1 - todo.len(), total);
+            checkpoint(cache, save, &mut saved);
+        } else {
+            todo.push((key.clone(), path));
         }
         live.push((key, path));
     }
@@ -243,7 +263,7 @@ fn git_with_input(repo: &Path, args: &[&str], input: Vec<u8>) -> Option<String> 
 fn text_overrides<'a>(
     repo: &Path,
     rev: &str,
-    files: &[(&str, &'a str, String)],
+    files: &[(&str, &'a str)],
     custom_binary: bool,
 ) -> HashMap<&'a str, bool> {
     if files.is_empty() {
@@ -251,7 +271,7 @@ fn text_overrides<'a>(
     }
     let input = files
         .iter()
-        .flat_map(|(_, p, _)| p.bytes().chain(std::iter::once(b'\n')))
+        .flat_map(|(_, p)| p.bytes().chain(std::iter::once(b'\n')))
         .collect();
     let attrs = git_with_input(repo, &["check-attr", "--stdin", "diff"], input);
     let ordinary: HashSet<&str> = attrs
@@ -262,7 +282,7 @@ fn text_overrides<'a>(
         .collect();
     let special: Vec<&str> = files
         .iter()
-        .map(|(_, path, _)| *path)
+        .map(|(_, path)| *path)
         .filter(|p| custom_binary || !ordinary.contains(p))
         .collect();
     let text = grep_selected(repo, rev, special.iter().copied());
@@ -339,6 +359,11 @@ fn git_path_arg(path: &str) -> Option<OsString> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static BLOB_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 struct BlobBatch {
     child: Child,
     input: Option<ChildStdin>,
@@ -392,6 +417,8 @@ impl BlobBatch {
         let Some(input) = &mut self.input else {
             return Ok(None);
         };
+        #[cfg(test)]
+        BLOB_READS.with(|reads| reads.set(reads.get() + 1));
         writeln!(input, "{blob}")?;
         self.header.clear();
         self.output.read_line(&mut self.header)?;
@@ -1157,6 +1184,235 @@ mod tests {
         )
         .unwrap();
         assert_blame_eq(&repo.0, &merged, "side.rs", &result);
+    }
+
+    fn reset_blob_reads() {
+        BLOB_READS.with(|reads| reads.set(0));
+    }
+
+    fn blob_reads() -> usize {
+        BLOB_READS.with(|reads| reads.get())
+    }
+
+    #[test]
+    fn warm_blame_head_skips_blob_reads_when_all_files_are_cached() {
+        let repo = Repo::new();
+        repo.write("a.rs", "fn a() {}\n");
+        repo.write("b.rs", "fn b() {}\n");
+        repo.write("nested/c.rs", "fn c() {}\n");
+        let rev = repo.save(&[]);
+        let (_, graph) = units(&repo.0, &rev, &[]);
+        let mut cache = HashMap::new();
+
+        reset_blob_reads();
+        let cold = blame_head(&repo.0, &rev, &graph, &[], &mut cache, &mut |_| {});
+        assert_eq!(blob_reads(), 3);
+        assert!(cold.cache_changed);
+        assert_eq!(cold.files.len(), 3);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev, &graph, &[], &mut cache, &mut |_| {});
+        assert_eq!(blob_reads(), 0);
+        assert!(!warm.cache_changed);
+        assert_eq!(
+            warm.files.iter().map(|(p, _)| p).collect::<Vec<_>>(),
+            cold.files.iter().map(|(p, _)| p).collect::<Vec<_>>()
+        );
+        for (path, blame) in &warm.files {
+            assert_blame_eq(&repo.0, &rev, path, blame);
+        }
+    }
+
+    #[test]
+    fn mixed_warm_blame_head_reads_only_uncached_blobs() {
+        let repo = Repo::new();
+        repo.write("kept1.rs", "fn kept1() {}\n");
+        repo.write("kept2.rs", "fn kept2() {}\n");
+        repo.write("changed.rs", "fn v1() {}\n");
+        let rev1 = repo.save(&[]);
+        let (_, graph1) = units(&repo.0, &rev1, &[]);
+        let mut cache = HashMap::new();
+        let _ = blame_head(&repo.0, &rev1, &graph1, &[], &mut cache, &mut |_| {});
+
+        repo.write("changed.rs", "fn v2() {}\n");
+        repo.write("added.rs", "fn added() {}\n");
+        let rev2 = repo.save(&[&rev1]);
+        let (_, graph2) = units(&repo.0, &rev2, &[]);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev2, &graph2, &[], &mut cache, &mut |_| {});
+        assert_eq!(blob_reads(), 2);
+        assert!(warm.cache_changed);
+        let paths: HashSet<&str> = warm.files.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(
+            paths,
+            HashSet::from(["added.rs", "changed.rs", "kept1.rs", "kept2.rs"])
+        );
+        for (path, blame) in &warm.files {
+            assert_blame_eq(&repo.0, &rev2, path, blame);
+        }
+    }
+
+    #[test]
+    fn cached_file_excluded_after_adding_minus_diff_attribute() {
+        let repo = Repo::new();
+        repo.write("keep.rs", "fn keep() {}\n");
+        repo.write("toggle.txt", "looks like text\n");
+        let rev1 = repo.save(&[]);
+        let (_, graph1) = units(&repo.0, &rev1, &[]);
+        let mut cache = HashMap::new();
+        let cold = blame_head(&repo.0, &rev1, &graph1, &[], &mut cache, &mut |_| {});
+        assert!(cold.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
+
+        repo.write(".gitattributes", "toggle.txt -diff\n");
+        let rev2 = repo.save(&[&rev1]);
+        let (_, graph2) = units(&repo.0, &rev2, &[]);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev2, &graph2, &[], &mut cache, &mut |_| {});
+        // Only the newly added .gitattributes is uncached and read; keep.rs hits cache
+        // and toggle.txt is excluded by explicit_text == Some(false) before any blob read.
+        assert_eq!(blob_reads(), 1);
+        assert!(warm.cache_changed);
+        assert!(!warm.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(warm.files.iter().any(|(p, _)| p == "keep.rs"));
+        assert!(!cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
+    }
+
+    #[test]
+    fn cached_forced_text_nul_file_matches_cold_scan_after_removing_diff_attribute() {
+        let repo = Repo::new();
+        repo.write("keep.rs", "fn keep() {}\n");
+        repo.write("toggle.txt", b"a\0b\n");
+        repo.write(".gitattributes", "toggle.txt diff\n");
+        let rev1 = repo.save(&[]);
+        let (_, graph1) = units(&repo.0, &rev1, &[]);
+        let mut cache = HashMap::new();
+
+        let first = blame_head(&repo.0, &rev1, &graph1, &[], &mut cache, &mut |_| {});
+        assert!(first.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
+
+        // Warm re-scan while `toggle.txt diff` is still set reuses cache with 0 blob reads.
+        reset_blob_reads();
+        let warm_same = blame_head(&repo.0, &rev1, &graph1, &[], &mut cache, &mut |_| {});
+        assert_eq!(blob_reads(), 0);
+        assert!(!warm_same.cache_changed);
+        assert!(warm_same.files.iter().any(|(p, _)| p == "toggle.txt"));
+
+        // Remove the forced-text attribute without modifying `toggle.txt`.
+        repo.write(".gitattributes", "\n");
+        let rev2 = repo.save(&[&rev1]);
+        let (_, graph2) = units(&repo.0, &rev2, &[]);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev2, &graph2, &[], &mut cache, &mut |_| {});
+        // `.gitattributes` changed and `toggle.txt` lost its forced-text attribute so both are read;
+        // `keep.rs` still hits the cache.
+        assert_eq!(blob_reads(), 2);
+        assert!(warm.cache_changed);
+        assert!(!warm.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(!cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
+
+        let mut empty_cache = HashMap::new();
+        let cold = blame_head(&repo.0, &rev2, &graph2, &[], &mut empty_cache, &mut |_| {});
+        assert_eq!(
+            warm.files.iter().map(|(p, _)| p).collect::<Vec<_>>(),
+            cold.files.iter().map(|(p, _)| p).collect::<Vec<_>>()
+        );
+        for ((wp, wb), (cp, cb)) in warm.files.iter().zip(&cold.files) {
+            assert_eq!(wp, cp);
+            assert_eq!(wb.commits, cb.commits);
+            assert_eq!(wb.rels, cb.rels);
+            assert_eq!(wb.lines, cb.lines);
+        }
+    }
+
+    #[test]
+    fn legacy_cache_keys_recheck_forced_text_nul_file_after_removing_diff_attribute() {
+        let repo = Repo::new();
+        repo.write("keep.rs", "fn keep() {}\n");
+        repo.write("toggle.txt", b"a\0b\n");
+        repo.write(".gitattributes", "toggle.txt diff\n");
+        let rev1 = repo.save(&[]);
+        let (_, graph1) = units(&repo.0, &rev1, &[]);
+        let mut initial_cache = HashMap::new();
+
+        let first = blame_head(
+            &repo.0,
+            &rev1,
+            &graph1,
+            &[],
+            &mut initial_cache,
+            &mut |_| {},
+        );
+        assert!(first.files.iter().any(|(p, _)| p == "toggle.txt"));
+
+        // Convert the cached entries to the legacy main-branch `<blob> <path>` key format
+        // where forced-text files shared the same unprefixed key format as ordinary text files.
+        let tree1 = git(&repo.0, &["ls-tree", "-r", &rev1]);
+        let blobs1: HashMap<&str, &str> = tree_blobs(&tree1)
+            .into_iter()
+            .map(|(blob, path)| (path, blob))
+            .collect();
+        let mut legacy_cache: HashMap<String, BlameFile> = first
+            .files
+            .into_iter()
+            .map(|(path, blame)| {
+                let blob = blobs1[path.as_str()];
+                (format!("{blob} {path}"), blame)
+            })
+            .collect();
+        assert!(legacy_cache
+            .keys()
+            .any(|k| !k.starts_with("v2:") && k.ends_with(" toggle.txt")));
+
+        // Remove the forced-text attribute without modifying `toggle.txt`.
+        repo.write(".gitattributes", "\n");
+        let rev2 = repo.save(&[&rev1]);
+        let (_, graph2) = units(&repo.0, &rev2, &[]);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev2, &graph2, &[], &mut legacy_cache, &mut |_| {});
+        // All 3 files miss the legacy cache keys on upgrade and are re-evaluated.
+        assert_eq!(blob_reads(), 3);
+        assert!(warm.cache_changed);
+        assert!(!warm.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(warm.files.iter().any(|(p, _)| p == "keep.rs"));
+        assert!(!legacy_cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
+        assert!(legacy_cache.keys().all(|k| k.starts_with("v2:")));
+
+        let mut empty_cache = HashMap::new();
+        let cold = blame_head(&repo.0, &rev2, &graph2, &[], &mut empty_cache, &mut |_| {});
+        assert_eq!(
+            warm.files.iter().map(|(p, _)| p).collect::<Vec<_>>(),
+            cold.files.iter().map(|(p, _)| p).collect::<Vec<_>>()
+        );
+        for ((wp, wb), (cp, cb)) in warm.files.iter().zip(&cold.files) {
+            assert_eq!(wp, cp);
+            assert_eq!(wb.commits, cb.commits);
+            assert_eq!(wb.rels, cb.rels);
+            assert_eq!(wb.lines, cb.lines);
+        }
+
+        // Subsequent warm runs after upgrade reuse the v2 keys for cached text files
+        // (`.gitattributes` and `keep.rs`), reading only the uncached binary `toggle.txt`.
+        reset_blob_reads();
+        let warm_after_upgrade =
+            blame_head(&repo.0, &rev2, &graph2, &[], &mut legacy_cache, &mut |_| {});
+        assert_eq!(blob_reads(), 1);
+        assert!(!warm_after_upgrade.cache_changed);
     }
 
     fn tree_blobs(tree: &str) -> Vec<(&str, &str)> {
