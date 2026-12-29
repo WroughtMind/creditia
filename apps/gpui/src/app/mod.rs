@@ -177,6 +177,23 @@ struct FocusTransition {
     from: Rect,
     started: Instant,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WallLayoutKey {
+    width_bits: u32,
+    version: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RoamLayoutKey {
+    x_bits: u32,
+    y_bits: u32,
+    zoom_bits: u32,
+    width_bits: u32,
+    height_bits: u32,
+    dimensions_version: u64,
+    layout_generation: u64,
+}
+
 struct DragState {
     tile: Option<usize>,
     clicked_tile: Option<usize>,
@@ -210,6 +227,16 @@ pub struct Fixture {
     #[serde(default)]
     pub blame: Option<Value>,
 }
+
+#[cfg(test)]
+type DetailsLoader = Arc<
+    dyn Fn(
+            String,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Value, service::Fail>> + Send>,
+        > + Send
+        + Sync,
+>;
 
 pub struct Creditia {
     live_mark: crate::live_mark::LiveMark,
@@ -309,8 +336,17 @@ pub struct Creditia {
     dimensions: BTreeMap<String, (f32, f32)>,
     rects: Vec<Rect>,
     wall_height: f32,
+    wall_layout_version: u64,
+    wall_layout_key: Option<WallLayoutKey>,
     roam_layout: Option<crate::roam::RoamLayout>,
     roam_dimensions: BTreeMap<String, (f32, f32)>,
+    roam_dimensions_version: u64,
+    roam_layout_generation: u64,
+    roam_layout_key: Option<RoamLayoutKey>,
+    #[cfg(test)]
+    wall_layout_computations: usize,
+    #[cfg(test)]
+    roam_layout_computations: usize,
     viewport: Viewport,
     viewport_size: (f32, f32),
     display_scale: f32,
@@ -337,7 +373,13 @@ pub struct Creditia {
     animation_busy: bool,
     panel: Option<Panel>,
     details: Option<Value>,
+    details_loading: bool,
+    details_generation: u64,
+    details_task_project: Option<String>,
+    details_stale: bool,
     details_task: Option<Task<()>>,
+    #[cfg(test)]
+    details_loader: Option<DetailsLoader>,
     report_task: Option<Task<()>>,
     collect: Value,
     report: Option<Value>,
@@ -572,8 +614,17 @@ impl Creditia {
             dimensions: BTreeMap::new(),
             rects: vec![],
             wall_height: 0.,
+            wall_layout_version: 0,
+            wall_layout_key: None,
             roam_layout: None,
             roam_dimensions: BTreeMap::new(),
+            roam_dimensions_version: 0,
+            roam_layout_generation: 0,
+            roam_layout_key: None,
+            #[cfg(test)]
+            wall_layout_computations: 0,
+            #[cfg(test)]
+            roam_layout_computations: 0,
             viewport: Viewport::default(),
             viewport_size: (1000., 700.),
             display_scale: 1.,
@@ -600,7 +651,13 @@ impl Creditia {
             animation_busy: false,
             panel: None,
             details: None,
+            details_loading: false,
+            details_generation: 0,
+            details_task_project: None,
+            details_stale: false,
             details_task: None,
+            #[cfg(test)]
+            details_loader: None,
             report_task: None,
             collect: Value::Null,
             report: None,
@@ -871,6 +928,7 @@ impl Creditia {
             "hover": self.hover.as_ref().map(|hit| &hit.t),
             "batch": self.batch_results
         });
+        state["details_loading"] = json!(self.details_loading);
         state["animation_busy"] = json!(self.animation_busy);
         state["export_format"] = json!(self.export_format);
         state["panel_closing"] = json!(self.panel_closing);
