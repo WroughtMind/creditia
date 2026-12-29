@@ -62,3 +62,38 @@ test('pruned font selection and optimized flattenSvg preserve exact RGBA pixels 
     }
   }
 });
+
+test('single-quoted and double-quoted SVG font attributes produce identical PNG pixels and flattened outlines', () => {
+  const notoRef = (weight: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="70"><text x="3" y="42" font-family="Noto Sans SC" font-size="27" font-weight="${weight}">Latin</text></svg>`;
+
+  for (const family of ['Inter', 'JetBrains Mono', 'Cinzel']) {
+    for (const weight of [400, 700]) {
+      const single = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="70"><text x="3" y="42" font-family='${family}' font-size="27" font-weight="${weight}">Latin</text></svg>`;
+      const singleAll = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="70"><text x='3' y='42' font-family='${family}' font-size='27' font-weight='${weight}'>Latin</text></svg>`;
+      const dbl = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="70"><text x="3" y="42" font-family="${family}" font-size="27" font-weight="${weight}">Latin</text></svg>`;
+
+      const expectedPng = raster.png(dbl, 420);
+      const expectedFlat = raster.flat(dbl);
+
+      assert.deepEqual(raster.png(single, 420), expectedPng, `${family} ${weight} single-quoted font-family PNG parity`);
+      assert.equal(raster.flat(single), expectedFlat, `${family} ${weight} single-quoted font-family flat parity`);
+      assert.deepEqual(raster.png(singleAll, 420), expectedPng, `${family} ${weight} all single-quoted attrs PNG parity`);
+      assert.equal(raster.flat(singleAll), expectedFlat, `${family} ${weight} all single-quoted attrs flat parity`);
+      assert.notDeepEqual(expectedPng, raster.png(notoRef(weight), 420), `${family} ${weight} must not fall back to Noto Sans SC`);
+    }
+  }
+
+  // Single-quoted inline style and uncertain relative weight preserve the full available font set.
+  const allFonts = fontFiles();
+  for (const [label, svg] of [
+    ['single-quoted inline style', `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="70"><text x="3" y="42" style='font-family: "JetBrains Mono"; font-weight: 700' font-size="27">Latin</text></svg>`],
+    ['relative font-weight', `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="70"><g font-family='Inter' font-weight='400'><text x="3" y="42" font-size="27" font-weight='bolder'>Latin</text></g></svg>`],
+  ] as const) {
+    const expected = new Resvg(svg, {
+      font: { fontFiles: allFonts, loadSystemFonts: false, defaultFontFamily: 'Noto Sans SC' },
+      fitTo: { mode: 'width', value: 420 },
+      shapeRendering: 2, textRendering: 1, imageRendering: 0,
+    }).render().asPng();
+    assert.deepEqual(Buffer.from(raster.png(svg, 420)), expected, `${label} PNG parity`);
+  }
+});

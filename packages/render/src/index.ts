@@ -20,15 +20,50 @@ const decodeEntities = (s: string) => s.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quo
 
 interface TextAttrs { family: string; weight: number; italic: boolean }
 
-function parseTextAttrs(tag: string, parent: TextAttrs): TextAttrs {
-  const family = /\bfont-family="([^"]*)"/.exec(tag)?.[1];
-  const weight = /\bfont-weight="([^"]*)"/.exec(tag)?.[1];
-  const style = /\bfont-style="([^"]*)"/.exec(tag)?.[1];
-  return {
-    family: family === undefined ? parent.family : decodeEntities(family),
-    weight: weight === undefined ? parent.weight : weight === 'bold' ? 700 : Number(weight) || 400,
-    italic: style === undefined ? parent.italic : style === 'italic' || style === 'oblique',
-  };
+function parseTagAttrs(tag: string): Map<string, string> | undefined {
+  const body = tag.replace(/^<[\w:-]+/, '').replace(/\/?>$/, '');
+  const attrs = new Map<string, string>();
+  let pos = 0;
+  for (const match of body.matchAll(/\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    if (match.index !== pos) return undefined;
+    attrs.set(match[1], match[2] ?? match[3]);
+    pos = match.index + match[0].length;
+  }
+  return body.slice(pos).trim().length === 0 ? attrs : undefined;
+}
+
+function parseTextAttrs(attrs: Map<string, string>, parent: TextAttrs): TextAttrs | undefined {
+  const inlineStyle = attrs.get('style');
+  if (attrs.has('font') || (inlineStyle && /\bfont(?:-|\s*:)/i.test(inlineStyle))) return undefined;
+
+  let family = parent.family;
+  const rawFamily = attrs.get('font-family');
+  if (rawFamily !== undefined) {
+    const decoded = decodeEntities(rawFamily).trim();
+    if (!decoded) return undefined;
+    if (decoded.toLowerCase() !== 'inherit') family = decoded;
+  }
+
+  let weight = parent.weight;
+  const rawWeight = attrs.get('font-weight');
+  if (rawWeight !== undefined) {
+    const w = decodeEntities(rawWeight).trim().toLowerCase();
+    if (w === 'normal') weight = 400;
+    else if (w === 'bold') weight = 700;
+    else if (/^\d+(?:\.\d+)?$/.test(w)) weight = Number(w);
+    else if (w !== 'inherit') return undefined;
+  }
+
+  let italic = parent.italic;
+  const rawStyle = attrs.get('font-style');
+  if (rawStyle !== undefined) {
+    const s = decodeEntities(rawStyle).trim().toLowerCase();
+    if (s === 'normal') italic = false;
+    else if (s === 'italic' || s === 'oblique') italic = true;
+    else if (s !== 'inherit') return undefined;
+  }
+
+  return { family, weight, italic };
 }
 
 // @resvg/resvg-js 2.6 only accepts fontFiles (not fontBuffers) via JSON options.
@@ -37,27 +72,28 @@ function parseTextAttrs(tag: string, parent: TextAttrs): TextAttrs {
 function rasterFontFiles(svg: string): string[] {
   const available = nativeFonts(svg);
   if (!available.length) return [];
-  if (/<style\b|\bstyle="[^"]*font-|<textPath\b/.test(svg)) return available.map(fontPath);
+  const allAvailable = () => available.map(fontPath);
+  if (/<style\b|<textPath\b/i.test(svg)) return allAvailable();
 
   const hasGlyph = (face: FontFace, code: number): boolean => fontHasGlyph(fontBuffer(face))(code);
   const needed = new Set<FontFace>();
   const stack: { name: string; attrs: TextAttrs; inText: boolean }[] = [];
   let lastIndex = 0;
 
-  const resolveRun = (raw: string, attrs: TextAttrs) => {
-    const decoded = decodeEntities(raw);
-    if (!decoded) return;
+  const resolveRun = (raw: string, attrs: TextAttrs, decode = true): boolean => {
+    const decoded = decode ? decodeEntities(raw) : raw;
+    if (!decoded) return true;
     const codes: number[] = [];
     for (const ch of decoded) {
       const code = ch.codePointAt(0)!;
       if (code === 0x09 || code === 0x0a || code === 0x0d) codes.push(0x20);
       else if (code >= 0x20) codes.push(code);
     }
-    if (!codes.length) return;
+    if (!codes.length) return true;
     const base = familiesIn(attrs.family).map(name => matchingFace(name, attrs.weight, attrs.italic)).find(Boolean)
       ?? matchingFace('Noto Sans SC', attrs.weight, attrs.italic)!;
     const primary = available.find(face => face.pkg === base.pkg && face.dir === base.dir);
-    if (!primary) return;
+    if (!primary) return false;
     needed.add(primary);
 
     const selected = codes.map(() => primary);
@@ -68,27 +104,40 @@ function rasterFontFiles(svg: string): string[] {
       const fallback = available.find(face => !used.has(face) && hasGlyph(face, codes[missing]));
       if (!fallback) break;
       needed.add(fallback);
-      if (codes.every(code => hasGlyph(fallback, code))) return;
+      if (codes.every(code => hasGlyph(fallback, code))) return true;
       for (let i = 0; i < codes.length; i++) {
         if (!hasGlyph(selected[i], codes[i]) && hasGlyph(fallback, codes[i])) selected[i] = fallback;
       }
       used.add(fallback);
     }
+    return true;
   };
 
-  for (const match of svg.matchAll(/<!--[\s\S]*?-->|<![CDATA\[[\s\S]*?\]\]>|<\/?([\w:-]+)\b[^>]*>/g)) {
+  for (const match of svg.matchAll(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/?([\w:-]+)(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g)) {
     const tag = match[0], index = match.index!;
     const top = stack.at(-1);
-    if (top?.inText && index > lastIndex) resolveRun(svg.slice(lastIndex, index), top.attrs);
+    if (top?.inText && index > lastIndex && !resolveRun(svg.slice(lastIndex, index), top.attrs)) return allAvailable();
     lastIndex = index + tag.length;
-    if (tag.startsWith('<!--') || tag.startsWith('<![CDATA[')) continue;
-    if (tag.startsWith('</')) { if (stack.length) stack.pop(); continue; }
+    if (tag.startsWith('<!--') || tag.startsWith('<?')) continue;
+    if (tag.startsWith('<![CDATA[')) {
+      if (top?.inText && !resolveRun(tag.slice(9, -3), top.attrs, false)) return allAvailable();
+      continue;
+    }
+    if (tag.startsWith('</')) {
+      if (!stack.length || stack.at(-1)!.name !== match[1]) return allAvailable();
+      stack.pop();
+      continue;
+    }
+    const parsedAttrs = parseTagAttrs(tag);
+    if (!parsedAttrs) return allAvailable();
+    const attrs = parseTextAttrs(parsedAttrs, top?.attrs ?? { family: 'Noto Sans SC', weight: 400, italic: false });
+    if (!attrs) return allAvailable();
     if (tag.endsWith('/>')) continue;
     const name = match[1];
-    const attrs = parseTextAttrs(tag, top?.attrs ?? { family: 'Noto Sans SC', weight: 400, italic: false });
     stack.push({ name, attrs, inText: (top?.inText ?? false) || name === 'text' || name === 'tspan' });
   }
 
+  if (stack.length || !needed.size) return allAvailable();
   return available.filter(face => needed.has(face)).map(fontPath);
 }
 

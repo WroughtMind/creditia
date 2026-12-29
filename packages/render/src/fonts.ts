@@ -99,10 +99,15 @@ export function referencedFonts(svg: string): FontFace[] {
     const tag = match[0];
     if (tag.startsWith('</')) { if (stack.length > 1) stack.pop(); continue; }
     const parent = stack.at(-1)!;
-    const family = /\bfont-family="([^"]+)"/.exec(tag)?.[1] ?? parent.family;
-    const weight = Number(/\bfont-weight="(\d+)"/.exec(tag)?.[1] ?? parent.weight);
-    const mode = /\bfont-style="([^"]+)"/.exec(tag)?.[1];
-    const italic = mode ? mode === 'italic' : parent.italic;
+    const attr = (name: string) => {
+      const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+      return m ? (m[1] ?? m[2]) : undefined;
+    };
+    const family = attr('font-family') || parent.family;
+    const rawWeight = attr('font-weight');
+    const weight = rawWeight === undefined ? parent.weight : rawWeight === 'bold' ? 700 : Number(rawWeight) || parent.weight;
+    const mode = attr('font-style');
+    const italic = mode ? mode === 'italic' || mode === 'oblique' : parent.italic;
     if (match[1] === 'text' || match[1] === 'tspan') {
       let found = false;
       for (const name of familiesIn((family ?? '').replaceAll('&quot;', '"').replaceAll('&apos;', "'"))) {
