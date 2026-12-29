@@ -89,6 +89,14 @@ test('empty archives, explicit zero, missing metrics and a lines-based estimate 
     dollars: 0.02,
     coffees: 0,
   });
+  assert.deepEqual(
+    burn(buildReplay({ ...sparse, totals: { tokens: 1000000, costUsd: 12.5, costSource: 'catalog' } })),
+    {
+      estimatedTokens: false,
+      dollars: 12.5,
+      coffees: 3,
+    },
+  );
   assert.throws(() => buildReplay({}));
   assert.throws(() => buildReplay({ ...sparse, schemaVersion: 2 }));
 });

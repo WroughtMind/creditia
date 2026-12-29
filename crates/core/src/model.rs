@@ -264,6 +264,14 @@ pub struct Session {
     pub start: i64,
     pub end: i64,
     pub tokens: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<i64>,
     pub branch: Option<String>,
     pub prompts: i64,
     /// codex-auto-review 这类只审阅不写代码的会话
@@ -331,7 +339,7 @@ impl Store {
 }
 
 /// 日志缓存的格式版本：adapter 的读法变了就加一，升级后整份重新解析（2：编辑只记新增的行）
-pub const STORE_VERSION: u32 = 6;
+pub const STORE_VERSION: u32 = 7;
 
 pub fn fingerprint(path: &std::path::Path) -> (u64, u64) {
     match std::fs::metadata(path) {
@@ -438,6 +446,9 @@ pub struct Commit {
     /// 作者写提交时的时区偏移（秒，git 的 `%ai`）：按天、按周、作息按提交者当地的时间算
     #[serde(default)]
     pub tz: i64,
+    /// Line-level AI declarations from `refs/notes/ai` (e.g. git-ai authorship notes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_declarations: Vec<LineDeclaration>,
     #[serde(default)]
     pub files: Vec<FileAdd>,
 }

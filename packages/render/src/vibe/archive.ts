@@ -278,6 +278,8 @@ export function buildReplay(input: unknown, named = true) {
   );
   const namedModels = roll.entries.filter((e) => e.model);
   const tokens = validCount(raw.totals?.tokens) ? raw.totals.tokens : null;
+  const costUsd = validCount(raw.totals?.costUsd) ? raw.totals.costUsd : null;
+  const costSource = typeof raw.totals?.costSource === 'string' ? raw.totals.costSource : null;
   return {
     name: raw.project.name,
     from,
@@ -287,6 +289,8 @@ export function buildReplay(input: unknown, named = true) {
     lines,
     surviving: validCount(raw.totals?.linesSurviving) ? raw.totals.linesSurviving : null,
     tokens,
+    costUsd,
+    costSource,
     prompts: count(raw.human?.prompts),
     agents,
     agentLines,
