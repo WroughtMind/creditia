@@ -71,6 +71,11 @@ fn dbs() -> Vec<(PathBuf, Src)> {
 struct Acc {
     evs: Vec<Ev>,
     tokens: i64,
+    input_tokens: i64,
+    output_tokens: i64,
+    cache_read_tokens: i64,
+    cache_write_tokens: i64,
+    has_split: bool,
     prompts: i64,
     end: i64,
     models: HashMap<String, usize>,
@@ -134,18 +139,38 @@ impl Acc {
             }
         }
     }
-    fn session(self, src: Src, id: &str, start: i64, end: i64, tokens: Option<i64>) -> FileGroup {
+    fn session(self, src: Src, id: &str, start: i64, end: i64, v2_tokens: Option<(i64, i64, i64, i64)>) -> FileGroup {
         let top = |m: HashMap<String, usize>| m.into_iter().max_by_key(|(k, n)| (*n, std::cmp::Reverse(k.clone()))).map(|(k, _)| k);
         let model = top(self.models).unwrap_or_default();
         let provider = top(self.providers);
-        let tokens = tokens.filter(|&t| t > 0).unwrap_or(self.tokens);
-        let s = Session { src, id: id.to_string(), model, start, end: end.max(self.end), tokens, branch: None, prompts: self.prompts, reviewer: false, has_content: true, provider };
+        let (tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens) = match v2_tokens {
+            Some((inp, out, cr, cw)) if inp + out + cr + cw > 0 => (inp + out + cr + cw, Some(inp), Some(out), Some(cr), Some(cw)),
+            _ if self.has_split => (self.tokens, Some(self.input_tokens), Some(self.output_tokens), Some(self.cache_read_tokens), Some(self.cache_write_tokens)),
+            _ => (self.tokens, None, None, None, None),
+        };
+        let s = Session { src, id: id.to_string(), model, start, end: end.max(self.end), tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, branch: None, prompts: self.prompts, reviewer: false, has_content: true, provider };
         FileGroup { evs: self.evs, sessions: vec![s], ..Default::default() }
     }
 }
 
-fn v1_tokens(t: &Value) -> i64 {
-    ["input", "output", "reasoning"].iter().map(|k| t[*k].as_i64().unwrap_or(0)).sum::<i64>() + t["cache"]["read"].as_i64().unwrap_or(0) + t["cache"]["write"].as_i64().unwrap_or(0)
+fn v1_tokens(acc: &mut Acc, t: &Value) {
+    let inp = t["input"].as_i64();
+    let out = t["output"].as_i64();
+    let reas = t["reasoning"].as_i64();
+    let cr = t["cache"]["read"].as_i64();
+    let cw = t["cache"]["write"].as_i64();
+    if inp.is_some() || out.is_some() || reas.is_some() || cr.is_some() || cw.is_some() {
+        acc.has_split = true;
+    }
+    let inp = inp.unwrap_or(0);
+    let out = out.unwrap_or(0) + reas.unwrap_or(0);
+    let cr = cr.unwrap_or(0);
+    let cw = cw.unwrap_or(0);
+    acc.input_tokens += inp;
+    acc.output_tokens += out;
+    acc.cache_read_tokens += cr;
+    acc.cache_write_tokens += cw;
+    acc.tokens += inp + out + cr + cw;
 }
 
 /// v1 的一条消息（JSON 文件或 message.data）：返回模型，顺便记 token、提问
@@ -158,7 +183,7 @@ fn v1_message(acc: &mut Acc, m: &Value, fallback_ts: i64) -> (String, i64) {
     }
     let model = m["modelID"].as_str().unwrap_or("").to_string();
     acc.assistant(&model, m["providerID"].as_str().unwrap_or(""));
-    acc.tokens += v1_tokens(&m["tokens"]);
+    v1_tokens(acc, &m["tokens"]);
     (model, ts)
 }
 
@@ -230,14 +255,23 @@ fn has_table(c: &rusqlite::Connection, t: &str) -> bool {
     c.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", [t], |_| Ok(())).is_ok()
 }
 
-/// 库里的会话：(id, 目录, 创建, 更新, token 合计, 是否 v2)。v2 表里有的就不再算 v1 的
-fn db_sessions(c: &rusqlite::Connection) -> Vec<(String, String, i64, i64, i64, bool)> {
+type SplitTokens = (i64, i64, i64, i64);
+type DbSession = (String, String, i64, i64, Option<SplitTokens>, bool);
+
+/// 库里的会话：(id, 目录, 创建, 更新, 分项 token, 是否 v2)。v2 表里有的就不再算 v1 的
+fn db_sessions(c: &rusqlite::Connection) -> Vec<DbSession> {
     let mut out = vec![];
     let mut ids = HashSet::new();
     if has_table(c, "session_v2") && has_table(c, "session_message") {
-        let sql = "SELECT s.id, s.directory, s.time_created, s.time_updated, s.tokens_input + s.tokens_output + s.tokens_reasoning + s.tokens_cache_read + s.tokens_cache_write FROM session_v2 s WHERE EXISTS (SELECT 1 FROM session_message m WHERE m.session_id = s.id)";
+        let sql = "SELECT s.id, s.directory, s.time_created, s.time_updated, s.tokens_input, s.tokens_output, s.tokens_reasoning, s.tokens_cache_read, s.tokens_cache_write FROM session_v2 s WHERE EXISTS (SELECT 1 FROM session_message m WHERE m.session_id = s.id)";
         if let Ok(mut q) = c.prepare(sql) {
-            for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, Option<i64>>(4)?.unwrap_or(0), true))).into_iter().flatten().flatten() {
+            for r in q.query_map([], |r| {
+                let inp = r.get::<_, Option<i64>>(4)?.unwrap_or(0);
+                let out_t = r.get::<_, Option<i64>>(5)?.unwrap_or(0) + r.get::<_, Option<i64>>(6)?.unwrap_or(0);
+                let cr = r.get::<_, Option<i64>>(7)?.unwrap_or(0);
+                let cw = r.get::<_, Option<i64>>(8)?.unwrap_or(0);
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, Some((inp, out_t, cr, cw)), true))
+            }).into_iter().flatten().flatten() {
                 ids.insert(r.0.clone());
                 out.push(r);
             }
@@ -245,7 +279,7 @@ fn db_sessions(c: &rusqlite::Connection) -> Vec<(String, String, i64, i64, i64, 
     }
     if has_table(c, "session") && has_table(c, "message") {
         if let Ok(mut q) = c.prepare("SELECT id, directory, time_created, time_updated FROM session") {
-            for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, 0, false))).into_iter().flatten().flatten() {
+            for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, None, false))).into_iter().flatten().flatten() {
                 if !ids.contains(&r.0) {
                     out.push(r);
                 }
@@ -345,7 +379,7 @@ fn scan_dbs(store: &mut Store, pm: &PathMap, st: &mut Stats, seen: &mut HashSet<
             } else {
                 v1_db(&mut acc, &c, pm, src, &sid, &dir, created);
             }
-            let mut g = acc.session(src, &sid, created, updated, Some(tokens));
+            let mut g = acc.session(src, &sid, created, updated, tokens);
             g.fp = fp;
             store.groups.insert(gk, g);
         }

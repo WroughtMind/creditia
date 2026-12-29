@@ -211,7 +211,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
                 m.into_iter().max_by_key(|(k, n)| (*n, std::cmp::Reverse(*k))).map(|(k, _)| k.to_string())
             })
             .unwrap_or_else(|| s.model.clone());
-        g.sessions.push(Session { src: Src::Goose, id: s.id.clone(), model, start: s.created, end, tokens: s.tokens, branch: None, prompts, reviewer: false, has_content: true, provider: s.provider.clone() });
+        g.sessions.push(Session { src: Src::Goose, id: s.id.clone(), model, start: s.created, end, tokens: s.tokens, input_tokens: None, output_tokens: None, cache_read_tokens: None, cache_write_tokens: None, branch: None, prompts, reviewer: false, has_content: true, provider: s.provider.clone() });
     }
     let n = g.sessions.len();
     store.groups.insert(gk, g);
