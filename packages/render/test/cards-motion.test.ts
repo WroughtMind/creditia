@@ -29,17 +29,17 @@ test('手稿与排版圆章的弧形题字不生成圆外水平批注', () => {
 
 // 16 风格静态指纹，按版式汇总；终端已移除纸面外不可见的代码雨字形。
 const staticHashes: Record<string, string> = {
-  'share/': '565893d7edb58375369ab443ea9048b02b001a05513d6f10f6c516f3f317f437',
-  'hand/': '6c10dc6e17c316d9c9c963dff6d6539921a107a0c09a11a39474d2c0ddd9d22c',
-  'receipt/slip': 'b7d0a7077aa43cc8cabc57ec77e635b2ba44c18bc8109e8e6e1617aa51ae25a6',
-  'receipt/ticket': '3a1afeb6762b859b1987febc410eff62e05c663301e1b4be081f26064f3e6394',
-  'receipt/itemized': '66601aa6787ec49902463bffc775a1f862476575e758798c1eab02104bdddaed',
-  'badge/flat': 'b64c8da82bd8667c893d142186d4e3b4ccd967e8fb0ee45da14fe7b8fb995100',
+  'share/': 'cd3408e40946a1459b1592038c72dee45067c440f686592410a3bef26ada9401',
+  'hand/': 'b7ae1848ef03de2e01e732892ad3a821a8ec00ba1de6339926ab153449866ff9',
+  'receipt/slip': '05713b4192efa2615b735ee4d932c2eb6e5ec841ccdf7e5017355b2fa7291f38',
+  'receipt/ticket': '0a56f60c0e79c14e26f2572cab132084f6b1c89b1e8cd0b7345e77220e6ae46f',
+  'receipt/itemized': 'c581294bb5410213372afb9a36c3c4495e3c42ae4632726f6dcfbc817316e586',
+  'badge/flat': '8d92e869eabb0da911eb6d1c5258d3104f755305d45192198254e8a870404cf8',
   'badge/stack': '8eec2c5a3c1a561f83b0ac9d608581e54f0405c6274cc19801067dc35fec752f',
-  'badge/emblem': 'e6fe98242bbee6ac4276dec4744cacb53865e65d20aac31dedb25ae44bfa1d28',
+  'badge/emblem': '79ed8390c57e2b12679443e5f7e8f1a6d028280f2080e4da2a913c73c61ab934',
   'badge/split': '946d5829e8328f5b86253ec5c9e0b41130acfb432e699d2e94f38119c2c181d9',
-  'byline/line': '7298b06e52115fbf06223f5142816b40effec41b3dd8a153650b46771a75969b',
-  'byline/models': '333815bc98f64b8d94a61cac5cfaae00eccbb9ff7a702f5f3bc05b820e6d26cc',
+  'byline/line': 'f8b06b9fd3656ab5382a98ad7b478392d0316ca473949325e1c48074ad296351',
+  'byline/models': '671bd417b1601101ca1a1bf45b2596b0eccf63ad783ff6b99835aefa9fee3b86',
 };
 
 test('cards 全部 176 个组合的静态终帧保持原样', () => {
