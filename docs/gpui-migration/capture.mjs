@@ -2,10 +2,10 @@
 // Compare the current shared artwork catalog with the recorded acceptance scope.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { CLASSIC_FONTS } from '../../packages/render/src/classic/fonts.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const root = path.resolve(here, '../..');
 // Catalogs and JSON fixtures are source text: Git checkout line endings must
 // not alter semantic inventory or text fingerprints. Render evidence separately
@@ -113,7 +113,7 @@ const allStyles = [...styles.map(s=>({...s, desktop:true})), ...styleOrder.filte
 const formats = value(exportFile, 'FORMATS').map(f => ({id:f.id, name:f.name, desktop:f.id !== 'embed', dragDock:!['gif','md','embed'].includes(f.id), condition:f.id === 'gif' ? 'animated artwork only' : f.id === 'md' ? 'clipboard with file fallback' : f.id === 'embed' ? 'shared declaration; hidden in desktop/CLI list' : null, source:at(exportFile,`{ id: '${f.id}'`)}));
 const sizes = value(exportFile,'SIZES').map(s => ({...s,desktop:s.id !== 'a4', source:at(exportFile,`{ id: '${s.id}'`)}));
 const fontFamilies = uniq([...read('packages/render/src/fonts.ts').matchAll(/\.\.\.F\(\s*'([^']+)'/g)].map(m => m[1]));
-const classicFontFamilies = uniq([...read('packages/render/src/classic/fonts.ts').matchAll(/\.\.\.F\(\s*'([^']+)'/g)].map(m => m[1]));
+const classicFontFamilies = uniq(CLASSIC_FONTS.map(f => f.family));
 const rows = [];
 for (const style of allStyles) {
   const pieces = style.renderer === 'classic' ? classicPieces : v2Pieces;

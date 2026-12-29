@@ -112,10 +112,11 @@ export async function exportArtwork(
                 })
               : svg,
           );
-        if (fontCss.size) html = html.replace('</head>', `<style>${[...fontCss].join('')}</style>\n</head>`);
+        if (fontCss.size) html = html.replace('</head>', () => `<style>${[...fontCss].join('')}</style>\n</head>`);
         html = html.replace(
           '</body>',
-          `<script>\n${htmlPlayer.toString()}\nhtmlPlayer(${scriptJson({ svgs, times: animation.times, timeline: animation.timeline, inline: fontMode === 'embed' })});\n</script>\n</body>`,
+          () =>
+            `<script>\n${htmlPlayer.toString()}\nhtmlPlayer(${scriptJson({ svgs, times: animation.times, timeline: animation.timeline, inline: fontMode === 'embed' })});\n</script>\n</body>`,
         );
       }
       bytes = enc.encode(html);
