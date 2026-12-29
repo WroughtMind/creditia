@@ -68,7 +68,13 @@ if [ "$CHECK_ALL" -eq 1 ]; then
   run_typecheck packages/embed
   run_typecheck site/app
 else
-  [ "$CHECK_CLI" -eq 1 ] && run_typecheck packages/cli
-  [ "$CHECK_EMBED" -eq 1 ] && run_typecheck packages/embed
-  [ "$CHECK_SITE_APP" -eq 1 ] && run_typecheck site/app
+  if [ "$CHECK_CLI" -eq 1 ]; then
+    run_typecheck packages/cli
+  fi
+  if [ "$CHECK_EMBED" -eq 1 ]; then
+    run_typecheck packages/embed
+  fi
+  if [ "$CHECK_SITE_APP" -eq 1 ]; then
+    run_typecheck site/app
+  fi
 fi
