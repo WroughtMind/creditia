@@ -2,7 +2,6 @@
 import { readFileSync, writeFileSync,  } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const version = JSON.parse(readFileSync(path.join(ROOT, 'packages/cli/package.json'))).version;
 const mac = (arch, target, bundle) => ({ os: 'mac', arch, target, bundle, file: `creditia-gpui-${target}.${bundle}` });
@@ -34,7 +33,7 @@ export function assemble(dir) {
   writeFileSync(path.join(dir, 'creditia.rb'), template.replaceAll('@VERSION@', version)
     .replace('@ARM_SHA256@', hashes.get(apps[0].file)).replace('@INTEL_SHA256@', hashes.get(apps[1].file)));
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const [command, arg] = process.argv.slice(2);
   checkVersion(process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : undefined);
   if (command === 'assemble') assemble(arg);
