@@ -15,14 +15,23 @@ import { playFocusMotion } from './focus-motion.ts';
 import { motionDuration } from '../../../packages/render/src/motion.ts';
 import { mountRoamPreview, releaseRoamPreview } from './roam-preview.ts';
 import { RoamViewport } from './roam-viewport.ts';
+import { attachTactileTilt, type TiltController } from './tactile-tilt.ts';
+import { roamNavSnapshot, mapPointToWorld, pieceJumpTarget, type RoamWorldBounds } from './roam-nav.ts';
 import { wallTiles, tileKey as keyOf, wallVariant, selectWallVariant } from './wall.ts';
 import { LOGOS, DEFAULT_LOGO, logoSvg } from './logo.ts';
 import { markPaths, sharePetals, type Petal } from '../../../packages/render/src/mark.ts';
 import { icon } from './icons.ts';
 import { LiveMark, fly, BRAND, GHOST as UNREAD } from './live-mark.ts';
+import { resolveCapabilities, type Capabilities } from './capabilities.ts';
 
 /** 官网上的演示：页面先放好样例档案（window.__CREDITIA_DEMO__），导出的文件交给外层页面摆到「桌面」上 */
 const demo = (window as any).__CREDITIA_DEMO__ as { projects: any[]; credits: Record<string, any>; doctor: any[] } | undefined;
+const caps: Capabilities = resolveCapabilities({
+  demo: !!demo,
+  dev: !!(import.meta as any).env?.DEV,
+  search: location.search,
+  simulateDesktop: !!(window as any).__CREDITIA_DESKTOP__,
+});
 const devCollect = { on: true, running: false, every: 3600, last: { at: Math.floor(Date.now() / 1000) - 1260, projects: 3, failed: 0, newEvidence: 128 } as any, agent: { supported: true, on: false } };
 const devPlugs: Plugs = {
   hook: { installed: false, decided: null, path: '.git/hooks/prepare-commit-msg' },
@@ -304,7 +313,7 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
+  state.raw = null; state.model = null; $('#vibe-open').hidden = true; $('#booster-pack').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -355,6 +364,7 @@ async function swapRaw(raw: any) {
 }
 function rebuildModel() {
   $('#vibe-open').hidden = !state.raw;
+  $('#booster-pack').hidden = !state.raw;
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -613,7 +623,8 @@ function tileHtml(id: string, vs: string[], cur?: string) {
  *  提前的距离计入代价，尽量保留作品顺序，不按等待次数强行留下空洞 */
 function layout(board: HTMLElement = $('#board')) {
   const tiles = [...board.querySelectorAll('.tile')] as HTMLElement[];
-  const available = Math.min(innerWidth - 120, 1680);
+  const margin = innerWidth <= 640 ? 32 : 120;
+  const available = Math.min(innerWidth - margin, 1680);
   const gap = 40;
   // 普通窗口按三栏缩略预览；窄窗口保留可辨认的作品尺寸，剩余空间留在墙的两侧。
   const cw = Math.min(available, 360, Math.max(300, Math.floor((available - gap * 2) / 3)));
@@ -652,8 +663,11 @@ function layout(board: HTMLElement = $('#board')) {
     }
     const t = queue.splice(pick, 1)[0];
     const x = f.best * (cw + gap) + (f.full - f.w) / 2;
-    t.style.left = `${x}px`; t.style.top = `${f.y}px`; t.style.width = `${f.w}px`;
-    for (let c = f.best; c < f.best + f.span; c++) hs[c] = f.y + f.h + gap + 22;
+    t.style.width = `${f.w}px`;
+    const nameH = t.querySelector?.<HTMLElement>('.name')?.offsetHeight ?? 0;
+    const y = f.y + Math.max(0, nameH - 18);
+    t.style.left = `${x}px`; t.style.top = `${y}px`;
+    for (let c = f.best; c < f.best + f.span; c++) hs[c] = y + f.h + gap + 22;
     if (!t.classList.contains('placed')) requestAnimationFrame(() => t.classList.add('placed')); // 第一次放好之后，再挪位置才有过渡
   }
   board.style.width = `${W}px`;
@@ -906,7 +920,7 @@ function startDrag(e: PointerEvent, tile: HTMLElement, id: string, k: string) {
   };
   const up = (ev: PointerEvent) => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!dragging) return ev.type === 'pointerup' ? openFocus(id, k) : undefined;
+    if (!dragging) return ev.type === 'pointerup' ? openFocus(id, k, ev.pointerType === 'touch') : undefined;
     if (ev.type === 'pointercancel') { over?.classList.remove('over'); over = null; }
     document.body.classList.remove('dragging');
     dragging = false; releasePreview(ghost);
@@ -919,7 +933,7 @@ function startDrag(e: PointerEvent, tile: HTMLElement, id: string, k: string) {
 // ───────────────────────── 聚焦：大图 + 全部版式 ─────────────────────────
 /** 关掉最上面那一层：Esc 只是个快捷键，每一层都有看得见的关闭按钮，点空白处也能关 */
 let closeFocus: (() => void) | null = null;
-/** 放大视图开着时的方向键：← → 换版式，↑ ↓ 换作品 */
+/** 放大视图开着时的方向键：← → 换作品，↑ ↓ 换版式 */
 let focusKeys: ((e: KeyboardEvent) => boolean) | null = null;
 function closeTop() {
   if (!$('#sheet').hidden) return closeSheet();
@@ -927,25 +941,62 @@ function closeTop() {
   const kits = $('#focus').querySelector('.kits');
   if (kits) { kits.remove(); return; }
   if (closeFocus) return closeFocus();
+  if (!$('#tools-menu').hidden) return closeToolsMenu();
   if (!$('#menu').hidden) return closeMenu();
   if ($('#dots').querySelector('.styles')) return closeStyles();
   closeFormats();
 }
 const closeBtn = () => `<button class="closer glass" data-act="close" aria-label="${L('关闭', 'Close')}" title="${L('关闭', 'Close')} (Esc)">${icon('close', 14)}</button>`;
 
-function openFocus(id: string, k: string) {
+function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   const el = $('#focus');
+  type FocusStage = 'bare' | 'readme-light' | 'readme-dark' | 'social' | 'frame';
+  const STAGES: { id: FocusStage; label: () => string }[] = [
+    { id: 'bare', label: () => L('裸图', 'Bare') },
+    { id: 'readme-light', label: () => L('README 亮', 'README Light') },
+    { id: 'readme-dark', label: () => L('README 暗', 'README Dark') },
+    { id: 'social', label: () => L('社交卡片', 'Social') },
+    { id: 'frame', label: () => L('画廊装裱', 'Frame') },
+  ];
   // 放大视图里可以只给这一件换风格试试：kit 是正在看的那一套，墙上的风格不动
   let kit = state.style, art: Art | null = null, preview: Blob | null = null, seq = 0, open = true, exportReady = false;
+  let stage: FocusStage = 'bare';
+  let tiltOn = typeof matchMedia === 'function'
+    ? !matchMedia('(pointer: coarse)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    : true;
   let cancelMotion: (() => void) | undefined;
+  let tiltCtrl: TiltController | null = null;
+  let motionObs: MutationObserver | null = null;
   const tried: Record<string, string> = {};
   const variantNow = () => kit === state.style ? curVariant(k) : tried[kit.id] ?? kit.current(id);
+  const isTiltPaused = () =>
+    stage === 'readme-light' || stage === 'readme-dark'
+    || !!el.querySelector('.big .art')?.classList?.contains?.('motion-playing')
+    || !!el.querySelector('.big')?.classList?.contains?.('loading');
+  const syncStageAndTilt = () => {
+    const stageEl = el.querySelector<HTMLElement>('.big-stage');
+    stageEl?.setAttribute?.('data-stage', stage);
+    el.querySelectorAll<HTMLElement>('.stages button[data-stage]').forEach((btn) => {
+      const on = btn.dataset?.stage === stage;
+      btn.classList?.toggle?.('on', on);
+      btn.setAttribute?.('aria-pressed', String(on));
+    });
+    const paused = isTiltPaused();
+    const active = tiltOn && !paused;
+    el.querySelector<HTMLElement>('.big')?.classList?.toggle?.('tilt-on', active);
+    const tiltBtn = el.querySelector<HTMLElement>('.tilt-toggle');
+    tiltBtn?.classList?.toggle?.('on', tiltOn);
+    tiltBtn?.setAttribute?.('aria-pressed', String(tiltOn));
+    tiltBtn?.setAttribute?.('data-paused', String(tiltOn && paused));
+    tiltCtrl?.sync();
+  };
   const pending = () => {
     cancelMotion?.(); cancelMotion = undefined;
     exportReady = false; seq++; closeFormats();
     const button = el.querySelector<HTMLButtonElement>('.xp');
     if (button) button.disabled = true;
     el.querySelector('.big')?.classList.add('loading');
+    syncStageAndTilt();
   };
   const setVariant = async (v: string) => {
     pending();
@@ -965,28 +1016,70 @@ function openFocus(id: string, k: string) {
   };
   const chrome = () => {
     cancelMotion?.(); cancelMotion = undefined;
+    tiltCtrl?.destroy(); tiltCtrl = null;
+    motionObs?.disconnect(); motionObs = null;
     const oldArt = el.querySelector<HTMLElement>('.big .art');
     if (oldArt) releasePreview(oldArt);
     const vs = kit.variants(id), v = variantNow(), all = keyList(), at = all.indexOf(k);
     const multiModel = !!state.raw && resolveGroup(state.raw, 'auto') === 'model';
+    const pieceName = esc(kit.pieceName(id, state.lang, state.raw));
+    const projName = esc(state.current?.name ?? state.model?.project ?? 'creditia');
     el.innerHTML = `${closeBtn()}
-      <div class="fhead"><b>${esc(kit.pieceName(id, state.lang, state.raw))}</b></div>
-      <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (↑)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
-      <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (↓)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
-      <div class="big"><div class="art"></div></div>
+      <div class="fhead"><b>${pieceName}</b></div>
+      <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (←)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
+      <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (→)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
+      <div class="big-stage" data-stage="${stage}">
+        <div class="stage-head" aria-hidden="true">
+          <div class="stage-readme-bar">
+            <span class="stage-readme-file"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg><span>README.md</span></span>
+            <span class="stage-readme-dots"><i></i><i></i></span>
+          </div>
+          <div class="stage-readme-h">${projName}</div>
+          <div class="stage-social-head">
+            <span class="stage-social-avatar">✦</span>
+            <div class="stage-social-meta"><b>${projName}</b><span>@creditia · ${L('贡献致谢', 'Project credits')}</span></div>
+          </div>
+        </div>
+        <div class="big"><div class="art"></div></div>
+        <div class="stage-foot" aria-hidden="true">
+          <div class="stage-social-foot"><span>${pieceName}</span><span>creditia.dev</span></div>
+          <div class="stage-frame-placard"><b>${projName}</b><span>${pieceName}</span></div>
+        </div>
+      </div>
+      ${all.length > 0 && at >= 0 ? `<nav class="stepper glass" aria-label="${L('卡片切换', 'Card navigation')}">
+        <button class="step prev" data-act="prev" ${at <= 0 ? 'disabled' : ''} aria-label="${L('上一张', 'Previous')}">${icon('prev', 14)}</button>
+        <span class="pos">${at + 1} / ${all.length}</span>
+        <button class="step next" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} aria-label="${L('下一张', 'Next')}">${icon('next', 14)}</button>
+      </nav>` : ''}
       <div class="strip glass">
-        ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (← →)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
+        ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (↑ ↓)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
+        <div class="stages" role="group" aria-label="${L('展示舞台切换', 'Preview stage')}">${STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s.id === stage}" class="${s.id === stage ? 'on' : ''}">${esc(s.label())}</button>`).join('')}</div>
+        <span class="sep"></span>
+        <button class="tilt-toggle${tiltOn ? ' on' : ''}" data-act="tilt" aria-pressed="${tiltOn}" title="${L('3D 随鼠倾角与光泽检视', '3D tactile tilt & gloss')}"><i aria-hidden="true"></i><span>${L('3D 触感', '3D Tilt')}</span></button>
+        <span class="sep"></span>
         <div class="pop"><button class="kit" data-act="kits"><svg viewBox="0 0 24 24">${kit.dot}</svg>${esc(kit.name(state.lang))}</button></div>
         ${kit !== state.style ? `<button class="apply" data-act="apply">${L('设为全局风格', 'Use for all cards')}</button>` : ''}
         <span class="sep"></span>
         <div class="pop"><button class="xp" data-act="export" disabled>${L('导出', 'Export')}</button></div>
       </div>`;
-    if (art && preview) { mountPreview(el.querySelector('.big .art') as HTMLElement, art, preview); place(art); } // 换风格时旧图先留着，新的画好再换
+    const big = el.querySelector<HTMLElement>('.big');
+    const artEl = el.querySelector<HTMLElement>('.big .art');
+    if (big && typeof attachTactileTilt === 'function' && typeof big.addEventListener === 'function') {
+      tiltCtrl = attachTactileTilt(big, { isActive: () => tiltOn && !isTiltPaused() });
+    }
+    if (artEl && typeof MutationObserver === 'function') {
+      motionObs = new MutationObserver(() => syncStageAndTilt());
+      motionObs.observe(artEl, { attributes: true, attributeFilter: ['class'] });
+    }
+    syncStageAndTilt();
+    if (art && preview && artEl) { mountPreview(artEl, art, preview); place(art); } // 换风格时旧图先留着，新的画好再换
   };
   const place = (a: Pick<Art, 'w' | 'h' | 'motion'>) => {
     const big = el.querySelector('.big') as HTMLElement | null; if (!big) return;
     const w = a.motion?.viewW ?? a.w, h = a.motion?.viewH ?? a.h;
-    const width = Math.max(320, Math.min(w, 1100, ((innerHeight - 240) * w) / h));
+    const padY = stage === 'bare' ? 240 : stage === 'frame' ? 340 : 370;
+    const maxW = stage === 'bare' ? 1100 : 880;
+    const width = Math.max(280, Math.min(w, maxW, (Math.max(220, innerHeight - padY) * w) / h));
     big.style.width = `${width}px`;
     big.style.height = a.motion ? `${big.getBoundingClientRect().width * h / w}px` : '';
   };
@@ -1006,6 +1099,7 @@ function openFocus(id: string, k: string) {
       if (k0 === state.style) state.arts.set(k, a);
       const big = el.querySelector('.big') as HTMLElement, artEl = el.querySelector('.big .art') as HTMLElement;
       big.classList.remove('loading');
+      syncStageAndTilt();
       releasePreview(artEl); artEl.replaceChildren();
       mountPreview(artEl, a, p);
       place(a);
@@ -1043,7 +1137,50 @@ function openFocus(id: string, k: string) {
   document.body.classList.add('focusing');
   const resize = () => { if (art) place(art); };
   addEventListener('resize', resize);
+  const SWIPE_IGNORE = '.strip, .kits, .fmts, .stepper, .nav, .closer, button, a, input, select, textarea, [role="button"]';
+  const focusState = el as HTMLElement & { __swipeBlock?: number };
+  let swipe: { id: number; x: number; y: number; lock: 'x' | 'y' | null } | null = null;
+  const onPointerDown = (e: PointerEvent) => {
+    // A second finger transfers this gesture to the browser for pinch zoom.
+    if (e.isPrimary === false) { swipe = null; return; }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as Element | null;
+    if (!target || typeof target.closest !== 'function' || target.closest(SWIPE_IGNORE)) return;
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, lock: null };
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const ax = Math.abs(e.clientX - swipe.x), ay = Math.abs(e.clientY - swipe.y);
+    if (!swipe.lock && (ax >= 10 || ay >= 10)) swipe.lock = ay >= ax ? 'y' : 'x';
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const s = swipe; swipe = null;
+    if (s.lock === 'y') return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax >= 48 && ax > ay * 1.2) {
+      focusState.__swipeBlock = Date.now() + 350;
+      step(dx < 0 ? 1 : -1);
+    }
+  };
+  const onPointerCancel = (e: PointerEvent) => {
+    if (swipe && e.pointerId === swipe.id) swipe = null;
+  };
+  el.addEventListener?.('pointerdown', onPointerDown);
+  addEventListener('pointermove', onPointerMove);
+  addEventListener('pointerup', onPointerUp);
+  addEventListener('pointercancel', onPointerCancel);
+  // 触屏在 pointerup 打开放大图后，可能把同一次轻触的 click 派发给新出现的背景或按钮。
+  // 下一次按下就放行，即使浏览器没有合成 click。键盘激活的 detail 为 0。
+  if (ignoreOpeningTap) el.onpointerdown = () => { ignoreOpeningTap = false; };
   el.onclick = (e) => {
+    if (ignoreOpeningTap && e.detail > 0) {
+      ignoreOpeningTap = false;
+      e.stopPropagation();
+      return;
+    }
+    if (focusState.__swipeBlock && Date.now() < focusState.__swipeBlock) return;
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null;
     if (!b) { el.querySelector('.kits')?.remove(); closeFormats(); if (e.target === el) close(); return; }
     e.stopPropagation();
@@ -1061,14 +1198,24 @@ function openFocus(id: string, k: string) {
       return void paint();
     }
     if (act === 'export' && exportReady) { el.querySelector('.kits')?.remove(); return toggleFormats(b.parentElement!, id, (f) => { if (exportReady && art) doExport(f, id, k, kit === state.style ? {} : { kit, art, variant: variantNow() }); }, kit); }
+    if (act === 'tilt') { tiltOn = !tiltOn; syncStageAndTilt(); return; }
+    if (b.dataset.stage) { stage = b.dataset.stage as FocusStage; syncStageAndTilt(); if (art) place(art); return; }
     if (b.dataset.v) void setVariant(b.dataset.v);
   };
   // 版式已同步到墙上；关闭后键盘焦点回到刚才的位置。
   const close = (refocus = true) => {
     cancelMotion?.(); cancelMotion = undefined;
+    tiltCtrl?.destroy(); tiltCtrl = null;
+    motionObs?.disconnect(); motionObs = null;
     const artEl = el.querySelector<HTMLElement>('.big .art');
     if (artEl) releasePreview(artEl);
+    swipe = null;
+    el.removeEventListener?.('pointerdown', onPointerDown);
+    removeEventListener('pointermove', onPointerMove);
+    removeEventListener('pointerup', onPointerUp);
+    removeEventListener('pointercancel', onPointerCancel);
     removeEventListener('resize', resize);
+    el.onpointerdown = null;
     open = false; el.hidden = true; el.innerHTML = ''; closeFocus = null; focusKeys = null;
     document.body.classList.remove('focusing');
     document.querySelector('.ct-tip')?.classList.remove('on');
@@ -1078,12 +1225,12 @@ function openFocus(id: string, k: string) {
   focusKeys = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const vs = kit.variants(id);
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && vs.length > 1) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { step(e.key === 'ArrowRight' ? 1 : -1); return true; }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && vs.length > 1) {
       const j = vs.indexOf((kit === state.style ? requestedVariant(k) : variantNow()) ?? '');
-      void setVariant(vs[(j + (e.key === 'ArrowRight' ? 1 : vs.length - 1)) % vs.length]);
+      void setVariant(vs[(j + (e.key === 'ArrowDown' ? 1 : vs.length - 1)) % vs.length]);
       return true;
     }
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { step(e.key === 'ArrowDown' ? 1 : -1); return true; }
     return false;
   };
 }
@@ -1210,6 +1357,14 @@ function placeNow() {
       el.innerHTML = `<div class="name">${labelHtml(t.id, state.style.variants(t.id), t.v)}</div>
         <div class="bar glass"><button data-act="export">${L('导出', 'Export')}</button></div><div class="art"></div>`;
       const artEl = el.querySelector('.art') as HTMLElement;
+      tileA11y(el, t.id);
+      artEl.addEventListener('keydown', (e) => {
+        if (e.target === artEl && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          adopt(t);
+          openFocus(t.id, t.k);
+        }
+      });
       mountRoamPreview(artEl, t.a, t.p, Math.ceil(t.w * devicePixelRatio));
       mountRoamHits(artEl, t.a);
       (el as any)._item = t;
@@ -1218,7 +1373,28 @@ function placeNow() {
       loaded();
     }
   }
-  for (const [key, el] of roam.els) if (!want.has(key)) { releaseRoamPreview(el.querySelector('.art') as HTMLElement); el.remove(); roam.els.delete(key); }
+  const active = document.activeElement;
+  let lostFocus = false;
+  for (const [key, el] of roam.els) if (!want.has(key)) {
+    if (active && el.contains?.(active)) lostFocus = true;
+    releaseRoamPreview(el.querySelector('.art') as HTMLElement);
+    el.remove();
+    roam.els.delete(key);
+  }
+  if (lostFocus) {
+    const vx = roam.x + innerWidth / 2, vy = roam.y + innerHeight / 2;
+    let bestArt: HTMLElement | null = null, bestDist = Infinity;
+    for (const [key, el] of roam.els) {
+      const t = (el as any)._item as RItem | undefined;
+      const art = el.querySelector<HTMLElement>('.art');
+      if (!t || !art) continue;
+      const X = Number(key.split(':')[0]);
+      const d = (X * P + cw / 2 - vx) ** 2 + (t.y + t.h / 2 - vy) ** 2;
+      if (d < bestDist) { bestDist = d; bestArt = art; }
+    }
+    (bestArt ?? ($('#roam-controls') as HTMLElement | null))?.focus?.({ preventScroll: true });
+  }
+  if (typeof syncRoamNav === 'function') syncRoamNav();
 }
 /** 全屏和调整窗口时原地重排，保留已有图像和视口中心，避免清空后再画一整屏。 */
 function resizeRoam(oldWidth: number, oldViewportWidth: number, oldViewportHeight: number) {
@@ -1275,6 +1451,67 @@ function roamReset() {
 function glide(tx: number, ty: number) {
   roamViewport?.moveTo(tx, ty, 'smooth');
 }
+const ROAM_GRID = 28;
+let roamMapBounds: RoamWorldBounds | null = null;
+function syncRoamGrid(x: number, y: number) {
+  const root = $('#roam');
+  if (!root?.style?.setProperty) return;
+  const gx = ((-x % ROAM_GRID) + ROAM_GRID) % ROAM_GRID;
+  const gy = ((-y % ROAM_GRID) + ROAM_GRID) % ROAM_GRID;
+  root.style.setProperty('--grid-x', `${gx.toFixed(1)}px`);
+  root.style.setProperty('--grid-y', `${gy.toFixed(1)}px`);
+}
+function renderRoamJumps() {
+  const host = $('#roam-jumps');
+  if (!host) return;
+  const seen = new Set<string>();
+  const chips: string[] = [];
+  for (let i = 0; i < state.style.board.length; i++) {
+    const b = state.style.board[i];
+    if (seen.has(b.id)) continue;
+    seen.add(b.id);
+    chips.push(`<button type="button" data-jump-idx="${i}">${esc(state.style.pieceName(b.id, state.lang, state.raw))}</button>`);
+  }
+  host.innerHTML = chips.join('');
+}
+function syncRoamNav() {
+  const panel = $('#roam-panel');
+  if (!panel || panel.hidden) return;
+  const [hx, hy] = home();
+  const P = pitch(), cw = rcw();
+  const cols: { col: number; top: number; bottom: number }[] = [];
+  for (const [col, c] of roam.cols) {
+    if (!c.items.length) continue;
+    const first = c.items[0], last = c.items[c.items.length - 1];
+    cols.push({ col, top: first.y, bottom: last.y + last.h });
+  }
+  const snap = roamNavSnapshot({ x: roam.x, y: roam.y, vw: innerWidth, vh: innerHeight, originX: hx, originY: hy, pitch: P, colWidth: cw, columns: cols });
+  roamMapBounds = snap.bounds;
+  const coords = $('#roam-coords'), range = $('#roam-range');
+  if (coords) coords.textContent = `${snap.dx >= 0 ? '+' : ''}${snap.dx}, ${snap.dy >= 0 ? '+' : ''}${snap.dy}`;
+  if (range) range.textContent = snap.colRange ? `${L('列', 'Cols')} ${snap.colRange[0]}..${snap.colRange[1]}` : '';
+  const origin = $('#roam-origin'), vp = $('#roam-vp'), colHost = $('#roam-cols');
+  if (origin) { origin.style.left = `${snap.origin.left.toFixed(2)}%`; origin.style.top = `${snap.origin.top.toFixed(2)}%`; }
+  if (vp) {
+    vp.style.left = `${snap.viewport.left.toFixed(2)}%`;
+    vp.style.top = `${snap.viewport.top.toFixed(2)}%`;
+    vp.style.width = `${snap.viewport.width.toFixed(2)}%`;
+    vp.style.height = `${snap.viewport.height.toFixed(2)}%`;
+  }
+  if (colHost) {
+    colHost.innerHTML = snap.columns.map((c) =>
+      `<i style="left:${c.left.toFixed(2)}%;top:${c.top.toFixed(2)}%;width:${c.width.toFixed(2)}%;height:${c.height.toFixed(2)}%"></i>`
+    ).join('');
+  }
+  const listLen = state.style.board.length;
+  if (listLen > 0) {
+    const centerCol = Math.round((roam.x + innerWidth / 2 - cw / 2) / P);
+    const activeIdx = mod(centerCol, listLen);
+    document.querySelectorAll<HTMLElement>('#roam-jumps button').forEach((btn) => {
+      btn.classList.toggle('on', Number(btn.dataset.jumpIdx) === activeIdx);
+    });
+  }
+}
 function wireRoam() {
   const el = $('#roam');
   let movingTimer = 0;
@@ -1284,7 +1521,7 @@ function wireRoam() {
     clearTimeout(movingTimer);
     movingTimer = window.setTimeout(() => { if (!drag?.moved) el.classList.remove('moving'); }, 120);
   };
-  roamViewport = new RoamViewport(el, (x, y) => { roam.x = x; roam.y = y; moving(); place(); });
+  roamViewport = new RoamViewport(el, (x, y) => { roam.x = x; roam.y = y; syncRoamGrid(x, y); moving(); place(); });
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, .fmts')) return;
     roamViewport!.stop();
@@ -1308,7 +1545,7 @@ function wireRoam() {
       // 没拖动就是点了一下：放大这一张
       const tile = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains('rt')) as HTMLElement | undefined;
       const t = (tile as any)?._item as RItem | undefined;
-      if (t) { adopt(t); openFocus(t.id, t.k); }
+      if (t) { adopt(t); openFocus(t.id, t.k, e.pointerType === 'touch'); }
       return;
     }
     // 松手后按最后一小段的速度滑一会儿
@@ -1334,16 +1571,54 @@ function wireRoam() {
     const tile = b.closest('.rt') as HTMLElement, t = (tile as any)._item as RItem;
     adopt(t); toggleFormats(tile, t.id, (f) => doExport(f, t.id, t.k));
   });
+  const panDirs: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  const panBy = (dx: number, dy: number) => glide(roam.x + dx * pitch(), roam.y + dy * innerHeight * 0.6);
+  $('#roam-controls').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-pan]');
+    const d = b?.dataset.pan ? panDirs[b.dataset.pan] : undefined;
+    if (d) panBy(d[0], d[1]);
+  };
   $('#home').onclick = () => glide(...home());
+  const mapToggle = $('#roam-map-toggle'), mapPanel = $('#roam-panel'), mapEl = $('#roam-map'), jumpsEl = $('#roam-jumps');
+  if (mapToggle && mapPanel) {
+    mapToggle.onclick = () => {
+      const opening = mapPanel.hidden;
+      mapPanel.hidden = !opening;
+      mapToggle.setAttribute('aria-expanded', String(opening));
+      mapToggle.classList.toggle('on', opening);
+      if (opening) { renderRoamJumps(); syncRoamNav(); }
+    };
+  }
+  if (mapEl) {
+    mapEl.onclick = (e) => {
+      if (!roamMapBounds) return;
+      const r = mapEl.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const [tx, ty] = mapPointToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, roamMapBounds, innerWidth, innerHeight);
+      glide(tx, ty);
+    };
+    mapEl.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); glide(...home()); }
+    };
+  }
+  if (jumpsEl) {
+    jumpsEl.onclick = (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-jump-idx]') as HTMLElement | null;
+      if (!btn) return;
+      const idx = Number(btn.dataset.jumpIdx);
+      const [tx, ty] = pieceJumpTarget(idx, pitch(), rcw(), colOff(idx), innerWidth);
+      glide(tx, ty);
+    };
+  }
   $('#view').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!b) return;
     setView(b.dataset.v as 'wall' | 'roam');
   };
   addEventListener('keydown', (e) => {
-    if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden) return;
+    if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden || !$('#tools-menu').hidden) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
-    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (d) { e.preventDefault(); glide(roam.x + d[0] * pitch(), roam.y + d[1] * innerHeight * 0.6); }
+    const d = { ArrowLeft: panDirs.left, ArrowRight: panDirs.right, ArrowUp: panDirs.up, ArrowDown: panDirs.down }[e.key];
+    if (d) { e.preventDefault(); panBy(d[0], d[1]); }
     if (e.key === 'Home' || e.key === '0') glide(...home());
   });
 }
@@ -1356,7 +1631,8 @@ function applyView() {
   const was = document.body.classList.contains('roam');
   document.body.classList.toggle('roam', on);
   if (!on && was) clearRoamElements();
-  $('#roam').hidden = !on; $('#home').hidden = !on;
+  $('#roam').hidden = !on; $('#roam-controls').hidden = !on;
+  const nav = $('#roam-nav'); if (nav) nav.hidden = !on;
   if (on && !roam.ready) { roam.ready = true; [roam.x, roam.y] = home(); roamViewport?.moveTo(roam.x, roam.y); roamReset(); }
   else if (on && !was) { roamViewport?.moveTo(roam.x, roam.y); place(); }
 }
@@ -1401,6 +1677,7 @@ async function useStyle(t: Kit, turn = 1) {
   state.style = t; store.set('theme', t.id);
   state.variants = {};
   renderDots();
+  if (!$('#roam-panel')?.hidden) renderRoamJumps();
   mark.turn(turn); // 和风格按钮呼应：* 跟着转一瓣
   await paint();
 }
@@ -1414,6 +1691,8 @@ function applyLang() {
   $('#booster-pack').textContent = L('纪念卡包', 'Card Pack');
   const gear = $('#gear');
   gear.title = `${L('设置', 'Settings')} (${MOD},)`; gear.setAttribute('aria-label', L('设置', 'Settings'));
+  const more = $('#tools-more');
+  if (more) { more.title = L('更多操作', 'More actions'); more.setAttribute('aria-label', L('更多操作', 'More actions')); }
   $('#project').setAttribute('aria-label', L('切换项目', 'Switch project'));
   $('#project').title = `${L('切换项目', 'Switch project')} (${MOD}K)`;
   $('#dots').setAttribute('aria-label', L('风格', 'Styles'));
@@ -1422,7 +1701,34 @@ function applyLang() {
   w.setAttribute('aria-label', L('墙', 'Wall')); r.setAttribute('aria-label', L('漫游', 'Roam'));
   w.title = `${L('墙', 'Wall')} (${MOD}1)`; r.title = `${L('漫游', 'Roam')} (${MOD}2)`;
   $('#view').setAttribute('aria-label', L('视图', 'View'));
+  const roamControls = $('#roam-controls');
+  roamControls.setAttribute('aria-label', L('漫游导航', 'Roam navigation'));
+  const panLabels: Record<string, string> = {
+    left: L('向左平移', 'Pan left'),
+    right: L('向右平移', 'Pan right'),
+    up: L('向上平移', 'Pan up'),
+    down: L('向下平移', 'Pan down'),
+  };
+  roamControls.querySelectorAll<HTMLElement>('button[data-pan]').forEach((b) => {
+    const label = panLabels[b.dataset.pan ?? ''];
+    if (!label) return;
+    b.setAttribute('aria-label', label);
+    b.title = label;
+  });
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
+  const mapToggle = $('#roam-map-toggle');
+  if (mapToggle) {
+    mapToggle.innerHTML = `${icon('map', 14)}<span>${L('导航', 'Map')}</span>`;
+    mapToggle.title = L('空间导航小地图', 'Spatial minimap');
+    mapToggle.setAttribute('aria-label', mapToggle.title);
+  }
+  $('#roam-map')?.setAttribute('aria-label', L('点击小地图跳转到对应画布位置', 'Click minimap to glide to canvas position'));
+  $('#roam-jumps')?.setAttribute('aria-label', L('作品快捷跳转', 'Quick jump to artwork'));
+  if (!$('#roam-panel')?.hidden) { renderRoamJumps(); syncRoamNav(); }
+  for (const el of roam.els.values()) {
+    const t = (el as any)._item as RItem | undefined;
+    if (t) tileA11y(el, t.id);
+  }
 }
 function wireTop() {
   $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
@@ -1443,12 +1749,92 @@ function wireTop() {
     location.assign('./pack.html?' + params);
   };
   $('#gear').onclick = () => settings();
+  const more = $('#tools-more');
+  if (more) {
+    more.onclick = () => toggleToolsMenu();
+    more.onkeydown = (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      if ($('#tools-menu').hidden) toggleToolsMenu(e.key === 'ArrowUp');
+    };
+  }
+  addEventListener('resize', () => { if (innerWidth > 720 && !$('#tools-menu')?.hidden) closeToolsMenu(); });
+}
+let toolsMenuOff: ((e: Event) => void) | null = null;
+function closeToolsMenu() {
+  const menu = $('#tools-menu'), btn = $('#tools-more');
+  if (menu && !menu.hidden) {
+    const restore = menu.contains(document.activeElement);
+    menu.hidden = true;
+    if (restore) btn?.focus();
+  }
+  btn?.setAttribute('aria-expanded', 'false');
+  if (toolsMenuOff) { document.removeEventListener('click', toolsMenuOff); toolsMenuOff = null; }
+}
+function toggleToolsMenu(last = false) {
+  const menu = $('#tools-menu'), btn = $('#tools-more');
+  if (!menu || !btn) return;
+  if (!menu.hidden) return closeToolsMenu();
+  closeMenu(); closeFocus?.(); closeSheet(); closeStyles();
+  btn.setAttribute('aria-expanded', 'true');
+  const sections: string[] = [];
+  if (!$('#vibe-open').hidden) {
+    sections.push(`<button class="tm-item vibe-open" data-tm="vibe" role="menuitem"><span aria-hidden="true">▶</span><span>${L('项目回顾', 'Replay')}</span></button>`);
+  }
+  if (state.raw && hasModels(state.raw)) {
+    const now = groupOf(state.raw);
+    const name = { tool: L('按工具', 'By tool'), model: L('按模型', 'By model') };
+    sections.push(`<div class="seg tm-group" role="group" aria-label="${L('分组', 'Group by')}">${(['tool', 'model'] as const).map((g) => `<button type="button" data-tm-group="${g}" class="${g === now ? 'on' : ''}" role="menuitemradio" aria-checked="${g === now}">${name[g]}</button>`).join('')}</div>`);
+  }
+  if (!$('#booster-pack').hidden) {
+    sections.push(`<button class="tm-item" data-tm="pack" role="menuitem">${L('纪念卡包', 'Card Pack')}</button>`);
+  }
+  if (!sections.length) { btn.setAttribute('aria-expanded', 'false'); return; }
+  menu.setAttribute('aria-labelledby', 'tools-more');
+  menu.innerHTML = sections.join('<i class="tm-sep" aria-hidden="true"></i>');
+  menu.hidden = false;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button'));
+  for (const item of items) item.tabIndex = -1;
+  items[last ? items.length - 1 : 0].focus();
+  menu.onkeydown = (e) => {
+    if (e.key === 'Tab') { closeToolsMenu(); return; }
+    const i = items.indexOf(e.target as HTMLButtonElement);
+    const count = items.length;
+    let next: number;
+    switch (e.key) {
+      case 'Home': next = 0; break;
+      case 'End': next = count - 1; break;
+      case 'ArrowDown': next = (i + 1) % count; break;
+      case 'ArrowUp': next = (i + count - 1) % count; break;
+      default: return;
+    }
+    e.preventDefault();
+    items[next].focus();
+  };
+  menu.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    const gb = t.closest<HTMLElement>('[data-tm-group]');
+    if (gb) {
+      closeToolsMenu();
+      void pickGroup(gb.dataset.tmGroup as GroupPref);
+      return;
+    }
+    const act = t.closest<HTMLElement>('[data-tm]')?.dataset.tm;
+    if (!act) return;
+    closeToolsMenu();
+    if (act === 'vibe') $('#vibe-open').click();
+    else if (act === 'pack') $('#booster-pack').click();
+  };
+  toolsMenuOff = (e: Event) => {
+    if (!menu.contains(e.target as Node) && !btn.contains(e.target as Node)) closeToolsMenu();
+  };
+  setTimeout(() => { if (toolsMenuOff) document.addEventListener('click', toolsMenuOff); }, 0);
 }
 /** 换界面语言：顶栏、风格条、导出坞和墙上的字一起换 */
 async function setLang(l: 'zh' | 'en') {
   if (l === state.lang) return;
   state.lang = l; store.set('lang', l);
-  applyLang(); renderDock(); renderDots(); closeMenu();
+  applyLang(); renderDock(); renderDots(); closeMenu(); closeToolsMenu();
   if (!$('#sheet').hidden && sheetRedraw) sheetRedraw();
   welcomeDraw?.();
   syncStatus();
@@ -1460,12 +1846,12 @@ function setView(v: 'wall' | 'roam') {
   if (view() === 'wall' && wallStale) void paint();
 }
 
-type Cmd = { id: string; key: string; run: () => unknown };
-const canAnalyze = (p: any) => !!p && !p.all && p.exists !== false && !analyzing;
+type Cmd = { id: string; key: string; enabled?: () => boolean; run: () => unknown };
+const canAnalyze = (p: any) => (typeof caps === 'undefined' || caps.reanalyze) && !!p && !p.all && p.exists !== false && !analyzing;
 const CMDS: Cmd[] = [
   { id: 'switch', key: 'K', run: () => toggleMenu() },
-  { id: 'add', key: 'O', run: () => { closeMenu(); return addProject(); } },
-  { id: 'reanalyze', key: 'R', run: () => { if (canAnalyze(state.current)) return reanalyze(state.current); } },
+  { id: 'add', key: 'O', enabled: () => typeof caps === 'undefined' || caps.addFolder, run: () => { if (typeof caps !== 'undefined' && !caps.addFolder) return; closeMenu(); return addProject(); } },
+  { id: 'reanalyze', key: 'R', enabled: () => typeof caps === 'undefined' || caps.reanalyze, run: () => { if (canAnalyze(state.current)) return reanalyze(state.current); } },
   { id: 'project', key: 'I', run: () => { if (state.current && !state.current.all) projectSettings(state.current); } },
   { id: 'settings', key: ',', run: () => settings() },
   { id: 'wall', key: '1', run: () => setView('wall') },
@@ -1479,7 +1865,7 @@ function exportHere() {
   if (exportsOpen) { exportsOpen = false; renderExports(); }
   const fb = document.querySelector<HTMLElement>('#focus:not([hidden]) [data-act="export"]');
   if (fb) return fb.click();
-  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:hover');
+  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:focus-within, #roam .rt:hover');
   if (tile?.closest('[inert]')) return;
   tile?.querySelector<HTMLElement>('.bar [data-act="export"]')?.click();
 }
@@ -1487,7 +1873,7 @@ function wireKeys() {
   addEventListener('keydown', (e) => {
     if (e.altKey || e.shiftKey || !(OS === 'mac' ? e.metaKey : e.ctrlKey)) return;
     const c = CMDS.find((x) => x.key === e.key.toUpperCase());
-    if (!c || !$('#welcome').hidden && c.id !== 'add' && c.id !== 'settings') return;
+    if (!c || (c.enabled && !c.enabled()) || !$('#welcome').hidden && c.id !== 'add' && c.id !== 'settings') return;
     e.preventDefault(); e.stopPropagation();
     void c.run();
   }, true);
@@ -1513,13 +1899,14 @@ function closeMenu() { $('#menu').hidden = true; $('#project').setAttribute('ari
 function toggleMenu() {
   const menu = $('#menu'), pill = $('#project');
   if (!menu.hidden) return closeMenu();
-  closeFocus?.(); closeSheet();
+  closeToolsMenu(); closeFocus?.(); closeSheet();
   pill.setAttribute('aria-expanded', 'true');
-  menu.style.left = `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
+  menu.style.left = innerWidth <= 720 ? '' : `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   menu.hidden = false;
   menu.innerHTML = `<label class="q">${icon('search', 14)}<input id="q" placeholder="${L('搜索项目', 'Search projects')}" autocomplete="off" spellcheck="false"></label>
     <div class="list" id="plist" role="listbox" aria-label="${L('项目', 'Projects')}"></div>
-    <div class="foot"><button id="add" ${analyzing ? 'disabled' : ''}>${icon('addFolder')}${L('添加文件夹…', 'Add folder…')}<kbd>${MOD}O</kbd></button></div>`;
+    ${c.addFolder ? `<div class="foot"><button id="add" ${analyzing ? 'disabled' : ''}>${icon('addFolder')}${L('添加文件夹…', 'Add folder…')}<kbd>${MOD}O</kbd></button></div>` : ''}`;
   const day = (t: number) => new Date(t * 1000).toLocaleDateString(state.lang === 'zh' ? 'zh-CN' : 'en-US');
   const more = (id: string) => `<button class="more" data-more="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${L('更多', 'More')}" title="${L('更多', 'More')}">${icon('more')}</button>`;
   const renderedRows = new WeakMap<HTMLElement, string>();
@@ -1581,7 +1968,7 @@ function toggleMenu() {
   const markKb = () => items().forEach((x, j) => { x.classList.toggle('kb', j === kb); if (j === kb) x.scrollIntoView({ block: 'nearest' }); });
   redrawMenu = draw;
   draw();
-  if (!demo && found === null) void discover().then(() => redrawMenu?.(), e => toast(errText(e), 6000));
+  if (c.discoverProjects && found === null) void discover().then(() => redrawMenu?.(), e => toast(errText(e), 6000));
   void fillMarks();
   const q = $('#q') as HTMLInputElement;
   q.oninput = () => { kb = -1; closeRowMenu(); draw(); };
@@ -1604,7 +1991,8 @@ function toggleMenu() {
     if (p && p !== state.current) openProject(p);
   };
   $('#plist').onscroll = closeRowMenu;
-  $('#add').onclick = () => { closeMenu(); addProject(); };
+  const addBtn = menu.querySelector<HTMLElement>('#add');
+  if (addBtn) addBtn.onclick = () => { closeMenu(); addProject(); };
   setTimeout(() => document.addEventListener('click', function off(e) { if (!menu.contains(e.target as Node) && !pill.contains(e.target as Node)) { closeMenu(); document.removeEventListener('click', off); } }), 0);
 }
 function closeRowMenu() {
@@ -1616,11 +2004,12 @@ function rowMenu(btn: HTMLElement) {
   const open = btn.getAttribute('aria-expanded') === 'true';
   closeRowMenu();
   if (open) return;
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   const p = state.projects.find((x) => x.id === btn.dataset.more); if (!p) return;
   const menu = $('#menu'), box = document.createElement('div');
   box.className = 'rowmenu glass'; box.setAttribute('role', 'menu');
-  box.innerHTML = `<button data-r="re" role="menuitem" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh')}${L('重新分析', 'Re-analyze')}${p === state.current ? `<kbd>${MOD}R</kbd>` : ''}</button>
-    <button data-r="open" role="menuitem" disabled>${icon('folder')}${esc(revealLabel())}</button>
+  box.innerHTML = `${c.reanalyze ? `<button data-r="re" role="menuitem" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh')}${L('重新分析', 'Re-analyze')}${p === state.current ? `<kbd>${MOD}R</kbd>` : ''}</button>` : ''}
+    ${c.revealFolder ? `<button data-r="open" role="menuitem" disabled>${icon('folder')}${esc(revealLabel())}</button>` : ''}
     <button data-r="settings" role="menuitem">${icon('info')}${L('项目设置…', 'Project settings…')}${p === state.current ? `<kbd>${MOD}I</kbd>` : ''}</button>
     <i class="sep"></i>
     <button data-r="remove" role="menuitem">${icon('remove')}${L('从作品库移除…', 'Remove from library…')}</button>`;
@@ -1635,7 +2024,7 @@ function rowMenu(btn: HTMLElement) {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]'); if (!b || b.disabled) return;
     closeRowMenu(); closeMenu();
     const r = b.dataset.r;
-    if (r === 're') void reanalyze(p);
+    if (r === 're') { if (c.reanalyze) void reanalyze(p); }
     else projectSettings(p, r === 'remove');
   };
 }
@@ -1767,6 +2156,7 @@ async function addProjects(paths: string[], each?: (path: string, st: 'run' | 'd
 let welcomeDraw: (() => void) | null = null;
 function welcome() {
   $('#vibe-open').hidden = true;
+  $('#booster-pack').hidden = true;
   const el = $('#welcome');
   el.hidden = false; $('#empty').hidden = true; $('#board').innerHTML = '';
   applyView();
@@ -1844,10 +2234,11 @@ const dayOf = (t: number) => new Date(t * 1000).toLocaleString(state.lang === 'z
 // 一个项目自己的事都在这里：分析、有新提交时要不要自动跟上、两项接入、关联的路径、从作品库移除
 function projectSettings(p0: any, armRemove = false) {
   closeMenu();
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   const el = $('#sheet');
   el.hidden = false;
   let p = p0, armed = armRemove, busy = '', plugFailed = false;
-  plugProject = p; plugs = null;
+  plugProject = c.integrations ? p : null; plugs = null;
   const draw = () => {
     const own = autoOwn(p.id), paths: string[] = [...new Set([p.path, ...(p.paths ?? [])])];
     const seg = ([['', L(`跟随默认（${autoDefault() ? '开' : '关'}）`, `Default (${autoDefault() ? 'on' : 'off'})`)], ['on', L('自动跟上', 'Catch up')], ['off', L('不自动', 'Off')]] as const)
@@ -1855,21 +2246,23 @@ function projectSettings(p0: any, armRemove = false) {
     el.innerHTML = `<div class="panel glass" role="dialog" aria-label="${L('项目设置', 'Project settings')}">
       <div class="head"><span class="pm">${markEl(markOf(p.id) ?? UNREAD)}</span><div class="who"><h2>${esc(p.name)}</h2><small title="${esc(p.path)}">${esc(short(p.path))}</small></div>${closeBtn()}</div>
       <h3>${L('分析', 'Analysis')}</h3>
-      <div class="row kv"><span class="k">${L('上次分析', 'Last analyzed')}</span><span class="v grow">${p.exists === false ? L('项目目录已经不在了', 'The project folder is gone') : p.lastAnalyzed ? esc(dayOf(p.lastAnalyzed)) : L('还没分析过', 'Not analyzed yet')}</span><button class="mini" data-x="re" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh', 14)}${L('重新分析', 'Re-analyze')}</button></div>
-      <div class="row kv"><span class="k">${L('有新提交时', 'On new commits')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('有新提交时', 'On new commits')}">${seg}</div></div>
-      <h3>${L('接入', 'Integrations')}</h3>
+      <div class="row kv"><span class="k">${L('上次分析', 'Last analyzed')}</span><span class="v grow">${p.exists === false ? L('项目目录已经不在了', 'The project folder is gone') : p.lastAnalyzed ? esc(dayOf(p.lastAnalyzed)) : L('还没分析过', 'Not analyzed yet')}</span>${c.reanalyze ? `<button class="mini" data-x="re" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh', 14)}${L('重新分析', 'Re-analyze')}</button>` : ''}</div>
+      ${c.gitWatch ? `<div class="row kv"><span class="k">${L('有新提交时', 'On new commits')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('有新提交时', 'On new commits')}">${seg}</div></div>` : ''}
+      ${c.integrations ? `<h3>${L('接入', 'Integrations')}</h3>
       <div class="mplugs" id="mplugs" hidden></div>
-      <p class="note" id="plugwait">${p.exists === false ? L('项目目录不在了，接入暂时改不了', "The folder is gone, so integrations can't be changed") : plugFailed ? `${L('读不到接入的状态', "Couldn't read the integrations")} <button class="mini" data-x="plugs-retry">${L('重试', 'Retry')}</button>` : L('读取中…', 'Loading…')}</p>
+      <p class="note" id="plugwait">${p.exists === false ? L('项目目录不在了，接入暂时改不了', "The folder is gone, so integrations can't be changed") : plugFailed ? `${L('读不到接入的状态', "Couldn't read the integrations")} <button class="mini" data-x="plugs-retry">${L('重试', 'Retry')}</button>` : L('读取中…', 'Loading…')}</p>` : ''}
       <h3>${L('路径', 'Paths')}</h3>
       <p>${L('日志里这些路径下的改动也算这个项目：worktree、搬家前的旧目录、别处的克隆。', 'Changes under these paths in tool logs count for this project: worktrees, old locations, other clones.')}</p>
-      ${paths.map((x) => `<div class="row"><span class="v path" title="${esc(x)}">${esc(short(x))}</span>${x === p.path ? `<span class="tag">${L('主目录', 'Main')}</span>` : p.pathKinds?.[x] === 'manual' ? `<button class="mini" data-x="unlink" data-path="${esc(x)}" ${busy ? 'disabled' : ''}>${L('取消关联', 'Unlink')}</button>` : `<span class="tag">${L('自动发现', 'Auto-detected')}</span>`}</div>`).join('')}
-      <div class="row"><button class="mini" data-x="link" ${busy || p.exists === false ? 'disabled' : ''}>${icon('link', 14)}${L('关联一个文件夹…', 'Link a folder…')}</button></div>
+      ${paths.map((x) => `<div class="row"><span class="v path" title="${esc(x)}">${esc(short(x))}</span>${x === p.path ? `<span class="tag">${L('主目录', 'Main')}</span>` : c.linkFolder && p.pathKinds?.[x] === 'manual' ? `<button class="mini" data-x="unlink" data-path="${esc(x)}" ${busy ? 'disabled' : ''}>${L('取消关联', 'Unlink')}</button>` : `<span class="tag">${L('自动发现', 'Auto-detected')}</span>`}</div>`).join('')}
+      ${c.linkFolder ? `<div class="row"><button class="mini" data-x="link" ${busy || p.exists === false ? 'disabled' : ''}>${icon('link', 14)}${L('关联一个文件夹…', 'Link a folder…')}</button></div>` : ''}
       <h3>${L('作品库', 'Library')}</h3>
       <div class="row"><span class="k">${L('从作品库移除', 'Remove from library')}</span><button class="mini danger${armed ? ' armed' : ''}" data-x="remove">${icon('remove', 14)}${armed ? L('确认移除', 'Confirm remove') : L('移除', 'Remove')}</button></div>
       <p class="note">${L('只从列表里拿掉。分析记录和缓存都留在本机，再加回来不用从头分析；仓库里的文件不会动。', "Only takes it off the list. Its analysis and caches stay on this computer, so adding it back is quick; nothing in the repo changes.")}</p>
     </div>`;
-    renderPlugs();
-    if (plugs) el.querySelector('#plugwait')?.remove();
+    if (c.integrations) {
+      renderPlugs();
+      if (plugs) el.querySelector('#plugwait')?.remove();
+    }
   };
   sheetRedraw = draw;
   draw();
@@ -1878,24 +2271,26 @@ function projectSettings(p0: any, armRemove = false) {
     await loadPlugs(p);
     if (plugProject === p && sheetRedraw === draw) { plugFailed = !plugs; draw(); }
   };
-  if (p.exists !== false && !p.all) void readPlugs();
-  const refresh = async () => { state.projects = await api('projects').catch(() => state.projects); p = state.projects.find((x) => x.id === p.id) ?? p; if (sheetRedraw === draw) plugProject = p; if (state.current?.id === p.id) state.current = p; };
+  if (c.integrations && p.exists !== false && !p.all) void readPlugs();
+  const refresh = async () => { state.projects = await api('projects').catch(() => state.projects); p = state.projects.find((x) => x.id === p.id) ?? p; if (sheetRedraw === draw) plugProject = c.integrations ? p : null; if (state.current?.id === p.id) state.current = p; };
   el.onclick = async (e) => {
     const t = e.target as HTMLElement;
     if (e.target === el || t.closest('[data-act="close"]')) return closeSheet();
     const b = t.closest<HTMLButtonElement>('[data-x]'); if (!b || b.disabled) return;
     const x = b.dataset.x;
-    if (x === 'plugs-retry') return void readPlugs();
+    if (x === 'plugs-retry') { if (c.integrations) return void readPlugs(); return; }
     if (x !== 'remove' && armed) { armed = false; draw(); }
     try {
-      if (x === 're') { closeSheet(); return void reanalyze(p); }
+      if (x === 're') { if (!c.reanalyze) return; closeSheet(); return void reanalyze(p); }
       if (x === 'auto') {
+        if (!c.gitWatch) return;
         store.set('autofresh.' + p.id, b.dataset.v!);
         draw();
       } else if (x === 'remove') {
         if (!armed) { armed = true; return draw(); }
         closeSheet(); return void removeProject(p);
       } else if (x === 'link' || x === 'unlink') {
+        if (!c.linkFolder) return;
         const path = x === 'link' ? await api('pick_folder') : b.dataset.path;
         if (!path) return;
         busy = x; draw();
@@ -1913,14 +2308,21 @@ function projectSettings(p0: any, armRemove = false) {
 type Tab = 'general' | 'export' | 'data' | 'about';
 let settingsTab: Tab = 'general';
 async function settings(tab: Tab = settingsTab) {
-  closeMenu();
+  closeMenu(); closeToolsMenu();
+  const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
+  if (tab === 'data' && !c.localData) tab = 'general';
   settingsTab = tab;
   const el = $('#sheet');
   el.hidden = false; plugProject = null;
   sheetRedraw = () => void settings(settingsTab);
-  const tabs: [Tab, string, string][] = [['general', 'gear', L('通用', 'General')], ['export', 'export', L('导出', 'Export')], ['data', 'folder', L('数据', 'Data')], ['about', 'info', L('关于', 'About')]];
+  const tabs: [Tab, string, string][] = [
+    ['general', 'gear', L('通用', 'General')],
+    ['export', 'export', L('导出', 'Export')],
+    ...(c.localData ? [['data', 'folder', L('数据', 'Data')] as [Tab, string, string]] : []),
+    ['about', 'info', L('关于', 'About')],
+  ];
   el.innerHTML = `<div class="panel glass wide" role="dialog" aria-label="${L('设置', 'Settings')}">
-    <nav class="nav"><h2>${L('设置', 'Settings')}</h2>${tabs.map(([id, ic, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}" aria-current="${id === tab}">${icon(ic)}${esc(n)}</button>`).join('')}</nav>
+    <nav class="nav"><h2>${L('设置', 'Settings')}</h2><div class="tabs">${tabs.map(([id, ic, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}" aria-current="${id === tab}">${icon(ic)}${esc(n)}</button>`).join('')}</div></nav>
     <div class="body">${closeBtn()}<div class="sec"></div></div>
   </div>`;
   const sec = el.querySelector('.sec') as HTMLElement;
@@ -1932,18 +2334,18 @@ async function settings(tab: Tab = settingsTab) {
   };
   if (tab === 'general') {
     sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
-      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文'], ['en', 'English']] as const).map(([v, n]) => `<button data-lang="${v}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-      <div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>
-      <div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>`;
+      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文', 'zh-CN'], ['en', 'English', 'en']] as const).map(([v, n, bcp]) => `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      ${c.appIcon ? `<div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>` : ''}
+      ${c.gitWatch ? `<div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>` : ''}`;
     sec.onclick = async (e) => {
       const t = e.target as HTMLElement;
       const lb = t.closest<HTMLElement>('[data-lang]'); if (lb) return void setLang(lb.dataset.lang as 'zh' | 'en');
-      if (t.closest('[data-fresh]')) {
+      if (c.gitWatch && t.closest('[data-fresh]')) {
         store.set('autofresh', autoDefault() ? 'off' : 'on');
         void settings('general');
         return;
       }
-      const lg = t.closest<HTMLElement>('[data-logo]');
+      const lg = c.appIcon ? t.closest<HTMLElement>('[data-logo]') : null;
       if (lg) {
         store.set('logo', lg.dataset.logo!);
         sec.querySelectorAll<HTMLElement>('[data-logo]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.logo === lg.dataset.logo)));
@@ -1965,7 +2367,7 @@ async function settings(tab: Tab = settingsTab) {
         }
       } catch (err) { toast(errText(err), 5000); }
     };
-  } else if (tab === 'data') {
+  } else if (tab === 'data' && c.localData) {
     sec.innerHTML = `<h3>${L('本地项目库', 'Library')}</h3><div class="row kv" id="crow" hidden></div>
       <h3>${L('AI 工具', 'AI tools')}</h3><div id="doc"><p>${L('检查中…', 'Checking…')}</p></div>`;
     const ago = (t: number) => {
