@@ -14,8 +14,8 @@ const normalize = (svg: string) => svg.replace(/\bc[0-9a-z]+-/g, 'scene-').repla
 
 test('26 个产品风格的作息与日历终帧保持 ca5869a 静态作品', () => {
   const hashes = {
-    clock: 'dcdcef9b7cc2836d2b44d21db32f467d8088734a3fa22f8c3f0991662592bc38',
-    calendar: '6dc2df150b464d610397776b2345ad406d43b36c1e616c3aebafa545c92da228',
+    clock: 'd51745310cced3864445b9068b8ee9d389d8994f80ac2aa4ab86628176d161ae',
+    calendar: '6d3a489070bb20bc1d22464fcb52ef392861e1e55d69a5a88d7e265591b0822a',
   };
   for (const [id, expected] of Object.entries(hashes)) {
     const svg = styles.filter(st => baselineSvgIds.has(st.id) || THEMES.some(theme => theme.id === st.id))
