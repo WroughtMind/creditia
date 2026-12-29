@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {fileURLToPath} from 'node:url';
 
 test('resolved crate licenses retain SemVer build metadata and reject path components',async()=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'creditia-resolved-licenses-'));
@@ -15,7 +14,7 @@ test('resolved crate licenses retain SemVer build metadata and reject path compo
     await fs.writeFile(path.join(crate,'LICENSE-MIT'),'explicit fixture license\n');
     await fs.writeFile(path.join(bundle,'package-info.json'),JSON.stringify({platform:'linux'}));
     const pkg={name:'ash',version:'0.38.0+1.3.281',manifest_path:path.join(crate,'Cargo.toml'),license:'MIT'};
-    const run=()=>promisify(execFile)(process.execPath,[fileURLToPath(new URL('./licenses.mjs',import.meta.url)),'--root',bundle,'--metadata',metadata]);
+    const run=()=>promisify(execFile)(process.execPath,[path.resolve(import.meta.dirname,'./licenses.mjs'),'--root',bundle,'--metadata',metadata]);
     await fs.writeFile(metadata,JSON.stringify({packages:[pkg]}));await run();
     const licenses=path.join(bundle,'resources/licenses/Rust');
     assert.equal(await fs.readFile(path.join(licenses,'ash-0.38.0+1.3.281/LICENSE-MIT'),'utf8'),'explicit fixture license\n');

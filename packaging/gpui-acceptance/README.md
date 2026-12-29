@@ -229,11 +229,19 @@ See [the review format](../gpui/RELEASE.md). The complete artwork and feature ta
 for investigation. Full native, web, artwork and cold/warm matrices run on demand.
 `--require-complete` exits nonzero until the delivery checks pass.
 
-Tooling checks require no renderer dependencies:
+Tooling checks require no renderer dependencies (`npm ci` or Cargo builds) and match the `packaging-tests` job in `.github/workflows/ci.yml`:
 
 ```sh
-node --test packaging/gpui-acceptance/*.test.mjs
+node --test packaging/gpui/*.test.mjs packaging/gpui-acceptance/*.test.mjs
+python3 -m unittest discover -s packaging/gpui -p 'test_*.py'
 python3 -m unittest discover -s packaging/gpui-acceptance -p 'test_*.py'
+```
+
+To also run the top-level packaging Node tests (`render` job) and site helper tests (`site` job; requires `npm ci --prefix packages/render`):
+
+```sh
+node --test packaging/*.test.mjs
+node --test site/*.test.mjs
 ```
 
 Baseline equivalence is limited to two explicitly recorded rules: known legacy
