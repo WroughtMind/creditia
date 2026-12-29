@@ -44,10 +44,6 @@ fn paths() -> Vec<PathBuf> {
 fn hash(text: &str) -> String {
     format!("{:x}", Md5::digest(text.as_bytes()))
 }
-fn absolute(p: &str) -> bool {
-    p.starts_with('/')
-        || (p.as_bytes().get(1) == Some(&b':') && matches!(p.as_bytes().get(2), Some(b'/' | b'\\')))
-}
 struct File {
     id: String,
     session: String,
@@ -69,7 +65,7 @@ fn cached(db_path: &Path, file: &File) -> Result<String, String> {
     let expected = format!("{}__{name}", file.id);
     // GenerateKey creates this exact filename under workingSpace. Never read
     // the mutable destination file as a substitute for a missing snapshot.
-    if !absolute(&file.key)
+    if !crate::harness_paths::is_absolute_strict(&file.key)
         || key.file_name().is_none_or(|n| n != expected.as_str())
         || key
             .parent()
@@ -123,7 +119,7 @@ fn read(
     for row in rows {
         files.push(row.map_err(|e| e.to_string())?);
     }
-    files.retain(|f| absolute(&f.path) && pm.to_rel(&f.path).is_some());
+    files.retain(|f| crate::harness_paths::is_absolute_strict(&f.path) && pm.to_rel(&f.path).is_some());
     let mut contents = HashMap::new();
     let mut versions = HashMap::new();
     for f in &files {
@@ -237,7 +233,7 @@ pub fn discover() -> Vec<Activity> {
             continue;
         };
         for (uri, last) in rows.flatten() {
-            if absolute(&uri) {
+            if crate::harness_paths::is_absolute_strict(&uri) {
                 out.push(imp::activity(
                     Src::Lingma,
                     uri,

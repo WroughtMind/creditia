@@ -444,51 +444,58 @@ impl Creditia {
                 ));
             }
         } else if let Some(image) = image {
-            if let (Some(region), Some(art)) = (tile.image_region, tile.art.as_deref()) {
-                let exact =
-                    tile.pixels == texture_width(r.w, self.display_scale) && tile.image_size.0 > 0;
-                let scale = tile.pixels as f32 / art.w / self.display_scale;
-                let (left, top, width, height) = if exact {
+            let (image_rect, corners) =
+                if let (Some(region), Some(art)) = (tile.image_region, tile.art.as_deref()) {
+                    let exact = tile.pixels == texture_width(r.w, self.display_scale)
+                        && tile.image_size.0 > 0;
+                    let scale = tile.pixels as f32 / art.w / self.display_scale;
+                    let (left, top, width, height) = if exact {
+                        (
+                            (region.x * scale * self.display_scale).round() / self.display_scale,
+                            (region.y * scale * self.display_scale).round() / self.display_scale,
+                            tile.image_size.0 as f32 / self.display_scale,
+                            tile.image_size.1 as f32 / self.display_scale,
+                        )
+                    } else {
+                        (
+                            region.x / art.w * r.w,
+                            region.y / art.h * r.h,
+                            region.w / art.w * r.w,
+                            region.h / art.h * r.h,
+                        )
+                    };
                     (
-                        (region.x * scale * self.display_scale).round() / self.display_scale,
-                        (region.y * scale * self.display_scale).round() / self.display_scale,
-                        tile.image_size.0 as f32 / self.display_scale,
-                        tile.image_size.1 as f32 / self.display_scale,
+                        Rect {
+                            x: left,
+                            y: top,
+                            w: width,
+                            h: height,
+                        },
+                        crate::material::image_corners(region, art.w, art.h),
                     )
                 } else {
                     (
-                        region.x / art.w * r.w,
-                        region.y / art.h * r.h,
-                        region.w / art.w * r.w,
-                        region.h / art.h * r.h,
+                        Rect {
+                            x: 0.,
+                            y: 0.,
+                            w: r.w,
+                            h: if tile.image_size.0 > 0 {
+                                r.w * tile.image_size.1 as f32 / tile.image_size.0 as f32
+                            } else {
+                                r.h
+                            },
+                        },
+                        Corners::all(px(10.)),
                     )
                 };
-                picture = picture.child(crate::material::preview(
-                    image,
-                    Rect {
-                        x: left,
-                        y: top,
-                        w: width,
-                        h: height,
-                    },
-                    crate::material::image_corners(region, art.w, art.h),
-                ));
-            } else {
-                picture = picture.child(crate::material::preview(
-                    image,
-                    Rect {
-                        x: 0.,
-                        y: 0.,
-                        w: r.w,
-                        h: if tile.image_size.0 > 0 {
-                            r.w * tile.image_size.1 as f32 / tile.image_size.0 as f32
-                        } else {
-                            r.h
-                        },
-                    },
-                    Corners::all(px(10.)),
-                ));
-            }
+            picture = match image {
+                super::TileImage::Encoded(image) => {
+                    picture.child(crate::material::preview(image, image_rect, corners))
+                }
+                super::TileImage::Direct(image) => picture.child(crate::material::frame_preview(
+                    image, image_rect, corners, None, None,
+                )),
+            };
         } else {
             picture = picture
                 .bg(cx.theme().muted)
@@ -743,7 +750,11 @@ impl Creditia {
                         .rounded_lg()
                         .overflow_hidden()
                         .opacity(0.92)
-                        .child(img(image).size_full().object_fit(ObjectFit::Contain))
+                        .child(
+                            img(image.into_image_source())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        )
                         .into_any_element(),
                 )
             })
@@ -810,7 +821,7 @@ impl Creditia {
             let Some(image) = tile
                 .image
                 .as_ref()
-                .and_then(|image| crate::image_assets::track(image, window, cx))
+                .and_then(|image| image.render_image(window, cx))
             else {
                 continue;
             };
@@ -866,7 +877,7 @@ impl Creditia {
                 && let Some(image) = tile
                     .image
                     .as_ref()
-                    .and_then(|image| crate::image_assets::track(image, window, cx))
+                    .and_then(|image| image.render_image(window, cx))
             {
                 let rect =
                     if let (Some(region), Some(art)) = (tile.image_region, tile.art.as_deref()) {
