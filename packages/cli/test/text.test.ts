@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { creditsBlock, mergeCreditsMd, MARK_START, MARK_END } from '../../render/src/text.ts';
 import { buildModel } from '../../render/src/data.ts';
 
@@ -22,8 +21,8 @@ test('help and doc work without graphic engines or font assets', () => {
       }
     });
   `;
-  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
-  const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
+  const fixture = path.resolve(import.meta.dirname, '../../render/fixtures/catnap.json');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
   const run = (...args: string[]) => execFileSync(process.execPath,
     ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
@@ -45,7 +44,7 @@ test('help and doc work without graphic engines or font assets', () => {
 });
 
 test('export --list shows unified catalog in zh and en while keeping --json compatible', () => {
-  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
   const run = (...args: string[]) => execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
   const listZh = run('export', '--list');
   assert.ok(listZh.includes('卡片\n'));
