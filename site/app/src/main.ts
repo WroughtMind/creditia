@@ -551,6 +551,7 @@ async function openProject(p: any) {
   state.raw = null;
   state.model = null;
   $('#vibe-open').hidden = true;
+  $('#booster-pack').hidden = true;
   state.arts.clear();
   state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
@@ -618,6 +619,7 @@ async function swapRaw(raw: any) {
 }
 function rebuildModel() {
   $('#vibe-open').hidden = !state.raw;
+  $('#booster-pack').hidden = !state.raw;
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -2891,6 +2893,7 @@ async function addProjects(paths: string[], each?: (path: string, st: 'run' | 'd
 let welcomeDraw: (() => void) | null = null;
 function welcome() {
   $('#vibe-open').hidden = true;
+  $('#booster-pack').hidden = true;
   const el = $('#welcome');
   el.hidden = false;
   $('#empty').hidden = true;
