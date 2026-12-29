@@ -115,53 +115,102 @@ impl PrivacyReport {
 
 struct Patterns {
     risks: Vec<(RiskKind, Regex)>,
+    scheme_prefix: Regex,
+    scheme_credential: Regex,
+    repo_schemeless_credential: Regex,
     placeholder_pr: Regex,
     placeholder_sha: Regex,
-    repo_credential: Regex,
 }
 
 fn patterns() -> &'static Patterns {
     static PATTERNS: OnceLock<Patterns> = OnceLock::new();
-    PATTERNS.get_or_init(|| Patterns {
-        risks: vec![
-            (
-                RiskKind::Key,
-                Regex::new(
-                    r"\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,})",
-                )
-                .expect("valid key regex"),
-            ),
-            (
-                RiskKind::Key,
-                Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").expect("valid pem regex"),
-            ),
-            (
-                RiskKind::Credential,
-                Regex::new(r"(?i)[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@")
-                    .expect("valid credential url regex"),
-            ),
-            (
-                RiskKind::Email,
-                Regex::new(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-                    .expect("valid email regex"),
-            ),
-            (
-                RiskKind::LocalPath,
-                Regex::new(r#"(?:^|[\s"'(])(?:/Users/|/home/|/root/|[A-Za-z]:\\Users\\)[^\s"')]+"#)
+    PATTERNS.get_or_init(|| {
+        let scheme_credential =
+            Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^\s/]+@").expect("valid credential url regex");
+        Patterns {
+            risks: vec![
+                (
+                    RiskKind::Key,
+                    Regex::new(
+                        r"\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,})",
+                    )
+                    .expect("valid key regex"),
+                ),
+                (
+                    RiskKind::Key,
+                    Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").expect("valid pem regex"),
+                ),
+                (RiskKind::Credential, scheme_credential.clone()),
+                (
+                    RiskKind::Email,
+                    Regex::new(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+                        .expect("valid email regex"),
+                ),
+                (
+                    RiskKind::LocalPath,
+                    Regex::new(
+                        r#"(?:^|[\s"'(])(?:/Users/|/home/|/root/|[A-Za-z]:\\Users\\)[^\s"')]+"#,
+                    )
                     .expect("valid local-path regex"),
-            ),
-            (
-                RiskKind::InternalHost,
-                Regex::new(
-                    r"(?i)\b(?:localhost|[a-z0-9-]+\.(?:local|internal|corp|lan|intranet))\b|\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
-                )
-                .expect("valid internal-host regex"),
-            ),
-        ],
-        placeholder_pr: Regex::new(r"^PR #\d+$").expect("valid placeholder PR regex"),
-        placeholder_sha: Regex::new(r"^[0-9a-f]{7}$").expect("valid placeholder SHA regex"),
-        repo_credential: Regex::new(r"(//)[^/@\s]+@").expect("valid repo credential regex"),
+                ),
+                (
+                    RiskKind::InternalHost,
+                    Regex::new(
+                        r"(?i)\b(?:localhost|[a-z0-9-]+\.(?:local|internal|corp|lan|intranet))\b|\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
+                    )
+                    .expect("valid internal-host regex"),
+                ),
+            ],
+            scheme_prefix: Regex::new(r"(?i)^([a-z][a-z0-9+.-]*://)(.*)$")
+                .expect("valid scheme prefix regex"),
+            scheme_credential,
+            repo_schemeless_credential: Regex::new(
+                r"^(?P<cred>(?:[^\s/@]+/[^\s/]+|[^\s/]+)@)(?P<host>[^\s/@]+[/:])",
+            )
+            .expect("valid schemeless repo credential regex"),
+            placeholder_pr: Regex::new(r"^PR #\d+$").expect("valid placeholder PR regex"),
+            placeholder_sha: Regex::new(r"^[0-9a-f]{7}$").expect("valid placeholder SHA regex"),
+        }
     })
+}
+
+/// 剥离仓库地址（含协议前缀或旧版无协议归一化格式）中内嵌的凭据。
+pub fn strip_repo_credentials(raw: &str) -> String {
+    let p = patterns();
+    if let Some(caps) = p.scheme_prefix.captures(raw) {
+        let prefix = &caps[1];
+        let rest = &caps[2];
+        let slash = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = &rest[..slash];
+        let tail = &rest[slash..];
+        return match authority.rfind('@') {
+            Some(at) => format!("{prefix}{}{tail}", &authority[at + 1..]),
+            None => raw.to_string(),
+        };
+    }
+    if let Some(caps) = p.repo_schemeless_credential.captures(raw) {
+        if let Some(cred) = caps.name("cred") {
+            return raw[cred.end()..].to_string();
+        }
+    }
+    raw.to_string()
+}
+
+/// 掩码仓库地址中内嵌的凭据，确保原始凭据不出现在预览或风险报告中。
+pub fn mask_repo_credentials(raw: &str) -> String {
+    let p = patterns();
+    if p.scheme_credential.is_match(raw) {
+        return p
+            .scheme_credential
+            .replace_all(raw, "${1}***@")
+            .into_owned();
+    }
+    if let Some(caps) = p.repo_schemeless_credential.captures(raw) {
+        if let Some(cred) = caps.name("cred") {
+            return format!("***@{}", &raw[cred.end()..]);
+        }
+    }
+    raw.to_string()
 }
 
 fn is_placeholder(title: &str) -> bool {
@@ -182,7 +231,9 @@ fn mask_with_regex(text: &str, re: &Regex) -> String {
 fn mask_sensitive(text: &str) -> String {
     let mut masked = text.to_string();
     for (kind, re) in &patterns().risks {
-        if kind.needs_masking() && re.is_match(&masked) {
+        if *kind == RiskKind::Credential && re.is_match(&masked) {
+            masked = mask_repo_credentials(&masked);
+        } else if kind.needs_masking() && re.is_match(&masked) {
             masked = mask_with_regex(&masked, re);
         }
     }
@@ -218,20 +269,31 @@ fn has_positive_clock(raw: &Value) -> bool {
 fn scan_list(cat: PrivacyCategory, list: &[String], risks: &mut Vec<Risk>) {
     let p = patterns();
     for text in list {
-        for (kind, re) in &p.risks {
+        let mut matched: Option<(RiskKind, &Regex)> = None;
+        for (idx, (kind, re)) in p.risks.iter().enumerate() {
             if re.is_match(text) {
-                let shown = if kind.needs_masking() {
-                    mask_with_regex(text, re)
-                } else {
-                    text.clone()
-                };
-                risks.push(Risk {
-                    cat,
-                    kind: *kind,
-                    text: truncate_display(&shown),
-                });
+                matched = Some((*kind, re));
                 break;
             }
+            if cat == PrivacyCategory::Repos
+                && idx == 2
+                && p.repo_schemeless_credential.is_match(text)
+            {
+                matched = Some((RiskKind::Credential, &p.repo_schemeless_credential));
+                break;
+            }
+        }
+        if let Some((kind, re)) = matched {
+            let shown = match kind {
+                RiskKind::Credential => mask_repo_credentials(text),
+                RiskKind::Key => mask_with_regex(text, re),
+                _ => text.clone(),
+            };
+            risks.push(Risk {
+                cat,
+                kind,
+                text: truncate_display(&shown),
+            });
         }
     }
 }
@@ -339,7 +401,11 @@ pub fn check(raw: &Value) -> PrivacyReport {
         },
         repos: CategorySummary {
             n: repos.len(),
-            samples: repos.iter().take(3).map(|s| mask_sensitive(s)).collect(),
+            samples: repos
+                .iter()
+                .take(3)
+                .map(|s| mask_sensitive(&mask_repo_credentials(s)))
+                .collect(),
         },
     };
 
@@ -420,13 +486,12 @@ pub fn redact(raw: &Value, hide: &BTreeSet<PrivacyCategory>) -> Value {
         if hide.contains(&PrivacyCategory::Repos) {
             project.remove("repos");
         } else if let Some(repos) = project.get_mut("repos").and_then(Value::as_array_mut) {
-            let re = &patterns().repo_credential;
             for repo in repos {
                 let text = match &*repo {
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
                 };
-                *repo = Value::String(re.replace(&text, "${1}").into_owned());
+                *repo = Value::String(strip_repo_credentials(&text));
             }
         }
     }
@@ -622,5 +687,57 @@ mod tests {
         assert!(hidden["directors"][1].get("name").is_none());
         assert_eq!(check(&hidden).cats.people.n, 0);
         assert_eq!(raw["authors"][0]["name"], "private@example.com");
+    }
+
+    #[test]
+    fn schemeless_and_single_token_repo_credentials_are_flagged_masked_and_stripped() {
+        let legacy = json!({
+            "project": {
+                "name": "legacy",
+                "repos": [
+                    "demo_user/demo_secret_marker!@example.com/org/repo",
+                    "demo_user/demo_alnum_token_999@example.com/org/repo",
+                    "token_only_secret@example.com/org/repo",
+                    "https://single_token_secret@github.com/acme/demo.git",
+                    "ssh://user:ssh_secret@host:22/org/repo.git",
+                    "github.com/org/@scope/repo"
+                ]
+            }
+        });
+
+        let report = check(&legacy);
+        assert_eq!(report.risks.len(), 5);
+        assert!(report
+            .risks
+            .iter()
+            .all(|r| r.cat == PrivacyCategory::Repos && r.kind == RiskKind::Credential));
+
+        let serialized = serde_json::to_string(&report).unwrap();
+        for secret in [
+            "demo_secret_marker!",
+            "demo_alnum_token_999",
+            "token_only_secret",
+            "single_token_secret",
+            "ssh_secret",
+        ] {
+            assert!(
+                !serialized.contains(secret),
+                "leaked {secret} in {serialized}"
+            );
+        }
+
+        let cleaned = redact(&legacy, &BTreeSet::new());
+        assert_eq!(
+            cleaned["project"]["repos"],
+            json!([
+                "example.com/org/repo",
+                "example.com/org/repo",
+                "example.com/org/repo",
+                "https://github.com/acme/demo.git",
+                "ssh://host:22/org/repo.git",
+                "github.com/org/@scope/repo"
+            ])
+        );
+        assert!(check(&cleaned).risks.is_empty());
     }
 }
