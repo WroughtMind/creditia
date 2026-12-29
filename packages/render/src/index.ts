@@ -27,6 +27,17 @@ export const raster: Raster = {
 
 export const exporter = makeExporter(raster);
 export * from './registry.ts';
+export * from './a11y.ts';
 export { buildModel, DEFAULTS, type Model, type Options } from './data.ts';
 export { STYLES, styleById } from './styles/index.ts';
 export * from './privacy.ts';
+export {
+  CATALOG_STYLES,
+  DEFAULT_RENDER_OPTIONS,
+  DEFAULT_STYLE,
+  SKIP_STYLES,
+  VISIBLE_SVG_STYLES,
+  resolveStyle,
+  type RendererEngine,
+  type ResolvedStyle,
+} from './style-resolver.ts';
