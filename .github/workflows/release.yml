@@ -82,6 +82,7 @@ jobs:
   publish-npm:
     needs: assemble
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: release
     permissions: { contents: read, id-token: write }
     steps:
