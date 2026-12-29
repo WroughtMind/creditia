@@ -772,11 +772,12 @@ impl Creditia {
     }
 
     fn refresh_details_for(&mut self, id: String, cx: &mut Context<Self>) {
-        let is_selected = self.selected.as_ref() == Some(&id);
-        if is_selected {
+        if self.selected.as_ref() == Some(&id) {
             self.details_stale = true;
         }
-        if is_selected || (self.panel == Some(Panel::Project) && self.settings_id() == Some(&id)) {
+        // A late completion must not replace another project's in-flight panel load.
+        // Reopening the selected project will refresh its stale details.
+        if self.settings_id() == Some(&id) {
             self.fetch_details_for(id, cx);
         }
     }
@@ -1114,10 +1115,7 @@ impl Creditia {
                         } else if view.settings_id() == Some(&selection) {
                             view.settings_details = Some(details);
                         }
-                        view.show_success(
-                            view.text("署名已保存", "Signature saved").into(),
-                            cx,
-                        );
+                        view.show_success(view.text("署名已保存", "Signature saved").into(), cx);
                     }
                     Err(error) => {
                         view.error = Some(crate::ui_reports::failure(
@@ -1542,6 +1540,41 @@ mod details_refresh_tests {
                     .and_then(|d| d["integrations"]["hook"]["enabled"].as_bool()),
                 Some(false)
             );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn late_completion_preserves_other_project_settings_load(cx: &mut TestAppContext) {
+        let (view, vcx) = setup(cx);
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.details_loader = Some(Arc::new(|id| {
+                    Box::pin(async move { Ok(hook_details(&id, id == "proj-a")) })
+                }));
+                view.open_project_settings("proj-b".into(), false, window, cx);
+                // A finishes after B's request starts, before B's response is delivered.
+                view.refresh_details_for("proj-a".into(), cx);
+                assert_eq!(view.details_task_project.as_deref(), Some("proj-b"));
+            });
+        });
+        vcx.run_until_parked();
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                assert_eq!(view.settings_data().unwrap()["project"], "proj-b");
+                assert!(view.details_stale);
+                view.close_panel(window, cx);
+            });
+            window.dispatch_action(Box::new(ProjectSettings), cx);
+        });
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| {
+            let view = view.read(cx);
+            let details = view.settings_data().unwrap();
+            assert_eq!(details["project"], "proj-a");
+            assert_eq!(details["integrations"]["hook"]["enabled"], true);
+            assert!(!view.details_stale);
         });
     }
 
