@@ -37,7 +37,7 @@ fn parse_args() -> Args {
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
                 a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color") {
+            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color" | "staged") {
                 a.flags.insert(k.into(), raw[i + 1].clone());
                 i += 1;
             } else {
@@ -64,6 +64,16 @@ impl Args {
         // worktree 映射回主仓库
         Ok(ad::git::main_worktree(&p).unwrap_or(p))
     }
+    /// 当前工作树根目录（status / diff 应在当前工作树运行，而非映射回主仓库）
+    fn worktree(&self) -> R<PathBuf> {
+        let p = self.flags.get("repo").map(PathBuf::from).unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+        let p = p.canonicalize().map_err(|_| tr!("目录不存在：{}", "no such folder: {}", p.display()))?;
+        if !ad::git::git_ok(&p, &["rev-parse", "--git-dir"]) {
+            return Err(tr!("不是 git 仓库：{}", "not a git repository: {}", p.display()));
+        }
+        let top = ad::git::git(&p, &["rev-parse", "--show-toplevel"]).trim().to_string();
+        if top.is_empty() { Ok(p) } else { Ok(PathBuf::from(top)) }
+    }
 }
 
 const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
@@ -80,6 +90,10 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   capture   --agent ID [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
   blame     <路径>:<行号> [--repo P]  这一行是谁写的
+  status    [--repo P] [--staged] [--level strict|standard|loose]
+                                   查看未提交（或已暂存）变更的实时 AI 行级归因与活跃 agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
+                                   查看带 AI 工具/模型标注的统一差异（工作区、暂存区或提交范围）
   stamp     --agent ID [--model M] [--share S]   给下一次提交盖章
   hook      install|uninstall|status [--repo P]    提交盖章 hook：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
   release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
@@ -113,6 +127,10 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   capture   --agent ID [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
   blame     <path>:<line> [--repo P]  which tool and model wrote this line
+  status    [--repo P] [--staged] [--level strict|standard|loose]
+                                   live AI line-level attribution for uncommitted (or staged) changes and active agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
+                                   unified diff with inline AI tool/model annotations (working tree, staged, or revision range)
   stamp     --agent ID [--model M] [--share S]   stamp the next commit
   hook      install|uninstall|status [--repo P]    commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
   release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
@@ -166,6 +184,8 @@ fn main() {
         "doctor" => cmd_doctor(&a),
         "agents" => agents::list(&a),
         "blame" => cmd_blame(&a),
+        "status" => cmd_status(&a),
+        "diff" => cmd_diff(&a),
         "stamp" => cmd_stamp(&a),
         "hook" => cmd_hook(&a),
         "release" => cmd_release(&a),
@@ -309,12 +329,17 @@ fn cmd_discover(a: &Args) -> R<(Value, Vec<String>)> {
 
 /// 自动探测项目配置：主分支、主导者（最常见的人类提交者）、远程、路径关键词
 pub fn detect_config(repo: &Path) -> Config {
-    let mut c = Config { repo: repo.display().to_string(), name: project_name(repo), ..Default::default() };
+    let meta = analyze::RepoMeta::new(repo);
+    detect_config_with_meta(repo, &meta)
+}
+
+pub(crate) fn detect_config_with_meta(repo: &Path, meta: &analyze::RepoMeta<'_>) -> Config {
+    let (root, remotes) = meta.identity();
+    let mut c = Config { repo: repo.display().to_string(), name: project_name_from_remotes(repo, remotes), ..Default::default() };
     let cur = ad::git::git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_string();
     // A detached checkout (CI, a tag, or a specific commit) must analyze that
     // commit, rather than inventing a local main/master branch.
     c.branch = if cur.is_empty() || cur == "HEAD" { "HEAD".into() } else { cur };
-    let (_, remotes) = ad::git::identity(repo);
     c.remotes = remotes.clone();
     // 主导者：把 (名字, 邮箱) 聚成"同一个人"——同名、同邮箱、同 GitHub 登录名（123+login@users.noreply）、
     // 名字等于某个邮箱的用户名，都视为同一人；提交最多的那个人是主导者，收集 TA 用过的全部邮箱
@@ -398,14 +423,19 @@ pub fn detect_config(repo: &Path) -> Config {
             }
         }
     }
-    c.markers = derive_markers(repo, &remotes);
-    c.exclude_markers = detect_excludes(repo, &remotes);
+    c.markers = derive_markers_with_worktrees(repo, remotes, meta.worktrees());
+    c.exclude_markers = detect_excludes_with_root(repo, remotes, root);
     c
 }
 
 /// 项目名：有远程地址就用远程仓库名（克隆进什么目录都一样），否则用目录名
+#[allow(dead_code)]
 pub fn project_name(repo: &Path) -> String {
-    let (_, remotes) = ad::git::identity(repo);
+    let meta = analyze::RepoMeta::new(repo);
+    project_name_from_remotes(repo, &meta.identity().1)
+}
+
+pub(crate) fn project_name_from_remotes(repo: &Path, remotes: &[String]) -> String {
     let pick = remotes.iter().find(|r| r.contains("github.com")).or(remotes.first());
     pick.and_then(|r| r.rsplit('/').next()).map(String::from).filter(|s| !s.is_empty())
         .unwrap_or_else(|| repo.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())
@@ -414,7 +444,13 @@ pub fn project_name(repo: &Path) -> String {
 /// 判断日志路径是否属于本项目的关键词：目录名、各 worktree 目录、远程仓库名。
 /// `/name/` 按目录边界匹配；`/name-` 匹配 Codex 等工具的临时克隆（如 `/tmp/demo-<任务>/`），
 /// 同名前缀的无关目录（如 `demo-film`）由 `detect_excludes` 排除
+#[allow(dead_code)]
 pub fn derive_markers(repo: &Path, remotes: &[String]) -> Vec<String> {
+    let meta = analyze::RepoMeta::new(repo);
+    derive_markers_with_worktrees(repo, remotes, meta.worktrees())
+}
+
+pub(crate) fn derive_markers_with_worktrees(repo: &Path, remotes: &[String], worktrees: &[String]) -> Vec<String> {
     let mut m: Vec<String> = vec![];
     let mut push = |s: String| {
         let s = s.to_lowercase();
@@ -427,7 +463,7 @@ pub fn derive_markers(repo: &Path, remotes: &[String]) -> Vec<String> {
         push(format!("/{n}/"));
         push(format!("/{n}-"));
     }
-    for w in ad::git::worktrees(repo) {
+    for w in worktrees {
         push(format!("{}/", w.trim_end_matches('/')));
     }
     for r in remotes {
@@ -440,8 +476,13 @@ pub fn derive_markers(repo: &Path, remotes: &[String]) -> Vec<String> {
 }
 
 /// 同级目录里名字以仓库名开头、但不是本仓库的克隆或 worktree 的目录（如 `demo-film`），自动排除
+#[allow(dead_code)]
 pub fn detect_excludes(repo: &Path, remotes: &[String]) -> Vec<String> {
-    let (root, _) = ad::git::identity(repo);
+    let meta = analyze::RepoMeta::new(repo);
+    detect_excludes_with_root(repo, remotes, &meta.identity().0)
+}
+
+pub(crate) fn detect_excludes_with_root(repo: &Path, remotes: &[String], root: &str) -> Vec<String> {
     let mut prefixes: Vec<String> = vec![];
     if let Some(n) = repo.file_name() {
         prefixes.push(n.to_string_lossy().to_lowercase());
@@ -704,6 +745,378 @@ fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let mut v = b;
     v["summary"] = json!(summary);
     Ok((v, r.warnings))
+}
+
+// ───────────────────────── status / diff ─────────────────────────
+
+fn format_agent_tag(harness: &str, model: Option<&str>) -> String {
+    match model.filter(|m| !m.is_empty()) {
+        Some(m) => format!("{harness}/{m}"),
+        None => harness.to_string(),
+    }
+}
+
+fn cmd_status(a: &Args) -> R<(Value, Vec<String>)> {
+    let repo = a.worktree()?;
+    let staged = a.on("staged");
+    let target = if staged { ad::git::DiffTarget::Staged } else { ad::git::DiffTarget::WorkingTree };
+    let opts = analyze::DiffOpts {
+        target,
+        config: a.flags.get("config").map(Path::new),
+        level: a.flags.get("level").map(String::as_str),
+    };
+    let res = analyze::diff_attribution(&repo, &opts)?;
+    let env: HashMap<String, String> = std::env::vars().collect();
+    let active = detect_agent(&env);
+    let scope = if staged { "staged" } else { "working" };
+
+    let agent_json = active.as_ref().map(|(h, m)| json!({ "harness": h, "model": m }));
+    let by_json: Vec<Value> = res.by.iter().map(|(k, n)| json!({ "id": k, "lines": n })).collect();
+    let files_json: Vec<Value> = res
+        .files
+        .iter()
+        .map(|f| {
+            json!({
+                "path": f.rel,
+                "binary": f.binary,
+                "totalLines": f.total,
+                "aiLines": f.ai,
+                "humanLines": f.human,
+                "unattributedLines": f.unattributed,
+                "tools": f.by.iter().map(|(k, n)| json!({ "id": k, "lines": n })).collect::<Vec<_>>(),
+                "ranges": f.ranges,
+            })
+        })
+        .collect();
+
+    let mut lines: Vec<String> = Vec::new();
+    lines.push(if staged {
+        tr!("状态（暂存区）", "Status (staged)")
+    } else {
+        tr!("状态（工作区）", "Status (working tree)")
+    });
+    let agent_str = match &active {
+        Some((h, Some(m))) => format!("{h} · {m}"),
+        Some((h, None)) => h.clone(),
+        None => tr!("无", "none"),
+    };
+    lines.push(format!("{:<14} {agent_str}", tr!("活跃 Agent", "Active agent")));
+
+    if res.total == 0 && res.files.is_empty() {
+        lines.push(if staged {
+            tr!("暂存区没有新增变更", "No staged added lines")
+        } else {
+            tr!("工作区没有未提交的新增变更", "No uncommitted added lines in the working tree")
+        });
+    } else {
+        let pct = if res.total > 0 { (res.ai as f64 / res.total as f64) * 100.0 } else { 0.0 };
+        lines.push(format!("{:<14} {}", tr!("总新增行数", "Added lines"), res.total));
+        lines.push(format!("{:<14} {} ({pct:.1}%)", tr!("AI 行数", "AI lines"), res.ai));
+        if res.human > 0 {
+            lines.push(format!("{:<14} {}", tr!("人工行数", "Human lines"), res.human));
+        }
+        lines.push(format!("{:<14} {}", tr!("未归因行数", "Unattributed"), res.unattributed));
+
+        if !res.tools.is_empty() {
+            lines.push(String::new());
+            lines.push(tr!("工具与模型", "Tools and models"));
+            for t in &res.tools {
+                lines.push(format!("  {:<18} {} {}", t.harness, t.lines, tr!("行", "lines")));
+                for m in &t.models {
+                    if let Some(model) = &m.model {
+                        lines.push(format!("    {:<16} {} {}", model, m.lines, tr!("行", "lines")));
+                    }
+                }
+            }
+        }
+
+        if !res.files.is_empty() {
+            lines.push(String::new());
+            lines.push(tr!("文件明细", "Files"));
+            for f in &res.files {
+                if f.binary {
+                    lines.push(format!("  {}  ({})", f.rel, tr!("二进制文件", "binary")));
+                } else {
+                    let detail = if f.by.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "  [{}]",
+                            f.by.iter().map(|(k, n)| format!("{k}: {n}")).collect::<Vec<_>>().join(", ")
+                        )
+                    };
+                    lines.push(format!("  {}  +{}/{} AI{detail}", f.rel, f.ai, f.total));
+                }
+            }
+        }
+    }
+
+    let v = json!({
+        "scope": scope,
+        "agent": agent_json,
+        "totalLines": res.total,
+        "aiLines": res.ai,
+        "humanLines": res.human,
+        "unattributedLines": res.unattributed,
+        "tools": res.tools,
+        "byToolModel": by_json,
+        "files": files_json,
+        "summary": lines.join("\n"),
+    });
+    Ok((v, res.warnings))
+}
+
+fn parse_hunk_header(line: &str) -> (u32, u32, u32, u32) {
+    let parse_span = |tok: &str, prefix: char| -> (u32, u32) {
+        let s = tok.trim_start_matches(prefix);
+        match s.split_once(',') {
+            Some((a, b)) => (a.parse().unwrap_or(0), b.parse().unwrap_or(0)),
+            None => (s.parse().unwrap_or(0), 1),
+        }
+    };
+    let mut parts = line.split(' ');
+    let _ = parts.next(); // "@@"
+    let old = parts.next().map(|t| parse_span(t, '-')).unwrap_or((0, 0));
+    let new = parts.next().map(|t| parse_span(t, '+')).unwrap_or((0, 0));
+    (old.0, old.1, new.0, new.1)
+}
+
+fn cmd_diff(a: &Args) -> R<(Value, Vec<String>)> {
+    let repo = a.worktree()?;
+    let staged = a.on("staged");
+    let rev = a.pos.first().map(String::as_str);
+    if staged && rev.is_some() {
+        return Err(tr!("--staged 不能与版本参数同时使用", "--staged cannot be combined with a revision"));
+    }
+    let target = if staged {
+        ad::git::DiffTarget::Staged
+    } else if let Some(r) = rev {
+        ad::git::DiffTarget::Rev(r)
+    } else {
+        ad::git::DiffTarget::WorkingTree
+    };
+    let opts = analyze::DiffOpts {
+        target,
+        config: a.flags.get("config").map(Path::new),
+        level: a.flags.get("level").map(String::as_str),
+    };
+    let res = analyze::diff_attribution(&repo, &opts)?;
+    let raw = ad::git::raw_diff(&repo, target, 3)?;
+
+    let mut lookup: HashMap<(&str, u32), &analyze::LineAttr> = HashMap::new();
+    for f in &res.files {
+        for l in &f.lines {
+            lookup.insert((f.rel.as_str(), l.line), l);
+        }
+    }
+
+    let is_excluded = |rel: &str| {
+        creditia_core::model::excluded(rel) || res.skipped_generated.contains(rel)
+    };
+
+    struct DiffHunk {
+        header: String,
+        old_start: u32,
+        old_lines: u32,
+        new_start: u32,
+        new_lines: u32,
+        lines: Vec<Value>,
+    }
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut file_hunks: HashMap<String, Vec<Value>> = HashMap::new();
+    let mut header_buf: Vec<String> = Vec::new();
+    let mut cur_file: Option<String> = None;
+    let mut cur_skip = false;
+    let mut in_header = false;
+    let mut old_line: u32 = 0;
+    let mut new_line: u32 = 0;
+    let mut cur_hunk: Option<DiffHunk> = None;
+
+    let flush_hunk = |cur_file: &Option<String>, cur_hunk: &mut Option<DiffHunk>, file_hunks: &mut HashMap<String, Vec<Value>>| {
+        if let (Some(rel), Some(h)) = (cur_file.as_ref(), cur_hunk.take()) {
+            file_hunks.entry(rel.clone()).or_default().push(json!({
+                "header": h.header,
+                "oldStart": h.old_start,
+                "oldLines": h.old_lines,
+                "newStart": h.new_start,
+                "newLines": h.new_lines,
+                "lines": h.lines,
+            }));
+        }
+    };
+
+    let diff_text = String::from_utf8_lossy(&raw);
+    for raw_line in diff_text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.starts_with("diff --git ") {
+            flush_hunk(&cur_file, &mut cur_hunk, &mut file_hunks);
+            header_buf.clear();
+            header_buf.push(line.to_string());
+            cur_file = None;
+            cur_skip = false;
+            in_header = true;
+            continue;
+        }
+        if in_header {
+            if let Some(p) = line.strip_prefix("+++ ") {
+                let rel = p.strip_prefix("b/").unwrap_or(p).trim_matches('"').to_string();
+                if rel != "/dev/null" && is_excluded(&rel) {
+                    cur_skip = true;
+                    header_buf.clear();
+                } else {
+                    if rel != "/dev/null" {
+                        cur_file = Some(rel);
+                    }
+                    out_lines.append(&mut header_buf);
+                    out_lines.push(line.to_string());
+                }
+                continue;
+            }
+            if line.starts_with("Binary files ") {
+                let rel = line
+                    .split(" and ")
+                    .nth(1)
+                    .map(|b| b.trim_end_matches(" differ").trim_start_matches("b/").to_string())
+                    .unwrap_or_default();
+                if !rel.is_empty() && rel != "/dev/null" && is_excluded(&rel) {
+                    cur_skip = true;
+                    header_buf.clear();
+                } else {
+                    if !rel.is_empty() && rel != "/dev/null" {
+                        cur_file = Some(rel);
+                    }
+                    out_lines.append(&mut header_buf);
+                    out_lines.push(line.to_string());
+                }
+                continue;
+            }
+            if line.starts_with("@@ ") {
+                in_header = false;
+                if !cur_skip {
+                    out_lines.append(&mut header_buf);
+                    let (os, ol, ns, nl) = parse_hunk_header(line);
+                    old_line = os;
+                    new_line = ns;
+                    cur_hunk = Some(DiffHunk { header: line.to_string(), old_start: os, old_lines: ol, new_start: ns, new_lines: nl, lines: Vec::new() });
+                    out_lines.push(line.to_string());
+                }
+                continue;
+            }
+            if !cur_skip {
+                header_buf.push(line.to_string());
+            }
+            continue;
+        }
+        if cur_skip {
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            flush_hunk(&cur_file, &mut cur_hunk, &mut file_hunks);
+            let (os, ol, ns, nl) = parse_hunk_header(line);
+            old_line = os;
+            new_line = ns;
+            cur_hunk = Some(DiffHunk { header: line.to_string(), old_start: os, old_lines: ol, new_start: ns, new_lines: nl, lines: Vec::new() });
+            out_lines.push(line.to_string());
+        } else if let Some(text) = line.strip_prefix('+') {
+            let attr = cur_file.as_deref().and_then(|rel| lookup.get(&(rel, new_line)).copied());
+            let annotated = match attr {
+                Some(la) if la.kind == "agent" => {
+                    let tag = format_agent_tag(la.harness.as_deref().unwrap_or("agent"), la.model.as_deref());
+                    format!("+{text}  [{tag}]")
+                }
+                _ => format!("+{text}"),
+            };
+            out_lines.push(annotated);
+            if let Some(ref mut h) = cur_hunk {
+                let mut entry = json!({
+                    "op": "add",
+                    "newLine": new_line,
+                    "text": text,
+                });
+                if let Some(la) = attr {
+                    entry["kind"] = json!(la.kind);
+                    entry["level"] = json!(la.level);
+                    if let Some(harness) = &la.harness {
+                        entry["harness"] = json!(harness);
+                    }
+                    if let Some(model) = &la.model {
+                        entry["model"] = json!(model);
+                    }
+                }
+                h.lines.push(entry);
+            }
+            new_line += 1;
+        } else if let Some(text) = line.strip_prefix('-') {
+            out_lines.push(line.to_string());
+            if let Some(ref mut h) = cur_hunk {
+                h.lines.push(json!({
+                    "op": "del",
+                    "oldLine": old_line,
+                    "text": text,
+                }));
+            }
+            old_line += 1;
+        } else if let Some(text) = line.strip_prefix(' ') {
+            out_lines.push(line.to_string());
+            if let Some(ref mut h) = cur_hunk {
+                h.lines.push(json!({
+                    "op": "context",
+                    "oldLine": old_line,
+                    "newLine": new_line,
+                    "text": text,
+                }));
+            }
+            old_line += 1;
+            new_line += 1;
+        } else {
+            out_lines.push(line.to_string());
+        }
+    }
+    flush_hunk(&cur_file, &mut cur_hunk, &mut file_hunks);
+
+    let scope = match target {
+        ad::git::DiffTarget::WorkingTree => "working",
+        ad::git::DiffTarget::Staged => "staged",
+        ad::git::DiffTarget::Rev(_) => "rev",
+    };
+
+    let files_json: Vec<Value> = res
+        .files
+        .iter()
+        .map(|f| {
+            json!({
+                "path": f.rel,
+                "binary": f.binary,
+                "totalLines": f.total,
+                "aiLines": f.ai,
+                "humanLines": f.human,
+                "unattributedLines": f.unattributed,
+                "tools": f.by.iter().map(|(k, n)| json!({ "id": k, "lines": n })).collect::<Vec<_>>(),
+                "ranges": f.ranges,
+                "hunks": file_hunks.remove(&f.rel).unwrap_or_default(),
+            })
+        })
+        .collect();
+
+    let summary = if out_lines.is_empty() {
+        tr!("没有可显示的差异", "No diff to display")
+    } else {
+        out_lines.join("\n")
+    };
+
+    let v = json!({
+        "scope": scope,
+        "rev": rev,
+        "totalLines": res.total,
+        "aiLines": res.ai,
+        "humanLines": res.human,
+        "unattributedLines": res.unattributed,
+        "tools": res.tools,
+        "files": files_json,
+        "summary": summary,
+    });
+    Ok((v, res.warnings))
 }
 
 // ───────────────────────── stamp / hook ─────────────────────────
@@ -1133,9 +1546,10 @@ fn split_comments(msg: &str) -> (String, String) {
 
 fn cmd_evidence(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new));
+    let meta = analyze::RepoMeta::new(&repo);
+    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
     let mut lib = Library::open()?;
-    let proj = analyze::project_of(&repo, &cfg, Some(&lib));
+    let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     match a.pos.first().map(String::as_str) {
         Some("export") => {
             let (evs, sessions) = lib.load_evidence(&proj.id)?;
@@ -1202,9 +1616,10 @@ fn cmd_all_credits(_a: &Args) -> R<(Value, Vec<String>)> {
 
 fn cmd_paths(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new));
+    let meta = analyze::RepoMeta::new(&repo);
+    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
     let lib = Library::open()?;
-    let proj = analyze::project_of(&repo, &cfg, Some(&lib));
+    let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     let mut list: Vec<Value> = lib.paths(&proj.id)?.into_iter().map(|(p, k)| json!({ "path": p, "kind": k, "exists": Path::new(&p).is_dir() })).collect();
     for p in &cfg.paths {
         list.push(json!({ "path": p, "kind": "config", "exists": Path::new(p).is_dir() }));
@@ -1216,12 +1631,13 @@ fn cmd_paths(a: &Args) -> R<(Value, Vec<String>)> {
 fn cmd_link(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let target = a.pos.first().ok_or_else(|| tr!("用法：creditia-core link <路径>", "usage: creditia-core link <path>"))?;
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new));
+    let meta = analyze::RepoMeta::new(&repo);
+    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
     let lib = Library::open()?;
-    let proj = analyze::project_of(&repo, &cfg, Some(&lib));
+    let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     lib.upsert_project(&proj)?;
     let path = |s: &str| PathBuf::from(s).canonicalize().unwrap_or_else(|_| PathBuf::from(s.trim_end_matches('/')));
-    let automatic = ad::git::worktrees(&repo).into_iter().chain(cfg.paths.iter().cloned()).any(|p| path(&p) == path(target));
+    let automatic = meta.worktrees().iter().chain(cfg.paths.iter()).any(|p| path(p) == path(target));
     if automatic {
         if a.cmd == "unlink" {
             return Err(tr!("{target} 由 Git 工作树或项目配置自动关联；请在来源处移除后再分析", "{target} is linked by Git worktrees or project configuration; remove it at its source before analyzing again"));
