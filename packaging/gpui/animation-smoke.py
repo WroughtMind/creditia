@@ -18,8 +18,6 @@ import sys
 import tempfile
 import time
 
-from PIL import Image, ImageChops
-
 
 MIB = 1024 * 1024
 
@@ -188,6 +186,7 @@ def main():
         return subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 3200x2000x24",
                                sys.executable, str(Path(__file__).resolve()), *sys.argv[1:],
                                "--inside-x11"], timeout=420).returncode
+    from PIL import Image, ImageChops
     binary, archive, output = (Path(p).resolve() for p in (args.binary, args.archive, args.output))
     output.mkdir(parents=True, exist_ok=True)
     report = {"schema_version": 1, "kind": "installed-streaming-animation-dpi2", "complete": False,

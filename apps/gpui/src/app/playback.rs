@@ -157,6 +157,9 @@ impl Creditia {
         self.roam_layout = None;
         self.roam_dimensions.clear();
         self.rects.clear();
+        self.bump_wall_layout_version();
+        self.bump_roam_dimensions_version();
+        self.bump_roam_layout_generation();
         self.hover = None;
     }
 
