@@ -1,6 +1,6 @@
 //! Codex：`state_5.sqlite` 的 threads 表（模型、token、分支、cwd）+ rollout jsonl 里的 FileChange 事件
 
-use crate::{open_ro, source_dir, Activity, Health, Stats};
+use crate::{open_ro, source_dir, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::{date_local, parse_iso};
 use serde_json::Value;
@@ -341,23 +341,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 
 pub fn discover() -> Vec<Activity> {
     let rows = histories::all(&mut vec![]);
-    let mut m: HashMap<String, Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for (t, _) in rows {
         let cwd = histories::cwd(&t.cwd);
-        let e = m.entry(cwd.clone()).or_insert(Activity {
-            src: Src::Codex,
-            cwd,
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        e.sessions += 1;
-        e.last = e.last.max(t.end);
+        let e = m.record(Src::Codex, cwd, t.end);
         if !t.origin.is_empty() {
             e.remote = Some(t.origin);
         }
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Health {
