@@ -346,6 +346,55 @@ fn doctor_reports_structured_checks_and_repairs_with_fix_force() {
 }
 
 #[test]
+fn doctor_fix_preserves_existing_hook_with_non_utf8_comment() {
+    let env = setup("hook-non-utf8");
+    let repo_str = env.repo.to_str().unwrap();
+
+    // Initialize repo and enable commit stamps
+    let (code, _) = run_json(&env, &["init", "--repo", repo_str]);
+    assert_eq!(code, 0);
+    let (code, _) = run_json(&env, &["hook", "install", "--repo", repo_str]);
+    assert_eq!(code, 0);
+
+    // Replace prepare-commit-msg with a script containing a Latin-1 ("München") comment
+    // and a custom command
+    let hook = env.repo.join(".git/hooks/prepare-commit-msg");
+    let original: &[u8] = b"#!/bin/sh\n# M\xfcnchen local hook\necho \"custom-preserved-command\"\n";
+    fs::write(&hook, original).unwrap();
+
+    // Plain `doctor` should report hook as not auto-fixable and leave the file untouched
+    let (code, v) = run_json(&env, &["doctor", "--repo", repo_str]);
+    assert_eq!(code, 2, "unreadable hook should report warning: {v}");
+    let checks = v["checks"].as_array().unwrap();
+    let hook_check = checks.iter().find(|c| c["id"] == "hook").unwrap();
+    assert_eq!(hook_check["status"], "warn", "{hook_check}");
+    assert_eq!(hook_check["fixable"], false, "{hook_check}");
+    assert_eq!(fs::read(&hook).unwrap(), original);
+
+    // `doctor --fix --force` must NOT overwrite the non-UTF-8 hook file
+    let (code, v) = run_json(&env, &["doctor", "--repo", repo_str, "--fix", "--force"]);
+    assert_eq!(code, 2, "non-fixable hook warning should remain after --fix --force: {v}");
+    let checks = v["checks"].as_array().unwrap();
+    let hook_check = checks.iter().find(|c| c["id"] == "hook").unwrap();
+    assert_eq!(hook_check["status"], "warn", "{hook_check}");
+    assert_eq!(hook_check["fixable"], false, "{hook_check}");
+    assert!(
+        v["fixed"]
+            .as_array()
+            .is_none_or(|arr| !arr.iter().any(|x| x == "hook")),
+        "hook must not be reported as fixed: {v}"
+    );
+    let after = fs::read(&hook).unwrap();
+    assert_eq!(after, original, "non-UTF-8 hook content must be preserved verbatim");
+    assert!(
+        after
+            .windows(b"custom-preserved-command".len())
+            .any(|w| w == b"custom-preserved-command"),
+        "custom command must remain in hook"
+    );
+}
+
+#[test]
 fn doctor_reports_error_exit_code_for_corrupt_config_and_supports_english() {
     let env = setup("badcfg");
     let repo_str = env.repo.to_str().unwrap();

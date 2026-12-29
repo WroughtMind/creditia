@@ -398,7 +398,24 @@ fn check_hook(repo: &Path) -> Check {
         }
     };
     let decided = Integrations::of(repo).hook;
-    let existing = std::fs::read_to_string(&hook).ok();
+    let existing = match std::fs::read_to_string(&hook) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Check {
+                id: "hook".into(),
+                status: CheckStatus::Warn,
+                message: tr!(
+                    "无法读取 {}（{e}），已保留原文件且无法自动修复",
+                    "couldn't read {} ({e}); preserved existing file and cannot auto-fix",
+                    hook.display()
+                ),
+                fixable: false,
+                fix_hint: None,
+                fixed: None,
+            };
+        }
+    };
     match existing {
         Some(text) if text.contains(crate::HOOK_MARK) => {
             let line_drifted = !text.lines().any(|l| l == expected);
@@ -887,17 +904,27 @@ fn evaluate(repo: Option<&Path>) -> DoctorReport {
 fn fix_hook(repo: &Path) -> R<()> {
     let hook = crate::hook_path(repo)?;
     let line = crate::hook_line()?;
-    let existing = std::fs::read_to_string(&hook).unwrap_or_default();
-    let content = if existing.contains(crate::HOOK_MARK) {
-        let out: Vec<&str> = existing
-            .lines()
-            .map(|l| if l.contains(crate::HOOK_MARK) { line.as_str() } else { l })
-            .collect();
-        out.join("\n") + "\n"
-    } else if existing.is_empty() {
-        format!("#!/bin/sh\n{line}\n")
-    } else {
-        format!("{}\n{line}\n", existing.trim_end())
+    let existing = match std::fs::read_to_string(&hook) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(tr!(
+                "无法读取 {}（{e}），已保留原文件且无法自动修复",
+                "couldn't read {} ({e}); preserved existing file and cannot auto-fix",
+                hook.display()
+            ));
+        }
+    };
+    let content = match existing {
+        Some(ref text) if text.contains(crate::HOOK_MARK) => {
+            let out: Vec<&str> = text
+                .lines()
+                .map(|l| if l.contains(crate::HOOK_MARK) { line.as_str() } else { l })
+                .collect();
+            out.join("\n") + "\n"
+        }
+        Some(ref text) if !text.is_empty() => format!("{}\n{line}\n", text.trim_end()),
+        _ => format!("#!/bin/sh\n{line}\n"),
     };
     if let Some(parent) = hook.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -1595,5 +1622,49 @@ ticket: CORP-9876\n";
         // Verify PKZIP local header and EOCD signatures
         assert_eq!(&bytes[0..4], &0x04034b50u32.to_le_bytes());
         assert_eq!(&bytes[bytes.len() - 22..bytes.len() - 18], &0x06054b50u32.to_le_bytes());
+    }
+
+    #[test]
+    fn fix_hook_preserves_non_utf8_existing_hook() {
+        let dir = std::env::temp_dir().join(format!(
+            "creditia-doctor-unit-hook-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["init", "-q"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let hooks_dir = dir.join(".git/hooks");
+        std::fs::create_dir_all(&hooks_dir).unwrap();
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["config", "core.hooksPath"])
+            .arg(&hooks_dir)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let hook = crate::hook_path(&dir).unwrap();
+        let original = b"#!/bin/sh\n# M\xfcnchen custom hook\necho \"keep custom command\"\n";
+        std::fs::write(&hook, original).unwrap();
+
+        let err = fix_hook(&dir).unwrap_err();
+        assert!(!err.is_empty());
+        assert_eq!(std::fs::read(&hook).unwrap(), original);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
