@@ -129,6 +129,9 @@ impl Creditia {
             .and_then(|style| style["id"].as_str())
             .unwrap_or(&self.preferences.style)
             .to_string();
+        let mut wall_dims = Vec::new();
+        let mut roam_dims = Vec::new();
+        let mut empty_roam = Vec::new();
         for tile in &mut self.tiles {
             if tile.image.is_some() || tile.error.is_some() {
                 continue;
@@ -145,22 +148,28 @@ impl Creditia {
                     ))));
                     tile.pixels = 4096;
                     tile.art = Some(art.clone());
-                    self.dimensions
-                        .insert(tile.spec.key.clone(), (art.w, art.h));
-                    self.roam_dimensions.insert(
+                    wall_dims.push((tile.spec.key.clone(), (art.w, art.h)));
+                    roam_dims.push((
                         crate::roam::canonical_key(&tile.spec.piece, tile.spec.variant.as_deref()),
                         (art.w, art.h),
-                    );
+                    ));
                 } else {
                     tile.error = Some("__empty__".into());
-                    if let Some(roam) = &mut self.roam_layout {
-                        roam.mark_empty(&crate::roam::canonical_key(
-                            &tile.spec.piece,
-                            tile.spec.variant.as_deref(),
-                        ));
-                    }
+                    empty_roam.push(crate::roam::canonical_key(
+                        &tile.spec.piece,
+                        tile.spec.variant.as_deref(),
+                    ));
                 }
             }
+        }
+        for (key, size) in wall_dims {
+            self.set_wall_dimension(key, size);
+        }
+        for (key, size) in roam_dims {
+            self.set_roam_dimension(key, size);
+        }
+        for key in empty_roam {
+            self.mark_roam_empty(&key);
         }
     }
 
@@ -398,6 +407,10 @@ impl Creditia {
             return;
         }
         self.preview_tasks.remove(key);
+        let mut wall_dim = None;
+        let mut roam_dim = None;
+        let mut empty_roam = None;
+        let mut replaced_image = None;
         if let Some(tile) = self.tiles.iter_mut().find(|t| t.identity == key) {
             tile.loading = false;
             match result {
@@ -405,27 +418,21 @@ impl Creditia {
                     if self.render_archive.is_none() {
                         self.render_archive = Some(archive);
                     }
-                    let old = tile.image.replace(TileImage::Direct(raster.image));
+                    replaced_image = tile.image.replace(TileImage::Direct(raster.image));
                     tile.image_region = region;
                     tile.pixels = pixels;
                     tile.texture_bytes = raster.width as usize * raster.height as usize * 4;
                     tile.image_size = (raster.width, raster.height);
-                    self.dimensions
-                        .insert(tile.spec.key.clone(), (art.w, art.h));
-                    self.roam_dimensions.insert(
+                    wall_dim = Some((tile.spec.key.clone(), (art.w, art.h)));
+                    roam_dim = Some((
                         crate::roam::canonical_key(&tile.spec.piece, tile.spec.variant.as_deref()),
                         (art.w, art.h),
-                    );
+                    ));
                     tile.art = Some(art);
-                    if let Some(old) = old {
-                        self.release_tile_image_if_unretained(old, cx);
-                    }
                 }
                 Err(error) => {
-                    if error == "__empty__"
-                        && let Some(roam) = &mut self.roam_layout
-                    {
-                        roam.mark_empty(&crate::roam::canonical_key(
+                    if error == "__empty__" {
+                        empty_roam = Some(crate::roam::canonical_key(
                             &tile.spec.piece,
                             tile.spec.variant.as_deref(),
                         ));
@@ -435,6 +442,18 @@ impl Creditia {
             }
         } else if let Ok((_, raster, _, _)) = result {
             crate::image_assets::release_frame(raster.image, cx);
+        }
+        if let Some((key, size)) = wall_dim {
+            self.set_wall_dimension(key, size);
+        }
+        if let Some((key, size)) = roam_dim {
+            self.set_roam_dimension(key, size);
+        }
+        if let Some(key) = empty_roam {
+            self.mark_roam_empty(&key);
+        }
+        if let Some(old) = replaced_image {
+            self.release_tile_image_if_unretained(old, cx);
         }
         self.evict_distant(cx);
         cx.notify();
