@@ -1,6 +1,7 @@
 // creditia App：一面展墙。顶部切换项目，左下角圆点切换风格，所有作品直接摆出来；
 // 悬停看细节、换版式、选格式导出；拖起作品时下面浮出导出坞，松手就导出。
 import { openVibe } from './vibe/open.ts';
+import { closeModalDialog, isDialogOpen, openModalDialog, withPreservedFocus } from './focus-lifecycle.ts';
 import { redact, type Cat } from '../../../packages/render/src/privacy.ts';
 import { buildModel, type Model } from '../../../packages/render/src/classic/data.ts';
 import { nameOf, resolveGroup, buildModel as buildText } from '../../../packages/render/src/data.ts';
@@ -121,15 +122,77 @@ const petalsOf = (m: Model) => sharePetals(m.agents.filter((a) => a.kind === 'ag
 const markOf = (id: string): Petal[] | null => { try { return JSON.parse(store.get('mark.full.' + id) ?? 'null'); } catch { return null; } };
 type Act = { label: string; run: () => void };
 let toastTimer = 0, toastMs = 0;
+function showPopoverSafe(el: HTMLElement) {
+  el.hidden = false;
+  const pop = el as HTMLElement & { showPopover?: () => void };
+  if (typeof pop.showPopover === 'function') {
+    try { if (!el.matches?.(':popover-open')) pop.showPopover(); } catch {}
+  }
+}
+function hidePopoverSafe(el: HTMLElement) {
+  const pop = el as HTMLElement & { hidePopover?: () => void };
+  if (typeof pop.hidePopover === 'function') {
+    try { if (el.matches?.(':popover-open')) pop.hidePopover(); } catch {}
+  }
+  el.hidden = true;
+}
+function activeModalDialog(): HTMLDialogElement | null {
+  const sheet = document.querySelector<HTMLDialogElement>('#sheet');
+  if (sheet && isDialogOpen(sheet)) return sheet;
+  const focus = document.querySelector<HTMLDialogElement>('#focus');
+  if (focus && isDialogOpen(focus)) return focus;
+  return null;
+}
+function detachModalOverlays() {
+  const tools = document.querySelector<HTMLElement>('#tools');
+  const taskBtn = document.querySelector<HTMLElement>('#export-tasks');
+  const booster = document.querySelector<HTMLElement>('#booster-pack');
+  if (tools && taskBtn && taskBtn.parentElement !== tools) {
+    if (booster && booster.parentElement === tools) tools.insertBefore(taskBtn, booster);
+    else tools.appendChild(taskBtn);
+  }
+  const toastEl = document.querySelector<HTMLElement>('#toast');
+  const exportsEl = document.querySelector<HTMLElement>('#exports');
+  if (toastEl && toastEl.parentElement !== document.body) document.body.appendChild(toastEl);
+  if (exportsEl && exportsEl.parentElement !== document.body) document.body.appendChild(exportsEl);
+}
+function syncModalOverlays(target: HTMLDialogElement | null = activeModalDialog()) {
+  const toastEl = document.querySelector<HTMLElement>('#toast');
+  const exportsEl = document.querySelector<HTMLElement>('#exports');
+  const taskBtn = document.querySelector<HTMLElement>('#export-tasks');
+  const focusEl = document.querySelector<HTMLDialogElement>('#focus');
+  const host: HTMLElement = target ?? document.body;
+  if (taskBtn) {
+    const tools = document.querySelector<HTMLElement>('#tools');
+    const booster = document.querySelector<HTMLElement>('#booster-pack');
+    if (target && target === focusEl) {
+      if (taskBtn.parentElement !== target) target.appendChild(taskBtn);
+    } else if (tools && taskBtn.parentElement !== tools) {
+      if (booster && booster.parentElement === tools) tools.insertBefore(taskBtn, booster);
+      else tools.appendChild(taskBtn);
+    }
+  }
+  if (toastEl) {
+    const visible = !toastEl.hidden;
+    if (toastEl.parentElement !== host) host.appendChild(toastEl);
+    if (visible) showPopoverSafe(toastEl);
+  }
+  if (exportsEl) {
+    const visible = !exportsEl.hidden;
+    if (exportsEl.parentElement !== host) host.appendChild(exportsEl);
+    if (visible) showPopoverSafe(exportsEl);
+  }
+}
 /** 提示条：可以带按钮（在访达中显示、取消……）、转圈的 *、或者一个项目的 *；ms 为 0 就一直留着。鼠标停在上面时不消失 */
 function toast(msg: string, ms = 2600, o: { acts?: Act[]; spin?: boolean; mark?: Petal[] | null } = {}) {
   const el = $('#toast');
   el.innerHTML = `${o.spin ? SPIN() : o.mark ? markEl(o.mark, 'bloom') : ''}<span class="msg"></span>${(o.acts ?? []).map((a, i) => `<button data-i="${i}">${esc(a.label)}</button>`).join('')}`;
   el.querySelector('.msg')!.textContent = msg;
-  el.onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; el.hidden = true; o.acts![Number(b.dataset.i)].run(); };
-  el.hidden = false;
+  el.onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; hidePopoverSafe(el); o.acts![Number(b.dataset.i)].run(); };
+  syncModalOverlays();
+  showPopoverSafe(el);
   toastMs = ms; clearTimeout(toastTimer);
-  if (ms > 0) toastTimer = setTimeout(() => (el.hidden = true), ms);
+  if (ms > 0) toastTimer = setTimeout(() => hidePopoverSafe(el), ms);
 }
 /** 原生端的错误只带代码和细节，文案在这里按语言写 */
 const ERRORS: Record<string, [string, string]> = {
@@ -836,7 +899,6 @@ function renderExports() {
   button.setAttribute('aria-expanded', String(exportsOpen));
   button.innerHTML = `${running ? SPIN() : icon(failed ? 'close' : 'check', 16)}<span>${running || exportJobs.size}</span>`;
   button.onclick = () => { exportsOpen = !exportsOpen; renderExports(); };
-  el.hidden = !exportsOpen;
   el.setAttribute('aria-label', L('导出任务', 'Export tasks'));
   el.replaceChildren(...[...exportJobs].map(job => {
     const row = document.createElement('div'); row.className = 'export-job'; row.dataset.status = job.status;
@@ -850,6 +912,9 @@ function renderExports() {
     }
     return row;
   }));
+  syncModalOverlays();
+  if (exportsOpen) showPopoverSafe(el);
+  else hidePopoverSafe(el);
 }
 document.addEventListener('pointerdown', event => {
   if (exportsOpen && !(event.target as HTMLElement).closest('#exports, #export-tasks')) { exportsOpen = false; renderExports(); }
@@ -968,14 +1033,15 @@ function startDrag(e: PointerEvent, tile: HTMLElement, id: string, k: string) {
 // ───────────────────────── 聚焦：大图 + 全部版式 ─────────────────────────
 /** 关掉最上面那一层：Esc 只是个快捷键，每一层都有看得见的关闭按钮，点空白处也能关 */
 let closeFocus: (() => void) | null = null;
-/** 放大视图开着时的方向键：← → 换版式，↑ ↓ 换作品 */
+/** 放大视图开着时的方向键：← → 换作品，↑ ↓ 换版式 */
 let focusKeys: ((e: KeyboardEvent) => boolean) | null = null;
 function closeTop() {
-  if (!$('#sheet').hidden) return closeSheet();
+  if (isDialogOpen($('#sheet'))) return closeSheet();
   if (document.querySelector('.fmts')) return closeFormats();
   const kits = $('#focus').querySelector('.kits');
   if (kits) { kits.remove(); return; }
   if (closeFocus) return closeFocus();
+  if (!$('#tools-menu').hidden) return closeToolsMenu();
   if (!$('#menu').hidden) return closeMenu();
   if ($('#dots').querySelector('.styles')) return closeStyles();
   closeFormats();
@@ -983,7 +1049,7 @@ function closeTop() {
 const closeBtn = () => `<button class="closer glass" data-act="close" aria-label="${L('关闭', 'Close')}" title="${L('关闭', 'Close')} (Esc)">${icon('close', 14)}</button>`;
 
 function openFocus(id: string, k: string, ignoreOpeningTap = false) {
-  const el = $('#focus');
+  const el = $('#focus') as HTMLDialogElement;
   type FocusStage = 'bare' | 'readme-light' | 'readme-dark' | 'social' | 'frame';
   const STAGES: { id: FocusStage; label: () => string }[] = [
     { id: 'bare', label: () => L('裸图', 'Bare') },
@@ -1058,39 +1124,48 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
     const multiModel = !!state.raw && resolveGroup(state.raw, 'auto') === 'model';
     const pieceName = esc(kit.pieceName(id, state.lang, state.viewRaw ?? state.raw));
     const projName = esc(state.model?.project ?? state.current?.name ?? 'creditia');
-    el.innerHTML = `${closeBtn()}
-      <div class="fhead"><b>${pieceName}</b></div>
-      <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (↑)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
-      <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (↓)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
-      <div class="big-stage" data-stage="${stage}">
-        <div class="stage-head" aria-hidden="true">
-          <div class="stage-readme-bar">
-            <span class="stage-readme-file"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg><span>README.md</span></span>
-            <span class="stage-readme-dots"><i></i><i></i></span>
+    withPreservedFocus(el, () => {
+      detachModalOverlays();
+      el.innerHTML = `${closeBtn()}
+        <div class="fhead"><b id="focus-title">${pieceName}</b></div>
+        <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (←)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
+        <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (→)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
+        <div class="big-stage" data-stage="${stage}">
+          <div class="stage-head" aria-hidden="true">
+            <div class="stage-readme-bar">
+              <span class="stage-readme-file"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg><span>README.md</span></span>
+              <span class="stage-readme-dots"><i></i><i></i></span>
+            </div>
+            <div class="stage-readme-h">${projName}</div>
+            <div class="stage-social-head">
+              <span class="stage-social-avatar">✦</span>
+              <div class="stage-social-meta"><b>${projName}</b><span>@creditia · ${L('贡献致谢', 'Project credits')}</span></div>
+            </div>
           </div>
-          <div class="stage-readme-h">${projName}</div>
-          <div class="stage-social-head">
-            <span class="stage-social-avatar">✦</span>
-            <div class="stage-social-meta"><b>${projName}</b><span>@creditia · ${L('贡献致谢', 'Project credits')}</span></div>
+          <div class="big"><div class="art"></div></div>
+          <div class="stage-foot" aria-hidden="true">
+            <div class="stage-social-foot"><span>${pieceName}</span><span>creditia.dev</span></div>
+            <div class="stage-frame-placard"><b>${projName}</b><span>${pieceName}</span></div>
           </div>
         </div>
-        <div class="big"><div class="art"></div></div>
-        <div class="stage-foot" aria-hidden="true">
-          <div class="stage-social-foot"><span>${pieceName}</span><span>creditia.dev</span></div>
-          <div class="stage-frame-placard"><b>${projName}</b><span>${pieceName}</span></div>
-        </div>
-      </div>
-      <div class="strip glass">
-        ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (← →)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
-        <div class="stages" role="group" aria-label="${L('展示舞台切换', 'Preview stage')}">${STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s.id === stage}" class="${s.id === stage ? 'on' : ''}">${esc(s.label())}</button>`).join('')}</div>
-        <span class="sep"></span>
-        <button class="tilt-toggle${tiltOn ? ' on' : ''}" data-act="tilt" aria-pressed="${tiltOn}" title="${L('3D 随鼠倾角与光泽检视', '3D tactile tilt & gloss')}"><i aria-hidden="true"></i><span>${L('3D 触感', '3D Tilt')}</span></button>
-        <span class="sep"></span>
-        <div class="pop"><button class="kit" data-act="kits"><svg viewBox="0 0 24 24">${kit.dot}</svg>${esc(kit.name(state.lang))}</button></div>
-        ${kit !== state.style ? `<button class="apply" data-act="apply">${L('设为全局风格', 'Use for all cards')}</button>` : ''}
-        <span class="sep"></span>
-        <div class="pop"><button class="xp" data-act="export" disabled>${L('导出', 'Export')}</button></div>
-      </div>`;
+        ${all.length > 0 && at >= 0 ? `<nav class="stepper glass" aria-label="${L('卡片切换', 'Card navigation')}">
+          <button class="step prev" data-act="prev" ${at <= 0 ? 'disabled' : ''} aria-label="${L('上一张', 'Previous')}">${icon('prev', 14)}</button>
+          <span class="pos">${at + 1} / ${all.length}</span>
+          <button class="step next" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} aria-label="${L('下一张', 'Next')}">${icon('next', 14)}</button>
+        </nav>` : ''}
+        <div class="strip glass">
+          ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (↑ ↓)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
+          <div class="stages" role="group" aria-label="${L('展示舞台切换', 'Preview stage')}">${STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s.id === stage}" class="${s.id === stage ? 'on' : ''}">${esc(s.label())}</button>`).join('')}</div>
+          <span class="sep"></span>
+          <button class="tilt-toggle${tiltOn ? ' on' : ''}" data-act="tilt" aria-pressed="${tiltOn}" title="${L('3D 随鼠倾角与光泽检视', '3D tactile tilt & gloss')}"><i aria-hidden="true"></i><span>${L('3D 触感', '3D Tilt')}</span></button>
+          <span class="sep"></span>
+          <div class="pop"><button class="kit" data-act="kits"><svg viewBox="0 0 24 24">${kit.dot}</svg>${esc(kit.name(state.lang))}</button></div>
+          ${kit !== state.style ? `<button class="apply" data-act="apply">${L('设为全局风格', 'Use for all cards')}</button>` : ''}
+          <span class="sep"></span>
+          <div class="pop"><button class="xp" data-act="export" disabled>${L('导出', 'Export')}</button></div>
+        </div>`;
+      if (isDialogOpen(el)) syncModalOverlays(el);
+    }, () => el.querySelector<HTMLElement>('[data-act="close"]'));
     const big = el.querySelector<HTMLElement>('.big');
     const artEl = el.querySelector<HTMLElement>('.big .art');
     if (big && typeof attachTactileTilt === 'function' && typeof big.addEventListener === 'function') {
@@ -1161,11 +1236,92 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
     const r = box.getBoundingClientRect(), over = Math.max(0, r.right - (innerWidth - 16)) - Math.max(0, 16 - r.left);
     if (over) box.style.left = `${-over}px`;
   };
-  chrome(); draw();
-  el.hidden = false;
-  document.body.classList.add('focusing');
   const resize = () => { if (art) place(art); };
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    cancelMotion?.(); cancelMotion = undefined;
+    tiltCtrl?.destroy(); tiltCtrl = null;
+    motionObs?.disconnect(); motionObs = null;
+    const artEl = el.querySelector<HTMLElement>('.big .art');
+    if (artEl) releasePreview(artEl);
+    swipe = null;
+    el.removeEventListener?.('pointerdown', onPointerDown);
+    removeEventListener('pointermove', onPointerMove);
+    removeEventListener('pointerup', onPointerUp);
+    removeEventListener('pointercancel', onPointerCancel);
+    removeEventListener('resize', resize);
+    el.onpointerdown = null;
+    open = false;
+    detachModalOverlays();
+    el.innerHTML = ''; closeFocus = null; focusKeys = null;
+    document.body.classList.remove('focusing');
+    document.querySelector('.ct-tip')?.classList.remove('on');
+    syncModalOverlays();
+  };
+  // 版式已同步到墙上；关闭后键盘焦点回到刚才的位置。
+  const close = (refocus = true) => {
+    closeModalDialog(el, { restoreFocus: refocus });
+    cleanup();
+  };
+  const opener = document.activeElement instanceof HTMLElement && !el.contains?.(document.activeElement)
+    ? document.activeElement
+    : (document.querySelector(`.tile[data-k="${k}"] .art`) as HTMLElement | null);
+  chrome();
+  openModalDialog(el, {
+    opener,
+    labelledBy: 'focus-title',
+    initialFocus: () => el.querySelector<HTMLElement>('[data-act="close"]'),
+    restoreFocus: () => (document.querySelector(`.tile[data-k="${k}"] .art`) as HTMLElement | null) ?? opener,
+    onCancel: (e) => {
+      e.preventDefault();
+      if (exportsOpen) { exportsOpen = false; renderExports(); $('#export-tasks').focus(); return; }
+      if (document.querySelector('.fmts')) { closeFormats(); el.querySelector<HTMLElement>('.xp')?.focus({ preventScroll: true }); return; }
+      const kits = el.querySelector('.kits');
+      if (kits) { kits.remove(); el.querySelector<HTMLElement>('.kit')?.focus({ preventScroll: true }); return; }
+      close();
+    },
+    onClose: cleanup,
+  });
+  syncModalOverlays(el);
+  draw();
+  document.body.classList.add('focusing');
   addEventListener('resize', resize);
+  const SWIPE_IGNORE = '.strip, .kits, .fmts, .stepper, .nav, .closer, button, a, input, select, textarea, [role="button"]';
+  const focusState = el as HTMLElement & { __swipeBlock?: number };
+  let swipe: { id: number; x: number; y: number; lock: 'x' | 'y' | null } | null = null;
+  const onPointerDown = (e: PointerEvent) => {
+    // A second finger transfers this gesture to the browser for pinch zoom.
+    if (e.isPrimary === false) { swipe = null; return; }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as Element | null;
+    if (!target || typeof target.closest !== 'function' || target.closest(SWIPE_IGNORE)) return;
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, lock: null };
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const ax = Math.abs(e.clientX - swipe.x), ay = Math.abs(e.clientY - swipe.y);
+    if (!swipe.lock && (ax >= 10 || ay >= 10)) swipe.lock = ay >= ax ? 'y' : 'x';
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const s = swipe; swipe = null;
+    if (s.lock === 'y') return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax >= 48 && ax > ay * 1.2) {
+      focusState.__swipeBlock = Date.now() + 350;
+      step(dx < 0 ? 1 : -1);
+    }
+  };
+  const onPointerCancel = (e: PointerEvent) => {
+    if (swipe && e.pointerId === swipe.id) swipe = null;
+  };
+  el.addEventListener?.('pointerdown', onPointerDown);
+  addEventListener('pointermove', onPointerMove);
+  addEventListener('pointerup', onPointerUp);
+  addEventListener('pointercancel', onPointerCancel);
   // 触屏在 pointerup 打开放大图后，可能把同一次轻触的 click 派发给新出现的背景或按钮。
   // 下一次按下就放行，即使浏览器没有合成 click。键盘激活的 detail 为 0。
   if (ignoreOpeningTap) el.onpointerdown = () => { ignoreOpeningTap = false; };
@@ -1175,6 +1331,8 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
       e.stopPropagation();
       return;
     }
+    if (focusState.__swipeBlock && Date.now() < focusState.__swipeBlock) return;
+    if (typeof Node !== 'undefined' && e.target instanceof Node && ['#toast', '#exports', '#export-tasks'].some((s) => document.querySelector(s)?.contains(e.target as Node))) return;
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null;
     if (!b) { el.querySelector('.kits')?.remove(); closeFormats(); if (e.target === el) close(); return; }
     e.stopPropagation();
@@ -1196,30 +1354,16 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
     if (b.dataset.stage) { stage = b.dataset.stage as FocusStage; syncStageAndTilt(); if (art) place(art); return; }
     if (b.dataset.v) void setVariant(b.dataset.v);
   };
-  // 版式已同步到墙上；关闭后键盘焦点回到刚才的位置。
-  const close = (refocus = true) => {
-    cancelMotion?.(); cancelMotion = undefined;
-    tiltCtrl?.destroy(); tiltCtrl = null;
-    motionObs?.disconnect(); motionObs = null;
-    const artEl = el.querySelector<HTMLElement>('.big .art');
-    if (artEl) releasePreview(artEl);
-    removeEventListener('resize', resize);
-    el.onpointerdown = null;
-    open = false; el.hidden = true; el.innerHTML = ''; closeFocus = null; focusKeys = null;
-    document.body.classList.remove('focusing');
-    document.querySelector('.ct-tip')?.classList.remove('on');
-    if (refocus) (document.querySelector(`.tile[data-k="${k}"] .art`) as HTMLElement | null)?.focus({ preventScroll: true });
-  };
   closeFocus = close;
   focusKeys = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const vs = kit.variants(id);
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && vs.length > 1) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { step(e.key === 'ArrowRight' ? 1 : -1); return true; }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && vs.length > 1) {
       const j = vs.indexOf((kit === state.style ? requestedVariant(k) : variantNow()) ?? '');
-      void setVariant(vs[(j + (e.key === 'ArrowRight' ? 1 : vs.length - 1)) % vs.length]);
+      void setVariant(vs[(j + (e.key === 'ArrowDown' ? 1 : vs.length - 1)) % vs.length]);
       return true;
     }
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { step(e.key === 'ArrowDown' ? 1 : -1); return true; }
     return false;
   };
 }
@@ -1604,7 +1748,7 @@ function wireRoam() {
     setView(b.dataset.v as 'wall' | 'roam');
   };
   addEventListener('keydown', (e) => {
-    if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden) return;
+    if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || isDialogOpen($('#sheet')) || !$('#menu').hidden || !$('#tools-menu').hidden) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
     const d = { ArrowLeft: panDirs.left, ArrowRight: panDirs.right, ArrowUp: panDirs.up, ArrowDown: panDirs.down }[e.key];
     if (d) { e.preventDefault(); panBy(d[0], d[1]); }
@@ -1680,6 +1824,8 @@ function applyLang() {
   $('#booster-pack').textContent = L('纪念卡包', 'Card Pack');
   const gear = $('#gear');
   gear.title = `${L('设置', 'Settings')} (${MOD},)`; gear.setAttribute('aria-label', L('设置', 'Settings'));
+  const more = $('#tools-more');
+  if (more) { more.title = L('更多操作', 'More actions'); more.setAttribute('aria-label', L('更多操作', 'More actions')); }
   $('#project').setAttribute('aria-label', L('切换项目', 'Switch project'));
   $('#project').title = `${L('切换项目', 'Switch project')} (${MOD}K)`;
   $('#dots').setAttribute('aria-label', L('风格', 'Styles'));
@@ -1718,17 +1864,20 @@ function applyLang() {
   }
 }
 function wireTop() {
-  $('#vibe-open').onclick = () => { if (state.raw) openVibe(effectiveRaw(), state.lang, namesOn()); };
+  $('#vibe-open').onclick = () => { if (state.raw) openVibe(effectiveRaw(), state.lang, namesOn(), undefined, $('#vibe-open')); };
   const pill = $('#project');
   pill.onclick = () => toggleMenu();
   pill.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMenu(); } };
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') return closeTop();
-    if (focusKeys && $('#sheet').hidden && focusKeys(e)) e.preventDefault();
+    if (e.key === 'Escape') {
+      if (isDialogOpen($('#sheet')) || isDialogOpen($('#focus'))) return;
+      return closeTop();
+    }
+    if (focusKeys && !isDialogOpen($('#sheet')) && focusKeys(e)) e.preventDefault();
   });
   const t = $('#toast');
   t.onmouseenter = () => clearTimeout(toastTimer);
-  t.onmouseleave = () => { if (toastMs > 0) toastTimer = setTimeout(() => (t.hidden = true), 1500); };
+  t.onmouseleave = () => { if (toastMs > 0) toastTimer = setTimeout(() => hidePopoverSafe(t), 1500); };
   $('#booster-pack').onclick = () => {
     if (!state.raw || !state.current) return toast(L('请先打开项目档案', 'Open a project archive first'));
     const hide = activeHide(), alias = projectAlias();
@@ -1739,13 +1888,93 @@ function wireTop() {
     location.assign('./pack.html?' + params);
   };
   $('#gear').onclick = () => settings();
+  const more = $('#tools-more');
+  if (more) {
+    more.onclick = () => toggleToolsMenu();
+    more.onkeydown = (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      if ($('#tools-menu').hidden) toggleToolsMenu(e.key === 'ArrowUp');
+    };
+  }
+  addEventListener('resize', () => { if (innerWidth > 720 && !$('#tools-menu')?.hidden) closeToolsMenu(); });
+}
+let toolsMenuOff: ((e: Event) => void) | null = null;
+function closeToolsMenu() {
+  const menu = $('#tools-menu'), btn = $('#tools-more');
+  if (menu && !menu.hidden) {
+    const restore = menu.contains(document.activeElement);
+    menu.hidden = true;
+    if (restore) btn?.focus();
+  }
+  btn?.setAttribute('aria-expanded', 'false');
+  if (toolsMenuOff) { document.removeEventListener('click', toolsMenuOff); toolsMenuOff = null; }
+}
+function toggleToolsMenu(last = false) {
+  const menu = $('#tools-menu'), btn = $('#tools-more');
+  if (!menu || !btn) return;
+  if (!menu.hidden) return closeToolsMenu();
+  closeMenu(); closeFocus?.(); closeSheet(); closeStyles();
+  btn.setAttribute('aria-expanded', 'true');
+  const sections: string[] = [];
+  if (!$('#vibe-open').hidden) {
+    sections.push(`<button class="tm-item vibe-open" data-tm="vibe" role="menuitem"><span aria-hidden="true">▶</span><span>${L('项目回顾', 'Replay')}</span></button>`);
+  }
+  if (state.raw && hasModels(state.raw)) {
+    const now = groupOf(state.raw);
+    const name = { tool: L('按工具', 'By tool'), model: L('按模型', 'By model') };
+    sections.push(`<div class="seg tm-group" role="group" aria-label="${L('分组', 'Group by')}">${(['tool', 'model'] as const).map((g) => `<button type="button" data-tm-group="${g}" class="${g === now ? 'on' : ''}" role="menuitemradio" aria-checked="${g === now}">${name[g]}</button>`).join('')}</div>`);
+  }
+  if (!$('#booster-pack').hidden) {
+    sections.push(`<button class="tm-item" data-tm="pack" role="menuitem">${L('纪念卡包', 'Card Pack')}</button>`);
+  }
+  if (!sections.length) { btn.setAttribute('aria-expanded', 'false'); return; }
+  menu.setAttribute('aria-labelledby', 'tools-more');
+  menu.innerHTML = sections.join('<i class="tm-sep" aria-hidden="true"></i>');
+  menu.hidden = false;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button'));
+  for (const item of items) item.tabIndex = -1;
+  items[last ? items.length - 1 : 0].focus();
+  menu.onkeydown = (e) => {
+    if (e.key === 'Tab') { closeToolsMenu(); return; }
+    const i = items.indexOf(e.target as HTMLButtonElement);
+    const count = items.length;
+    let next: number;
+    switch (e.key) {
+      case 'Home': next = 0; break;
+      case 'End': next = count - 1; break;
+      case 'ArrowDown': next = (i + 1) % count; break;
+      case 'ArrowUp': next = (i + count - 1) % count; break;
+      default: return;
+    }
+    e.preventDefault();
+    items[next].focus();
+  };
+  menu.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    const gb = t.closest<HTMLElement>('[data-tm-group]');
+    if (gb) {
+      closeToolsMenu();
+      void pickGroup(gb.dataset.tmGroup as GroupPref);
+      return;
+    }
+    const act = t.closest<HTMLElement>('[data-tm]')?.dataset.tm;
+    if (!act) return;
+    closeToolsMenu();
+    if (act === 'vibe') $('#vibe-open').click();
+    else if (act === 'pack') $('#booster-pack').click();
+  };
+  toolsMenuOff = (e: Event) => {
+    if (!menu.contains(e.target as Node) && !btn.contains(e.target as Node)) closeToolsMenu();
+  };
+  setTimeout(() => { if (toolsMenuOff) document.addEventListener('click', toolsMenuOff); }, 0);
 }
 /** 换界面语言：顶栏、风格条、导出坞和墙上的字一起换 */
 async function setLang(l: 'zh' | 'en') {
   if (l === state.lang) return;
   state.lang = l; store.set('lang', l);
-  applyLang(); renderDock(); renderDots(); closeMenu();
-  if (!$('#sheet').hidden && sheetRedraw) sheetRedraw();
+  applyLang(); renderDock(); renderDots(); closeMenu(); closeToolsMenu();
+  if (isDialogOpen($('#sheet')) && sheetRedraw) sheetRedraw();
   welcomeDraw?.();
   syncStatus();
   if (state.raw) { rebuildModel(); await paint(); }
@@ -1773,7 +2002,7 @@ const CMDS: Cmd[] = [
 /** ⌘E：放大视图里导出那一张；墙上导出键盘停着或鼠标指着的那一张 */
 function exportHere() {
   if (exportsOpen) { exportsOpen = false; renderExports(); }
-  const fb = document.querySelector<HTMLElement>('#focus:not([hidden]) [data-act="export"]');
+  const fb = document.querySelector<HTMLElement>('#focus[open] [data-act="export"]');
   if (fb) return fb.click();
   const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:focus-within, #roam .rt:hover');
   if (tile?.closest('[inert]')) return;
@@ -1809,9 +2038,9 @@ function closeMenu() { $('#menu').hidden = true; $('#project').setAttribute('ari
 function toggleMenu() {
   const menu = $('#menu'), pill = $('#project');
   if (!menu.hidden) return closeMenu();
-  closeFocus?.(); closeSheet();
+  closeToolsMenu(); closeFocus?.(); closeSheet();
   pill.setAttribute('aria-expanded', 'true');
-  menu.style.left = `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
+  menu.style.left = innerWidth <= 720 ? '' : `${Math.max(16, Math.round(pill.getBoundingClientRect().left))}px`; // 对齐项目名，Mac 上让开红绿灯
   const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   menu.hidden = false;
   menu.innerHTML = `<label class="q">${icon('search', 14)}<input id="q" placeholder="${L('搜索项目', 'Search projects')}" autocomplete="off" spellcheck="false"></label>
@@ -2124,17 +2353,52 @@ function done(msg: string, warnings?: string[]) {
   flash(text, 5000);
   toast(text, 10000, { acts: [{ label: L('查看', 'View'), run: () => showWarnings(warnings) }] });
 }
+function captureSheetOpener(): HTMLElement | null {
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (active?.closest?.('#menu')) return document.querySelector<HTMLElement>('#project');
+  if (active?.closest?.('#toast')) {
+    const focusEl = document.querySelector<HTMLDialogElement>('#focus');
+    if (focusEl && isDialogOpen(focusEl)) return focusEl.querySelector<HTMLElement>('[data-act="close"]');
+    return document.querySelector<HTMLElement>('#project');
+  }
+  return active;
+}
+function cleanupSheet() {
+  const el = $('#sheet') as HTMLDialogElement;
+  detachModalOverlays();
+  el.innerHTML = '';
+  sheetRedraw = null;
+  plugProject = null;
+  syncModalOverlays();
+}
 function showWarnings(list: string[]) {
-  const el = $('#sheet');
-  el.hidden = false; sheetRedraw = null;
+  const el = $('#sheet') as HTMLDialogElement;
+  const opener = captureSheetOpener();
+  sheetRedraw = null;
+  detachModalOverlays();
   el.innerHTML = `<div class="panel glass">
-    <div class="head"><h2>${L('分析时遇到的问题', 'Issues during analysis')}</h2>${closeBtn()}</div>
+    <div class="head"><h2 id="sheet-title">${L('分析时遇到的问题', 'Issues during analysis')}</h2>${closeBtn()}</div>
     <ul class="warn">${list.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
   </div>`;
-  el.onclick = (e) => { if (e.target === el || (e.target as HTMLElement).closest('[data-act="close"]')) closeSheet(); };
+  openModalDialog(el, {
+    opener,
+    labelledBy: 'sheet-title',
+    initialFocus: () => el.querySelector<HTMLElement>('[data-act="close"]'),
+    onRequestClose: closeSheet,
+    onClose: cleanupSheet,
+  });
+  syncModalOverlays(el);
+  el.onclick = (e) => {
+    if (typeof Node !== 'undefined' && e.target instanceof Node && ['#toast', '#exports'].some((s) => document.querySelector(s)?.contains(e.target as Node))) return;
+    if (e.target === el || (e.target as HTMLElement).closest('[data-act="close"]')) closeSheet();
+  };
 }
 
-function closeSheet() { const el = $('#sheet'); el.hidden = true; el.innerHTML = ''; sheetRedraw = null; plugProject = null; }
+function closeSheet() {
+  const el = $('#sheet') as HTMLDialogElement;
+  closeModalDialog(el);
+  cleanupSheet();
+}
 /** 开着的设置页换语言时按新语言重画 */
 let sheetRedraw: (() => void) | null = null;
 const logoNow = () => (store.get('logo') && LOGOS[store.get('logo')!] ? store.get('logo')! : DEFAULT_LOGO);
@@ -2143,39 +2407,51 @@ const dayOf = (t: number) => new Date(t * 1000).toLocaleString(state.lang === 'z
 // ───────────────────────── 项目设置 ─────────────────────────
 // 一个项目自己的事都在这里：分析、有新提交时要不要自动跟上、两项接入、关联的路径、从作品库移除
 function projectSettings(p0: any, armRemove = false) {
+  const opener = captureSheetOpener();
   closeMenu();
   const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
-  const el = $('#sheet');
-  el.hidden = false;
+  const el = $('#sheet') as HTMLDialogElement;
   let p = p0, armed = armRemove, busy = '', plugFailed = false;
   plugProject = c.integrations ? p : null; plugs = null;
   const draw = () => {
     const own = autoOwn(p.id), paths: string[] = [...new Set([p.path, ...(p.paths ?? [])])];
     const seg = ([['', L(`跟随默认（${autoDefault() ? '开' : '关'}）`, `Default (${autoDefault() ? 'on' : 'off'})`)], ['on', L('自动跟上', 'Catch up')], ['off', L('不自动', 'Off')]] as const)
       .map(([v, n]) => `<button data-x="auto" data-v="${v}" role="radio" aria-checked="${(own ?? '') === v}" class="${(own ?? '') === v ? 'on' : ''}">${esc(n)}</button>`).join('');
-    el.innerHTML = `<div class="panel glass" role="dialog" aria-label="${L('项目设置', 'Project settings')}">
-      <div class="head"><span class="pm">${markEl(markOf(p.id) ?? UNREAD)}</span><div class="who"><h2>${esc(p.name)}</h2><small title="${esc(p.path)}">${esc(short(p.path))}</small></div>${closeBtn()}</div>
-      <h3>${L('分析', 'Analysis')}</h3>
-      <div class="row kv"><span class="k">${L('上次分析', 'Last analyzed')}</span><span class="v grow">${p.exists === false ? L('项目目录已经不在了', 'The project folder is gone') : p.lastAnalyzed ? esc(dayOf(p.lastAnalyzed)) : L('还没分析过', 'Not analyzed yet')}</span>${c.reanalyze ? `<button class="mini" data-x="re" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh', 14)}${L('重新分析', 'Re-analyze')}</button>` : ''}</div>
-      ${c.gitWatch ? `<div class="row kv"><span class="k">${L('有新提交时', 'On new commits')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('有新提交时', 'On new commits')}">${seg}</div></div>` : ''}
-      ${c.integrations ? `<h3>${L('接入', 'Integrations')}</h3>
-      <div class="mplugs" id="mplugs" hidden></div>
-      <p class="note" id="plugwait">${p.exists === false ? L('项目目录不在了，接入暂时改不了', "The folder is gone, so integrations can't be changed") : plugFailed ? `${L('读不到接入的状态', "Couldn't read the integrations")} <button class="mini" data-x="plugs-retry">${L('重试', 'Retry')}</button>` : L('读取中…', 'Loading…')}</p>` : ''}
-      <h3>${L('路径', 'Paths')}</h3>
-      <p>${L('日志里这些路径下的改动也算这个项目：worktree、搬家前的旧目录、别处的克隆。', 'Changes under these paths in tool logs count for this project: worktrees, old locations, other clones.')}</p>
-      ${paths.map((x) => `<div class="row"><span class="v path" title="${esc(x)}">${esc(short(x))}</span>${x === p.path ? `<span class="tag">${L('主目录', 'Main')}</span>` : c.linkFolder && p.pathKinds?.[x] === 'manual' ? `<button class="mini" data-x="unlink" data-path="${esc(x)}" ${busy ? 'disabled' : ''}>${L('取消关联', 'Unlink')}</button>` : `<span class="tag">${L('自动发现', 'Auto-detected')}</span>`}</div>`).join('')}
-      ${c.linkFolder ? `<div class="row"><button class="mini" data-x="link" ${busy || p.exists === false ? 'disabled' : ''}>${icon('link', 14)}${L('关联一个文件夹…', 'Link a folder…')}</button></div>` : ''}
-      <h3>${L('作品库', 'Library')}</h3>
-      <div class="row"><span class="k">${L('从作品库移除', 'Remove from library')}</span><button class="mini danger${armed ? ' armed' : ''}" data-x="remove">${icon('remove', 14)}${armed ? L('确认移除', 'Confirm remove') : L('移除', 'Remove')}</button></div>
-      <p class="note">${L('只从列表里拿掉。分析记录和缓存都留在本机，再加回来不用从头分析；仓库里的文件不会动。', "Only takes it off the list. Its analysis and caches stay on this computer, so adding it back is quick; nothing in the repo changes.")}</p>
-    </div>`;
-    if (c.integrations) {
-      renderPlugs();
-      if (plugs) el.querySelector('#plugwait')?.remove();
-    }
+    withPreservedFocus(el, () => {
+      detachModalOverlays();
+      el.innerHTML = `<div class="panel glass">
+        <div class="head"><span class="pm">${markEl(markOf(p.id) ?? UNREAD)}</span><div class="who"><h2 id="sheet-title">${esc(p.name)}</h2><small title="${esc(p.path)}">${esc(short(p.path))}</small></div>${closeBtn()}</div>
+        <h3>${L('分析', 'Analysis')}</h3>
+        <div class="row kv"><span class="k">${L('上次分析', 'Last analyzed')}</span><span class="v grow">${p.exists === false ? L('项目目录已经不在了', 'The project folder is gone') : p.lastAnalyzed ? esc(dayOf(p.lastAnalyzed)) : L('还没分析过', 'Not analyzed yet')}</span>${c.reanalyze ? `<button class="mini" data-x="re" ${canAnalyze(p) ? '' : 'disabled'}>${icon('refresh', 14)}${L('重新分析', 'Re-analyze')}</button>` : ''}</div>
+        ${c.gitWatch ? `<div class="row kv"><span class="k">${L('有新提交时', 'On new commits')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('有新提交时', 'On new commits')}">${seg}</div></div>` : ''}
+        ${c.integrations ? `<h3>${L('接入', 'Integrations')}</h3>
+        <div class="mplugs" id="mplugs" hidden></div>
+        <p class="note" id="plugwait">${p.exists === false ? L('项目目录不在了，接入暂时改不了', "The folder is gone, so integrations can't be changed") : plugFailed ? `${L('读不到接入的状态', "Couldn't read the integrations")} <button class="mini" data-x="plugs-retry">${L('重试', 'Retry')}</button>` : L('读取中…', 'Loading…')}</p>` : ''}
+        <h3>${L('路径', 'Paths')}</h3>
+        <p>${L('日志里这些路径下的改动也算这个项目：worktree、搬家前的旧目录、别处的克隆。', 'Changes under these paths in tool logs count for this project: worktrees, old locations, other clones.')}</p>
+        ${paths.map((x) => `<div class="row"><span class="v path" title="${esc(x)}">${esc(short(x))}</span>${x === p.path ? `<span class="tag">${L('主目录', 'Main')}</span>` : c.linkFolder && p.pathKinds?.[x] === 'manual' ? `<button class="mini" data-x="unlink" data-path="${esc(x)}" ${busy ? 'disabled' : ''}>${L('取消关联', 'Unlink')}</button>` : `<span class="tag">${L('自动发现', 'Auto-detected')}</span>`}</div>`).join('')}
+        ${c.linkFolder ? `<div class="row"><button class="mini" data-x="link" ${busy || p.exists === false ? 'disabled' : ''}>${icon('link', 14)}${L('关联一个文件夹…', 'Link a folder…')}</button></div>` : ''}
+        <h3>${L('作品库', 'Library')}</h3>
+        <div class="row"><span class="k">${L('从作品库移除', 'Remove from library')}</span><button class="mini danger${armed ? ' armed' : ''}" data-x="remove">${icon('remove', 14)}${armed ? L('确认移除', 'Confirm remove') : L('移除', 'Remove')}</button></div>
+        <p class="note">${L('只从列表里拿掉。分析记录和缓存都留在本机，再加回来不用从头分析；仓库里的文件不会动。', "Only takes it off the list. Its analysis and caches stay on this computer, so adding it back is quick; nothing in the repo changes.")}</p>
+      </div>`;
+      if (c.integrations) {
+        renderPlugs();
+        if (plugs) el.querySelector('#plugwait')?.remove();
+      }
+      if (isDialogOpen(el)) syncModalOverlays(el);
+    }, () => el.querySelector<HTMLElement>('[data-act="close"]'));
   };
   sheetRedraw = draw;
   draw();
+  openModalDialog(el, {
+    opener,
+    label: L('项目设置', 'Project settings'),
+    initialFocus: () => el.querySelector<HTMLElement>('[data-act="close"]'),
+    onRequestClose: closeSheet,
+    onClose: cleanupSheet,
+  });
+  syncModalOverlays(el);
   const readPlugs = async () => {
     plugFailed = false; draw();
     await loadPlugs(p);
@@ -2185,6 +2461,7 @@ function projectSettings(p0: any, armRemove = false) {
   const refresh = async () => { state.projects = await api('projects').catch(() => state.projects); p = state.projects.find((x) => x.id === p.id) ?? p; if (sheetRedraw === draw) plugProject = c.integrations ? p : null; if (state.current?.id === p.id) state.current = p; };
   el.onclick = async (e) => {
     const t = e.target as HTMLElement;
+    if (typeof Node !== 'undefined' && e.target instanceof Node && ['#toast', '#exports'].some((s) => document.querySelector(s)?.contains(e.target as Node))) return;
     if (e.target === el || t.closest('[data-act="close"]')) return closeSheet();
     const b = t.closest<HTMLButtonElement>('[data-x]'); if (!b || b.disabled) return;
     const x = b.dataset.x;
@@ -2218,12 +2495,14 @@ function projectSettings(p0: any, armRemove = false) {
 type Tab = 'general' | 'export' | 'data' | 'about';
 let settingsTab: Tab = 'general';
 async function settings(tab: Tab = settingsTab) {
-  closeMenu();
+  const opener = captureSheetOpener();
+  closeMenu(); closeToolsMenu();
   const c = typeof caps !== 'undefined' ? caps : { appIcon: true, gitWatch: true, localData: true, addFolder: true, reanalyze: true, revealFolder: false, integrations: true, linkFolder: true, discoverProjects: true };
   if (tab === 'data' && !c.localData) tab = 'general';
   settingsTab = tab;
-  const el = $('#sheet');
-  el.hidden = false; plugProject = null;
+  const el = $('#sheet') as HTMLDialogElement;
+  const wasOpen = isDialogOpen(el);
+  plugProject = null;
   sheetRedraw = () => void settings(settingsTab);
   const tabs: [Tab, string, string][] = [
     ['general', 'gear', L('通用', 'General')],
@@ -2231,22 +2510,51 @@ async function settings(tab: Tab = settingsTab) {
     ...(c.localData ? [['data', 'folder', L('数据', 'Data')] as [Tab, string, string]] : []),
     ['about', 'info', L('关于', 'About')],
   ];
-  el.innerHTML = `<div class="panel glass wide" role="dialog" aria-label="${L('设置', 'Settings')}">
-    <nav class="nav"><h2>${L('设置', 'Settings')}</h2>${tabs.map(([id, ic, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}" aria-current="${id === tab}">${icon(ic)}${esc(n)}</button>`).join('')}</nav>
-    <div class="body">${closeBtn()}<div class="sec"></div></div>
-  </div>`;
-  const sec = el.querySelector('.sec') as HTMLElement;
+  let sec!: HTMLElement;
+  withPreservedFocus(el, () => {
+    detachModalOverlays();
+    el.innerHTML = `<div class="panel glass wide">
+      <nav class="nav"><h2 id="sheet-title">${L('设置', 'Settings')}</h2><div class="tabs">${tabs.map(([id, ic, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}" aria-current="${id === tab}">${icon(ic)}${esc(n)}</button>`).join('')}</div></nav>
+      <div class="body">${closeBtn()}<div class="sec"></div></div>
+    </div>`;
+    sec = el.querySelector('.sec') as HTMLElement;
+    if (tab === 'general') {
+      sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
+        <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文', 'zh-CN'], ['en', 'English', 'en']] as const).map(([v, n, bcp]) => `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        ${c.appIcon ? `<div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>` : ''}
+        ${c.gitWatch ? `<div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>` : ''}`;
+    } else if (tab === 'export') {
+      sec.innerHTML = `<h3>${L('导出', 'Export')}</h3><div class="row kv"><span class="k">${L('保存到', 'Save to')}</span><span class="v grow">${L('浏览器的下载文件夹', "The browser's downloads")}</span></div>
+        <div class="row kv"><span class="k">${L('写其他贡献者的名字', 'Show contributor names')}</span><span class="v grow"></span><button class="switch" role="switch" aria-checked="${namesOn()}" aria-label="${L('写其他贡献者的名字', 'Show contributor names')}" data-x="names"><i></i></button></div>
+        <p class="note">${L('格式和尺寸在每张作品的「导出」里挑，App 会记住上次用的。也可以把作品拖到下面的导出坞上。', 'Pick format and size from each card’s Export menu; the app remembers your last choice. You can also drag a card onto the export dock.')}</p>`;
+    } else if (tab === 'data' && c.localData) {
+      sec.innerHTML = `<h3>${L('本地项目库', 'Library')}</h3><div class="row kv" id="crow" hidden></div>
+        <h3>${L('AI 工具', 'AI tools')}</h3><div id="doc"><p>${L('检查中…', 'Checking…')}</p></div>`;
+    } else {
+      sec.innerHTML = `<div class="aboutbox"><span class="am">${markEl(BRAND)}</span><b>creditia</b>
+        <p>${L('看清每个 AI 工具在你的仓库里写了多少，再把它做成能放进 README、发版说明和作品集的署名。', 'See how much each AI tool wrote in your repos, then turn it into credits for your README, releases and portfolio.')}</p>
+        <p class="about">${L('只在本机运行，不上传任何代码或记录。', 'Runs only on this computer. No code or logs are uploaded.')}</p></div>`;
+    }
+    if (wasOpen) syncModalOverlays(el);
+  }, () => el.querySelector<HTMLElement>(`[data-tab="${tab}"]`) ?? el.querySelector<HTMLElement>('[data-act="close"]'));
+  if (!wasOpen) {
+    openModalDialog(el, {
+      opener,
+      labelledBy: 'sheet-title',
+      initialFocus: () => el.querySelector<HTMLElement>(`[data-tab="${tab}"]`) ?? el.querySelector<HTMLElement>('[data-act="close"]'),
+      onRequestClose: closeSheet,
+      onClose: cleanupSheet,
+    });
+    syncModalOverlays(el);
+  }
   const live = () => sec.isConnected; // 换了一栏，慢的请求回来就不写了
   el.onclick = (e) => {
     const t = e.target as HTMLElement;
+    if (typeof Node !== 'undefined' && e.target instanceof Node && ['#toast', '#exports'].some((s) => document.querySelector(s)?.contains(e.target as Node))) return;
     if (e.target === el || t.closest('[data-act="close"]')) return closeSheet();
     const tb = t.closest<HTMLElement>('[data-tab]'); if (tb) return void settings(tb.dataset.tab as Tab);
   };
   if (tab === 'general') {
-    sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
-      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文', 'zh-CN'], ['en', 'English', 'en']] as const).map(([v, n, bcp]) => `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-      ${c.appIcon ? `<div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>` : ''}
-      ${c.gitWatch ? `<div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>` : ''}`;
     sec.onclick = async (e) => {
       const t = e.target as HTMLElement;
       const lb = t.closest<HTMLElement>('[data-lang]'); if (lb) return void setLang(lb.dataset.lang as 'zh' | 'en');
@@ -2313,8 +2621,6 @@ async function settings(tab: Tab = settingsTab) {
       } catch (err) { toast(errText(err), 5000); }
     };
   } else if (tab === 'data' && c.localData) {
-    sec.innerHTML = `<h3>${L('本地项目库', 'Library')}</h3><div class="row kv" id="crow" hidden></div>
-      <h3>${L('AI 工具', 'AI tools')}</h3><div id="doc"><p>${L('检查中…', 'Checking…')}</p></div>`;
     const ago = (t: number) => {
       const m = Math.floor((Date.now() / 1000 - t) / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
       return m < 1 ? L('刚刚', 'just now') : m < 60 ? L(`${m} 分钟前`, `${m} min ago`) : h < 24 ? L(`${h} 小时前`, `${h} h ago`) : L(`${d} 天前`, `${d} d ago`);
@@ -2326,8 +2632,10 @@ async function settings(tab: Tab = settingsTab) {
       const mode = c.agent?.on ? 'always' : c.on ? 'open' : 'off';
       const modes: [string, string][] = [['off', L('关', 'Off')], ['open', L('App 开着时', 'While open')], ...(c.agent?.supported ? [['always', L('一直', 'Always')]] as [string, string][] : [])];
       const st = c.running ? L('正在备份…', 'Backing up…') : mode !== 'off' && c.last?.at ? L(`上次 ${ago(c.last.at)}`, `Last ${ago(c.last.at)}`) : '';
-      r.innerHTML = `<span class="k" title="${L('将本地编程工具记录同步至本地存档，防止历史记录遗失', 'Sync local tool logs to the local project archive')}">${L('备份 AI 工具记录', 'Back up AI tool logs')}</span><span class="v grow">${esc(st)}</span>`
-        + `<div class="seg" role="radiogroup">${modes.map(([m, n]) => `<button data-x="collect-mode" data-m="${m}" role="radio" aria-checked="${m === mode}" class="${m === mode ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
+      withPreservedFocus(r, () => {
+        r.innerHTML = `<span class="k" title="${L('将本地编程工具记录同步至本地存档，防止历史记录遗失', 'Sync local tool logs to the local project archive')}">${L('备份 AI 工具记录', 'Back up AI tool logs')}</span><span class="v grow">${esc(st)}</span>`
+          + `<div class="seg" role="radiogroup">${modes.map(([m, n]) => `<button data-x="collect-mode" data-m="${m}" role="radio" aria-checked="${m === mode}" class="${m === mode ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
+      });
       // 一轮正在跑（定时的那轮）：跑完换成结果
       if (c.running) setTimeout(() => { if (live()) api('collect_info').then(crow).catch(() => null); }, 2000);
     };
@@ -2367,10 +2675,6 @@ async function settings(tab: Tab = settingsTab) {
       : L('已就绪', 'Ready');
     const box = sec.querySelector('#doc'); if (!box || !live()) return;
     box.innerHTML = doc.length ? doc.map((d: any) => `<div class="row" title="${esc(d.path ?? '')}"><i class="dot ${d.ok && !d.unsupported ? 'ok' : ''}"></i><span class="k">${esc(sourceName(d.id))}</span><span class="v">${esc(detail(d))}</span></div>`).join('') : `<p>${L('没有可用的数据源', 'No data sources found')}</p>`;
-  } else {
-    sec.innerHTML = `<div class="aboutbox"><span class="am">${markEl(BRAND)}</span><b>creditia</b>
-      <p>${L('看清每个 AI 工具在你的仓库里写了多少，再把它做成能放进 README、发版说明和作品集的署名。', 'See how much each AI tool wrote in your repos, then turn it into credits for your README, releases and portfolio.')}</p>
-      <p class="about">${L('只在本机运行，不上传任何代码或记录。', 'Runs only on this computer. No code or logs are uploaded.')}</p></div>`;
   }
 }
 

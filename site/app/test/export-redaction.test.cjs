@@ -33,7 +33,7 @@ function makeHarness(lang = 'en') {
   const el = (id) => {
     if (!elements.has(id)) {
       elements.set(id, {
-        id, hidden: false, innerHTML: '', textContent: '', onclick: null,
+        id, hidden: id === '#tools-menu', innerHTML: '', textContent: '', onclick: null,
         setAttribute() {}, getAttribute() {}, classList: { toggle() {} },
         querySelector: () => null, querySelectorAll: () => [],
       });
@@ -84,13 +84,18 @@ function makeHarness(lang = 'en') {
     esc: String,
     icon: () => '',
     closeMenu() {},
-    closeSheet() {},
+    captureSheetOpener: () => null, cleanupSheet() {}, closeSheet() {},
+    isDialogOpen: d => !!d?.open,
+    openModalDialog: d => { d.open = true; d.hidden = false; },
+    withPreservedFocus: (_c, fn) => fn(),
+    detachModalOverlays() {}, syncModalOverlays() {},
     closeBtn: () => '',
     closeTop() {},
     toggleMenu() {},
     addEventListener() {},
     setTimeout,
     clearTimeout,
+    document: { activeElement: null, querySelector: () => null, querySelectorAll: () => [] },
     window: { setTimeout, clearTimeout },
     URLSearchParams,
     location: { assign: (url) => { assignedUrl = url; } },
