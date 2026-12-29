@@ -913,7 +913,7 @@ function startDrag(e: PointerEvent, tile: HTMLElement, id: string, k: string) {
   };
   const up = (ev: PointerEvent) => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!dragging) return ev.type === 'pointerup' ? openFocus(id, k) : undefined;
+    if (!dragging) return ev.type === 'pointerup' ? openFocus(id, k, ev.pointerType === 'touch') : undefined;
     if (ev.type === 'pointercancel') { over?.classList.remove('over'); over = null; }
     document.body.classList.remove('dragging');
     dragging = false; releasePreview(ghost);
@@ -940,7 +940,7 @@ function closeTop() {
 }
 const closeBtn = () => `<button class="closer glass" data-act="close" aria-label="${L('关闭', 'Close')}" title="${L('关闭', 'Close')} (Esc)">${icon('close', 14)}</button>`;
 
-function openFocus(id: string, k: string) {
+function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   const el = $('#focus');
   type FocusStage = 'bare' | 'readme-light' | 'readme-dark' | 'social' | 'frame';
   const STAGES: { id: FocusStage; label: () => string }[] = [
@@ -1124,7 +1124,15 @@ function openFocus(id: string, k: string) {
   document.body.classList.add('focusing');
   const resize = () => { if (art) place(art); };
   addEventListener('resize', resize);
+  // 触屏在 pointerup 打开放大图后，可能把同一次轻触的 click 派发给新出现的背景或按钮。
+  // 下一次按下就放行，即使浏览器没有合成 click。键盘激活的 detail 为 0。
+  if (ignoreOpeningTap) el.onpointerdown = () => { ignoreOpeningTap = false; };
   el.onclick = (e) => {
+    if (ignoreOpeningTap && e.detail > 0) {
+      ignoreOpeningTap = false;
+      e.stopPropagation();
+      return;
+    }
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null;
     if (!b) { el.querySelector('.kits')?.remove(); closeFormats(); if (e.target === el) close(); return; }
     e.stopPropagation();
@@ -1154,6 +1162,7 @@ function openFocus(id: string, k: string) {
     const artEl = el.querySelector<HTMLElement>('.big .art');
     if (artEl) releasePreview(artEl);
     removeEventListener('resize', resize);
+    el.onpointerdown = null;
     open = false; el.hidden = true; el.innerHTML = ''; closeFocus = null; focusKeys = null;
     document.body.classList.remove('focusing');
     document.querySelector('.ct-tip')?.classList.remove('on');
@@ -1483,7 +1492,7 @@ function wireRoam() {
       // 没拖动就是点了一下：放大这一张
       const tile = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains('rt')) as HTMLElement | undefined;
       const t = (tile as any)?._item as RItem | undefined;
-      if (t) { adopt(t); openFocus(t.id, t.k); }
+      if (t) { adopt(t); openFocus(t.id, t.k, e.pointerType === 'touch'); }
       return;
     }
     // 松手后按最后一小段的速度滑一会儿
