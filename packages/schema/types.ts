@@ -1,6 +1,7 @@
 // credits.json v0 的 TypeScript 类型。与 credits.schema.json 同步维护。
 export type Evidence = 'verified' | 'manual' | 'declared' | 'inferred' | 'unattributed';
 export type SessionRole = 'main' | 'subagent' | 'fork' | 'reviewer';
+export type CostSource = 'catalog' | 'blended' | 'mixed' | 'unknown';
 export type DateStr = `${number}-${number}-${number}`;
 
 export interface TokenBreakdown {
@@ -18,8 +19,14 @@ export interface SessionRecord {
   start: number;
   end: number;
   tokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
   tokenBreakdown?: TokenBreakdown;
-  costUsd?: number;
+  costUsd?: number | null;
+  costSource?: CostSource;
+  linesWritten?: number;
   reasoningEffort?: string;
   thinking?: boolean;
   contextWindow?: string;
@@ -47,7 +54,7 @@ export interface Credits {
   breakdown: Breakdown[];
   /** 按提交者汇总（按贡献者看用）；旧档案没有 */
   authors?: { id: string; name?: string; me: boolean; linesAdded: number; by: Record<string, number> }[];
-  human?: Partial<{ prompts: number; plans: number; reviews: number; tabAssistedLines: number; agentReviews: number }>;
+  human?: Partial<{ prompts: number; plans: number; reviews: number; tabAssistedLines: number; agentReviews: number; overrides: number }>;
   timeline?: { week: string; byContributor: Record<string, number> }[];
   days?: { date: DateStr; by: Record<string, number> }[];
   clock?: number[][];
@@ -78,8 +85,16 @@ export interface Totals {
   linesSurviving: number;
   linesWritten: number;
   tokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   tokenBreakdown?: TokenBreakdown;
-  costUsd?: number;
+  costUsd: number | null;
+  costSource: CostSource;
+  pricingVersion: string;
+  acceptanceRate: number | null;
+  humanOverrides: number;
   compactions?: number;
   subagents?: number;
   sessions: number;
@@ -91,6 +106,16 @@ export interface Breakdown {
   contributor: string;
   linesAdded: number;
   linesSurviving?: number;
+  linesWritten?: number;
+  tokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  costUsd?: number | null;
+  costSource?: CostSource;
+  acceptanceRate?: number | null;
+  humanOverrides?: number;
   byEvidence?: Record<string, { linesAdded?: number; units?: number }>;
   byArea?: Record<string, number>;
   byVersion?: Record<string, number>;

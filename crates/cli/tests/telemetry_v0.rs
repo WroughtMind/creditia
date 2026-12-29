@@ -244,7 +244,8 @@ fn credits_v0_emits_session_and_totals_telemetry() {
     let totals = &credits["totals"];
     assert_eq!(totals["compactions"], 1, "totals={totals}");
     assert_eq!(totals["subagents"], 1, "totals={totals}");
-    assert_eq!(totals["costUsd"], 0.05, "totals={totals}");
+    // Aider reported $0.05 + Claude root catalog estimate ($0.007433) + Claude subagent catalog estimate ($0.00135)
+    assert_eq!(totals["costUsd"], 0.058783, "totals={totals}");
     // Claude root (1000+250+400+150=1800) + Claude sub (200+50=250) + Aider (1300+1000+145=2445) = 4495
     assert_eq!(totals["tokens"], 4495, "totals={totals}");
     let tb = &totals["tokenBreakdown"];

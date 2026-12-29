@@ -109,7 +109,8 @@ impl Library {
              create index if not exists idx_ev_project_src_session on evidence(project, src, session);
              create table if not exists sessions(
                project text not null, src text not null, id text not null, model text not null, start integer not null, end integer not null,
-               tokens integer not null, branch text, prompts integer not null, reviewer integer not null, has_content integer not null,
+               tokens integer not null, input_tokens integer, output_tokens integer, cache_read_tokens integer, cache_write_tokens integer,
+               branch text, prompts integer not null, reviewer integer not null, has_content integer not null,
                primary key(project, src, id));
              create table if not exists paths(
                project text not null, path text not null, kind text not null, last_seen integer not null,
@@ -599,7 +600,9 @@ mod tests {
     }
 
     fn session(id: &str, provider: Option<&str>) -> Session {
-        Session::basic(Src::Claude, id.into(), "claude-test".into(), 10, 20, 30, Some("main".into()), 2, false, true, provider.map(String::from))
+        let mut s = Session::basic(Src::Claude, id.into(), "claude-test".into(), 10, 20, 30, Some("main".into()), 2, false, true, provider.map(String::from));
+        s.token_breakdown = Some(TokenBreakdown { input: 10, output: 5, cache_read: 12, cache_write: 3, reasoning: 0, tool: 0 });
+        s
     }
 
     #[test]
@@ -644,6 +647,11 @@ mod tests {
         assert_eq!(ses.len(), 1);
         assert_eq!(ses[0].provider.as_deref(), Some("bedrock"));
         assert_eq!(ses[0].branch.as_deref(), Some("main"));
+        let tb = ses[0].token_breakdown.expect("token_breakdown");
+        assert_eq!(tb.input, 10);
+        assert_eq!(tb.output, 5);
+        assert_eq!(tb.cache_read, 12);
+        assert_eq!(tb.cache_write, 3);
         // 别的项目看不到
         assert_eq!(l.evidence_count("p-other"), 0);
     }

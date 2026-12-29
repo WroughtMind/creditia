@@ -499,8 +499,8 @@ impl Store {
     }
 }
 
-/// 日志缓存的格式版本：adapter 的读法变了就加一，升级后整份重新解析（7：增量式会话遥测字段）
-pub const STORE_VERSION: u32 = 7;
+/// 日志缓存的格式版本：adapter 的读法变了就加一，升级后整份重新解析（8：增量式会话遥测与分项 token 字段）
+pub const STORE_VERSION: u32 = 8;
 
 pub fn fingerprint(path: &std::path::Path) -> (u64, u64) {
     match std::fs::metadata(path) {
@@ -607,6 +607,9 @@ pub struct Commit {
     /// 作者写提交时的时区偏移（秒，git 的 `%ai`）：按天、按周、作息按提交者当地的时间算
     #[serde(default)]
     pub tz: i64,
+    /// Line-level AI declarations from `refs/notes/ai` (e.g. git-ai authorship notes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_declarations: Vec<LineDeclaration>,
     #[serde(default)]
     pub files: Vec<FileAdd>,
 }
