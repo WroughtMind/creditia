@@ -7,30 +7,76 @@ const ts = require('typescript');
 // Run the shipped placement/growth functions with cheap SVGs, without launching a browser.
 const main = fs.readFileSync(require.resolve('../src/main.ts'), 'utf8');
 const code = ts.transpile(main.slice(main.indexOf('type RItem ='), main.indexOf('/** 墙上那件作品借用')), { target: ts.ScriptTarget.ES2022 });
+const tileA11yCode = ts.transpile(main.slice(main.indexOf('function tileA11y('), main.indexOf('function applyVariant(')), { target: ts.ScriptTarget.ES2022 });
 function scene(missing) {
   const calls = [];
   const frames = [];
   const hitMounts = [];
-  const node = () => ({ style: {}, querySelector: node, appendChild() {}, remove() {}, addEventListener() {} });
-  const plane = node();
+  const adopted = [];
+  const focused = [];
+  const opened = [];
+  const makeNode = () => {
+    const attrs = new Map();
+    const listeners = new Map();
+    let artNode;
+    const el = {
+      style: {},
+      tabIndex: -1,
+      attrs,
+      listeners,
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      getAttribute(name) { return attrs.get(name); },
+      querySelector(sel) {
+        if (sel === '.art') return artNode ?? (artNode = makeNode());
+        return makeNode();
+      },
+      appendChild() {},
+      remove() {},
+      matches() { return false; },
+      closest() { return null; },
+      contains(target) { return target === el || (artNode && target === artNode); },
+      focus(opts) { focused.push({ node: el, opts }); host.document.activeElement = el; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = listeners.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatch(type, event) {
+        for (const fn of listeners.get(type) ?? []) fn(event);
+      },
+    };
+    return el;
+  };
+  const plane = makeNode();
+  const roamControls = makeNode();
   let ctx;
   const host = { console, requestAnimationFrame: (cb) => { frames.push(cb); return frames.length; }, innerWidth: 1000, innerHeight: 700, devicePixelRatio: 2,
     mountRoamPreview() {}, releaseRoamPreview() {},
+    labelHtml: (id) => id, loaded() {},
+    adopt: (t) => adopted.push(t), openFocus: (id, k) => opened.push([id, k]),
     store: { get: () => 'roam' }, tiles: () => Array.from({ length: 25 }, (_, i) => ({ id: String(i) })),
     keyOf: (b) => b.id, curVariant: () => undefined,
-    state: { model: {}, style: { board: Array.from({ length: 25 }, (_, i) => ({ id: String(i) })), current: () => undefined, variants: () => [], pieceName: (id) => id, preview: async () => ({}) } },
+    state: { lang: 'zh', raw: {}, model: {}, style: { board: Array.from({ length: 25 }, (_, i) => ({ id: String(i) })), current: () => undefined, variants: () => [], pieceName: (id) => `piece-${id}`, preview: async () => ({}) } },
     drawArt: async (id) => {
       calls.push(id);
       // The old bug never yields to a timer; stop it deterministically to report failure.
       if (calls.length === 500) vm.runInContext('roam.gen++; roam.ready = false', ctx);
       return missing(id) ? null : { w: 500, h: 400, svg: '<svg/>', hits: [] };
     },
-    $: () => plane, document: { createElement: node }, esc: String, L: (s) => s, mountHits: (...args) => { hitMounts.push(args); return () => { hitMounts.pop(); }; },
+    $: (sel) => (sel === '#roam-controls' ? roamControls : plane),
+    document: { createElement: makeNode, activeElement: null },
+    esc: String, L: (zh, en) => (host.state.lang === 'zh' ? zh : en),
+    mountHits: (...args) => { hitMounts.push(args); return () => { hitMounts.pop(); }; },
   };
   ctx = vm.createContext(host);
-  vm.runInContext(code + '\nglobalThis.roam = roam; globalThis.grow = grow; globalThis.place = place; globalThis.mountRoamHits = mountRoamHits; globalThis.resizeRoam = resizeRoam; globalThis.mountPreview = mountPreview; globalThis.releasePreview = releasePreview;', ctx);
+  vm.runInContext(tileA11yCode + '\n' + code + '\nglobalThis.roam = roam; globalThis.grow = grow; globalThis.place = place; globalThis.placeNow = placeNow; globalThis.pitch = pitch; globalThis.mountRoamHits = mountRoamHits; globalThis.resizeRoam = resizeRoam; globalThis.mountPreview = mountPreview; globalThis.releasePreview = releasePreview;', ctx);
   ctx.roam.ready = true;
-  return { ctx, calls, frames, hitMounts };
+  return { ctx, calls, frames, hitMounts, adopted, opened, focused, roamControls };
 }
 const settled = () => new Promise(setImmediate);
 
@@ -106,8 +152,8 @@ test('leaving roam releases mounted pixels and returning keeps its position and 
   const classes = new Set(['roam']);
   ctx.document.body = {classList: {contains: key => classes.has(key), toggle: (key,on) => on ? classes.add(key) : classes.delete(key)}};
   ctx.document.querySelectorAll = () => [];
-  const plane = {innerHTML:'cards'}, root = native.root, home = {};
-  ctx.$ = selector => ({'#empty':{hidden:true},'#welcome':{hidden:true},'#roam':root,'#home':home,'#roam .plane':plane})[selector];
+  const plane = {innerHTML:'cards'}, root = native.root, controls = {};
+  ctx.$ = selector => ({'#empty':{hidden:true},'#welcome':{hidden:true},'#roam':root,'#roam-controls':controls,'#roam .plane':plane})[selector];
   const art = {};
   ctx.roam.els.set('0:0',{querySelector: () => art});
   const reset = main.slice(main.indexOf('function clearRoamElements()'), main.indexOf('function glide('));
@@ -116,12 +162,12 @@ test('leaving roam releases mounted pixels and returning keeps its position and 
   ctx.applyView();
   assert.deepEqual(released,[art]);
   assert.equal(ctx.roam.els.size,0); assert.equal(plane.innerHTML,'');
-  assert.equal(stops,1); assert.ok(cancelled.length); assert.equal(root.hidden,true);
+  assert.equal(stops,1); assert.ok(cancelled.length); assert.equal(root.hidden,true); assert.equal(controls.hidden,true);
   assert.equal(ctx.roam.cols,columns); assert.equal(columns.get(0).items,items);
   assert.equal(ctx.roam.x,890); assert.equal(ctx.roam.y,1320);
   const frameCount = frames.length;
   selected = 'roam'; ctx.applyView();
-  assert.equal(root.hidden,false); assert.equal(frames.length,frameCount+1);
+  assert.equal(root.hidden,false); assert.equal(controls.hidden,false); assert.equal(frames.length,frameCount+1);
   assert.equal(columns.get(0).items,items);
   assert.deepEqual(moves,[[890,1320]]);
 });
@@ -437,4 +483,96 @@ test('direct movement cancels a previous glide and cannot be moved by an old ani
   viewport.moveTo(-50,75);
   assert.equal(frames.size,0);
   assert.equal(plane.style.transform,'translate3d(50px, -75px, 0)');
+});
+
+test('placeNow applies tileA11y and keyboard Enter/Space activation to roam tiles', async () => {
+  const { ctx, adopted, opened } = scene(() => false);
+  await ctx.grow(0, -700, 1400);
+  ctx.placeNow();
+  const el = ctx.roam.els.get('0:0');
+  assert.ok(el, 'expected tile 0:0 to be mounted');
+  const artEl = el.querySelector('.art');
+  assert.equal(artEl.tabIndex, 0);
+  assert.equal(artEl.getAttribute('role'), 'button');
+  assert.equal(artEl.getAttribute('aria-label'), 'piece-0 · 回车放大');
+
+  let prevented = 0;
+  artEl.dispatch('keydown', { target: artEl, key: 'Enter', preventDefault() { prevented++; } });
+  artEl.dispatch('keydown', { target: artEl, key: ' ', preventDefault() { prevented++; } });
+  // Non-activation key or mismatched target should not trigger openFocus
+  artEl.dispatch('keydown', { target: artEl, key: 'Escape', preventDefault() { prevented++; } });
+  artEl.dispatch('keydown', { target: {}, key: 'Enter', preventDefault() { prevented++; } });
+
+  assert.equal(prevented, 2);
+  assert.equal(adopted.length, 2);
+  assert.equal(adopted[0], el._item);
+  assert.deepEqual(opened, [[el._item.id, el._item.k], [el._item.id, el._item.k]]);
+});
+
+test('virtualization unmounting a focused roam tile recovers focus to nearest mounted tile or #roam-controls', async () => {
+  const { ctx, focused, roamControls } = scene(() => false);
+  await ctx.grow(0, -700, 1400);
+  await ctx.grow(1, -700, 1400);
+  ctx.placeNow();
+  const tile0 = ctx.roam.els.get('0:0');
+  assert.ok(tile0);
+  const art0 = tile0.querySelector('.art');
+  ctx.document.activeElement = art0;
+
+  // Pan far enough right so column 0 is unmounted while column 1 stays mounted
+  ctx.roam.x = 1200;
+  ctx.placeNow();
+  assert.equal(ctx.roam.els.has('0:0'), false);
+  assert.ok(focused.length >= 1, 'expected focus to be recovered to a remaining mounted tile');
+  assert.notEqual(focused.at(-1).node, art0);
+  assert.notEqual(focused.at(-1).node, roamControls);
+  assert.equal(focused.at(-1).opts?.preventScroll, true);
+
+  // Pan somewhere with no mounted tiles and verify fallback to #roam-controls
+  ctx.roam.x = 100000;
+  ctx.placeNow();
+  assert.equal(ctx.roam.els.size, 0);
+  assert.equal(focused.at(-1).node, roamControls);
+});
+
+test('directional pan buttons invoke RoamViewport.moveTo with expected horizontal and vertical steps', () => {
+  const { ctx } = scene(() => true);
+  const moves = [];
+  ctx.RoamViewport = class {
+    constructor() {}
+    moveTo(...args) { moves.push(args); }
+    stop() {}
+  };
+  const noopEl = () => ({ addEventListener() {}, classList: { add() {}, remove() {} } });
+  const controls = {};
+  const homeBtn = {};
+  const viewEl = {};
+  ctx.$ = (sel) => ({ '#roam': noopEl(), '#roam-controls': controls, '#home': homeBtn, '#view': viewEl, '#sheet': { hidden: true }, '#menu': { hidden: true } })[sel];
+  ctx.addEventListener = () => {};
+  ctx.home = () => [-100, -96];
+  const wire = main.slice(main.indexOf('function glide('), main.indexOf('/** 墙 / 漫游'));
+  vm.runInContext(ts.transpile(wire, { target: ts.ScriptTarget.ES2022 }) + '\nglobalThis.wireRoam = wireRoam;', ctx);
+  ctx.wireRoam();
+
+  const stepX = ctx.pitch();
+  const stepY = ctx.innerHeight * 0.6;
+  ctx.roam.x = 100;
+  ctx.roam.y = 200;
+
+  const clickPan = (dir) => {
+    const btn = { dataset: { pan: dir }, closest: (s) => (s === 'button[data-pan]' ? btn : null) };
+    controls.onclick({ target: btn });
+  };
+
+  clickPan('left');
+  clickPan('right');
+  clickPan('up');
+  clickPan('down');
+
+  assert.deepEqual(moves, [
+    [100 - stepX, 200, 'smooth'],
+    [100 + stepX, 200, 'smooth'],
+    [100, 200 - stepY, 'smooth'],
+    [100, 200 + stepY, 'smooth'],
+  ]);
 });
