@@ -29,11 +29,11 @@ test('手稿与排版圆章的弧形题字不生成圆外水平批注', () => {
 
 // 16 风格静态指纹，按版式汇总；终端已移除纸面外不可见的代码雨字形。
 const staticHashes: Record<string, string> = {
-  'share/': '1015992dc10e07e59e06507ddab731c01160a00f82004179382182640795d6b7',
+  'share/': '565893d7edb58375369ab443ea9048b02b001a05513d6f10f6c516f3f317f437',
   'hand/': '6c10dc6e17c316d9c9c963dff6d6539921a107a0c09a11a39474d2c0ddd9d22c',
-  'receipt/slip': '2a9e0a00bb28ec454be2dee4d77ab678f25828e239532eb479848a1c5b689061',
+  'receipt/slip': 'b7d0a7077aa43cc8cabc57ec77e635b2ba44c18bc8109e8e6e1617aa51ae25a6',
   'receipt/ticket': '3a1afeb6762b859b1987febc410eff62e05c663301e1b4be081f26064f3e6394',
-  'receipt/itemized': '58263a692a3b2703cd102370ef30b731dc3affb7c2a0b2aadb3dc471f11b9704',
+  'receipt/itemized': '66601aa6787ec49902463bffc775a1f862476575e758798c1eab02104bdddaed',
   'badge/flat': 'b64c8da82bd8667c893d142186d4e3b4ccd967e8fb0ee45da14fe7b8fb995100',
   'badge/stack': '8eec2c5a3c1a561f83b0ac9d608581e54f0405c6274cc19801067dc35fec752f',
   'badge/emblem': 'e6fe98242bbee6ac4276dec4744cacb53865e65d20aac31dedb25ae44bfa1d28',

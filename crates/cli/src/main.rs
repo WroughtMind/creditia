@@ -310,7 +310,7 @@ pub fn detect_config(repo: &Path) -> Config {
     c.remotes = remotes.clone();
     // 主导者：把 (名字, 邮箱) 聚成"同一个人"——同名、同邮箱、同 GitHub 登录名（123+login@users.noreply）、
     // 名字等于某个邮箱的用户名，都视为同一人；提交最多的那个人是主导者，收集 TA 用过的全部邮箱
-    let log = ad::git::git(repo, &["log", "--format=%aN%x00%aE", &c.branch]);
+    let log = ad::git::git(repo, &["log", "--format=%aN%x00%aE", "--end-of-options", &c.branch]);
     let mut pairs: Vec<(String, String)> = vec![];
     let mut count: HashMap<(String, String), usize> = HashMap::new();
     for l in log.lines() {
@@ -1053,7 +1053,9 @@ fn cmd_evidence(a: &Args) -> R<(Value, Vec<String>)> {
         Some("export") => {
             let (evs, sessions) = lib.load_evidence(&proj.id)?;
             let v = json!({ "creditia": "evidence", "version": 1, "project": proj.id, "name": proj.name, "rootCommit": proj.root_commit, "evidence": evs, "sessions": sessions });
-            let out = a.flags.get("out").map(PathBuf::from).unwrap_or(PathBuf::from(format!("creditia-evidence-{}.json", proj.id)));
+            let out = a.flags.get("out").map(PathBuf::from).unwrap_or_else(|| {
+                PathBuf::from(format!("creditia-evidence-{}.json", creditia_store::safe_project_id(&proj.id)))
+            });
             std::fs::write(&out, serde_json::to_string(&v).unwrap()).map_err(|e| e.to_string())?;
             Ok((json!({ "path": out, "evidence": evs.len(), "sessions": sessions.len(), "summary": tr!("已导出 {} 条证据、{} 个会话到 {}（只含路径、行哈希和元数据）", "exported {} pieces of evidence and {} sessions to {} (paths, line hashes and metadata only)", evs.len(), sessions.len(), out.display()) }), vec![]))
         }
