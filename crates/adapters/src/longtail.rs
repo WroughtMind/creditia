@@ -307,7 +307,7 @@ fn parse(r: &Record, pm: &PathMap) -> FileGroup {
         crate::push_text(
             &mut g.evs,
             pm,
-            &crate::pi::abs(&r.cwd, path),
+            &crate::harness_paths::target(path, &r.cwd),
             &text,
             r.src,
             "",
@@ -328,6 +328,10 @@ fn parse(r: &Record, pm: &PathMap) -> FileGroup {
         start: r.start,
         end: r.end,
         tokens: 0,
+        input_tokens: None,
+        output_tokens: None,
+        cache_read_tokens: None,
+        cache_write_tokens: None,
         branch: None,
         prompts,
         reviewer: false,
@@ -365,7 +369,7 @@ fn crow(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
                 if v["content"] != "diff" { continue; }
                 if let (Some(p), Some(n)) = (v["path"].as_str(), v["new_text"].as_str()) {
                     let added = crate::added_lines(v["old_text"].as_str().unwrap_or(""), n);
-                    crate::push_text(&mut g.evs, pm, &crate::pi::abs(&cwd,p), &added, Src::Crow, "", &id, time);
+                    crate::push_text(&mut g.evs, pm, &crate::harness_paths::target(p, &cwd), &added, Src::Crow, "", &id, time);
                 }
             }
         }
@@ -378,6 +382,10 @@ fn crow(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
             start,
             end,
             tokens,
+            input_tokens: None,
+            output_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
             branch: None,
             prompts,
             reviewer: false,
@@ -447,6 +455,10 @@ fn stakpak(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
             start: any_ts(&json!(start)).unwrap_or(0),
             end: any_ts(&json!(end)).unwrap_or(0),
             tokens: 0,
+            input_tokens: None,
+            output_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
             branch: None,
             prompts,
             reviewer: false,
@@ -534,6 +546,10 @@ fn bob(c: &rusqlite::Connection, pm: &PathMap) -> FileGroup {
             start: any_ts(&json!(start)).unwrap_or(0),
             end: any_ts(&json!(end)).unwrap_or(0),
             tokens: 0,
+            input_tokens: None,
+            output_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
             branch,
             prompts,
             reviewer: false,

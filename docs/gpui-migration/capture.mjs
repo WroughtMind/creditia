@@ -40,7 +40,7 @@ const classicBoard = value(boards, 'CLASSIC_BOARD');
 const v2Board = value(boards, 'V2_BOARD');
 const classicNames = value(classicCatalog, 'THEME_INFO');
 const classicOrder = value(classicCatalog, 'THEME_ORDER');
-const skipped = [...value('packages/render/src/protocol.ts', 'SKIP_STYLES')];
+const skipped = [...value('packages/render/src/style-resolver.ts', 'SKIP_STYLES')];
 
 const arrays = {};
 for (const [name, file] of [

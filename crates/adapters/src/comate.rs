@@ -62,18 +62,12 @@ fn decode(v: &Value, dir: &Path) -> Result<Value, String> {
 }
 #[derive(Default)]
 struct Parsed { id: String, cwd: String, start: i64, end: i64, prompts: i64, edits: Vec<(String, String, i64)> }
-fn abs(cwd: &str, path: &str) -> String {
-    let path = crate::file_uri_path(path);
-    if Path::new(&path).is_absolute() || path.get(1..2) == Some(":") { path }
-    else if cwd.is_empty() { String::new() }
-    else { format!("{}/{path}",cwd.trim_end_matches('/')) }
-}
 fn receipt(meta: &Value, cwd: &str, moved: bool) -> Option<(String,String)> {
     let after = meta["content"].as_str()?;
     let before = if meta.get("originalContent")?.is_null() { "" } else { meta["originalContent"].as_str()? };
     let path = if moved { meta["movePath"].as_str().filter(|s| !s.is_empty()).or(meta["absolutePath"].as_str())? }
         else { meta["absolutePath"].as_str()? };
-    let path = abs(cwd,path); let text = added_lines(before,after);
+    let path = crate::harness_paths::lexical_join(cwd, path, crate::harness_paths::JoinOptions::FILE_URI); let text = added_lines(before,after);
     (!path.is_empty() && !text.is_empty()).then_some((path,text))
 }
 fn tools(node: &Value, cwd: &str, ts: i64, dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<(String,String,i64)>) -> Result<(),String> {
@@ -161,7 +155,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         let mut g = FileGroup{fp,..Default::default()};
         for (path,text,ts) in &p.edits { crate::push_text(&mut g.evs,pm,path,text,Src::Comate,"",&p.id,*ts); }
         if g.evs.is_empty() && !pm.in_project(&p.cwd) { continue; }
-        g.sessions.push(Session{src:Src::Comate,id:p.id,model:String::new(),start:p.start,end:p.end,tokens:0,prompts:p.prompts,branch:None,reviewer:false,has_content:true,provider:None});
+        g.sessions.push(Session{src:Src::Comate,id:p.id,model:String::new(),start:p.start,end:p.end,tokens:0, input_tokens: None, output_tokens: None, cache_read_tokens: None, cache_write_tokens: None,prompts:p.prompts,branch:None,reviewer:false,has_content:true,provider:None});
         store.groups.insert(key,g);
     }
 }

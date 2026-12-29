@@ -1,5 +1,6 @@
 // credits.json v0 的 TypeScript 类型。与 credits.schema.json 同步维护。
 export type Evidence = 'verified' | 'manual' | 'declared' | 'inferred' | 'unattributed';
+export type CostSource = 'catalog' | 'blended' | 'mixed' | 'unknown';
 export type DateStr = `${number}-${number}-${number}`;
 
 export interface Credits {
@@ -18,12 +19,26 @@ export interface Credits {
   breakdown: Breakdown[];
   /** 按提交者汇总（按贡献者看用）；旧档案没有 */
   authors?: { id: string; name?: string; me: boolean; linesAdded: number; by: Record<string, number> }[];
-  human?: Partial<{ prompts: number; plans: number; reviews: number; tabAssistedLines: number; agentReviews: number }>;
+  human?: Partial<{ prompts: number; plans: number; reviews: number; tabAssistedLines: number; agentReviews: number; overrides: number }>;
   timeline?: { week: string; byContributor: Record<string, number> }[];
   days?: { date: DateStr; by: Record<string, number> }[];
   clock?: number[][];
   files?: { path?: string; lines: number; by: Record<string, number>; /** 按行顺序的连续分段 [贡献方 id, 行数] */ runs?: [string, number][] }[];
-  sessions?: { contributor: string; start: number; end: number; tokens?: number; review?: boolean; prompts?: number }[];
+  sessions?: {
+    contributor: string;
+    start: number;
+    end: number;
+    tokens?: number;
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+    costUsd?: number | null;
+    costSource?: CostSource;
+    linesWritten?: number;
+    review?: boolean;
+    prompts?: number;
+  }[];
   units: Unit[];
   conflictLines?: number;
 }
@@ -49,6 +64,15 @@ export interface Totals {
   linesSurviving: number;
   linesWritten: number;
   tokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number | null;
+  costSource: CostSource;
+  pricingVersion: string;
+  acceptanceRate: number | null;
+  humanOverrides: number;
   sessions: number;
   days: number;
   binaryFiles: number;
@@ -58,6 +82,16 @@ export interface Breakdown {
   contributor: string;
   linesAdded: number;
   linesSurviving?: number;
+  linesWritten?: number;
+  tokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  costUsd?: number | null;
+  costSource?: CostSource;
+  acceptanceRate?: number | null;
+  humanOverrides?: number;
   byEvidence?: Record<string, { linesAdded?: number; units?: number }>;
   byArea?: Record<string, number>;
   byVersion?: Record<string, number>;

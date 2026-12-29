@@ -49,6 +49,9 @@ struct Sess {
     created: i64,
     updated: i64,
     tokens: i64,
+    input_tokens: i64,
+    output_tokens: i64,
+    has_split: bool,
     prompts: i64,
     /// assistant 消息：(时间, 模型, 渠道)，按时间排
     turns: Vec<(i64, String, String)>,
@@ -61,14 +64,23 @@ fn sessions(c: &rusqlite::Connection) -> Vec<Sess> {
     let mut by: HashMap<String, Sess> = HashMap::new();
     let mut order: Vec<String> = vec![];
     if let Ok(mut q) = c.prepare("SELECT id, parent_session_id, created_at, updated_at, prompt_tokens, completion_tokens FROM sessions") {
-        let rows = q.query_map([], |r| Ok(Sess {
-            id: r.get(0)?,
-            parent: r.get::<_, Option<String>>(1)?.filter(|s| !s.is_empty()),
-            created: secs(r.get::<_, Option<i64>>(2)?.unwrap_or(0)),
-            updated: secs(r.get::<_, Option<i64>>(3)?.unwrap_or(0)),
-            tokens: r.get::<_, Option<i64>>(4)?.unwrap_or(0) + r.get::<_, Option<i64>>(5)?.unwrap_or(0),
-            ..Default::default()
-        }));
+        let rows = q.query_map([], |r| {
+            let inp = r.get::<_, Option<i64>>(4)?;
+            let out = r.get::<_, Option<i64>>(5)?;
+            let has_split = inp.is_some() || out.is_some();
+            let (inp, out) = (inp.unwrap_or(0), out.unwrap_or(0));
+            Ok(Sess {
+                id: r.get(0)?,
+                parent: r.get::<_, Option<String>>(1)?.filter(|s| !s.is_empty()),
+                created: secs(r.get::<_, Option<i64>>(2)?.unwrap_or(0)),
+                updated: secs(r.get::<_, Option<i64>>(3)?.unwrap_or(0)),
+                tokens: inp + out,
+                input_tokens: inp,
+                output_tokens: out,
+                has_split,
+                ..Default::default()
+            })
+        });
         for s in rows.into_iter().flatten().flatten() {
             order.push(s.id.clone());
             by.insert(s.id.clone(), s);
@@ -185,11 +197,15 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
             }
         }
         // 子会话（agent 工具派出去的）没写文件就并进父会话：只加 token
-        let mut extra: HashMap<String, i64> = HashMap::new();
+        let mut extra: HashMap<String, (i64, i64, i64, bool)> = HashMap::new();
         for s in &ss {
             if let Some(p) = &s.parent {
                 if !with_ev.contains(&s.id) && idx.contains_key(p.as_str()) {
-                    *extra.entry(p.clone()).or_default() += s.tokens;
+                    let e = extra.entry(p.clone()).or_default();
+                    e.0 += s.tokens;
+                    e.1 += s.input_tokens;
+                    e.2 += s.output_tokens;
+                    e.3 |= s.has_split;
                 }
             }
         }
@@ -200,8 +216,26 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
             let model = top(s.turns.iter().map(|t| t.1.as_str()));
             let provider = Some(top(s.turns.iter().map(|t| t.2.as_str()))).filter(|p| !p.is_empty());
             let end = s.updated.max(s.turns.last().map(|t| t.0).unwrap_or(0));
-            let tokens = s.tokens + extra.get(&s.id).copied().unwrap_or(0);
-            g.sessions.push(Session { src: Src::Crush, id: s.id.clone(), model, start: s.created, end, tokens, branch: None, prompts: s.prompts, reviewer: false, has_content: true, provider });
+            let ex = extra.get(&s.id).copied().unwrap_or_default();
+            let tokens = s.tokens + ex.0;
+            let has_split = s.has_split || ex.3;
+            g.sessions.push(Session {
+                src: Src::Crush,
+                id: s.id.clone(),
+                model,
+                start: s.created,
+                end,
+                tokens,
+                input_tokens: has_split.then_some(s.input_tokens + ex.1),
+                output_tokens: has_split.then_some(s.output_tokens + ex.2),
+                cache_read_tokens: None,
+                cache_write_tokens: None,
+                branch: None,
+                prompts: s.prompts,
+                reviewer: false,
+                has_content: true,
+                provider,
+            });
         }
         n += g.sessions.len();
         store.groups.insert(gk, g);
