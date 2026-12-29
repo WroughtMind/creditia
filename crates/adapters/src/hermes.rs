@@ -200,8 +200,14 @@ fn parse(session: &Value, rows: &[Value], pm: &PathMap, g: &mut FileGroup) {
             prompts,
             g.evs.len() > before,
         );
-        s.tokens = session["input_tokens"].as_i64().unwrap_or(0)
-            + session["output_tokens"].as_i64().unwrap_or(0);
+        let inp = session["input_tokens"].as_i64();
+        let out = session["output_tokens"].as_i64();
+        let has_split = inp.is_some() || out.is_some();
+        s.tokens = inp.unwrap_or(0) + out.unwrap_or(0);
+        if has_split {
+            s.input_tokens = Some(inp.unwrap_or(0));
+            s.output_tokens = Some(out.unwrap_or(0));
+        }
         g.sessions.push(s);
     }
 }

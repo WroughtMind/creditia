@@ -50,6 +50,8 @@ test('action.yml Generate step produces vibe, pack, and collectibles and guards 
     PERSONA: '',
     STICKERS: '',
     VINYL: '',
+    NOTES: 'false',
+    PRC: 'false',
   };
 
   try {
@@ -57,9 +59,10 @@ test('action.yml Generate step produces vibe, pack, and collectibles and guards 
     const noCreditsOk = spawnSync('bash', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...baseEnv, CREDITS: path.join(dir, 'missing.json') },
+      env: { ...baseEnv, CREDITS: path.join(dir, 'missing.json'), NOTES: 'true' },
     });
     assert.equal(noCreditsOk.status, 0, noCreditsOk.stderr);
+    assert.doesNotMatch(noCreditsOk.stdout + noCreditsOk.stderr, /no outputs configured/);
 
     // 2. Missing credits.json with vibe or pack requested exits 1
     for (const extra of [{ VIBE: 'vibe.html' }, { PACK: 'pack.html' }, { COLLECTIBLES: 'cards' }, { TCG: 'tcg.svg' }]) {
