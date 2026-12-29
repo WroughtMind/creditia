@@ -29,7 +29,7 @@
 </script>
 <style>
 :root {
-  --bg: #F3F1EC; --ink: #161512; --soft: #67635B; --faint: #A39E94; --line: rgba(22,21,18,.12); --line2: rgba(22,21,18,.06);
+  --bg: #F3F1EC; --ink: #161512; --soft: #67635B; --faint: #635F58; --line: rgba(22,21,18,.12); --line2: rgba(22,21,18,.06);
   --card: #FBFAF7; --shadow: 0 1px 2px rgba(22,21,18,.06), 0 24px 60px -28px rgba(22,21,18,.4);
   --hero: #F3F1EC; --hero-ink: #161512; --hero-soft: #67635B; --hero-line: rgba(22,21,18,.16);
   --term: #121211; --term-ink: #E8E4DB;
@@ -38,7 +38,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #5F5B54; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
+    --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #9E9990; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
     --card: #141413; --shadow: 0 1px 2px rgba(0,0,0,.5), 0 30px 70px -28px rgba(0,0,0,.9);
     --hero: #070708; --hero-ink: #F1EADC; --hero-soft: #A39B8B; --hero-line: rgba(237,230,216,.18);
     --term: #000; --term-ink: #E8E4DB;
@@ -47,7 +47,7 @@
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #5F5B54; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
+  --bg: #0C0C0B; --ink: #ECE8DF; --soft: #9D988E; --faint: #9E9990; --line: rgba(236,232,223,.12); --line2: rgba(236,232,223,.06);
   --card: #141413; --shadow: 0 1px 2px rgba(0,0,0,.5), 0 30px 70px -28px rgba(0,0,0,.9);
   --hero: #070708; --hero-ink: #F1EADC; --hero-soft: #A39B8B; --hero-line: rgba(237,230,216,.18);
   --term: #000; --term-ink: #E8E4DB;
@@ -185,7 +185,9 @@ html.zoom #looks { margin-top: -100vh; padding-top: 0; }
 .thead h2::before { content: ""; position: absolute; z-index: -1; inset: -70% -40% -80% -30%; background: radial-gradient(closest-side, var(--tbg, var(--bg)) 35%, transparent); }
 .thead p { margin: 12px 0 0; color: var(--soft); }
 /* 放大看 */
-#lb { position: fixed; inset: 0; z-index: 50; background: rgba(8,8,8,.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; grid-template-rows: 1fr auto; padding: 4vh 4vw 3vh; color: #EEE9DF; }
+#lb { position: fixed; inset: 0; z-index: 50; margin: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: rgba(8,8,8,.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; grid-template-rows: 1fr auto; padding: 4vh 4vw 3vh; color: #EEE9DF; }
+#lb:not([open]) { display: none; }
+#lb::backdrop { background: transparent; }
 #lb .big { display: grid; place-items: center; min-height: 0; }
 #lb.tall .big { overflow-y: auto; place-items: start center; overscroll-behavior: contain; }
 #lb.tall .big img { max-height: none; width: min(560px, 92vw); }
@@ -288,7 +290,7 @@ html.zoom #zcard { display: block; position: absolute; z-index: 5; left: 50%; to
 .term { font-variant-ligatures: none; background: var(--term); color: var(--term-ink); padding: 20px 24px 24px; font-size: 12.5px; line-height: 1.72; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .p { color: #8C877D; }
 .term .o { color: #A9A397; }
-.term .d { color: #625E57; }
+.term .d { color: #969188; }
 .term .bd { font-weight: 600; color: #F1EADC; }
 .term .g { display: inline-block; animation: grow .7s cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes grow { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
@@ -421,13 +423,14 @@ html.zoom #zcard { display: block; position: absolute; z-index: 5; left: 50%; to
 @keyframes bounce { 40% { transform: translateY(-16px); } }
 .ddock .ic .tip { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 6px; background: rgba(40,40,40,.85); color: #fff; font-size: 12px; white-space: nowrap; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, visibility 0s .15s; }
 .ddock .ic .tip.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .15s; }
-.ql { position: absolute; z-index: 45; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.18); }
-.ql[hidden] { display: none; }
-.ql .card { max-width: 820px; padding: 34px 12px 12px; border-radius: 14px; background: rgba(236,236,236,.88); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 30px 90px rgba(0,0,0,.5); position: relative; }
+.ql { position: fixed; inset: 0; z-index: 45; margin: 0; border: 0; padding: 24px; width: 100%; height: 100%; max-width: none; max-height: none; display: grid; place-items: center; background: transparent; color: inherit; }
+.ql:not([open]) { display: none; }
+.ql::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.ql .card { max-width: min(820px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 34px 12px 12px; border-radius: 14px; background: rgba(236,236,236,.92); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 30px 90px rgba(0,0,0,.5); position: relative; }
 .ql .card b { position: absolute; top: 9px; left: 0; right: 0; text-align: center; font-size: 12.5px; font-weight: 600; color: #333; pointer-events: none; }
 .ql .card .x { --ts: max(24px, calc(25px / var(--ds, 1))); position: absolute; top: 0; left: 4px; min-width: var(--ts); min-height: var(--ts); padding: 0; border-radius: 50%; background: transparent; border: 0; cursor: pointer; display: grid; place-items: center; }
 .ql .card .x::before { content: ""; width: 13px; height: 13px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.2); }
-.ql .card img { display: block; max-width: 796px; max-height: 560px; }
+.ql .card img { display: block; max-width: min(796px, calc(100vw - 72px)); max-height: min(560px, calc(100vh - 104px)); object-fit: contain; }
 .dcur { position: absolute; z-index: 60; left: 0; top: 0; width: 22px; height: 22px; pointer-events: none; opacity: 0; transition: opacity .3s; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
 .dcur.on { opacity: 1; }
 .dstep { margin-left: auto; min-width: 0; font-size: 12.5px; font-weight: 400; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -501,7 +504,7 @@ a.ucopy svg { fill: currentColor; }
 .yaml .k { color: #8C877D; }
 #toast { position: fixed; z-index: 60; left: 0; top: 0; padding: 5px 11px; border-radius: 8px; font-size: 12.5px; background: var(--ink); color: var(--bg); pointer-events: none; opacity: 0; white-space: nowrap; }
 #lb .bar .cp { background: transparent; border-color: rgba(238,233,223,.2); color: #EEE9DF; font: 12.5px "JetBrains Mono", monospace; height: 38px; max-width: min(46vw, 520px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 36px; }
-#lb .bar .n { font: 12px "JetBrains Mono", monospace; color: #8C877D; }
+#lb .bar .n { font: 12px "JetBrains Mono", monospace; color: #A39E94; }
 footer { margin-top: clamp(110px, 14vw, 170px); padding: 0 0 calc(36px + env(safe-area-inset-bottom, 0px)); color: var(--soft); font-size: 14px; }
 footer .fline { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 24px; }
 /* 收尾：creditia 自己的 *，瓣长就是它自己仓库里各模型写的份额；像片尾最后一行字幕，也像页脚的脚注 */
@@ -707,11 +710,11 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
 <div id="toast"></div>
 <div id="agtip" class="uttip" role="tooltip" hidden></div>
 <div id="peek" role="tooltip"></div>
-<div id="lb" hidden role="dialog" aria-modal="true">
-  <button class="x" aria-label="close">✕</button>
+<dialog id="lb" aria-labelledby="lbname">
+  <button class="x" type="button" aria-label="close">✕</button>
   <div class="big"><img id="lbimg" alt=""></div>
-  <div class="bar"><button data-d="-1" aria-label="previous">←</button><span class="n" id="lbn"></span><b id="lbname"></b><span id="lbnote"></span><button class="cp" id="lbcmd" aria-label="copy command"></button><button data-d="1" aria-label="next">→</button></div>
-</div>
+  <div class="bar"><button type="button" data-d="-1" aria-label="previous">←</button><span class="n" id="lbn"></span><b id="lbname"></b><span id="lbnote"></span><button type="button" class="cp" id="lbcmd" aria-label="copy command"></button><button type="button" data-d="1" aria-label="next">→</button></div>
+</dialog>
 
 <script>
 /*__DATA__*/
@@ -919,6 +922,7 @@ function trapModalFocus(e, root) {
   }
   return true;
 }
+const isModalOpen = (d) => !!d && ('open' in d ? !!d.open : !d.hidden);
 
 // 一个 rAF 循环带所有会动的东西；页面不可见时浏览器自己会停
 const tickers = new Set();
@@ -1068,7 +1072,7 @@ function fieldDraw(now) {
   const L = F.live, lt = L ? (now || performance.now()) - L.t0 : 0, inL = (i) => L && i >= L.i0 && i < L.i1;
   ctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0); ctx.clearRect(0, 0, F.w, F.h);
   const shown = (i) => F.y[i] <= (reveal * 1.3 - (F.x[i] / F.w) * 0.3) * F.h; // 从上往下“写”出来，左边先
-  const colorOf = (k) => (k === 5 ? soft : AGC[FT[k]]);
+  const colorOf = (k) => (k === 5 ? soft : agc(FT[k]));
   const base = (k) => (F.focus >= 0 ? (F.focus === k ? 1 : 0.08) : F.hover >= 0 ? 0.26 : k === 5 ? 0.6 : 1);
   // 还没扫到的：一片淡灰
   ctx.globalAlpha = 0.16; ctx.fillStyle = ink; ctx.beginPath();
@@ -1132,9 +1136,9 @@ function field() {
   $('flegend').innerHTML = FT.map((k, j) => {
     const r = shareRows().find((x) => x.key === k); if (!r) return '';
     const t = DATA.tools.find((x) => x.name === r.name);
-    return `<button type="button" data-j="${j}" aria-pressed="${F.pinned === j}" class="${F.focus === j ? 'on' : ''}" style="color:${k === 'unattributed' ? 'var(--hero-soft)' : AGC[k]}">${t ? t.svg : '<i aria-hidden="true"></i>'}<b style="font-weight:400;color:var(--hero-soft)">${r.name}</b><em data-p="${r.pct}"></em></button>`;
+    return `<button type="button" data-j="${j}" aria-pressed="${F.pinned === j}" class="${F.focus === j ? 'on' : ''}" style="color:${k === 'unattributed' ? 'var(--hero-soft)' : agc(k)}">${t ? t.svg : '<i aria-hidden="true"></i>'}<b style="font-weight:400;color:var(--hero-soft)">${r.name}</b><em data-p="${r.pct}"></em></button>`;
   }).join('');
-  $('fbar').innerHTML = shareRows().map((r) => `<i data-p="${r.pct}" style="background:${r.key === 'unattributed' ? 'var(--hero-soft)' : AGC[r.key]}"></i>`).join('');
+  $('fbar').innerHTML = shareRows().map((r) => `<i data-p="${r.pct}" style="background:${r.key === 'unattributed' ? 'var(--hero-soft)' : agc(r.key)}"></i>`).join('');
   const key = `${$('fcv').parentElement.clientWidth}x${$('fcv').parentElement.clientHeight}`;
   if (key !== F.key) { F.key = key; F.live = null; fieldBuild(); F.hover = -1; }
   if (!F.t0) { F.t0 = performance.now() + (RM ? -1e9 : 500); if (RM) F.done = true; }
@@ -1158,7 +1162,7 @@ function liveCommit() {
   F.live = { i0, i1, y0, y1, tool, old: F.t.slice(i0, i1), t0: performance.now() };
   heroMark?.kick(tool, 0.8);
   const row = shareRows().find((r) => r.key === FT[tool]), en = EN_(), cap = $('fproj');
-  cap.innerHTML = `<b style="font-weight:400;color:${AGC[FT[tool]]}">+${Math.round((len * LINES) / (F.rows * F.cols * 0.82))} ${en ? 'lines' : '行'} · ${row.name}</b> · ${f.name}`;
+  cap.innerHTML = `<b style="font-weight:400;color:${agc(FT[tool])}">+${Math.round((len * LINES) / (F.rows * F.cols * 0.82))} ${en ? 'lines' : '行'} · ${row.name}</b> · ${f.name}`;
   if (!RM) cap.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE });
   const step = (now) => {
     fieldDraw(now);
@@ -1180,7 +1184,7 @@ function showFtip(fi, x, y, viaFocus) {
   const f = F.files[fi], sum = f.counts.reduce((a, b) => a + b, 0) || 1, en = EN_();
   const lines = Math.round(((f.r1 - f.r0) * LINES) / (F.rows * F.cols * 0.82));
   const top = f.counts.map((n, k) => [k, n]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  ftip.innerHTML = `<b>${f.name}</b>${top.map(([k, n]) => { const row2 = shareRows().find((z) => z.key === FT[k]); return `<span><i style="background:${k === 5 ? 'var(--hero-soft)' : AGC[FT[k]]}"></i>${row2 ? row2.name : ''}${row2?.model ? ` · ${row2.model}` : ''}<em>${Math.round((n / sum) * 100)}%</em></span>`; }).join('')}<span>${lines.toLocaleString('en-US')} ${en ? 'lines' : '行'}</span>`;
+  ftip.innerHTML = `<b>${f.name}</b>${top.map(([k, n]) => { const row2 = shareRows().find((z) => z.key === FT[k]); return `<span><i style="background:${k === 5 ? 'var(--hero-soft)' : agc(FT[k])}"></i>${row2 ? row2.name : ''}${row2?.model ? ` · ${row2.model}` : ''}<em>${Math.round((n / sum) * 100)}%</em></span>`; }).join('')}<span>${lines.toLocaleString('en-US')} ${en ? 'lines' : '行'}</span>`;
   const shown = viaFocus ? fTip.focusTrigger(cv) : fTip.enterTrigger(cv);
   if (!shown) return;
   const r = cv.getBoundingClientRect(), tw = ftip.offsetWidth, th = ftip.offsetHeight;
@@ -1314,7 +1318,7 @@ function zoomDraw(p, pc = 0, pd = 0) {
   const f = F.files.find((x) => x.special);
   if (p <= 0 || p >= 1 || !f || !Z.toks.length || Z.toks.length !== F.zi1 - F.zi0) return;
   const cs = getComputedStyle($('screen')), soft = cs.getPropertyValue('--hero-soft').trim();
-  const colorOf = (k) => (k === 5 ? soft : AGC[FT[k]]);
+  const colorOf = (k) => (k === 5 ? soft : agc(FT[k]));
   const st = $('zstage').getBoundingClientRect(), fr = $('fcv').getBoundingClientRect();
   const O = { x: fr.left - st.left, y: fr.top - st.top };
   // 镜头：地图里 pick.ts 的左上角 B，最后落到编辑器第一行第一个词的位置 E；一行的间距从 PITCH 放到编辑器的行高
@@ -1361,7 +1365,7 @@ const CUT = 0.2; // 第四幕前三成：份额条升到卡片里的位置；之
 function pourDraw(ctx, pc, pd) {
   if (!Z.slots.length || pd >= CUT) return;
   const soft = getComputedStyle($('screen')).getPropertyValue('--hero-soft').trim();
-  const colorOf = (k) => (k === 5 ? soft : AGC[FT[k]]);
+  const colorOf = (k) => (k === 5 ? soft : agc(FT[k]));
   const show = clamp01(pc / 0.1), q = clamp01((pc - 0.06) / 0.7), fill = clamp01((pc - 0.72) / 0.2);
   const B = { ...Z.bar, y: Z.bar0 + (Z.bar.y - Z.bar0) * inOut(clamp01(pd / CUT)) };
   for (let j = 0; j < Z.toks.length; j++) {
@@ -1382,7 +1386,7 @@ function pourDraw(ctx, pc, pd) {
 function zcardBuild() { $('zcard').innerHTML = zcardHtml(); }
 function zcardHtml() {
   const soft = getComputedStyle($('screen')).getPropertyValue('--hero-soft').trim(), rows = shareRows();
-  const col = (k) => (k === 'unattributed' ? soft : AGC[k] || soft);
+  const col = (k) => (k === 'unattributed' ? soft : agc(k) || soft);
   return `<div class="zfade"><div class="zt serif">${SP.name}</div><div class="zm">${fproj().split(' · ').slice(1).join(' · ')}</div></div>`
     + `<div class="zbar">${rows.map((r) => `<i data-k="${r.key}" style="width:${r.pct}%;background:${col(r.key)}"></i>`).join('')}</div>`
     + `<div class="zfade"><div class="zrows">${rows.map((r) => { const t = DATA.tools.find((x) => x.name === r.name); return `<span style="color:${col(r.key)}">${t ? t.svg : '<i></i>'}<b>${r.name}</b><em>${r.pct}%</em></span>`; }).join('')}</div><div class="zf">${MARK}creditia</div></div>`;
@@ -1641,10 +1645,18 @@ function show(x) {
   $('lbnote').textContent = lang() === 'en' ? st.noteEn || '' : st.note;
   lb.querySelector('.big').scrollTop = 0;
 }
+let lbClosing = false;
 function openLb(i, from) {
-  cur = (i + ALL.length) % ALL.length; src = opener = from || null;
+  cur = (i + ALL.length) % ALL.length;
+  src = from || null;
+  opener = from || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const en = lang() === 'en';
+  lb.querySelector('.x').setAttribute('aria-label', en ? 'Close' : '关闭');
+  lb.querySelector('[data-d="-1"]').setAttribute('aria-label', en ? 'Previous' : '上一张');
+  lb.querySelector('[data-d="1"]').setAttribute('aria-label', en ? 'Next' : '下一张');
+  $('lbcmd').setAttribute('aria-label', en ? 'Copy command' : '复制命令');
   show(ALL[cur]);
-  lb.hidden = false;
+  if (!lb.open) lb.showModal();
   document.documentElement.style.overflow = 'hidden';
   lb.querySelector('.x').focus({ preventScroll: true });
   if (RM) return;
@@ -1660,7 +1672,8 @@ function step(d) {
   if (!RM) lbimg.animate([{ opacity: 0, transform: `translateX(${d * 48}px)` }, { opacity: 1, transform: 'none' }], { duration: 450, easing: EASE });
 }
 async function closeLb() {
-  if (lb.hidden) return;
+  if (!lb.open || lbClosing) return;
+  lbClosing = true;
   if (!RM) {
     const a = src?.getBoundingClientRect(), b = lbimg.getBoundingClientRect();
     const onScreen = a && a.right > 0 && a.left < innerWidth && a.bottom > 0 && a.top < innerHeight && ALL[cur].kind !== 'live';
@@ -1671,10 +1684,17 @@ async function closeLb() {
     await Promise.race([Promise.all(anims.map((x) => x.finished)).catch(() => {}), sleep(520)]); // 主线程忙（大图在解码）时也别卡住
     anims.forEach((x) => x.cancel());
   }
-  lb.hidden = true;
-  document.documentElement.style.overflow = '';
-  opener?.focus({ preventScroll: true });
+  lbClosing = false;
+  if (lb.open) lb.close();
 }
+lb.addEventListener('cancel', (e) => { e.preventDefault(); closeLb(); });
+lb.addEventListener('close', () => {
+  lbClosing = false;
+  document.documentElement.style.overflow = '';
+  const target = opener;
+  opener = null;
+  if (target?.isConnected) target.focus({ preventScroll: true });
+});
 lb.onclick = (e) => { if (swiped) return; const b = e.target.closest('button'); if (b?.dataset.copy) return; if (b?.dataset.d) return step(+b.dataset.d); if (b || e.target === lb || e.target.classList.contains('big')) closeLb(); };
 // 手机上：左右滑翻页，往下拉关掉
 let sw = null, swiped = false;
@@ -1694,7 +1714,7 @@ lb.addEventListener('pointerup', (e) => {
   else if (dy > 90 && !lb.classList.contains('tall')) closeLb();
   setTimeout(() => (swiped = false), 0);
 });
-addEventListener('keydown', (e) => { if (lb.hidden) return; if (trapModalFocus(e, lb)) return; if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+addEventListener('keydown', (e) => { if (!lb.open) return; if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
 
 // ───────── 一行一行：进到视野里时像在逐行比对 ─────────
 const SRC = { verified: ['日志确认', 'Verified'], declared: ['提交声明', 'Declared'], inferred: ['改动推断', 'Inferred'], unknown: ['未确认', 'Unattributed'] };
@@ -1756,7 +1776,9 @@ function scan() {
 
 // ───────── 用法：滚到才开始演；每张卡高度固定，内容在卡里往上滚 ─────────
 const CLAUDE = DATA.tools[0].svg;
-const AGC = { 'claude-code': '#D97757', codex: '#4FA37F', cursor: '#7D8AE0', kimi: '#C59A4C', grok: '#9C978D' }; // 终端里各工具的颜色
+const AGC = { 'claude-code': '#D97757', codex: '#4FA37F', cursor: '#7D8AE0', kimi: '#C59A4C', grok: '#9C978D' }; // 终端与深色首屏里各工具的颜色
+const AGC_LIGHT = { 'claude-code': '#A94B2B', codex: '#267051', cursor: '#4856B8', kimi: '#7D5C12', grok: '#635F58' }; // 浅色首屏上的强调色
+const agc = (k) => (isDark() ? AGC : AGC_LIGHT)[k];
 const EN_ = () => lang() === 'en';
 const shareRows = () => [...DATA.share[lang()]].sort((a, b) => b.pct - a.pct);
 const tierLine = () => shareRows().map((r) => `${r.key === 'unattributed' ? (EN_() ? 'Unattributed' : '未确认') : r.name} ${r.pct.toFixed(1)}%`).join(' · ');
@@ -1983,9 +2005,14 @@ function deskFrame() {
   <div class="win tw" id="tw">${lightsHtml('tw')}<div class="tb">${SP.name} — zsh</div><pre id="twp"><span class="p">~/code/${SP.name} ❯</span> <span class="c"></span></pre></div>
   <div class="win aw" id="aw" hidden>${lightsHtml('aw')}<div class="boot" id="aboot"><img src="assets/app-icon.png" alt=""></div><iframe id="appf" title="creditia app"></iframe></div>
   <div class="ddock" id="ddock"><button type="button" class="ic" data-open="files" aria-label="${en ? 'Files' : '文件'}">${FOLDER.replace('viewBox="0 0 64 56"', 'viewBox="0 -4 64 64" aria-hidden="true"')}<span class="tip" id="dtip-files" role="tooltip">${en ? 'Files' : '文件'}</span></button><button type="button" class="ic run" data-open="tw" aria-label="${en ? 'Terminal' : '终端'}">${TERM_IC.replace('<svg ', '<svg aria-hidden="true" ')}<span class="tip" id="dtip-tw" role="tooltip">${en ? 'Terminal' : '终端'}</span></button><button type="button" class="ic" data-open="aw" aria-label="creditia"><img src="assets/app-icon.png" alt=""><span class="tip" id="dtip-aw" role="tooltip">creditia</span></button><i class="sep" aria-hidden="true"></i><button type="button" class="ic" aria-label="${en ? 'Trash' : '废纸篓'}">${TRASH_IC.replace('<svg ', '<svg aria-hidden="true" ')}<span class="tip" id="dtip-trash" role="tooltip">${en ? 'Trash' : '废纸篓'}</span></button></div>
-  <div class="ql" id="ql" hidden><div class="card" role="dialog" aria-modal="true" aria-label="${en ? 'Quick Look' : '快速预览'}"><button type="button" class="x" aria-label="${en ? 'Close preview' : '关闭预览'}"></button><b></b><img alt=""></div></div>
+  <dialog class="ql" id="ql" aria-labelledby="ql-title"><div class="card"><button type="button" class="x" aria-label="${en ? 'Close preview' : '关闭预览'}"></button><b id="ql-title"></b><img alt=""></div></dialog>
   <div class="dcur" id="dcur">${CURSOR}</div>`;
   $('desk').querySelector('.wp').style.backgroundImage = WP(dark);
+  $('ql').addEventListener('close', () => {
+    const target = D.qlOpener;
+    D.qlOpener = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+  });
   D.files = []; D.qlOpener = null;
   tickClock(); deskScale(); dsteps(-1);
 }
@@ -2028,20 +2055,27 @@ addEventListener('message', (e) => {
 });
 function quickLook(el) {
   if (!el.dataset.img) { const a = document.createElement('a'); a.href = el.dataset.url; a.download = el.dataset.name; a.click(); return; }
-  D.qlOpener = el;
-  const q = $('ql'); q.querySelector('b').textContent = el.dataset.name; q.querySelector('img').src = el.dataset.url; q.querySelector('img').alt = el.dataset.name; q.hidden = false;
+  D.qlOpener = el || (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const q = $('ql');
+  q.querySelector('b').textContent = el.dataset.name;
+  q.querySelector('img').src = el.dataset.url;
+  q.querySelector('img').alt = el.dataset.name;
+  if (typeof q.showModal === 'function') { if (!q.open) q.showModal(); }
+  else q.hidden = false;
   q.querySelector('.x')?.focus({ preventScroll: true });
   if (!RM) q.querySelector('.card').animate([{ transform: 'scale(.85)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: EASE });
 }
 function closeQl() {
-  const q = $('ql'); if (!q || q.hidden) return;
-  q.hidden = true;
-  if (D.qlOpener?.isConnected) D.qlOpener.focus({ preventScroll: true });
+  const q = $('ql'); if (!isModalOpen(q)) return;
+  if (typeof q.close === 'function') q.close();
+  else q.hidden = true;
+  const target = D.qlOpener;
   D.qlOpener = null;
+  if (target?.isConnected) target.focus({ preventScroll: true });
 }
 addEventListener('keydown', (e) => {
   const q = $('ql');
-  if (!q || q.hidden || !lb.hidden) return;
+  if (!isModalOpen(q) || isModalOpen(lb)) return;
   if (trapModalFocus(e, q)) return;
   if (e.key === 'Escape') { e.preventDefault(); closeQl(); }
 });
@@ -2523,7 +2557,7 @@ $('lang').onclick = () => transition(() => {
   try { localStorage.setItem('ct-lang', document.documentElement.lang); } catch (e) {}
   applyLang();
 });
-const onTheme = () => {};
+const onTheme = () => { field(); zcardBuild(); if (Z.on) zcardMeasure(); };
 $('theme').onclick = (e) => {
   const b = e.currentTarget;
   transition(() => {
