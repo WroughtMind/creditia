@@ -809,7 +809,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ───────── 统一提示框控制器（WCAG 2.2 SC 1.4.13：悬停与聚焦触发、可悬停、持久、Escape 关闭且不移动焦点） ─────────
 const TIPS = new Set();
 function makeTip({ el, mode = 'hidden', delay = 150, onHide } = {}) {
-  const s = { el, trigger: null, tHover: false, pHover: false, focus: false, timer: 0, open: false, prevDesc: null, dismissed: null };
+  const s = { el, trigger: null, hoverTrigger: null, focusTrigger: null, pHover: false, timer: 0, open: false, prevDesc: null, dismissed: null };
   const setOpen = (on) => {
     if (s.open === on) return;
     s.open = on;
@@ -834,8 +834,9 @@ function makeTip({ el, mode = 'hidden', delay = 150, onHide } = {}) {
     }
   };
   const cancel = () => { clearTimeout(s.timer); s.timer = 0; };
-  const checkHide = () => { cancel(); if (!s.tHover && !s.pHover && !s.focus) setOpen(false); };
-  const scheduleHide = () => { cancel(); if (s.tHover || s.pHover || s.focus) return; s.timer = setTimeout(checkHide, delay); };
+  const isActive = () => s.pHover || (s.trigger !== null && (s.hoverTrigger === s.trigger || s.focusTrigger === s.trigger));
+  const checkHide = () => { cancel(); if (!isActive()) setOpen(false); };
+  const scheduleHide = () => { cancel(); if (isActive()) return; s.timer = setTimeout(checkHide, delay); };
   const bindPanel = (panel) => {
     if (!panel || panel._tipBound) return;
     panel._tipBound = true;
@@ -869,37 +870,35 @@ function makeTip({ el, mode = 'hidden', delay = 150, onHide } = {}) {
     },
     enterTrigger(trigger, panel) {
       if (s.dismissed && s.dismissed !== trigger) s.dismissed = null;
-      s.tHover = true;
+      s.hoverTrigger = trigger;
       return api.show(trigger, panel);
     },
     leaveTrigger(trigger) {
       if (s.dismissed === trigger) s.dismissed = null;
-      if (s.trigger && trigger && s.trigger !== trigger) return;
-      s.tHover = false;
+      if (!trigger || s.hoverTrigger === trigger) s.hoverTrigger = null;
       scheduleHide();
     },
     focusTrigger(trigger, panel) {
       s.dismissed = null;
-      s.focus = true;
+      s.focusTrigger = trigger;
       return api.show(trigger, panel);
     },
     blurTrigger(trigger) {
       if (s.dismissed === trigger) s.dismissed = null;
-      if (s.trigger && trigger && s.trigger !== trigger) return;
-      s.focus = false;
+      if (!trigger || s.focusTrigger === trigger) s.focusTrigger = null;
       scheduleHide();
     },
     dismiss() {
       cancel();
       s.dismissed = s.trigger;
-      s.tHover = false; s.pHover = false; s.focus = false;
+      s.hoverTrigger = null; s.focusTrigger = null; s.pHover = false;
       setOpen(false);
     },
     clearDismissed() { s.dismissed = null; },
     hideNow() {
       cancel();
       s.dismissed = null;
-      s.tHover = false; s.pHover = false; s.focus = false;
+      s.hoverTrigger = null; s.focusTrigger = null; s.pHover = false;
       setOpen(false);
     },
   };
@@ -908,6 +907,18 @@ function makeTip({ el, mode = 'hidden', delay = 150, onHide } = {}) {
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && TIPS.size) [...TIPS].forEach((tip) => tip.dismiss());
 });
+function trapModalFocus(e, root) {
+  if (e.key !== 'Tab') return false;
+  const f = [...root.querySelectorAll('button:not([disabled]):not([hidden]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => !el.closest('[hidden]'));
+  if (!f.length) return false;
+  const i = f.indexOf(document.activeElement);
+  if (e.shiftKey) {
+    if (i <= 0) { e.preventDefault(); f[f.length - 1].focus({ preventScroll: true }); }
+  } else if (i === -1 || i === f.length - 1) {
+    e.preventDefault(); f[0].focus({ preventScroll: true });
+  }
+  return true;
+}
 
 // 一个 rAF 循环带所有会动的东西；页面不可见时浏览器自己会停
 const tickers = new Set();
@@ -1683,7 +1694,7 @@ lb.addEventListener('pointerup', (e) => {
   else if (dy > 90 && !lb.classList.contains('tall')) closeLb();
   setTimeout(() => (swiped = false), 0);
 });
-addEventListener('keydown', (e) => { if (lb.hidden) return; if (e.key === 'Tab') { const f = [...lb.querySelectorAll('button')]; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } } if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+addEventListener('keydown', (e) => { if (lb.hidden) return; if (trapModalFocus(e, lb)) return; if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
 
 // ───────── 一行一行：进到视野里时像在逐行比对 ─────────
 const SRC = { verified: ['日志确认', 'Verified'], declared: ['提交声明', 'Declared'], inferred: ['改动推断', 'Inferred'], unknown: ['未确认', 'Unattributed'] };
@@ -2025,15 +2036,18 @@ function quickLook(el) {
 function closeQl() {
   const q = $('ql'); if (!q || q.hidden) return;
   q.hidden = true;
-  D.qlOpener?.focus?.({ preventScroll: true });
+  if (D.qlOpener?.isConnected) D.qlOpener.focus({ preventScroll: true });
   D.qlOpener = null;
 }
+addEventListener('keydown', (e) => {
+  const q = $('ql');
+  if (!q || q.hidden || !lb.hidden) return;
+  if (trapModalFocus(e, q)) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeQl(); }
+});
 // 自己动手：真实的点击或键盘操作会让演示停下
 $('desk').addEventListener('pointerdown', (e) => { if (e.isTrusted) deskTake(); });
-$('desk').addEventListener('keydown', (e) => {
-  if (e.isTrusted) deskTake();
-  if (e.key === 'Escape' && !$('ql')?.hidden) { e.preventDefault(); closeQl(); }
-});
+$('desk').addEventListener('keydown', (e) => { if (e.isTrusted) deskTake(); });
 $('desk').addEventListener('pointerover', (e) => { const ic = e.target.closest('.ddock .ic'); const tip = ic?.querySelector('.tip'); if (ic && tip) dockTip.enterTrigger(ic, tip); });
 $('desk').addEventListener('pointerout', (e) => { const ic = e.target.closest('.ddock .ic'); if (ic && !ic.contains(e.relatedTarget)) dockTip.leaveTrigger(ic); });
 $('desk').addEventListener('focusin', (e) => { const ic = e.target.closest('.ddock .ic'); const tip = ic?.querySelector('.tip'); if (ic && tip) dockTip.focusTrigger(ic, tip); });
