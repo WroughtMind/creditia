@@ -145,10 +145,12 @@ try {
   await page.waitForTimeout(400); const playing = await svg();
   await page.waitForTimeout(400); assert.notEqual(await svg(),playing,'Replay must advance the artwork');
   await page.emulateMedia({ reducedMotion:'reduce' });
-  await page.waitForTimeout(80); const reduced = await svg();
+  await page.locator('creditia-card .ct-play').waitFor({ state: 'hidden', timeout: 5000 });
+  const reduced = await svg();
   await page.waitForTimeout(200); assert.equal(await svg(),reduced,'Reduced motion must show a stable final frame');
   assert.equal(await page.locator('creditia-card .ct-play').isVisible(),false);
   await page.emulateMedia({ reducedMotion:'no-preference' });
+  await page.locator('creditia-card .ct-play').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForTimeout(400); assert.notEqual(await svg(),reduced,'Animation must recover when reduced motion is disabled');
   await page.emulateMedia({ reducedMotion:'reduce' });
   const initialReduced = await page.evaluate(() => new Promise((resolve,reject) => {
