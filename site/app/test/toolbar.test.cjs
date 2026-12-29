@@ -28,6 +28,7 @@ function createScene() {
     textContent: '',
     title: '',
     dataset,
+    style: {},
     attrs: new Map(),
     setAttribute(k, v) { this.attrs.set(k, v); },
     getAttribute(k) { return this.attrs.get(k); },
@@ -40,6 +41,7 @@ function createScene() {
   const roamControls = makeNode(true);
   roamControls.querySelectorAll = (s) => (s === 'button[data-pan]' ? panBtns : []);
   nodes.set('#roam-controls', roamControls);
+  nodes.set('#roam-panel', makeNode(true));
   const viewBtns = [makeNode(false), makeNode(false)];
   const ctx = vm.createContext({
     state: {
@@ -183,6 +185,9 @@ test('applyLang updates toolbar and roam control labels for Chinese and English'
     ],
   );
   assert.equal(ctx.$('#home').innerHTML, '回到起点');
+  assert.equal(ctx.$('#roam-map-toggle').getAttribute('aria-label'), '空间导航小地图');
+  assert.equal(ctx.$('#roam-map').getAttribute('aria-label'), '点击小地图跳转到对应画布位置');
+  assert.equal(ctx.$('#roam-jumps').getAttribute('aria-label'), '作品快捷跳转');
 
   ctx.state.lang = 'en';
   ctx.applyLang();
@@ -199,6 +204,64 @@ test('applyLang updates toolbar and roam control labels for Chinese and English'
     ],
   );
   assert.equal(ctx.$('#home').innerHTML, 'Back to start');
+  assert.equal(ctx.$('#roam-map-toggle').getAttribute('aria-label'), 'Spatial minimap');
+  assert.equal(ctx.$('#roam-map').getAttribute('aria-label'), 'Click minimap to glide to canvas position');
+  assert.equal(ctx.$('#roam-jumps').getAttribute('aria-label'), 'Quick jump to artwork');
+});
+
+test('applyLang refreshes expanded #roam-panel jump chips and column range labels on language switch', () => {
+  const { ctx } = createScene();
+  const roamNavSrc = fs.readFileSync(require.resolve('../src/roam-nav.ts'), 'utf8').replace(/^export /gm, '');
+  vm.runInContext(
+    ts.transpile(roamNavSrc, { target: ts.ScriptTarget.ES2022 }) + '\nglobalThis.roamNavSnapshot = roamNavSnapshot;',
+    ctx,
+  );
+  ctx.home = () => [0, 0];
+  ctx.pitch = () => 500;
+  ctx.rcw = () => 444;
+  ctx.innerWidth = 1200;
+  ctx.innerHeight = 800;
+  ctx.roamMapBounds = null;
+  ctx.mod = (a, n) => ((a % n) + n) % n;
+  ctx.roam = {
+    els: new Map(),
+    x: 0,
+    y: 0,
+    cols: new Map([
+      [0, { items: [{ y: 0, h: 400 }] }],
+      [1, { items: [{ y: 0, h: 400 }] }],
+    ]),
+  };
+  ctx.state.style = {
+    id: 'minimal',
+    warm() {},
+    board: [{ id: 'poster' }, { id: 'badge' }],
+    pieceName: (id, lang) => {
+      const names = {
+        poster: lang === 'zh' ? '海报' : 'Poster',
+        badge: lang === 'zh' ? '徽章' : 'Badge',
+      };
+      return names[id] ?? id;
+    },
+  };
+  load(ctx, 'function renderRoamJumps(', 'function wireRoam(');
+  load(ctx, 'function applyLang(', 'function wireTop(');
+
+  ctx.$('#roam-panel').hidden = false;
+
+  ctx.state.lang = 'zh';
+  ctx.applyLang();
+  assert.match(ctx.$('#roam-jumps').innerHTML, /海报/);
+  assert.match(ctx.$('#roam-jumps').innerHTML, /徽章/);
+  assert.equal(ctx.$('#roam-range').textContent, '列 0..1');
+  assert.equal(ctx.$('#roam-map-toggle').getAttribute('aria-label'), '空间导航小地图');
+
+  ctx.state.lang = 'en';
+  ctx.applyLang();
+  assert.match(ctx.$('#roam-jumps').innerHTML, /Poster/);
+  assert.match(ctx.$('#roam-jumps').innerHTML, /Badge/);
+  assert.equal(ctx.$('#roam-range').textContent, 'Cols 0..1');
+  assert.equal(ctx.$('#roam-map-toggle').getAttribute('aria-label'), 'Spatial minimap');
 });
 
 test('openProject keeps #vibe-open and #booster-pack hidden until the active archive resolves', async () => {
