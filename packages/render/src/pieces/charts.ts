@@ -6,7 +6,7 @@ import { materialReveal, materialEnter, materialOrder, activityEnter } from '../
 import type { Model, Agent } from '../data.ts';
 import { fmt, pct, compact, nameOf } from '../data.ts';
 import type { Style, Box } from '../style.ts';
-import { T, colorOf, tip, canvas, plateCorner, handTip, keyRank, legendRows, type PieceOpts } from './common.ts';
+import { T, colorOf, tip, canvas, handTip, keyRank, legendRows, type PieceOpts } from './common.ts';
 import { segsOf, segTip } from './tier.ts';
 import { historyLabels, historyEmpty } from '../history.ts';
 import { candyFill, candyType, sticker } from '../styles/capsule.ts';
@@ -16,28 +16,32 @@ import { valueBar } from './value-bar.ts';
 /** 图的外框：标签 + 标题 + 图例，返回绘图区 */
 function frame(m: Model, st: Style, W: number, plotH: number, kicker: string, title: string, legend = true, headerProgress = 1, fact?: [string, string]): { s: Scene; p: Box } {
   const legendItems = legend ? legendRows(m) : [];
+  const probe = st.plate(new Scene(W, 2000), { x: 34, y: 34, w: W - 68, h: 1000 });
+  const probeCorner = probe.corner ?? 0;
+  const probeHx0 = Math.max(probe.x + 50, probe.x + probeCorner + 14);
+  const probeHx1 = Math.min(probe.x + probe.w - 50, probe.x + probe.w - probeCorner - 14);
+  const available = Math.max(120, probeHx1 - probeHx0);
   const capsuleLegend: { a: Agent; dx: number; dy: number; w: number }[] = [];
+  const wrappedLegend: { a: Agent; dx: number; dy: number; w: number }[] = [];
   if (legend && st.id === 'capsule') {
-    const available = W - 168;
+    const capAvail = Math.min(W - 168, available);
     let dx = 0, dy = 0;
     for (const a of legendItems) {
-      const w = Math.min(available, measure(a.name, st.f.body, 17) + 35);
-      if (dx && dx + w > available) { dx = 0; dy += 34; }
+      const w = Math.min(capAvail, measure(a.name, st.f.body, 17) + 35);
+      if (dx && dx + w > capAvail) { dx = 0; dy += 34; }
       capsuleLegend.push({ a, dx, dy, w }); dx += w + 18;
     }
-  }
-  let legendH = legend ? 50 + (capsuleLegend.at(-1)?.dy ?? 0) : 0;
-  const labelWidth = (a: Agent) => measure(a.name, st.f.body, 15) + 22;
-  if (st.tile) {
-    const plotWidth = W - 168;
-    let used = 0;
+  } else if (legend) {
+    let dx = 0, dy = 0;
     for (const a of legendItems) {
-      if (used && used + labelWidth(a) > plotWidth) { legendH += 29; used = 0; }
-      used += labelWidth(a) + 24;
+      const w = Math.min(available, 22 + measure(a.name, st.f.body, 15) * 1.04);
+      if (dx && dx + w > available) { dx = 0; dy += 29; }
+      wrappedLegend.push({ a, dx, dy, w }); dx += w + 24;
     }
   }
+  const legendH = legend ? 50 + (st.id === 'capsule' ? (capsuleLegend.at(-1)?.dy ?? 0) : (wrappedLegend.at(-1)?.dy ?? 0)) : 0;
   // 没有图例时绘图区和下面的刻度一直排到底：底板角上有装饰就留出它的高度，刻度不压在角花上
-  const corner = legend ? 0 : plateCorner(st, W);
+  const corner = legend ? 0 : probeCorner;
   const { s, c } = canvas(m, st, W, Math.max(170 + plotH + legendH + 50, 160 + plotH + 36 + corner), 34);
   const x0 = c.x + 50, x1 = c.x + c.w - 50;
   // 底板角上有装饰时，贴角的表头和图例往里让，绘图区不动
@@ -69,15 +73,12 @@ function frame(m: Model, st: Style, W: number, plotH: number, kicker: string, ti
       s.text(a.name, x + dx + 26, y + dy + 1, { font: st.f.body, size: 17, fill: st.c.soft, maxW: w - 25 });
       s.hit(x + dx, y + dy - 23, w, 31, tip(m, a));
     }
-    else for (const a of legendItems) {
-      if (st.tile) {
-        if (x > hx0 && x + labelWidth(a) > hx1) { x = hx0; y += 29; }
-      } else if (x > hx1 - 120) break;
-      if (a.key === 'unattributed') s.add(rect(x, y - 11, 14, 14, { fill: st.hatch(s), rx: 3 }));
-      else s.add(rect(x, y - 11, 14, 14, { fill: colorOf(st, a), rx: Math.min(3, st.radius) }));
-      const w = s.text(a.name, x + 22, y + 1, { font: st.f.body, size: 15, fill: st.c.soft });
-      s.hit(x - 4, y - 18, w + 30, 28, tip(m, a));
-      x += w + 46;
+    else for (const { a, dx, dy, w: itemW } of wrappedLegend) {
+      const lx = x + dx, ly = y + dy;
+      if (a.key === 'unattributed') s.add(rect(lx, ly - 11, 14, 14, { fill: st.hatch(s), rx: 3 }));
+      else s.add(rect(lx, ly - 11, 14, 14, { fill: colorOf(st, a), rx: Math.min(3, st.radius) }));
+      const w = s.text(a.name, lx + 22, ly + 1, { font: st.f.body, size: 15, fill: st.c.soft, maxW: Math.max(40, itemW - 22) });
+      s.hit(lx - 4, ly - 18, w + 30, 28, tip(m, a));
     }
   }
   return { s, p: { x: x0, y: c.y + 160, w: x1 - x0, h: plotH } };
