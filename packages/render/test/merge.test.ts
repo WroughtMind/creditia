@@ -58,13 +58,17 @@ test('filterCreditsByDateRange 与 mergeCredits 按日期窗口过滤项目数�
   assert.equal(merged.totals.linesAdded, filtered.totals.linesAdded * 2);
   assert.ok(merged.days.every((d: any) => d.date >= since && d.date <= until));
 
-  // fetchSegs header displays active filter range (last / rev)
+  // fetchSegs header displays active filter range (last / rev) in both boxed and compact modes
   const mLast = buildModel({ ...filtered, project: { ...filtered.project, range: { ...filtered.project.range, last: '7d' } } }, { lang: 'en' });
-  const headerLast = fetchSegs(mLast)[0].map((s) => s.text).join('');
+  const headerLast = fetchSegs(mLast)[1].map((s) => s.text).join('');
   assert.match(headerLast, new RegExp(`${since} → ${until} \\(last 7d\\)`));
+  const compactHeaderLast = fetchSegs(mLast, 'tool', { compact: true })[0].map((s) => s.text).join('');
+  assert.match(compactHeaderLast, new RegExp(`${since} → ${until} \\(last 7d\\)`));
 
   const mRev = buildModel({ ...filtered, project: { ...filtered.project, range: { from: since, to: until, rev: 'v1.0.0..HEAD', filtered: true } } }, { lang: 'en' });
-  const headerRev = fetchSegs(mRev)[0].map((s) => s.text).join('');
+  const headerRev = fetchSegs(mRev)[1].map((s) => s.text).join('');
   assert.match(headerRev, /v1\.0\.0\.\.HEAD/);
+  const compactHeaderRev = fetchSegs(mRev, 'tool', { compact: true })[0].map((s) => s.text).join('');
+  assert.match(compactHeaderRev, /v1\.0\.0\.\.HEAD/);
 });
 
