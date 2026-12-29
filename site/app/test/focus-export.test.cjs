@@ -42,8 +42,39 @@ function scene() {
   });
   vm.runInContext(code, ctx);
   const click = dataset => focus.onclick({ target: { closest: () => ({ dataset, closest: s => s === '.kits' && dataset.s ? {} : null, parentElement: {} }) }, stopPropagation() {} });
-  return { ctx, xp, classes, exports, notices, click, kits };
+  return { ctx, xp, classes, exports, notices, click, kits, focus };
 }
+
+test('the touch opening Focus cannot also dismiss it or activate its controls', async () => {
+  const { ctx, focus } = scene();
+  focus.closest = () => null;
+  const tap = { target: focus, detail: 1, stopPropagation() {} };
+  ctx.openFocus('share', 'share#', true); await tick();
+  focus.onclick(tap);
+  assert.equal(focus.hidden, false);
+  focus.onpointerdown();
+  focus.onclick(tap);
+  assert.equal(focus.hidden, true);
+
+  const close = { closest: () => ({ dataset: { act: 'close' }, closest: () => null }) };
+  ctx.openFocus('share', 'share#', true); await tick();
+  focus.onclick({ ...tap, target: close });
+  assert.equal(focus.hidden, false);
+  focus.onclick({ ...tap, target: close, detail: 0 });
+  assert.equal(focus.hidden, true);
+});
+
+test('without a synthetic click, the next tap and keyboard activation still work', async () => {
+  const { ctx, focus } = scene();
+  focus.closest = () => null;
+  ctx.openFocus('share', 'share#', true); await tick();
+  focus.onpointerdown();
+  focus.onclick({ target: focus, detail: 1, stopPropagation() {} });
+  assert.equal(focus.hidden, true);
+  ctx.openFocus('share', 'share#', true); await tick();
+  focus.onclick({ target: focus, detail: 0, stopPropagation() {} });
+  assert.equal(focus.hidden, true);
+});
 
 test('switching a focused card cannot export the old artwork under the new style', async () => {
   const s = scene(), slow = deferred();
