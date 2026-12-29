@@ -270,31 +270,6 @@ fn timestamp(v: &Value) -> i64 {
 fn cwd_of(c: &Value) -> &str {
     string(&c["directory"], "pwd")
 }
-fn absolute(cwd: &str, p: &str) -> String {
-    let raw = if Path::new(p).is_absolute() || p.as_bytes().get(1) == Some(&b':') {
-        p.replace('\\', "/")
-    } else if !cwd.is_empty() {
-        format!("{}/{}", cwd.trim_end_matches('/'), p).replace('\\', "/")
-    } else {
-        p.into()
-    };
-    let mut parts = vec![];
-    for part in raw.split('/') {
-        match part {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|p: &&str| !p.ends_with(':')) => {
-                parts.pop();
-            }
-            ".." => {}
-            _ => parts.push(part),
-        }
-    }
-    format!(
-        "{}{}",
-        if raw.starts_with('/') { "/" } else { "" },
-        parts.join("/")
-    )
-}
 
 fn parse(id: &str, tasks: &[Value], meta: &Value, pm: &PathMap, g: &mut FileGroup) {
     let initial_events = g.evs.len();
@@ -389,7 +364,7 @@ fn parse(id: &str, tasks: &[Value], meta: &Value, pm: &PathMap, g: &mut FileGrou
             let mut user_edited = HashSet::new();
             for u in list(success, "updated_files_v2") {
                 let f = field(u, "file");
-                let p = absolute(cwd, string(f, "file_path"));
+                let p = crate::harness_paths::lexical_join_normalized(cwd, string(f, "file_path"));
                 if field(u, "was_edited_by_user") == true {
                     user_edited.insert(p);
                 } else if let Some(text) = field(f, "content").as_str() {
@@ -397,14 +372,14 @@ fn parse(id: &str, tasks: &[Value], meta: &Value, pm: &PathMap, g: &mut FileGrou
                 }
             }
             for f in list(success, "updated_files") {
-                let p = absolute(cwd, string(f, "file_path"));
+                let p = crate::harness_paths::lexical_join_normalized(cwd, string(f, "file_path"));
                 if let Some(text) = field(f, "content").as_str() {
                     actual.entry(p).or_insert(text);
                 }
             }
             let before = g.evs.len();
             let mut write = |path: &str, old: &str, new: &str, full: bool| {
-                let p = absolute(cwd, path);
+                let p = crate::harness_paths::lexical_join_normalized(cwd, path);
                 if user_edited.contains(&p) {
                     return;
                 }
@@ -931,7 +906,7 @@ mod tests {
         let mut g = FileGroup::default();
         parse("s", &ts, &Value::Null, &pm(), &mut g);
         assert!(g.evs.is_empty());
-        assert_eq!(absolute("/demo/sub", "./../a.rs"), "/demo/a.rs");
+        assert_eq!(crate::harness_paths::lexical_join_normalized("/demo/sub", "./../a.rs"), "/demo/a.rs");
     }
     #[test]
     fn ambiguous_model_is_not_backfilled_from_another_turn() {
