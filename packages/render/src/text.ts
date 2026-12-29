@@ -1,6 +1,6 @@
 // 文本产物：CREDITS.md 区块、版本说明、PR 评论、终端名片、嵌入代码。都读同一个模型。
 import type { Model } from './data.ts';
-import { fmt, pct, pct0, compact, nameOf, modelName, handFacts } from './data.ts';
+import { fmt, pct, pct0, compact, usd, nameOf, modelName, handFacts } from './data.ts';
 import { BRAND } from './agent-brands.ts';
 import { resolvePersona } from './persona.ts';
 
@@ -578,6 +578,17 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
     ...(m.tokens ? [{ text: T(m, '  token ', '  tokens '), dim: true }, { text: compact(m.tokens) }] : []),
   ];
 
+  const roi: Seg[] = [];
+  const pushRoi = (label: string, val: string) => {
+    if (roi.length) roi.push({ text: '  ' });
+    roi.push({ text: label, dim: true }, { text: val });
+  };
+  if (m.costUsd !== null) {
+    const prefix = m.costSource === 'blended' ? '~' : '';
+    pushRoi(T(m, '费用 ', 'cost '), `${prefix}${usd(m.costUsd)}`);
+  }
+  if (m.acceptanceRate !== null) pushRoi(T(m, '采纳 ', 'accepted '), pct(m.acceptanceRate * 100));
+  if (m.humanOverrides > 0) pushRoi(T(m, '覆盖 ', 'overrides '), fmt(m.humanOverrides));
   const hf = handFacts(m);
 
   if (opts.compact) {
@@ -595,6 +606,7 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
       }
     }
     lines.push(statsSegs());
+    if (roi.length) lines.push(roi);
     if (hf.length) lines.push([{ text: T(m, '人  ', 'people  '), dim: true }, { text: hf.map((f) => f.text).join(' · ') }]);
     return lines;
   }
@@ -648,6 +660,9 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
   } else {
     lines.push(box.line(stats));
   }
+  if (roi.length) {
+    lines.push(box.line(roi));
+  }
   if (hf.length) {
     lines.push(box.line([{ text: T(m, '人  ', 'people  '), dim: true }, { text: hf.map((f) => f.text).join(' · ') }]));
   }
@@ -659,6 +674,7 @@ export interface SummaryProject {
   name: string;
   range?: { from?: string; to?: string };
   linesAdded: number;
+  costUsd?: number | null;
 }
 
 /** 跨项目汇总的项目明细区块（与 fetchSegs 共享列宽、圆角盒框与 compact 选项） */
@@ -669,11 +685,15 @@ export function summaryProjectsSegs(projects: SummaryProject[], lang: 'zh' | 'en
   const title = lang === 'zh' ? `项目明细 (${projects.length})` : `Projects (${projects.length})`;
   const dates = projects.map((p) => (p.range?.from || p.range?.to ? `${p.range?.from ?? ''} → ${p.range?.to ?? ''}` : '—'));
   const counts = projects.map((p) => `+${fmt(p.linesAdded)} ${unit}`);
+  const costs = projects.map((p) => (typeof p.costUsd === 'number' && Number.isFinite(p.costUsd) ? usd(p.costUsd) : ''));
+  const hasCost = costs.some(Boolean);
   const dateW = Math.max(...dates.map(cols));
   const countW = Math.max(...counts.map(cols));
+  const costW = hasCost ? Math.max(...costs.map(cols)) : 0;
+  const costCols = hasCost ? costW + 2 : 0;
 
   if (opts.compact) {
-    const nameW = Math.max(8, boxW - dateW - countW - 4);
+    const nameW = Math.max(8, boxW - dateW - countW - costCols - 4);
     const lines: Seg[][] = [[{ text: title, dim: true }]];
     projects.forEach((p, i) => {
       lines.push([
@@ -682,13 +702,14 @@ export function summaryProjectsSegs(projects: SummaryProject[], lang: 'zh' | 'en
         { text: padCols(dates[i], dateW), dim: true },
         { text: '  ' },
         { text: padLeft(counts[i], countW) },
+        ...(hasCost ? [{ text: '  ' }, { text: padLeft(costs[i], costW), dim: !costs[i] }] : []),
       ]);
     });
     return lines;
   }
 
   const box = makeBox(boxW);
-  const nameW = Math.max(8, box.innerW - dateW - countW - 4);
+  const nameW = Math.max(8, box.innerW - dateW - countW - costCols - 4);
   const lines: Seg[][] = [
     box.top,
     box.line([{ text: title, bold: true }]),
@@ -701,6 +722,7 @@ export function summaryProjectsSegs(projects: SummaryProject[], lang: 'zh' | 'en
       { text: padCols(dates[i], dateW), dim: true },
       { text: '  ' },
       { text: padLeft(counts[i], countW) },
+      ...(hasCost ? [{ text: '  ' }, { text: padLeft(costs[i], costW), dim: !costs[i] }] : []),
     ]));
   });
   lines.push(box.bot);
