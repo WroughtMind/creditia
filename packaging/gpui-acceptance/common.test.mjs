@@ -11,8 +11,8 @@ const root = path.resolve(import.meta.dirname, '../..');
 test('acceptance matrix keeps every shared combination distinct from desktop scope', () => {
   const rows = parseMatrix(fs.readFileSync(path.join(root, 'docs/gpui-migration/matrix.tsv'), 'utf8'));
   assert.equal(rows.length, 2003);
-  assert.equal(rows.filter(r => r.desktop === 'true').length, 1725);
-  assert.equal(new Set(rows.filter(r => r.desktop === 'true').map(r => r.style)).size, 29);
+  assert.equal(rows.filter(r => r.desktop === 'true').length, 1771);
+  assert.equal(new Set(rows.filter(r => r.desktop === 'true').map(r => r.style)).size, 30);
   assert.throws(() => parseMatrix('style\trenderer\tpiece\tvariant\na\tx\tp\tv\na\tx\tp\tv\n'), /Duplicate/);
 });
 test('pixel comparison measures all RGBA channels and dimensions without a tolerance', () => {
