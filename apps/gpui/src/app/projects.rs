@@ -1350,7 +1350,12 @@ mod details_refresh_tests {
         cx.add_window_view(|window, cx| {
             let mut prefs = Preferences::default();
             prefs.reduced_motion = true;
-            let mut view = Creditia::base(prefs, false, window, cx);
+            // Build with `fixture = true` so `Creditia::base` does not spawn the real
+            // `creditia-preferences` OS thread (which would wake GPUI's deterministic
+            // `TestScheduler` from an external thread on `select()` -> `persist()`),
+            // then clear `fixture` so `operation` and `fetch_details_for` execute normally.
+            let mut view = Creditia::base(prefs, true, window, cx);
+            view.fixture = false;
             view.projects = vec![
                 sample_project("proj-a", "Alpha"),
                 sample_project("proj-b", "Beta"),
