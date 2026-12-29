@@ -25,7 +25,7 @@ fn push(r: &Record, pm: &PathMap, g: &mut FileGroup, p: &str, added: &str, model
     crate::push_text(
         &mut g.evs,
         pm,
-        &crate::pi::abs(&r.cwd, &path),
+        &crate::harness_paths::target(&path, &r.cwd),
         added,
         r.src,
         model,
@@ -51,7 +51,7 @@ fn explicit_error(v: &Value) -> bool {
 // line. Partial or output-truncated reads cannot establish a before snapshot.
 fn minion_before(r: &Record, args: &Value, receipt: &str) -> Option<String> {
     if !args["offset"].is_null() || !args["limit"].is_null() { return None; }
-    let path = crate::pi::abs(&r.cwd, args["file_path"].as_str()?);
+    let path = crate::harness_paths::target(args["file_path"].as_str()?, &r.cwd);
     let prefix = format!("File: {path}\n");
     let rest = receipt.strip_prefix(&prefix)?;
     if rest == "(empty file)" { return Some(String::new()); }
@@ -129,7 +129,7 @@ pub(super) fn openai(r: &Record, pm: &PathMap, g: &mut FileGroup, seen: &mut Has
         match r.src {
             Src::MinionCode => {
                 let p = a["file_path"].as_str().unwrap_or("");
-                let key = crate::pi::abs(&r.cwd, p);
+                let key = crate::harness_paths::target(p, &r.cwd);
                 if name == "file_read" {
                     snapshots.remove(&key);
                     if let Some(content) = minion_before(r, &a, &receipt) { snapshots.insert(key, content); }
@@ -464,7 +464,7 @@ pub(super) fn dirac(r: &Record, pm: &PathMap, g: &mut FileGroup) {
                 // ranges have different contracts and cannot be snapshots.
                 let Some(paths) = a["paths"].as_array().filter(|p| p.len() == 1) else { continue; };
                 let Some(path) = paths[0].as_str() else { continue; };
-                let key = crate::pi::abs(&r.cwd, path); snapshots.remove(&key);
+                let key = crate::harness_paths::target(path, &r.cwd); snapshots.remove(&key);
                 let ext = Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
                 if a["include_anchors"] == true || !a["start_line"].is_null() || !a["end_line"].is_null()
                     || matches!(ext.as_str(), "pdf" | "docx" | "xlsx" | "png" | "jpg" | "jpeg" | "webp" | "ipynb") { continue; }
@@ -478,7 +478,7 @@ pub(super) fn dirac(r: &Record, pm: &PathMap, g: &mut FileGroup) {
                 let Some(p) = a["path"].as_str() else {
                     continue;
                 };
-                let key = crate::pi::abs(&r.cwd, p);
+                let key = crate::harness_paths::target(p, &r.cwd);
                 let before = snapshots.remove(&key);
                 // A reviewed file may contain manual edits and editor formatting.
                 // Those success receipts explicitly flag the changed content.
@@ -494,7 +494,7 @@ pub(super) fn dirac(r: &Record, pm: &PathMap, g: &mut FileGroup) {
                     snapshots.insert(key, after);
                 }
             } else if name == "edit_file" {
-                for p in a["files"].as_array().into_iter().flatten().filter_map(|f| f["path"].as_str()) { snapshots.remove(&crate::pi::abs(&r.cwd, p)); }
+                for p in a["files"].as_array().into_iter().flatten().filter_map(|f| f["path"].as_str()) { snapshots.remove(&crate::harness_paths::target(p, &r.cwd)); }
                 let Some(files) = a["files"].as_array().filter(|f| f.len() == 1) else {
                     continue;
                 };
