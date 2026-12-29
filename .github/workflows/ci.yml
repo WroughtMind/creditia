@@ -56,7 +56,7 @@ jobs:
           run_macos="false"
           while IFS= read -r path; do
             case "$path" in
-              apps/gpui/*|crates/desktop-service/*|crates/store/*|crates/core/*|packages/render/*|Cargo.toml|Cargo.lock|.github/workflows/ci.yml)
+              apps/gpui/*|crates/desktop-service/*|crates/store/*|crates/core/*|packages/render/*|packages/schema/agents.json|packaging/icons/*|Cargo.toml|Cargo.lock|.github/workflows/ci.yml)
                 echo "Matched GPUI/macOS path: $path"
                 run_macos="true"
                 break
