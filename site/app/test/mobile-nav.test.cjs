@@ -42,6 +42,7 @@ test('applyLang localizes the mobile overflow trigger in both Chinese and Englis
     '#dots': mkEl(),
     '#dock': mkEl(),
     '#view': mkEl(),
+    '#roam-controls': mkEl({ querySelectorAll: () => [] }),
     '#home': mkEl(),
   };
   const viewBtns = [mkEl(), mkEl()];
@@ -50,6 +51,8 @@ test('applyLang localizes the mobile overflow trigger in both Chinese and Englis
     MOD: '⌘',
     L: (zh, en) => (ctx.state.lang === 'zh' ? zh : en),
     icon: () => '<svg/>',
+    roam: { els: new Map() },
+    tileA11y() {},
     $: (sel) => ids[sel],
     document: {
       documentElement: { lang: '' },
