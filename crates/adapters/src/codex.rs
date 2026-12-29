@@ -97,22 +97,20 @@ fn scan_roots(roots: &[PathBuf], store: &mut Store, pm: &PathMap, st: &mut Stats
         let single_key = format!("codex:rollout-v5:single:{}", t.id);
         let paged_key = format!("codex:rollout-v5:paged:{}", t.id);
         let (gk, stale_key, snap_rows, fp) = if let Some(f) = file {
-            let file_fp = fingerprint(f);
-            if file_fp != (0, 0)
-                && store
-                    .groups
-                    .get(&single_key)
-                    .is_some_and(|g| g.fp == file_fp)
-            {
-                found += 1;
-                continue;
+            if let Some(g) = store.groups.get_mut(&single_key) {
+                if let Some(updated_fp) = segments::single_cache_matches(f, g.fp) {
+                    g.fp = updated_fp;
+                    found += 1;
+                    continue;
+                }
             }
-            if store.groups.contains_key(&paged_key) {
-                if let Ok(Some(lfp)) = segments::lineage_fingerprint(f, &t.id, &mut index) {
-                    if lfp != (0, 0) && store.groups.get(&paged_key).is_some_and(|g| g.fp == lfp) {
-                        found += 1;
-                        continue;
-                    }
+            if let Some(g) = store.groups.get_mut(&paged_key) {
+                if let Ok(Some(updated_fp)) =
+                    segments::lineage_cache_matches(f, &t.id, g.fp, &mut index)
+                {
+                    g.fp = updated_fp;
+                    found += 1;
+                    continue;
                 }
             }
             match segments::snapshot(f, &t.id, &mut index) {
@@ -629,6 +627,7 @@ mod tests {
     fn reset_counters() {
         WALKDIR_CALLS.with(|c| c.set(0));
         segments::SNAPSHOT_CALLS.with(|c| c.set(0));
+        segments::CONTENT_VERIFY_CALLS.with(|c| c.set(0));
     }
 
     #[test]
@@ -693,14 +692,8 @@ mod tests {
         assert_eq!(WALKDIR_CALLS.with(|c| c.get()), 1);
         assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 2);
         assert!(!store.groups.contains_key("codex:rollout-v4:legacy"));
-        assert_eq!(
-            store.groups["codex:rollout-v5:single:t-plain"].fp,
-            fingerprint(&plain)
-        );
-        assert_eq!(
-            store.groups["codex:rollout-v5:single:t-zst"].fp,
-            fingerprint(&zst)
-        );
+        assert_ne!(store.groups["codex:rollout-v5:single:t-plain"].fp, (0, 0));
+        assert_ne!(store.groups["codex:rollout-v5:single:t-zst"].fp, (0, 0));
         assert_eq!(store.groups["codex:rollout-v5:single:t-plain"].evs.len(), 1);
         assert_eq!(
             store.groups["codex:rollout-v5:single:t-plain"].sessions[0].prompts,
@@ -1001,6 +994,232 @@ mod tests {
         let warm_evs: usize = store.groups.values().map(|g| g.evs.len()).sum();
         assert_eq!(warm_evs, 200);
         eprintln!("codex 200+200 scan: cold={cold_ms:.2}ms warm={warm_ms:.2}ms");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn set_mtime(path: &Path, secs: u64, nanos: u32) {
+        let ts = std::time::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(ts)
+            .unwrap();
+    }
+
+    fn event_keys(store: &Store) -> Vec<(String, u32)> {
+        let mut keys: Vec<(String, u32)> = store
+            .groups
+            .values()
+            .flat_map(|g| g.evs.iter().map(|e| (e.rel.clone(), e.key)))
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    #[test]
+    fn equal_length_same_second_rewrite_matches_cold_scan_single_file() {
+        let (root, repo, codex_home, pm) = temp_codex_fixture("same-sec-single");
+        let path = codex_home.join("sessions/rollout-same-sec.jsonl");
+        let sec = 1_793_016_000;
+
+        let t1 = sample_transcript("t-same-sec", &repo, "let some_count = 111;");
+        let t2 = sample_transcript("t-same-sec", &repo, "let some_count = 222;");
+        assert_eq!(t1.len(), t2.len());
+        write_rollout_file(&path, &t1, false);
+        set_mtime(&path, sec, 100_000_000);
+
+        let db = init_threads_db(&codex_home);
+        insert_thread(&db, "t-same-sec", &path, &repo);
+        drop(db);
+
+        let mut store = Store::default();
+        let mut st1 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st1);
+        assert!(st1.warnings.is_empty(), "{:?}", st1.warnings);
+        let keys_v1 = event_keys(&store);
+        assert_eq!(keys_v1.len(), 1);
+
+        // Same-second equal-length rewrite (100 ms -> 900 ms).
+        write_rollout_file(&path, &t2, false);
+        set_mtime(&path, sec, 900_000_000);
+        assert_eq!(fs::metadata(&path).unwrap().len(), t1.len() as u64);
+
+        let mut st2 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st2);
+        assert!(st2.warnings.is_empty(), "{:?}", st2.warnings);
+
+        let mut cold = Store::default();
+        let mut st_cold = Stats::default();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut cold,
+            &pm,
+            &mut st_cold,
+        );
+        assert_eq!(event_keys(&store), event_keys(&cold));
+        assert_ne!(event_keys(&store), keys_v1);
+
+        // Coarse whole-second timestamp (nanos == 0): unchanged hits via content verification,
+        // and equal-length rewrite with identical whole-second mtime is still detected.
+        let t3 = sample_transcript("t-same-sec", &repo, "let some_count = 333;");
+        let t4 = sample_transcript("t-same-sec", &repo, "let some_count = 444;");
+        assert_eq!(t3.len(), t4.len());
+        write_rollout_file(&path, &t3, false);
+        set_mtime(&path, sec, 0);
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut Stats::default(),
+        );
+        let keys_v3 = event_keys(&store);
+
+        reset_counters();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut Stats::default(),
+        );
+        assert_eq!(segments::CONTENT_VERIFY_CALLS.with(|c| c.get()), 1);
+        assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 0);
+
+        write_rollout_file(&path, &t4, false);
+        set_mtime(&path, sec, 0);
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut Stats::default(),
+        );
+        let mut cold4 = Store::default();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut cold4,
+            &pm,
+            &mut Stats::default(),
+        );
+        assert_eq!(event_keys(&store), event_keys(&cold4));
+        assert_ne!(event_keys(&store), keys_v3);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn equal_length_same_second_rewrite_matches_cold_scan_paginated_chain() {
+        let (root, repo, codex_home, pm) = temp_codex_fixture("same-sec-paged");
+        let sec = 1_793_016_000;
+
+        let make_body = |line: &str| -> Vec<Value> {
+            sample_transcript("paged-eq", &repo, line)
+                .lines()
+                .skip(1)
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect()
+        };
+
+        let body1 = make_body("let some_count = 111;");
+        let body2 = make_body("let some_count = 222;");
+        let body3 = make_body("let some_count = 333;");
+        let body4 = make_body("let some_count = 444;");
+
+        // Place the patch call in hop0 (plain ancestor) and its receipt in leaf,
+        // with hop1 (.zst) in between. Equal-length rewrites of hop0 preserve hop1's end_byte_offset.
+        let hop0_path = codex_home.join("sessions/rollout-2026-10-26T12-00-00-eqhop0.jsonl");
+        let hop0_v1 = paginated_segment("paged-eq", &repo, None, &body1[..3]);
+        write_rollout_file(&hop0_path, &hop0_v1, false);
+        set_mtime(&hop0_path, sec, 100_000_000);
+
+        let hop1_path = codex_home.join("sessions/rollout-2026-10-26T12-00-01-eqhop1.jsonl.zst");
+        let hop1 = paginated_segment("paged-eq", &repo, Some(base_ref("eqhop0", &hop0_v1)), &[]);
+        write_rollout_file(&hop1_path, &hop1, true);
+        set_mtime(&hop1_path, sec, 100_000_000);
+
+        let leaf_path = codex_home.join("sessions/rollout-2026-10-26T12-00-02-paged-eq.jsonl");
+        let leaf = paginated_segment(
+            "paged-eq",
+            &repo,
+            Some(base_ref("eqhop1", &hop1)),
+            &body1[3..],
+        );
+        write_rollout_file(&leaf_path, &leaf, false);
+        set_mtime(&leaf_path, sec, 100_000_000);
+
+        let db = init_threads_db(&codex_home);
+        insert_thread(&db, "paged-eq", &leaf_path, &repo);
+        drop(db);
+
+        let mut store = Store::default();
+        let mut st1 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st1);
+        assert!(st1.warnings.is_empty(), "{:?}", st1.warnings);
+        let keys_v1 = event_keys(&store);
+        assert_eq!(keys_v1.len(), 1);
+
+        // Same-second equal-length rewrite of ancestor hop0 (100 ms -> 900 ms).
+        let hop0_v2 = paginated_segment("paged-eq", &repo, None, &body2[..3]);
+        assert_eq!(hop0_v1.len(), hop0_v2.len());
+        write_rollout_file(&hop0_path, &hop0_v2, false);
+        set_mtime(&hop0_path, sec, 900_000_000);
+
+        let mut st2 = Stats::default();
+        scan_roots(std::slice::from_ref(&codex_home), &mut store, &pm, &mut st2);
+        assert!(st2.warnings.is_empty(), "{:?}", st2.warnings);
+
+        let mut cold2 = Store::default();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut cold2,
+            &pm,
+            &mut Stats::default(),
+        );
+        assert_eq!(event_keys(&store), event_keys(&cold2));
+        assert_ne!(event_keys(&store), keys_v1);
+
+        // Identical whole-second timestamp (0 ns) equal-length rewrite on ancestor hop0.
+        let hop0_v3 = paginated_segment("paged-eq", &repo, None, &body3[..3]);
+        let hop0_v4 = paginated_segment("paged-eq", &repo, None, &body4[..3]);
+        assert_eq!(hop0_v3.len(), hop0_v4.len());
+        write_rollout_file(&hop0_path, &hop0_v3, false);
+        set_mtime(&hop0_path, sec, 0);
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut Stats::default(),
+        );
+        let keys_v3 = event_keys(&store);
+
+        // Unchanged chain with coarse mtime verifies content without reparsing.
+        reset_counters();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut Stats::default(),
+        );
+        assert_eq!(segments::CONTENT_VERIFY_CALLS.with(|c| c.get()), 1);
+        assert_eq!(segments::SNAPSHOT_CALLS.with(|c| c.get()), 0);
+
+        write_rollout_file(&hop0_path, &hop0_v4, false);
+        set_mtime(&hop0_path, sec, 0);
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut store,
+            &pm,
+            &mut Stats::default(),
+        );
+        let mut cold4 = Store::default();
+        scan_roots(
+            std::slice::from_ref(&codex_home),
+            &mut cold4,
+            &pm,
+            &mut Stats::default(),
+        );
+        assert_eq!(event_keys(&store), event_keys(&cold4));
+        assert_ne!(event_keys(&store), keys_v3);
 
         let _ = fs::remove_dir_all(&root);
     }
