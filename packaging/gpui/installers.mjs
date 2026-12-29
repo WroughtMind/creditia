@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { applyDmgLayout, dmgVolumeName, firstLaunchGuideName } from './dmg-layout.mjs';
 import { verify } from './package.mjs';
 
@@ -12,7 +12,7 @@ export { dmgLayoutAppleScript } from './dmg-layout.mjs';
 
 export const firstLaunchCommand = 'xattr -dr com.apple.quarantine /Applications/Creditia.app';
 const background = new URL('./dmg-background.png', import.meta.url);
-const detachScript = fileURLToPath(new URL('../detach-dmg.sh', import.meta.url));
+const detachScript = path.resolve(import.meta.dirname, '../detach-dmg.sh');
 const run = (program, args, settings = {}) => execFileSync(program, args, { stdio: 'inherit', ...settings });
 
 export function firstLaunchGuideText() {
