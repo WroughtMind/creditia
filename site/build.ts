@@ -17,10 +17,42 @@ import * as C from '../packages/render/src/classic/index.ts';
 import { ICONS } from './icons.ts';
 import { downloads } from './downloads.mjs';
 import { heroIcons } from './hero-icons.ts';
-const channels = await downloads();
 import { ORDERED_THEMES, themeName, themeNote, themeDot, pieceName, variantName } from '../packages/render/src/classic/catalog.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+
+const SCRIPT_JSON_ESCAPE: Record<string, string> = {
+  '<': '\\u003c',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+
+/** 序列化用于内联 <script> 的 JSON，转义 < 以及行分隔符 U+2028/U+2029 */
+export function safeJson(value: unknown): string {
+  return JSON.stringify(value).replace(/[<\u2028\u2029]/g, (ch) => SCRIPT_JSON_ESCAPE[ch]);
+}
+
+export function injectSiteHtml(template: string, data: unknown, logo: string): string {
+  return template
+    .replace('/*__DATA__*/', () => `const DATA = ${safeJson(data)};`)
+    .replaceAll('<!--__LOGO__-->', () => logo);
+}
+
+const EN_DESC = 'See who writes your code. Line-by-line attribution from local agent logs and Git history. Open source, 100% local.';
+
+export function renderEnHtml(html: string): string {
+  return html
+    .replace('<html lang="zh"', '<html lang="en" data-lang="en"')
+    .replace(/<title>[^<]*<\/title>/, '<title>creditia — See who writes your code</title>')
+    .replace(/(<meta name="description" content=")[^"]*/, `$1${EN_DESC}`)
+    .replace(/(<meta property="og:description" content=")[^"]*/, '$1See who writes your code.')
+    .replace('assets/og-zh.png', 'assets/og-en.png')
+    .replace(/(<meta property="og:url" content=")[^"]*/, '$1https://wroughtmind.github.io/creditia/en.html')
+    .replace(/(<link rel="canonical" href=")[^"]*/, '$1https://wroughtmind.github.io/creditia/en.html');
+}
+
+async function main() {
+const channels = await downloads();
 const OUT = path.resolve(process.argv[2] ?? path.join(ROOT, '_site'));
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(path.join(OUT, 'assets'), { recursive: true });
@@ -55,7 +87,7 @@ if (hasApp) {
   };
   for (const page of ['index.html', 'pack.html']) {
     const f = path.join(OUT, 'app', page);
-    writeFileSync(f, readFileSync(f, 'utf8').replace('<head>', () => `<head>\n<script>window.__CREDITIA_DEMO__ = ${JSON.stringify(demo).replace(/</g, '\\u003c')};</script>`));
+    writeFileSync(f, readFileSync(f, 'utf8').replace('<head>', () => `<head>\n<script>window.__CREDITIA_DEMO__ = ${safeJson(demo)};</script>`));
   }
   cpSync(path.join(ROOT, 'packaging/icons/128x128@2x.png'), path.join(OUT, 'assets/app-icon.png'));
   console.log('✓ app');
@@ -266,30 +298,29 @@ for (const f of ['promo.mp4', 'promo.jpg']) if (existsSync(path.join(import.meta
 const logo = readFileSync(path.join(ROOT, 'packages/render/assets/creditia/logo-star.svg'), 'utf8').trim().replace('<svg ', '<svg aria-hidden="true" ');
 
 let html = readFileSync(path.join(import.meta.dirname, 'index.html'), 'utf8');
-html = html
-  .replace('/*__DATA__*/', `const DATA = ${JSON.stringify({ ...meta, channels, styles, tools, hasSelf: !!own, hasApp, icons: ICONS, version: JSON.parse(readFileSync(path.join(ROOT, 'packages/cli/package.json'), 'utf8')).version })};`)
-  .replaceAll('<!--__LOGO__-->', logo);
+html = injectSiteHtml(
+  html,
+  { ...meta, channels, styles, tools, hasSelf: !!own, hasApp, icons: ICONS, version: JSON.parse(readFileSync(path.join(ROOT, 'packages/cli/package.json'), 'utf8')).version },
+  logo,
+);
 // 字体放在自己站上：按页面里实际出现的字截出 woff2（衬线中文只用在几个大标题上，截出来只有几 KB），
 // 不再等 Google Fonts。本机没有 fontTools 就照旧用 Google Fonts
-html = selfHostFonts(html);
+html = selfHostFonts(html, OUT);
 writeFileSync(path.join(OUT, 'index.html'), html);
 // 英文版：同一页，默认英文，分享出去的标题、描述、预览图也是英文（和 index.html 在同一目录，相对路径不用改）
-const EN_DESC = 'See who writes your code. Line-by-line attribution from local agent logs and Git history. Open source, 100% local.';
-writeFileSync(path.join(OUT, 'en.html'), html
-  .replace('<html lang="zh"', '<html lang="en" data-lang="en"')
-  .replace(/<title>[^<]*<\/title>/, '<title>creditia — See who writes your code</title>')
-  .replace(/(<meta name="description" content=")[^"]*/, `$1${EN_DESC}`)
-  .replace(/(<meta property="og:description" content=")[^"]*/, '$1See who writes your code.')
-  .replace('assets/og-zh.png', 'assets/og-en.png')
-  .replace(/(<meta property="og:url" content=")[^"]*/, '$1https://wroughtmind.github.io/creditia/en.html')
-  .replace(/(<link rel="canonical" href=")[^"]*/, '$1https://wroughtmind.github.io/creditia/en.html'));
+writeFileSync(path.join(OUT, 'en.html'), renderEnHtml(html));
 writeFileSync(path.join(OUT, 'assets/favicon.svg'), logo);
 cpSync(path.join(ROOT, 'packages/render/assets/creditia/logo.svg'), path.join(OUT, 'assets/logo.svg'));
 for (const f of ['logo-star.svg', 'logo-star-mono.svg', 'logo-color.svg', 'logo-orb.svg', 'logo-ring.svg']) cpSync(path.join(ROOT, 'packages/render/assets/creditia', f), path.join(OUT, 'assets', f));
 writeFileSync(path.join(OUT, '.nojekyll'), '');
 console.log(`→ ${OUT}/index.html`);
+}
 
-function selfHostFonts(page: string): string {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+  await main();
+}
+
+function selfHostFonts(page: string, outDir: string): string {
   const dir = (pkg: string, w: string) => { const d = path.join(ROOT, 'packages/render/node_modules/@expo-google-fonts', pkg, w); return readdirSync(d).filter((f) => f.endsWith('.ttf')).map((f) => path.join(d, f)).sort((x, y) => statSync(y).size - statSync(x).size)[0]; }; // 有的包里另有一个空壳 .ttf，取最大的
   // 页面上（含 DATA 和英文文案）出现的全部字符；拉丁字体只要非中日韩的部分
   const all = [...new Set(page)].filter((c) => c.codePointAt(0)! >= 0x20);
@@ -306,15 +337,15 @@ function selfHostFonts(page: string): string {
     { family: 'JetBrains Mono', w: 500, pkg: 'jetbrains-mono', dir: '500Medium', text: latin },
     { family: 'Noto Serif SC', w: 500, pkg: 'noto-serif-sc', dir: '500Medium', text: heads + ASCII + '，、。：；！？「」' },
   ].map((f) => ({ ...f, file: `${f.family.replace(/ /g, '')}-${f.w}.woff2` }));
-  mkdirSync(path.join(OUT, 'assets/fonts'), { recursive: true });
+  mkdirSync(path.join(outDir, 'assets/fonts'), { recursive: true });
   for (const f of faces) {
-    const r = spawnSync('python3', ['-m', 'fontTools.subset', dir(f.pkg, f.dir), `--text=${f.text}`, '--flavor=woff2', `--output-file=${path.join(OUT, 'assets/fonts', f.file)}`], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const r = spawnSync('python3', ['-m', 'fontTools.subset', dir(f.pkg, f.dir), `--text=${f.text}`, '--flavor=woff2', `--output-file=${path.join(outDir, 'assets/fonts', f.file)}`], { stdio: ['ignore', 'ignore', 'inherit'] });
     if (r.status !== 0) { console.log('! fontTools 不可用，字体照旧走 Google Fonts'); return page; }
   }
   const css = faces.map((f) => `@font-face { font-family: "${f.family}"; font-weight: ${f.w}; font-style: normal; font-display: swap; src: url(assets/fonts/${f.file}) format("woff2"); }`).join('\n');
   // 首屏一出来就要用的：正文、英文标题、中文标题
   const pre = ['Inter-400', 'InstrumentSerif-400', 'NotoSerifSC-500'].map((n) => `<link rel="preload" href="assets/fonts/${n}.woff2" as="font" type="font/woff2" crossorigin>`).join('\n');
-  const kb = faces.reduce((a, f) => a + readFileSync(path.join(OUT, 'assets/fonts', f.file)).length, 0) / 1024;
+  const kb = faces.reduce((a, f) => a + readFileSync(path.join(outDir, 'assets/fonts', f.file)).length, 0) / 1024;
   console.log(`✓ fonts: ${faces.length} 个 woff2，共 ${kb.toFixed(0)} KB`);
   const out = page.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">\n<link rel="preconnect" href="https:\/\/fonts\.gstatic\.com" crossorigin>\n<link href="https:\/\/fonts\.googleapis\.com[^>]*>/, `${pre}\n<style>\n${css}\n</style>`);
   if (out === page) throw new Error('没找到 Google Fonts 的 <link>，字体没换上');
