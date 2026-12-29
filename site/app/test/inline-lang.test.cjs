@@ -53,12 +53,20 @@ function makeElement(initialAttrs = {}) {
 test('settings General tab renders BCP 47 lang attributes on both language radio buttons', async () => {
   for (const currentLang of ['zh', 'en']) {
     const sec = { innerHTML: '', isConnected: true, onclick: null, querySelectorAll: () => [] };
-    const sheet = { hidden: true, innerHTML: '', onclick: null, querySelector: (sel) => sel === '.sec' ? sec : null };
+    const sheet = { open: false, hidden: true, innerHTML: '', onclick: null, querySelector: (sel) => sel === '.sec' ? sec : null };
     const ctx = vm.createContext({
       $: () => sheet,
       closeMenu() {},
+      closeToolsMenu() {},
       closeBtn: () => '',
+      captureSheetOpener: () => null,
+      cleanupSheet() {},
       closeSheet() {},
+      isDialogOpen: (d) => !!d?.open,
+      openModalDialog: (d) => { d.open = true; d.hidden = false; },
+      withPreservedFocus: (_c, fn) => fn(),
+      detachModalOverlays() {},
+      syncModalOverlays() {},
       L: (zh, en) => currentLang === 'zh' ? zh : en,
       esc: String,
       icon: () => '',
