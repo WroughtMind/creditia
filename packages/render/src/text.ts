@@ -201,21 +201,66 @@ export function embedSnippet(piece: string, style: string, src = '/.creditia/cre
   return `<script type="module" src="https://cdn.jsdelivr.net/npm/@creditia/embed@0/dist/creditia-card.js"></script>\n<creditia-card${attributes}></creditia-card>\n`;
 }
 
-/** 终端里的显示宽度：中日文占两格 */
-export const cols = (s: string) => [...s].reduce((n, ch) => n + (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 2 : 1), 0);
+const GRAPHEME = new Intl.Segmenter('und', { granularity: 'grapheme' });
+const ZERO_WIDTH = /^[\p{Cc}\p{Cf}\p{Mn}\p{Me}\p{Cs}\u1160-\u11FF\uD7B0-\uD7FF]+$/u;
+const EMOJI_WIDE = /\p{Emoji_Presentation}/u;
+const EMOJI_VS16 = /[\p{Extended_Pictographic}\u20E3]/u;
 
-/** 按终端显示宽度安全截断：超长时按字符宽度回退并补 `…` */
+function isWideCodePoint(cp: number): boolean {
+  return (
+    cp >= 0x1100 && (
+      cp <= 0x115f ||
+      cp === 0x2329 || cp === 0x232a ||
+      (cp >= 0x2e80 && cp <= 0x3247 && cp !== 0x303f) ||
+      (cp >= 0x3250 && cp <= 0x4dbf) ||
+      (cp >= 0x4e00 && cp <= 0xa4c6) ||
+      (cp >= 0xa960 && cp <= 0xa97c) ||
+      (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe10 && cp <= 0xfe19) ||
+      (cp >= 0xfe30 && cp <= 0xfe6b) ||
+      (cp >= 0xff01 && cp <= 0xff60) ||
+      (cp >= 0xffe0 && cp <= 0xffe6) ||
+      (cp >= 0x16fe0 && cp <= 0x16ff1) ||
+      (cp >= 0x17000 && cp <= 0x18d08) ||
+      (cp >= 0x1aff0 && cp <= 0x1b2fb) ||
+      (cp >= 0x1f200 && cp <= 0x1f265) ||
+      (cp >= 0x20000 && cp <= 0x3fffd)
+    )
+  );
+}
+
+function graphemeWidth(g: string): number {
+  if (!g || ZERO_WIDTH.test(g)) return 0;
+  if (!g.includes('\uFE0E') && (EMOJI_WIDE.test(g) || (g.includes('\uFE0F') && EMOJI_VS16.test(g)))) return 2;
+  const cp = g.codePointAt(0);
+  return cp !== undefined && isWideCodePoint(cp) ? 2 : 1;
+}
+
+function* graphemesWithWidth(s: string): Generator<[string, number]> {
+  for (const { segment } of GRAPHEME.segment(s)) {
+    yield [segment, graphemeWidth(segment)];
+  }
+}
+
+/** 终端里的显示宽度（按字素簇计算，兼容扩展汉字、韩文、emoji 与组合字符） */
+export function cols(s: string): number {
+  let n = 0;
+  for (const [, w] of graphemesWithWidth(s)) n += w;
+  return n;
+}
+
+/** 按终端显示宽度安全截断：按字素簇累计宽度，超长时回退并补 `…` */
 export function truncCols(s: string, maxCols: number): string {
   if (maxCols <= 0) return '';
   if (cols(s) <= maxCols) return s;
   if (maxCols === 1) return '…';
   let out = '';
   let w = 0;
-  for (const ch of s) {
-    const cw = cols(ch);
-    if (w + cw > maxCols - 1) break;
-    out += ch;
-    w += cw;
+  for (const [g, gw] of graphemesWithWidth(s)) {
+    if (w + gw > maxCols - 1) break;
+    out += g;
+    w += gw;
   }
   return out + '…';
 }

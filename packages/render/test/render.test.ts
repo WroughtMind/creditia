@@ -260,6 +260,57 @@ test('终端名片：truncCols、1/8 分数块、多模型 +N、64~96 列零溢�
   assert.ok(projCompact.some((l) => l.includes('+12,345 lines')));
 });
 
+test('终端名片：扩展汉字、韩文、emoji 与组合字符的已知宽度、按字素簇截断与 64/80/96 列独立校宽', () => {
+  const knownWidths: [string, number][] = [
+    ['星图🚀', 6],
+    ['汉字𠀀', 6],
+    ['테스트🚀', 8],
+    ['Cafe\u0301', 4],
+    ['👨‍👩‍👧‍👦', 2],
+    ['🇺🇸', 2],
+    ['❤️', 2],
+    ['❤', 1],
+    ['ｱｲｳ', 3],
+    ['ＡＢ', 4],
+    ['a\u200bb', 2],
+  ];
+  for (const [sample, expected] of knownWidths) {
+    assert.equal(cols(sample), expected, `cols(${JSON.stringify(sample)}) 应为 ${expected}`);
+  }
+
+  // truncCols 按字素簇截断：不拆散组合字符或 emoji，且不超过目标列宽
+  assert.equal(truncCols('星图🚀abc', 6), '星图…');
+  assert.equal(truncCols('汉字𠀀abc', 6), '汉字…');
+  assert.equal(truncCols('테스트🚀', 7), '테스트…');
+  assert.equal(truncCols('Cafe\u0301', 4), 'Cafe\u0301');
+  assert.equal(truncCols('Cafe\u0301XYZ', 5), 'Cafe\u0301…');
+  assert.equal(truncCols('Cafe\u0301X', 4), 'Caf…');
+  assert.equal(truncCols('👨‍👩‍👧‍👦abc', 3), '👨‍👩‍👧‍👦…');
+
+  // 独立于 cols() 校验 64/80/96 列输出：用已知宽度替换样本名后，其余全为单宽 ASCII / 框线 / 块字符，按码点计数应严格等于列宽
+  const singleColRe = /^[\x20-\x7E╭╮╰╯─│├┤▏▎▍▌▋▊▉█░▁▂▃▄▅▆▇→…·]+$/;
+  const samples: [string, number][] = [
+    ['星图🚀', 6],
+    ['汉字𠀀', 6],
+    ['테스트🚀', 8],
+    ['Cafe\u0301', 4],
+  ];
+  for (const [name, nameWidth] of samples) {
+    const sampleRaw = structuredClone(raw);
+    sampleRaw.project = { ...sampleRaw.project, name };
+    const sampleModel = buildModel(sampleRaw, { lang: 'en' });
+    for (const w of [64, 80, 96]) {
+      const lines = fetchSegs(sampleModel, 'tool', { width: w }).map((l) => l.map((s) => s.text).join(''));
+      assert.ok(lines[1].includes(name), `width=${w} 标题行应包含 ${name}`);
+      for (const line of lines) {
+        const normalized = line.replace(name, 'x'.repeat(nameWidth));
+        assert.match(normalized, singleColRe, `width=${w} 存在未预期的宽字符或组合字符：${JSON.stringify(normalized)}`);
+        assert.equal([...normalized].length, w, `width=${w} (${JSON.stringify(name)}) 真实列宽应严格等于 ${w}：${line}`);
+      }
+    }
+  }
+});
+
 test('银幕滚动的 GIF：取景框扫过整张字幕', () => {
   const st = STYLES.find((s) => s.id === 'cinema')!;
   const fr = frames('roll', m, st, { variant: 'scroll' });
