@@ -1133,7 +1133,9 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   const focusState = el as HTMLElement & { __swipeBlock?: number };
   let swipe: { id: number; x: number; y: number; lock: 'x' | 'y' | null } | null = null;
   const onPointerDown = (e: PointerEvent) => {
-    if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // A second finger transfers this gesture to the browser for pinch zoom.
+    if (e.isPrimary === false) { swipe = null; return; }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as Element | null;
     if (!target || typeof target.closest !== 'function' || target.closest(SWIPE_IGNORE)) return;
     swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, lock: null };

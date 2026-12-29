@@ -100,7 +100,7 @@ function scene(keys = ['share#', 'tier#', 'roll#']) {
     },
   });
 
-  const swipe = (dx, dy, { matched = [], pointerId = 1, pointerType = 'touch', midMove = true } = {}) => {
+  const swipe = (dx, dy, { matched = [], pointerId = 1, pointerType = 'touch', midMove = true, secondFinger = false } = {}) => {
     const startX = 200, startY = 300;
     dispatch(elListeners, 'pointerdown', {
       pointerId,
@@ -111,6 +111,12 @@ function scene(keys = ['share#', 'tier#', 'roll#']) {
       clientY: startY,
       target: targetOf(matched),
     });
+    if (secondFinger) {
+      dispatch(elListeners, 'pointerdown', {
+        pointerId: pointerId + 1, pointerType: 'touch', isPrimary: false,
+        clientX: startX + 40, clientY: startY, target: targetOf(),
+      });
+    }
     if (midMove) {
       dispatch(winListeners, 'pointermove', {
         pointerId,
@@ -157,6 +163,23 @@ test('renders mobile stepper counter, boundary disabled states, and updated desk
   await tick();
   assert.match(s.focus.innerHTML, /<span class="pos">3 \/ 3<\/span>/);
   assert.match(s.focus.innerHTML, /<button class="step next" data-act="next" disabled/);
+});
+
+test('pinch zoom cancels a pending swipe without consuming the next single-finger gesture', async () => {
+  const s = scene(['share#', 'tier#', 'roll#']);
+  s.ctx.openFocus('share', 'share#');
+  await tick();
+  s.swipe(-90, 0, { secondFinger: true });
+  await tick();
+  assert.match(s.focus.innerHTML, /<span class="pos">1 \/ 3<\/span>/);
+  s.swipe(-90, 0);
+  await tick();
+  assert.match(s.focus.innerHTML, /<span class="pos">2 \/ 3<\/span>/);
+  const css = fs.readFileSync(require.resolve('../src/style.css'), 'utf8');
+  for (const selector of ['#focus', '#focus .big', '#focus .strip .vs, #focus .strip .stages']) {
+    const rule = css.split(selector + ' {')[1]?.split('}')[0];
+    assert.match(rule, /touch-action:\s*pan-[xy]\s+pinch-zoom/);
+  }
 });
 
 test('horizontal swipes step between cards while vertical drags and control-originating gestures are ignored', async () => {
