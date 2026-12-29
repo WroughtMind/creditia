@@ -1,5 +1,5 @@
 // Release filenames are shared by the packager and website.
-import { readFileSync, writeFileSync,  } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -60,6 +60,20 @@ export function injectCoreChecksums({
   writeFileSync(targetPath, JSON.stringify(validated, null, 2) + '\n');
   return validated;
 }
+// A protected environment approval alone does not make draft binaries downloadable.
+export function verifyPublishedCores(release, checksums) {
+  const { targets } = validateCoreChecksums(checksums);
+  if (release?.tag_name !== 'v' + version || release.draft !== false || release.prerelease !== false || !release.published_at) {
+    throw Error('Expected a published stable release for v' + version);
+  }
+  for (const target of cores) {
+    const assets = release.assets.filter(a => a.name === coreFile(target));
+    if (assets.length !== 1 || assets[0].state !== 'uploaded' || assets[0].digest !== 'sha256:' + targets[target]) {
+      throw Error('Missing or mismatched public core asset for ' + target);
+    }
+  }
+}
+
 export function checkVersion(tag) {
   const cliPkg = JSON.parse(readFileSync(path.join(ROOT, 'packages/cli/package.json'), 'utf8'));
   if (!Array.isArray(cliPkg.files) || !cliPkg.files.includes(coreChecksumsFile)) {

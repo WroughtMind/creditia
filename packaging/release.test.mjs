@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { apps, cores, coreFile, coreChecksumsFile, assemble, checkVersion, injectCoreChecksums, version } from './release.mjs';
+import { apps, cores, coreFile, coreChecksumsFile, assemble, checkVersion, injectCoreChecksums, verifyPublishedCores, version } from './release.mjs';
 
 test('incomplete candidates cannot be assembled', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'creditia-release-'));
@@ -71,4 +71,19 @@ test('injectCoreChecksums writes valid manifest and fails closed when missing, e
     assert.notEqual(missingCli.status, 0);
     assert.match(missingCli.stderr, /CREDITIA_CORE_CHECKSUMS is required/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('npm gate requires an exact public stable release with all five verified assets', () => {
+  const targets = Object.fromEntries(cores.map(t => [t, createHash('sha256').update(t).digest('hex')]));
+  const published = {
+    tag_name: 'v' + version, draft: false, prerelease: false, published_at: '2026-01-01T00:00:00Z',
+    assets: cores.map(t => ({ name: coreFile(t), state: 'uploaded', digest: 'sha256:' + targets[t] })),
+  };
+  const check = patch => verifyPublishedCores({ ...published, ...patch }, { version, targets });
+  assert.doesNotThrow(() => check({}));
+  for (const patch of [{ draft: true }, { prerelease: true }, { published_at: null }, { tag_name: 'v0.0.0-bad' },
+    { assets: published.assets.slice(1) }, { assets: [...published.assets, published.assets[0]] },
+    { assets: published.assets.map(a => ({ ...a, digest: 'sha256:' + '0'.repeat(64) })) }]) {
+    assert.throws(() => check(patch), /stable release|public core asset/);
+  }
 });

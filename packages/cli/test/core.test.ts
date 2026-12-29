@@ -13,6 +13,7 @@ import {
   resolveReleaseBaseUrl,
   validateDownloadUrl,
   verifySha256,
+  verifiedCachedCore,
   writeExecutableAtomically,
 } from '../src/core.ts';
 
@@ -294,6 +295,24 @@ test('CREDITIA_CORE override bypasses remote download and checksum verification'
     });
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stdout.trim(), 'LOCAL_OVERRIDE_OK');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a cached executable is reused only if it matches this version and target', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-verified-cache-'));
+  try {
+    const file = path.join(dir, 'core');
+    const manifest = path.join(dir, 'checksums.json');
+    writeFileSync(manifest, JSON.stringify({ version: '1', targets: { test: sha256('original') } }));
+    assert.equal(verifiedCachedCore(file, manifest, '1', 'test'), false);
+    writeFileSync(file, 'original');
+    assert.equal(verifiedCachedCore(file, manifest, '1', 'test'), true);
+    assert.equal(verifiedCachedCore(file, manifest, '2', 'test'), false);
+    assert.equal(verifiedCachedCore(file, manifest, '1', 'other'), false);
+    writeFileSync(file, 'changed');
+    assert.equal(verifiedCachedCore(file, manifest, '1', 'test'), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

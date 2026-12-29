@@ -8,7 +8,7 @@ import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, summaryProjectsSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
-import { CoreDownloadError, downloadVerifiedCore, resolveReleaseBaseUrl } from './core.ts';
+import { CoreDownloadError, downloadVerifiedCore, resolveReleaseBaseUrl, verifiedCachedCore } from './core.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
@@ -156,7 +156,14 @@ const cachedCore = () => path.join(process.env.CREDITIA_HOME ?? path.join(proces
 
 function corePath(): string | null {
   if (process.env.CREDITIA_CORE) return process.env.CREDITIA_CORE;
-  for (const p of [path.join(ROOT, 'target/release', exeName), path.join(ROOT, 'target/debug', exeName), cachedCore()]) if (existsSync(p)) return p;
+  for (const p of [path.join(ROOT, 'target/release', exeName), path.join(ROOT, 'target/debug', exeName)]) if (existsSync(p)) return p;
+  const target = TARGETS[`${process.platform}-${process.arch}`];
+  const cached = cachedCore();
+  if (existsSync(cached)) {
+    if (target && verifiedCachedCore(cached, path.join(HERE, '../core-checksums.json'), VERSION, target)) return cached;
+    // Never rediscover a rejected cached binary via PATH.
+    return null;
+  }
   const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', [exeName], { encoding: 'utf8' });
   return which.status === 0 ? which.stdout.split('\n')[0].trim() : null;
 }

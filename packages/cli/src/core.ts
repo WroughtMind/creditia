@@ -1,6 +1,6 @@
 // 核心二进制的固定 SHA-256 校验、HTTPS 协议校验与原子安装（仅使用 Node.js 内置模块）。
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export interface CoreChecksumsManifest {
@@ -173,6 +173,17 @@ export interface DownloadVerifiedCoreOptions {
   onDownloadStart?: (url: string) => void;
 }
 
+// Existing cache entries may predate checksum pinning. Validate them before every reuse.
+export function verifiedCachedCore(file: string, manifestPath: string, version: string, target: string): boolean {
+  try {
+    if (!lstatSync(file).isFile()) return false;
+    const expected = getPinnedChecksum(loadCoreChecksums(manifestPath, version), target);
+    return !!expected && verifySha256(readFileSync(file), expected).ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function downloadVerifiedCore(options: DownloadVerifiedCoreOptions): Promise<string> {
   const { version, target, url, destPath } = options;
   validateDownloadUrl(url);
@@ -205,6 +216,7 @@ export async function downloadVerifiedCore(options: DownloadVerifiedCoreOptions)
       { url },
     );
   }
+  if (res.url) validateDownloadUrl(res.url);
   if (!res.ok) {
     throw new CoreDownloadError(
       'download-failed',
