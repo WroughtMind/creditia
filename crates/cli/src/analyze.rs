@@ -593,21 +593,23 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let mut by_who: Vec<[usize; 5]> = vec![[0; 5]; n_who];
     let mut by_area: Vec<BTreeMap<&'static str, usize>> = vec![BTreeMap::new(); n_who];
     let mut by_ver: Vec<BTreeMap<&str, usize>> = vec![BTreeMap::new(); n_who];
-    let mut by_week: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    let mut by_day: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut by_week: BTreeMap<String, BTreeMap<usize, usize>> = BTreeMap::new();
+    let mut by_day: BTreeMap<String, BTreeMap<usize, usize>> = BTreeMap::new();
     let mut seg: BTreeMap<String, Agg> = BTreeMap::new();
     let mut binary_files: BTreeMap<String, usize> = BTreeMap::new();
     let (mut conflicts, mut tab_total) = (0usize, 0usize);
     let mut doc_lines_director = 0usize;
     let mut clock = vec![vec![0usize; 24]; 7];
     // 按贡献者看：提交者 id → (git 作者名, 是不是你, 归因索引 → 行数)
-    let mut authors: BTreeMap<String, (String, bool, Vec<usize>)> = BTreeMap::new();
+    let mut authors: BTreeMap<String, (String, bool, BTreeMap<usize, usize>)> = BTreeMap::new();
     let mut file_who = vec![0usize; n_who];
+    let mut file_touched: Vec<usize> = Vec::new();
     let mut commit_who = vec![0usize; n_who];
+    let mut commit_touched: Vec<usize> = Vec::new();
     for c in &cc.commits {
         let a = &attrs[&c.hash];
         let (aid, aname, me) = eng.author_of(c);
-        let au = &mut authors.entry(aid).or_insert_with(|| (aname, me, vec![0usize; n_who])).2;
+        let au = &mut authors.entry(aid).or_insert_with(|| (aname, me, BTreeMap::new())).2;
         // 按天、按周、作息：提交者当地的时间（`CREDITIA_TZ` 指定了就都按它）
         let off = forced_tz.unwrap_or(c.tz);
         let sg = seg_of(c.author_ts);
@@ -626,7 +628,6 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         if d > e.to {
             e.to = d.clone();
         }
-        let mut commit_lines = 0usize;
         for (f, fl) in c.files.iter().zip(&a.lines) {
             if f.binary {
                 let g = a.main.map(|w| reg.group(w)).unwrap_or(UNATTR.into());
@@ -639,7 +640,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             let ar = area(&f.rel, false);
             for (&k, at) in f.keys.iter().zip(fl) {
                 by_who[at.who][at.level as usize] += 1;
-                file_who[at.who] += 1;
+                let slot = &mut file_who[at.who];
+                if *slot == 0 {
+                    file_touched.push(at.who);
+                }
+                *slot += 1;
                 if k != 0 {
                     e.long += 1;
                     if at.level == Level::Verified {
@@ -651,31 +656,30 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
                 }
             }
             let is_docs = ar == "docs";
-            for (w, slot) in file_who.iter_mut().enumerate() {
-                let n = *slot;
-                if n > 0 {
-                    *slot = 0;
-                    *by_area[w].entry(ar).or_default() += n;
-                    commit_who[w] += n;
-                    commit_lines += n;
-                    if is_docs && reg.list[w].kind == "human" {
-                        doc_lines_director += n;
-                    }
+            for w in file_touched.drain(..) {
+                let n = file_who[w];
+                file_who[w] = 0;
+                *by_area[w].entry(ar).or_default() += n;
+                let c_slot = &mut commit_who[w];
+                if *c_slot == 0 {
+                    commit_touched.push(w);
+                }
+                *c_slot += n;
+                if is_docs && reg.list[w].kind == "human" {
+                    doc_lines_director += n;
                 }
             }
         }
-        if commit_lines > 0 {
-            let wk_counts = by_week.entry(wk).or_insert_with(|| vec![0usize; n_who]);
-            let day_counts = by_day.entry(d).or_insert_with(|| vec![0usize; n_who]);
-            for (w, slot) in commit_who.iter_mut().enumerate() {
-                let n = *slot;
-                if n > 0 {
-                    *slot = 0;
-                    au[w] += n;
-                    *by_ver[w].entry(ver).or_default() += n;
-                    wk_counts[w] += n;
-                    day_counts[w] += n;
-                }
+        if !commit_touched.is_empty() {
+            let wk_counts = by_week.entry(wk).or_default();
+            let day_counts = by_day.entry(d).or_default();
+            for w in commit_touched.drain(..) {
+                let n = commit_who[w];
+                commit_who[w] = 0;
+                *au.entry(w).or_default() += n;
+                *by_ver[w].entry(ver).or_default() += n;
+                *wk_counts.entry(w).or_default() += n;
+                *day_counts.entry(w).or_default() += n;
             }
         }
     }
@@ -687,6 +691,7 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     {
         let mut i = 0;
         let mut file_surv = vec![0usize; n_who];
+        let mut file_surv_touched: Vec<usize> = Vec::new();
         for (path, lines) in &blame {
             if lines.is_empty() {
                 continue;
@@ -695,7 +700,11 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             let mut runs: Vec<(&str, usize)> = vec![];
             for _ in lines.iter() {
                 let w = surv[i].who;
-                file_surv[w] += 1;
+                let slot = &mut file_surv[w];
+                if *slot == 0 {
+                    file_surv_touched.push(w);
+                }
+                *slot += 1;
                 let id = reg.list[w].id.as_str();
                 match runs.last_mut() {
                     Some((last, n)) if *last == id => *n += 1,
@@ -704,12 +713,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
                 i += 1;
             }
             let mut g: BTreeMap<&str, usize> = BTreeMap::new();
-            for (w, slot) in file_surv.iter_mut().enumerate() {
-                let n = *slot;
-                if n > 0 {
-                    *slot = 0;
-                    *g.entry(reg.fine_str(w)).or_default() += n;
-                }
+            for w in file_surv_touched.drain(..) {
+                let n = file_surv[w];
+                file_surv[w] = 0;
+                *g.entry(reg.fine_str(w)).or_default() += n;
             }
             let mut v = json!({ "lines": lines.len(), "by": g, "runs": runs });
             if !cfg.privacy.hide_paths {
@@ -823,14 +830,12 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         .collect();
     let mut authors_json: Vec<(usize, Value)> = authors
         .iter()
-        .filter_map(|(id, (name, me, by_vec))| {
+        .filter_map(|(id, (name, me, by_map))| {
             let mut n = 0usize;
             let mut by: BTreeMap<&str, usize> = BTreeMap::new();
-            for (w, &cnt) in by_vec.iter().enumerate() {
-                if cnt > 0 {
-                    n += cnt;
-                    *by.entry(reg.list[w].id.as_str()).or_default() += cnt;
-                }
+            for (&w, &cnt) in by_map {
+                n += cnt;
+                *by.entry(reg.list[w].id.as_str()).or_default() += cnt;
             }
             if n == 0 {
                 return None;
@@ -847,10 +852,8 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         .iter()
         .map(|(wk, counts)| {
             let mut by_contributor: BTreeMap<&str, usize> = BTreeMap::new();
-            for (w, &n) in counts.iter().enumerate() {
-                if n > 0 {
-                    *by_contributor.entry(reg.list[w].id.as_str()).or_default() += n;
-                }
+            for (&w, &n) in counts {
+                *by_contributor.entry(reg.list[w].id.as_str()).or_default() += n;
             }
             json!({ "week": wk, "byContributor": by_contributor })
         })
@@ -906,10 +909,8 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         "timeline": timeline,
         "days": by_day.iter().map(|(d, counts)| {
             let mut by: BTreeMap<&str, usize> = BTreeMap::new();
-            for (w, &n) in counts.iter().enumerate() {
-                if n > 0 {
-                    *by.entry(reg.fine_str(w)).or_default() += n;
-                }
+            for (&w, &n) in counts {
+                *by.entry(reg.fine_str(w)).or_default() += n;
             }
             json!({ "date": d, "by": by })
         }).collect::<Vec<_>>(),

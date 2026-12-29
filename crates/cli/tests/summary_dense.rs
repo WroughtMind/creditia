@@ -730,3 +730,84 @@ fn dense_fine_str_materialization_merges_multiple_unattr_indices() {
     assert_eq!(materialized["h:alice"], 2);
     assert_eq!(materialized[UNATTR], 12);
 }
+
+#[test]
+fn many_authors_sparse_dimensions_preserve_exact_counts() {
+    let env = setup();
+    let repo = env.repo.canonicalize().unwrap();
+    let rs = repo.display().to_string();
+
+    fs::create_dir_all(repo.join("src")).unwrap();
+    // 60 distinct human collaborators, each adding 2 lines across 60 distinct days.
+    let n_authors = 60usize;
+    let base_ts: i64 = 1_780_000_000;
+    for i in 0..n_authors {
+        let name = format!("Author{i:03}");
+        let email = format!("author{i:03}@example.com");
+        let file = format!("src/mod_{i:03}.rs");
+        fs::write(
+            repo.join(&file),
+            format!("pub fn author_{i:03}_fn() -> usize {{\n    {i}\n}}\n"),
+        )
+        .unwrap();
+        let date = format!("@{} +0000", base_ts + (i as i64) * 86_400);
+        commit_as(&repo, &format!("feat: author {i:03}"), &name, &email, &date, false);
+    }
+
+    let (ok, init_out) = run_cli(&env, &["init", "--repo", &rs]);
+    assert!(ok, "init failed: {init_out}");
+    let (ok, report) = run_cli(&env, &["analyze", "--repo", &rs]);
+    assert!(ok, "analyze failed: {report}");
+
+    let raw = fs::read_to_string(repo.join(".creditia/credits.json")).unwrap();
+    let credits: Value = serde_json::from_str(&raw).unwrap();
+
+    assert_eq!(credits["totals"]["commits"], n_authors);
+    assert_eq!(credits["totals"]["linesAdded"], n_authors * 3);
+    assert_eq!(credits["totals"]["linesSurviving"], n_authors * 3);
+
+    let authors = credits["authors"].as_array().unwrap();
+    assert_eq!(authors.len(), n_authors);
+    for a in authors {
+        assert_eq!(a["linesAdded"], 3);
+        let by = a["by"].as_object().unwrap();
+        assert_eq!(by.len(), 1);
+        let expected_key = if a["me"].as_bool() == Some(true) {
+            UNATTR
+        } else {
+            a["id"].as_str().unwrap()
+        };
+        assert_eq!(by[expected_key], 3);
+    }
+
+    let days = credits["days"].as_array().unwrap();
+    assert_eq!(days.len(), n_authors);
+    for d in days {
+        let by = d["by"].as_object().unwrap();
+        assert_eq!(by.len(), 1);
+        assert_keys_sorted(by, "days[].by");
+    }
+
+    let timeline = credits["timeline"].as_array().unwrap();
+    assert!(!timeline.is_empty());
+    let timeline_sum: u64 = timeline
+        .iter()
+        .flat_map(|w| w["byContributor"].as_object().unwrap().values())
+        .map(|v| v.as_u64().unwrap())
+        .sum();
+    assert_eq!(timeline_sum, (n_authors * 3) as u64);
+    for w in timeline {
+        assert_keys_sorted(w["byContributor"].as_object().unwrap(), "timeline[].byContributor");
+    }
+
+    let files = credits["files"].as_array().unwrap();
+    assert_eq!(files.len(), n_authors);
+    for f in files {
+        let by = f["by"].as_object().unwrap();
+        assert_eq!(by.len(), 1);
+        assert_keys_sorted(by, "files[].by");
+    }
+
+    fs::remove_dir_all(env.root).unwrap();
+}
+
