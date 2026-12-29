@@ -144,12 +144,12 @@ fn parse(meta: &Value, rows: &[Value], pm: &PathMap) -> FileGroup {
     if assistant {
         let (model, provider) = model(meta);
         let stats = &meta["stats"];
+        let inp = stats["session_prompt_tokens"].as_i64();
+        let out = stats["session_completion_tokens"].as_i64();
+        let has_split = inp.is_some() || out.is_some();
         let tokens = stats["session_total_llm_tokens"]
             .as_i64()
-            .unwrap_or_else(|| {
-                stats["session_prompt_tokens"].as_i64().unwrap_or(0)
-                    + stats["session_completion_tokens"].as_i64().unwrap_or(0)
-            });
+            .unwrap_or_else(|| inp.unwrap_or(0) + out.unwrap_or(0));
         g.sessions.push(Session {
             src: Src::Vibe,
             id: id.into(),
@@ -157,6 +157,10 @@ fn parse(meta: &Value, rows: &[Value], pm: &PathMap) -> FileGroup {
             start,
             end,
             tokens,
+            input_tokens: has_split.then_some(inp.unwrap_or(0)),
+            output_tokens: has_split.then_some(out.unwrap_or(0)),
+            cache_read_tokens: None,
+            cache_write_tokens: None,
             branch: meta["git_branch"].as_str().map(str::to_string),
             prompts,
             reviewer: false,
