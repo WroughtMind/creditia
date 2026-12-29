@@ -3,14 +3,10 @@ import type { Model } from './data.ts';
 import { fmt, pct, compact, nameOf } from './data.ts';
 import type { Seg } from './forms.ts';
 import { tzOf } from '../data.ts';
-import { isCjk } from '../svg.ts';
+import { cols as displayWidth } from '../text.ts';
+export { displayWidth };
 
 const clean = (s: string) => s.replace(/\s*\(#\d+\)\s*$/, '');
-export function displayWidth(s: string): number {
-  let width = 0;
-  for (const ch of s) width += isCjk(ch) ? 2 : 1;
-  return width;
-}
 function padCols(s: string, cols: number): string {
   const gap = cols - displayWidth(s);
   return gap > 0 ? s + ' '.repeat(gap) : s;

@@ -52,4 +52,3 @@ creditia 自己的标志在 `../creditia/`：`logo-star.svg` 是五瓣星号 *�
 - 矢量单色轮廓化：`astrbot.svg`、`autohand.svg`、`codearts-agent.svg`、`dexto.svg`、`firebender.svg`、`lingma.svg`、`mcpjam.svg`、`mux.svg`、`pochi.svg`、`reasonix.svg`、`rovodev.svg`、`sarvam-code.svg`、`tabnine.svg`、`tinycloud.svg`、`zenflow.svg`
 - 光栅单色轮廓化：`aider-desk.svg`、`codestudio.svg`、`fx.svg`、`iflow.svg`、`kode.svg`、`moxby.svg`、`neovate.svg`、`terramind.svg`、`zcode.svg`
 - 超大路径精简（≤ 4,096 字节，保持 16–24px 轮廓清晰）：`hermes-agent.svg`、`qoder.svg`、`openhands.svg`
-

@@ -167,3 +167,9 @@ test('classic/text.ts fetchSegs and blameSegs align mixed Chinese and ASCII colu
     assert.equal(displayWidth(row[0].text), 6, `blame label misaligned: ${JSON.stringify(row[0].text)}`);
   }
 });
+
+test('classic display columns count whole graphemes as in CLI output', () => {
+  for (const [text, expected] of [['e\u0301', 1], ['👩‍💻', 2], ['𠀀', 2], ['👩‍💻e\u0301𠀀', 5]] as const) {
+    assert.equal(displayWidth(text), expected, text);
+  }
+});
