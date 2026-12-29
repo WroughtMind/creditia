@@ -22,9 +22,12 @@ export function span(r: Replay) {
   return r.from === r.to ? r.from.replaceAll('-', '.') : [r.from, end].filter(Boolean).join(' — ').replaceAll('-', '.');
 }
 
-// A fixed, reproducible comparison since archives do not split input, output and cached tokens.
+// Prefer recorded offline catalog costUsd; fall back to a fixed $1/1M estimate for legacy archives.
 export const pricing = { usdPerMillion: 1, tokensPerLine: 20, usdPerCoffee: 4, source: 'https://platform.claude.com/docs/en/models/haiku-4-5/overview' };
 export function burn(r: Replay) {
+  if (r.costUsd !== null) {
+    return { estimatedTokens: false, dollars: r.costUsd, coffees: Math.round(r.costUsd / pricing.usdPerCoffee) };
+  }
   const volume = r.tokens ?? (r.lines === null ? null : r.lines * pricing.tokensPerLine);
   const dollars = volume === null ? null : volume / 1e6 * pricing.usdPerMillion;
   return { estimatedTokens: r.tokens === null, dollars, coffees: dollars === null ? null : Math.round(dollars / pricing.usdPerCoffee) };
