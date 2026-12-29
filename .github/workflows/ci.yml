@@ -308,3 +308,16 @@ jobs:
       - run: npm ci --prefix packages/render
       - name: Build GPUI and verify native contracts
         run: cargo test --manifest-path apps/gpui/Cargo.toml --features visual-test --lib --bins --locked
+
+  packaging-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Run GPUI packaging and acceptance Node tests
+        run: node --test packaging/gpui/*.test.mjs packaging/gpui-acceptance/*.test.mjs
+      - name: Run GPUI packaging and acceptance Python tests
+        run: |
+          python3 -m unittest discover -s packaging/gpui -p 'test_*.py'
+          python3 -m unittest discover -s packaging/gpui-acceptance -p 'test_*.py'
