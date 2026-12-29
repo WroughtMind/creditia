@@ -354,7 +354,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
             }
             if s.local > 0 {
                 let (m, _) = s.writer();
-                g.sessions.push(Session { src: Src::Aider, id, model: m.to_string(), start, end, tokens: s.tokens, branch: None, prompts: s.prompts, reviewer: false, has_content: true, provider: provider_hint(m) });
+                g.sessions.push(Session { src: Src::Aider, id, model: m.to_string(), start, end, tokens: s.tokens, input_tokens: None, output_tokens: None, cache_read_tokens: None, cache_write_tokens: None, branch: None, prompts: s.prompts, reviewer: false, has_content: true, provider: provider_hint(m) });
             }
         }
         n += g.sessions.len();

@@ -5,6 +5,7 @@ mod analyze;
 mod schedule;
 mod agents;
 mod hooks;
+mod ci;
 
 use creditia_adapters as ad;
 use creditia_core::config::{Config, Director, Integrations};
@@ -90,7 +91,7 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   doctor                           检查各数据源
   capture   --agent ID [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
-  blame     <路径>:<行号> [--repo P]  这一行是谁写的
+  blame     <路径>[:<行号>] [--repo P]  这一行或整个文件是谁写的
   status    [--repo P] [--staged] [--level strict|standard|loose]
                                    查看未提交（或已暂存）变更的实时 AI 行级归因与活跃 agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
@@ -98,7 +99,9 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   stamp     --agent ID [--model M] [--share S]   给下一次提交盖章
   hook      install|uninstall|status [--global] [--repo P]  提交盖章 hook（--global 启用全局 Git Notes 归因与重写迁移）
   notes     sync|status|show [--remote origin] [--repo P]   同步或查看 refs/notes/creditia 归因记录
-  release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
+  ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
+                                                   统一 CI 归因：安装/运行 GitHub Actions（含 Fork 安全评论）与 GitLab CI，或本地预览
+  release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（ci github install 的兼容别名）
   integrations [--repo P]          上面两项的现状
   hook-trailers <msgfile>          （hook 调用）追加 Creditia-* trailer
   hook-post-commit                 （全局 hook 调用）写入 refs/notes/creditia 归因记录
@@ -130,7 +133,7 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   doctor                           check every data source
   capture   --agent ID [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
-  blame     <path>:<line> [--repo P]  which tool and model wrote this line
+  blame     <path>[:<line>] [--repo P]  which tool and model wrote this line or file
   status    [--repo P] [--staged] [--level strict|standard|loose]
                                    live AI line-level attribution for uncommitted (or staged) changes and active agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
@@ -138,7 +141,9 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   stamp     --agent ID [--model M] [--share S]   stamp the next commit
   hook      install|uninstall|status [--global] [--repo P]  commit stamps (--global enables Git Notes attribution & rewrite migration)
   notes     sync|status|show [--remote origin] [--repo P]   sync or inspect refs/notes/creditia attribution notes
-  release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
+  ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
+                                                   unified CI attribution: install/run GitHub Actions (fork-safe) & GitLab CI, or preview locally
+  release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (alias for ci github install)
   integrations [--repo P]          where those two stand
   hook-trailers <msgfile>          (called by the hook) append Creditia-* trailers
   hook-post-commit                 (called by global hook) record attribution in refs/notes/creditia
@@ -196,6 +201,7 @@ fn main() {
         "stamp" => cmd_stamp(&a),
         "hook" => cmd_hook(&a),
         "notes" => hooks::cmd_notes(&a),
+        "ci" => ci::cmd_ci(&a, a.repo().ok().is_some_and(|r| hook_installed(&r))),
         "release" => cmd_release(&a),
         "integrations" => cmd_integrations(&a),
         "hook-trailers" => cmd_hook_trailers(&a),
@@ -223,7 +229,7 @@ fn main() {
                     v["warnings"] = json!(warnings);
                 }
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
-            } else if a.cmd == "blame" && use_color(&a) {
+            } else if a.cmd == "blame" && use_color(&a) && v["line"].as_u64().is_some() {
                 let rel = v["file"].as_str().unwrap_or("");
                 let line = v["line"].as_u64().unwrap_or(1) as usize;
                 println!("{}", format_blame(rel, line, &v, true));
@@ -416,9 +422,8 @@ pub(crate) fn detect_config_with_meta(repo: &Path, meta: &analyze::RepoMeta<'_>)
         c.directors.push(Director { id: format!("h:{}", name.to_lowercase().replace(' ', "-")), name, emails });
     }
     // 把仓库里见过的 agent / bot 邮箱补进映射。只认确定的格式，不按邮箱里有没有「claude」「codex」这类字样去猜：
-    // - GitHub 的 bot 账号：<数字>+<名字>[bot]@users.noreply.github.com，名字是已知的 agent 应用才算 agent，否则算 bot
+    // - GitHub 的 bot 账号：<数字>+<名字>[bot]@users.noreply.github.com，名字是目录里已知的 agent 应用才算 agent，否则算 bot
     // - 各家官方的提交邮箱（default_agent_emails 里已有）
-    const BOT_AGENTS: [(&str, &str); 6] = [("copilot-swe-agent", "copilot"), ("devin-ai-integration", "devin"), ("google-labs-jules", "jules"), ("cursor", "cursor"), ("claude", "claude-code"), ("codex", "codex")];
     for l in log.lines() {
         if let Some((_, e)) = l.split_once('\0') {
             let e = e.to_lowercase();
@@ -427,8 +432,8 @@ pub(crate) fn detect_config_with_meta(repo: &Path, meta: &analyze::RepoMeta<'_>)
             }
             let Some(local) = e.strip_suffix("@users.noreply.github.com") else { continue };
             let Some(app) = local.split_once('+').map(|(_, n)| n).unwrap_or(local).strip_suffix("[bot]") else { continue };
-            match BOT_AGENTS.iter().find(|(n, _)| *n == app) {
-                Some((_, h)) => { c.agent_emails.insert(e.clone(), h.to_string()); }
+            match creditia_core::agents::bot_agent_harness(app) {
+                Some(h) => { c.agent_emails.insert(e.clone(), h.to_string()); }
                 None => c.bot_emails.push(e.clone()),
             }
         }
@@ -555,14 +560,38 @@ fn cmd_init(a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── analyze / update ─────────────────────────
 
+fn format_usd(v: f64) -> String {
+    if v > 0.0 && v < 0.01 {
+        "<$0.01".to_string()
+    } else if v < 100.0 {
+        format!("${v:.2}")
+    } else {
+        format!("${v:.0}")
+    }
+}
+
 fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let invoked = a.flags.get("repo").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).and_then(|p| p.canonicalize().ok());
     let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), blame: None, config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked };
     let r = analyze::run(&repo, &opts)?;
+    let mut roi_parts = vec![];
+    if let Some(usd) = r.cost_usd {
+        let prefix = if r.cost_source == "blended" { "~" } else { "" };
+        let formatted = format!("{prefix}{}", format_usd(usd));
+        roi_parts.push(tr!("费用 {formatted}", "cost {formatted}"));
+    }
+    if let Some(rate) = r.acceptance_rate {
+        let pct = rate * 100.0;
+        roi_parts.push(tr!("AI 采纳率 {pct:.1}%", "AI acceptance {pct:.1}%"));
+    }
+    if r.human_overrides > 0 {
+        roi_parts.push(tr!("人工覆盖 {} 行", "human overrides {} lines", r.human_overrides));
+    }
+    let roi_line = if roi_parts.is_empty() { String::new() } else { format!("\n{}", roi_parts.join(" · ")) };
     let summary = tr!(
-        "{}：{} 个提交（新增 {}），{} 项，{} 行；{:.1}s\n{}\n写入 {}",
-        "{}: {} commits ({} new), {} items, {} lines; {:.1}s\n{}\nwrote {}",
+        "{}：{} 个提交（新增 {}），{} 项，{} 行；{:.1}s\n{}{}\n写入 {}",
+        "{}: {} commits ({} new), {} items, {} lines; {:.1}s\n{}{}\nwrote {}",
         r.name,
         r.commits,
         r.new_commits,
@@ -570,9 +599,26 @@ fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
         r.lines,
         r.secs,
         r.tier,
+        roi_line,
         r.out.display()
     );
-    let mut out = json!({ "project": r.name, "head": r.head, "commits": r.commits, "newCommits": r.new_commits, "units": r.units, "linesAdded": r.lines, "secs": r.secs, "out": r.out, "tier": r.tier, "notes": r.notes, "summary": summary });
+    let mut out = json!({
+        "project": r.name,
+        "head": r.head,
+        "commits": r.commits,
+        "newCommits": r.new_commits,
+        "units": r.units,
+        "linesAdded": r.lines,
+        "costUsd": r.cost_usd,
+        "costSource": r.cost_source,
+        "acceptanceRate": r.acceptance_rate,
+        "humanOverrides": r.human_overrides,
+        "secs": r.secs,
+        "out": r.out,
+        "tier": r.tier,
+        "notes": r.notes,
+        "summary": summary
+    });
     mark_ask(&repo, &mut out);
     Ok((out, r.warnings))
 }
@@ -649,6 +695,19 @@ fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 // ───────────────────────── blame ─────────────────────────
+
+fn parse_blame_target(q: &str) -> (String, Option<usize>) {
+    if let Some((f, l)) = q.rsplit_once(':') {
+        if !f.is_empty() {
+            if let Ok(line) = l.parse::<usize>() {
+                if line > 0 {
+                    return (f.to_string(), Some(line));
+                }
+            }
+        }
+    }
+    (q.to_string(), None)
+}
 
 fn use_color(a: &Args) -> bool {
     !a.on("no-color")
@@ -740,18 +799,41 @@ fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
 
 fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>:<行号>", "usage: creditia-core blame <path>:<line>"))?;
-    let (file, line) = q.rsplit_once(':').map(|(f, l)| (f.to_string(), l.parse::<usize>().unwrap_or(1))).unwrap_or((q.clone(), 1));
+    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>[:<行号>]", "usage: creditia-core blame <path>[:<line>]"))?;
+    let (file, line) = parse_blame_target(q);
     // 路径允许是绝对路径或相对 cwd 的路径，统一成仓库内相对路径
     let abs = PathBuf::from(&file);
-    let rel = if abs.is_absolute() { abs.strip_prefix(&repo).map(|p| p.display().to_string()).unwrap_or(file.clone()) } else {
+    let rel = if abs.is_absolute() {
+        abs.canonicalize().unwrap_or(abs).strip_prefix(&repo).map(|p| p.display().to_string()).unwrap_or(file.clone())
+    } else {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         cwd.join(&file).canonicalize().ok().and_then(|p| p.strip_prefix(&repo).ok().map(|p| p.display().to_string())).unwrap_or(file.clone())
     };
+    let rel = rel.replace('\\', "/");
     let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
     let r = analyze::run(&repo, &opts)?;
-    let b = r.blame.ok_or_else(|| tr!("没找到 {rel}:{line}", "not found: {rel}:{line}"))?;
-    let summary = format_blame(&rel, line, &b, false);
+    let b = r.blame.ok_or_else(|| match line {
+        Some(ln) => tr!("没找到 {rel}:{ln}", "not found: {rel}:{ln}"),
+        None => tr!("没找到 {rel}", "not found: {rel}"),
+    })?;
+    let summary = match line {
+        Some(ln) => format_blame(&rel, ln, &b, false),
+        None => {
+            let lines = b["lines"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let mut out = Vec::with_capacity(lines.len() + 1);
+            out.push(format!("{rel} ({})", b["head"].as_str().map(|h| &h[..10.min(h.len())]).unwrap_or("")));
+            for entry in lines {
+                let ln = entry["line"].as_u64().unwrap_or(0);
+                let who = entry["harness"].as_str().map(|h| h.to_string()).or(entry["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
+                let model = entry["model"].as_str().map(|m| format!(" {m}")).unwrap_or_default();
+                let ev = entry["evidence"].as_str().unwrap_or("");
+                let commit = entry["commit"].as_str().unwrap_or("");
+                let date = entry["date"].as_str().unwrap_or("");
+                out.push(format!("{ln:>5}  {who}{model}  [{ev}]  {commit}  {date}"));
+            }
+            out.join("\n")
+        }
+    };
     let mut v = b;
     v["summary"] = json!(summary);
     Ok((v, r.warnings))
@@ -1274,28 +1356,14 @@ fn hook_set(repo: &Path, act: Option<&str>) -> R<Value> {
     }
 }
 
-// ───────────────────────── release：跟着发版走 ─────────────────────────
-
-const RELEASE_MARK: &str = "# creditia-release";
+// ───────────────────────── release：跟着发版走（ci github 的兼容别名） ─────────────────────────
 
 fn workflow_path(repo: &Path) -> PathBuf {
-    repo.join(".github/workflows/creditia.yml")
+    ci::workflow_path(repo)
 }
 
 fn release_installed(repo: &Path) -> bool {
-    std::fs::read_to_string(workflow_path(repo)).is_ok_and(|t| t.contains(RELEASE_MARK))
-}
-
-/// 写进用户仓库的 workflow。CI 里没有 agent 日志，用的是仓库里的 credits.json（creditia publish 写出）
-fn release_workflow(lang: &str) -> String {
-    let head = if lang == "en" {
-        "# Written by `creditia release install`; `creditia release uninstall` removes it.\n# When a release is published, its credits go into the release notes; pull requests get a comment with their credits.\n# CI has no agent logs: this reads the line counts that commit stamps (`creditia hook install`) put on each commit, or credits.json if the repo has one."
-    } else {
-        "# 由 creditia release install 写入；creditia release uninstall 删除。\n# 发 Release 时把这一版的署名写进说明；PR 上评论这个 PR 的署名。\n# CI 里没有 agent 日志：读提交盖章（creditia hook install）在每个提交上记下的各工具行数；仓库里有 credits.json 时优先用它。"
-    };
-    format!(
-        "{RELEASE_MARK}\n{head}\nname: creditia\non:\n  pull_request:\n  release:\n    types: [published]\npermissions:\n  contents: write\n  pull-requests: write\njobs:\n  credits:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - name: Fetch Creditia notes\n        run: git fetch origin 'refs/notes/creditia:refs/notes/creditia' || true\n      - uses: WroughtMind/creditia@main\n        with:\n          release-notes: true\n          pr-comment: true\n          lang: {lang}\n"
-    )
+    ci::release_installed(repo)
 }
 
 fn cmd_release(a: &Args) -> R<(Value, Vec<String>)> {
@@ -1304,58 +1372,55 @@ fn cmd_release(a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 fn release_set(repo: &Path, act: Option<&str>) -> R<Value> {
-    let wf = workflow_path(repo);
-    let lang = if creditia_core::i18n::en() { "en" } else { "zh" };
     match act {
-        Some("status") => {
-            let on = release_installed(repo);
-            Ok(json!({ "installed": on, "decided": Integrations::of(repo).release, "path": wf, "summary": if on { tr!("已接入：{}", "on: {}", wf.display()) } else { tr!("没有接入", "off") } }))
-        }
-        Some("install") => {
-            let existing = std::fs::read_to_string(&wf).ok();
-            if existing.as_deref().is_some_and(|t| !t.contains(RELEASE_MARK)) {
-                return Err(tr!("{} 已存在，而且不是 creditia 写的；没有覆盖", "{} already exists and wasn't written by creditia; left it alone", wf.display()));
-            }
-            Integrations::record(repo, "release", true)?;
-            std::fs::create_dir_all(wf.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&wf, release_workflow(lang)).map_err(|e| e.to_string())?;
-            let next = if hook_installed(repo) || repo.join("credits.json").exists() {
-                String::new()
-            } else {
-                tr!("\n提交盖章还没打开：打开后，之后的提交会自动带上各工具写的行数，PR 评论和 Release 说明就有内容了（creditia hook install）。", "\nCommit stamps are off: turn them on and new commits carry each tool's line count, which is what PR comments and release notes read (creditia hook install).")
-            };
-            Ok(json!({ "installed": true, "path": wf, "summary": tr!(
-                "已写入 {}\n提交并推送后生效。它读每个提交上的盖章（各工具写了几行）；仓库根目录有 credits.json 时优先用它。{next}",
-                "Wrote {}\nCommit and push it to turn it on. It reads the stamps on each commit (lines per tool), or credits.json at the repo root if there is one.{next}",
-                wf.display()
-            ) }))
-        }
-        Some("uninstall") => {
-            Integrations::record(repo, "release", false)?;
-            if !release_installed(repo) {
-                return Ok(json!({ "installed": false, "path": wf, "summary": tr!("没有接入，不用删除", "not on; nothing to remove") }));
-            }
-            std::fs::remove_file(&wf).map_err(|e| e.to_string())?;
-            Ok(json!({ "installed": false, "path": wf, "summary": tr!("已删除 {}（提交后生效）", "removed {} (commit to apply)", wf.display()) }))
-        }
+        Some("install") | Some("uninstall") | Some("status") => ci::github_set(repo, act, hook_installed(repo)),
         _ => Err(tr!("用法：creditia release install|uninstall|status", "usage: creditia release install|uninstall|status")),
     }
 }
 
-/// 两项接入的现状（App 的开关读这个）
+/// 接入现状（App 的开关读这个）：同时检测 GitHub 与 GitLab 远程仓库
 fn cmd_integrations(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let d = Integrations::of(&repo);
     if hook_installed(&repo) {
         upgrade_hook(&repo);
     }
-    let github = ad::git::git(&repo, &["remote", "-v"]).contains("github.com");
+    let (github, gitlab) = ci::detect_forges(&repo);
+    let mut forges: Vec<&str> = vec![];
+    if github {
+        forges.push("github");
+    }
+    if gitlab {
+        forges.push("gitlab");
+    }
+    let gitlab_on = ci::gitlab_installed(&repo);
     let v = json!({
         "hook": { "installed": hook_installed(&repo), "decided": d.hook, "path": hook_path(&repo)? },
-        "release": { "installed": release_installed(&repo), "decided": d.release, "path": workflow_path(&repo), "github": github, "published": repo.join("credits.json").exists() },
+        "release": {
+            "installed": release_installed(&repo),
+            "forkSafe": ci::fork_workflow_installed(&repo),
+            "decided": d.release,
+            "path": workflow_path(&repo),
+            "forkWorkflowPath": ci::fork_workflow_path(&repo),
+            "github": github,
+            "gitlab": gitlab,
+            "published": repo.join("credits.json").exists(),
+        },
+        "gitlab": {
+            "installed": gitlab_on,
+            "path": ci::active_gitlab_path(&repo),
+            "gitlab": gitlab,
+        },
+        "forges": forges,
     });
     let on = |b: bool| if b { tr!("开", "on") } else { tr!("关", "off") };
-    let summary = tr!("提交盖章：{}\n跟着发版：{}", "Commit stamps: {}\nRelease credits: {}", on(hook_installed(&repo)), on(release_installed(&repo)));
+    let summary = tr!(
+        "提交盖章：{}\nGitHub CI：{}\nGitLab CI：{}",
+        "Commit stamps: {}\nGitHub CI: {}\nGitLab CI: {}",
+        on(hook_installed(&repo)),
+        on(release_installed(&repo)),
+        on(gitlab_on)
+    );
     let mut v = v;
     v["summary"] = json!(summary);
     Ok((v, vec![]))
@@ -1732,6 +1797,15 @@ mod hook_tests {
         assert!(!ends_with_trailers("fix: 模型名归一"));
         assert!(!ends_with_trailers("feat: x\n\n说明: 这是正文"));
         assert!(ends_with_trailers("feat: x\n\nSigned-off-by: a <a@b.c>\nCo-authored-by: b <b@c.d>"));
+    }
+
+    #[test]
+    fn blame_target_parses_line_and_whole_file() {
+        assert_eq!(super::parse_blame_target("src/main.rs:42"), ("src/main.rs".into(), Some(42)));
+        assert_eq!(super::parse_blame_target("src/main.rs"), ("src/main.rs".into(), None));
+        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs"), (r"C:\repo\src\main.rs".into(), None));
+        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs:12"), (r"C:\repo\src\main.rs".into(), Some(12)));
+        assert_eq!(super::parse_blame_target("src/main.rs:0"), ("src/main.rs:0".into(), None));
     }
 
     #[test]
