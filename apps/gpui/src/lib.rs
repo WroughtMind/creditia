@@ -446,6 +446,7 @@ mod tests {
 pub mod animation;
 mod animation_layers;
 pub mod app;
+mod coalescing_writer;
 pub mod details_inspector;
 pub mod export_jobs;
 pub mod image_assets;
