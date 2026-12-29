@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { stampedShares, stampedComment } from '../../render/src/text.ts';
@@ -72,3 +72,62 @@ test('动态徽章：shields endpoint 的格式，没有档案时汇总全部提
     assert.equal(v.namedLogo, 'claude');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('安全护栏：pr-comment --commits 过滤以连字符开头的标志输入，不创建外部文件', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-pr-sec-'));
+  const canary = path.join(tmpdir(), `creditia-canary-pr-${process.pid}-${Date.now()}`);
+  try {
+    git(dir, 'init', '-q', '-b', 'main');
+    writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\nthree\nfour\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'add a\n\nCreditia-Lines: codex/gpt-5.6-sol 3 / 4');
+    const run = (...a: string[]) => spawnSync(process.execPath, [bin, ...a, '--repo', dir, '--lang', 'en'], { encoding: 'utf8', env: { ...process.env, CREDITIA_CORE: '/nonexistent' } });
+
+    const mixed = run('pr-comment', '--commits', `HEAD,--output=${canary}`);
+    assert.equal(mixed.status, 0, mixed.stderr);
+    assert.ok(mixed.stdout.startsWith('**creditia** · Codex (GPT-5.6 Sol) 75%'), mixed.stdout);
+    assert.equal(existsSync(canary), false, 'canary file must not be created');
+
+    const onlyFlag = run('pr-comment', '--commits', `--output=${canary}`);
+    assert.notEqual(onlyFlag.status, 0);
+    assert.equal(existsSync(canary), false, 'canary file must not be created for flag-only input');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(canary, { force: true });
+  }
+});
+
+test('安全护栏：release-notes --into 遇到以连字符开头的旧 tag 时解析为提交 SHA，不注入 git log 选项', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-tag-sec-'));
+  const canaryPrefix = path.join(tmpdir(), `creditia-canary-tag-${process.pid}-${Date.now()}`);
+  const canaryFile = `${canaryPrefix}..v1.0`;
+  try {
+    git(dir, 'init', '-q', '-b', 'main');
+    writeFileSync(path.join(dir, 'base.txt'), 'base\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'base');
+    git(dir, 'update-ref', `refs/tags/--output=${canaryPrefix}`, 'HEAD');
+
+    writeFileSync(path.join(dir, 'feat.txt'), 'a\nb\nc\nd\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'feat\n\nCreditia-Lines: claude-code/claude-opus-5-5 4 / 4');
+    git(dir, 'tag', '-a', 'v1.0', '-m', 'release v1.0');
+
+    const notes = path.join(dir, 'notes.md');
+    const out = path.join(dir, 'out.md');
+    writeFileSync(notes, 'Release body.');
+    const r = spawnSync(
+      process.execPath,
+      [bin, 'release-notes', 'v1.0', '--repo', dir, '--into', notes, '--out', out, '--lang', 'en'],
+      { encoding: 'utf8', env: { ...process.env, CREDITIA_CORE: '/nonexistent' } },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(existsSync(canaryFile), false, 'canary file must not be created from dash-prefixed prior tag');
+    const content = readFileSync(out, 'utf8');
+    assert.ok(content.includes('Claude Code (Claude Opus 5.5) 100%'), content);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(canaryFile, { force: true });
+  }
+});
+
