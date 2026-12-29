@@ -19,7 +19,7 @@ pub struct Opts {
     pub fresh: bool,
     pub github: bool,
     pub out: Option<PathBuf>,
-    pub blame: Option<(String, usize)>,
+    pub blame: Option<(String, Option<usize>)>,
     /// 用仓库外的配置文件（测试、不想往仓库里写的时候）
     pub config: Option<PathBuf>,
     /// 覆盖配置里的口径：strict / standard / loose
@@ -28,6 +28,7 @@ pub struct Opts {
     pub invoked: Option<PathBuf>,
 }
 
+#[derive(Default)]
 pub struct Report {
     pub name: String,
     pub head: String,
@@ -38,6 +39,10 @@ pub struct Report {
     pub secs: f64,
     pub out: PathBuf,
     pub tier: String,
+    pub cost_usd: Option<f64>,
+    pub cost_source: String,
+    pub acceptance_rate: Option<f64>,
+    pub human_overrides: usize,
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
     pub blame: Option<Value>,
@@ -48,6 +53,9 @@ struct CommitCache {
     /// 提交缓存的格式版本：读法变了（比如开始记改动块）就整份重读
     #[serde(default)]
     version: u32,
+    /// Git notes are mutable independently of the source branch.
+    #[serde(default)]
+    ai_notes_head: Option<String>,
     head: Option<String>,
     commits: Vec<Commit>,
     #[serde(default)]
@@ -57,7 +65,7 @@ struct CommitCache {
     paths: Option<HashSet<String>>,
 }
 
-const COMMIT_CACHE_VERSION: u32 = 7;
+const COMMIT_CACHE_VERSION: u32 = 8;
 
 fn load_cache<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, bool) {
     let packed = File::open(path).ok()
@@ -116,6 +124,7 @@ pub fn load_config(repo: &Path, override_path: Option<&Path>, meta: &RepoMeta<'_
     match Config::load(&p) {
         Err(_) => detect_config_with_meta(repo, meta),
         Ok(mut c) => {
+            c.merge_catalogue_defaults();
             c.repo = repo.display().to_string();
             if c.name.is_empty() {
                 c.name = crate::project_name_from_remotes(repo, &meta.identity().1);
@@ -611,8 +620,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("setup");
     let commits_path = cache.join("commits.json.zst");
     let (mut cc, packed): (CommitCache, _) = load_cache(&commits_path);
-    if cc.version != COMMIT_CACHE_VERSION {
-        cc = CommitCache { version: COMMIT_CACHE_VERSION, ..Default::default() };
+    let ai_notes_head = ad::git::resolve_commit(repo, "refs/notes/ai");
+    if cc.version != COMMIT_CACHE_VERSION || cc.ai_notes_head != ai_notes_head {
+        cc = CommitCache { version: COMMIT_CACHE_VERSION, ai_notes_head, ..Default::default() };
     }
     let complete = ad::git::git(repo, &["rev-parse", "--is-shallow-repository"]).trim() == "false";
     let standard_paths = complete && ad::git::git(repo, &[
@@ -762,8 +772,8 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     phase("attribute");
 
-    // ---- 逐行溯源（提前返回，跳过全仓库 blame_head、survival 与 credits 汇总）
-    if let Some((fpath, ln)) = &opts.blame {
+    // ---- 逐行溯源（单行查询提前返回，跳过全仓库 blame_head、survival 与 credits 汇总）
+    if let Some((fpath, Some(ln))) = &opts.blame {
         let blame_out = ad::git::blame_line(repo, &head, fpath, *ln, &gen).and_then(|bf| {
             let b = bf.get(0)?;
             let commit_by_hash: HashMap<&str, &Commit> = cc.commits.iter().map(|c| (c.hash.as_str(), c)).collect();
@@ -796,13 +806,12 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             commits: cc.commits.len(),
             new_commits: n_new,
             units: units.len(),
-            lines: 0,
             secs,
             out,
-            tier: String::new(),
             notes: st.notes,
             warnings,
             blame: blame_out,
+            ..Report::default()
         });
     }
 
@@ -852,6 +861,81 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
 
     phase("dump");
 
+    // ---- 整文件溯源
+    if let Some((fpath, None)) = &opts.blame {
+        let mut blame_out = None;
+        let mut unit_by_commit = HashMap::new();
+        for u in &units {
+            for h in &u.commits {
+                unit_by_commit.entry(h.as_str()).or_insert(u);
+            }
+        }
+        let tz_offset = creditia_core::util::offset();
+        let build_line = |ln: usize, b: creditia_core::model::BlameLine<'_>, a: creditia_core::model::Attr| {
+            let w = &eng.reg.list[a.who];
+            let c = commit_by_hash.get(b.commit);
+            let ev = idx.get(b.rel, b.key).and_then(|v| {
+                let ts = c.map(|c| c.author_ts).unwrap_or(0);
+                v.iter().filter(|e| e.ts <= ts + 3600).max_by_key(|e| e.ts)
+            });
+            let unit = unit_by_commit.get(b.commit).copied();
+            json!({
+                "line": ln,
+                "contributor": w.id,
+                "harness": w.harness,
+                "model": w.model,
+                "name": w.name,
+                "evidence": a.level,
+                "commit": &b.commit[..10.min(b.commit.len())],
+                "date": c.map(|c| date_local(c.author_ts)),
+                "subject": c.map(|c| if cfg.privacy.hide_titles { String::new() } else { c.subject.clone() }),
+                "unit": unit.map(|u| u.id.clone()),
+                "unitTitle": unit.map(|u| if cfg.privacy.hide_titles { String::new() } else { u.title.clone() }),
+                "session": ev.map(|e| e.session.clone()),
+                "sessionTime": ev.map(|e| e.ts),
+            })
+        };
+        let mut i = 0;
+        for (path, lines) in &blame {
+            if path == fpath {
+                let entries: Vec<Value> = lines
+                    .iter()
+                    .enumerate()
+                    .map(|(k, b)| build_line(k + 1, b, surv[i + k]))
+                    .collect();
+                blame_out = Some(json!({
+                    "file": fpath,
+                    "head": head,
+                    "tzOffset": tz_offset,
+                    "lines": entries,
+                }));
+                break;
+            }
+            i += lines.len();
+        }
+        if head_blame.cache_changed || !packed {
+            save_cache(&blame_path, &bc)?;
+        }
+        let secs = t0.elapsed().as_secs_f64();
+        if timing {
+            eprintln!("@timing phase=total seconds={secs:.6}");
+        }
+        let out = opts.out.clone().unwrap_or(repo.join(".creditia/credits.json"));
+        return Ok(Report {
+            name: cfg.name.clone(),
+            head,
+            commits: cc.commits.len(),
+            new_commits: n_new,
+            units: units.len(),
+            lines: surv.len(),
+            secs,
+            out,
+            notes: st.notes,
+            warnings,
+            blame: blame_out,
+            ..Report::default()
+        });
+    }
     // ---- 汇总
     let reg = &eng.reg;
     let seg_of = |ts: i64| -> String {
@@ -1043,17 +1127,119 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
             contributors.push(json!({ "id": format!("a:{h}/{m}"), "kind": "agent", "harness": h, "model": m, "roles": ["reviewer"], "reviews": n }));
         }
     }
+    // 分项 token、离线费用与按会话/按贡献者写入行统计
+    let mut written_by_session: HashMap<(Src, String), HashSet<(&str, u32)>> = HashMap::new();
+    let mut written_by_contrib: HashMap<String, HashSet<(&str, u32, &str)>> = HashMap::new();
+    let mut all_written: HashSet<(&str, u32, &str)> = HashSet::new();
+    for e in store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab) {
+        all_written.insert((e.rel.as_str(), e.key, e.session.as_str()));
+        written_by_session.entry((e.src, e.session.clone())).or_default().insert((e.rel.as_str(), e.key));
+        let cid = if e.model.is_empty() {
+            format!("a:{}", e.src.harness())
+        } else {
+            format!("a:{}/{}", e.src.harness(), creditia_core::model::normalize_model(&e.model))
+        };
+        written_by_contrib.entry(cid).or_default().insert((e.rel.as_str(), e.key, e.session.as_str()));
+    }
+    let lines_written = all_written.len();
+
+    #[derive(Default)]
+    struct ContribSessionStats {
+        tokens: i64,
+        input_tokens: i64,
+        output_tokens: i64,
+        cache_read_tokens: i64,
+        cache_write_tokens: i64,
+        has_split: bool,
+        cost: creditia_core::pricing::CostAccumulator,
+    }
+    let mut contrib_sessions: HashMap<String, ContribSessionStats> = HashMap::new();
+    let mut total_cost = creditia_core::pricing::CostAccumulator::default();
+    let (mut total_in, mut total_out, mut total_cr, mut total_cw) = (0i64, 0i64, 0i64, 0i64);
+    let mut has_total_split = false;
+
+    let sess_json: Vec<Value> = {
+        let mut v: Vec<&Session> = sessions.iter().collect();
+        v.sort_by_key(|s| s.start);
+        v.iter()
+            .map(|s| {
+                let id = if s.model.is_empty() { format!("a:{}", s.src.harness()) } else { format!("a:{}/{}", s.src.harness(), creditia_core::model::normalize_model(&s.model)) };
+                let est = creditia_core::pricing::estimate_session(s);
+                total_cost.add(est);
+                let cs = contrib_sessions.entry(id.clone()).or_default();
+                cs.tokens += s.tokens;
+                cs.cost.add(est);
+                let split = s.input_tokens.is_some() || s.output_tokens.is_some() || s.cache_read_tokens.is_some() || s.cache_write_tokens.is_some();
+                if split {
+                    has_total_split = true;
+                    cs.has_split = true;
+                    let (i, o, cr, cw) = (s.input_tokens.unwrap_or(0), s.output_tokens.unwrap_or(0), s.cache_read_tokens.unwrap_or(0), s.cache_write_tokens.unwrap_or(0));
+                    total_in += i;
+                    total_out += o;
+                    total_cr += cr;
+                    total_cw += cw;
+                    cs.input_tokens += i;
+                    cs.output_tokens += o;
+                    cs.cache_read_tokens += cr;
+                    cs.cache_write_tokens += cw;
+                }
+                let mut sv = json!({
+                    "contributor": id,
+                    "start": s.start,
+                    "end": s.end,
+                    "tokens": s.tokens,
+                    "review": s.reviewer,
+                    "prompts": s.prompts,
+                    "costUsd": est.cost_usd,
+                    "costSource": est.cost_source,
+                });
+                if let Some(x) = s.input_tokens { sv["inputTokens"] = json!(x); }
+                if let Some(x) = s.output_tokens { sv["outputTokens"] = json!(x); }
+                if let Some(x) = s.cache_read_tokens { sv["cacheReadTokens"] = json!(x); }
+                if let Some(x) = s.cache_write_tokens { sv["cacheWriteTokens"] = json!(x); }
+                if let Some(w) = written_by_session.get(&(s.src, s.id.clone())) {
+                    sv["linesWritten"] = json!(w.len());
+                }
+                sv
+            })
+            .collect()
+    };
+
     let breakdown: Vec<Value> = by_who
         .iter()
         .map(|(w, lv)| {
             let ev = |l: Level| lv.get(&l).copied().unwrap_or(0);
-            json!({
+            let added = lv.values().sum::<usize>();
+            let surviving = surv_by.get(w).copied().unwrap_or(0);
+            let mut b = json!({
                 "contributor": reg.list[*w].id,
-                "linesAdded": lv.values().sum::<usize>(),
-                "linesSurviving": surv_by.get(w).copied().unwrap_or(0),
+                "linesAdded": added,
+                "linesSurviving": surviving,
                 "byEvidence": { "verified": { "linesAdded": ev(Level::Verified) }, "manual": { "linesAdded": ev(Level::Manual) }, "declared": { "linesAdded": ev(Level::Declared) }, "inferred": { "linesAdded": ev(Level::Inferred) }, "unattributed": { "linesAdded": ev(Level::Unattributed) } },
                 "byArea": by_area.get(w), "byVersion": by_ver.get(w),
-            })
+            });
+            if reg.list[*w].kind == "agent" {
+                let cid = &reg.list[*w].id;
+                let cw = written_by_contrib.get(cid).map(HashSet::len).unwrap_or(0);
+                let acc = (cw > 0).then(|| ((added as f64 / cw as f64).min(1.0) * 1000.0).round() / 1000.0);
+                let overrides = cw.saturating_sub(added) + added.saturating_sub(surviving);
+                b["linesWritten"] = json!(cw);
+                b["acceptanceRate"] = json!(acc);
+                b["humanOverrides"] = json!(overrides);
+                if let Some(cs) = contrib_sessions.get(cid) {
+                    let est = cs.cost.finish();
+                    b["tokens"] = json!(cs.tokens);
+                    if cs.has_split {
+                        b["inputTokens"] = json!(cs.input_tokens);
+                        b["outputTokens"] = json!(cs.output_tokens);
+                        b["cacheReadTokens"] = json!(cs.cache_read_tokens);
+                        b["cacheWriteTokens"] = json!(cs.cache_write_tokens);
+                    }
+                    b["costUsd"] = json!(est.cost_usd);
+                    b["costSource"] = json!(est.cost_source);
+                }
+            }
+            b
         })
         .collect();
     let mut authors_json: Vec<(usize, Value)> = authors
@@ -1070,30 +1256,21 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         .collect();
     authors_json.sort_by(|a, b| b.0.cmp(&a.0).then(a.1["id"].as_str().cmp(&b.1["id"].as_str())));
     let timeline: Vec<Value> = by_week.iter().map(|(w, m)| json!({ "week": w, "byContributor": m })).collect();
-    let sess_json: Vec<Value> = {
-        let mut v: Vec<&Session> = sessions.iter().collect();
-        v.sort_by_key(|s| s.start);
-        v.iter()
-            .map(|s| {
-                let id = if s.model.is_empty() { format!("a:{}", s.src.harness()) } else { format!("a:{}/{}", s.src.harness(), creditia_core::model::normalize_model(&s.model)) };
-                json!({ "contributor": id, "start": s.start, "end": s.end, "tokens": s.tokens, "review": s.reviewer, "prompts": s.prompts })
-            })
-            .collect()
-    };
     let total_lines: usize = by_who.values().flat_map(|m| m.values()).sum();
+    let ai_lines_added: usize = by_who.iter().filter(|(w, _)| reg.list[**w].kind == "agent").flat_map(|(_, m)| m.values()).sum();
+    let ai_lines_surviving: usize = by_who.iter().filter(|(w, _)| reg.list[**w].kind == "agent").map(|(w, _)| surv_by.get(w).copied().unwrap_or(0)).sum();
+    let acceptance_rate = (lines_written > 0).then(|| ((ai_lines_added as f64 / lines_written as f64).min(1.0) * 1000.0).round() / 1000.0);
+    let human_overrides = lines_written.saturating_sub(ai_lines_added) + ai_lines_added.saturating_sub(ai_lines_surviving);
+    let total_est = total_cost.finish();
     let tokens: i64 = sessions.iter().map(|s| s.tokens).sum();
     let days: HashSet<String> = cc.commits.iter().map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz))).collect();
     let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
     let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
     let prompts: i64 = sessions.iter().filter(|s| !s.reviewer).map(|s| s.prompts).sum();
-    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和已知的 review 应用，其余都是人
-    const REVIEW_APPS: [&str; 7] = ["copilot-pull-request-reviewer", "chatgpt-codex-connector", "coderabbitai", "gemini-code-assist", "cursor", "sourcery-ai", "greptile-apps"];
+    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和目录/已知的 review 应用，其余都是人
     let (human_reviews, bot_reviews) = prs.iter().flat_map(|p| p.reviews.iter()).fold((0usize, 0usize), |(h, b), r| {
-        let r = r.to_lowercase();
-        let is_bot = r.ends_with("[bot]") || REVIEW_APPS.contains(&r.as_str()) || r.starts_with("app/");
-        if is_bot { (h, b + 1) } else { (h + 1, b) }
+        if creditia_core::agents::is_review_bot(r) { (h, b + 1) } else { (h + 1, b) }
     });
-    let lines_written: usize = store.groups.values().flat_map(|g| g.evs.iter()).filter(|e| !e.tab).map(|e| (e.rel.as_str(), e.key, e.session.as_str())).collect::<HashSet<_>>().len();
     let coverage: Vec<Value> = seg
         .iter()
         .map(|(n, s)| {
@@ -1102,6 +1279,28 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         })
         .collect();
     let generated_at = now_iso();
+    let mut totals_json = json!({
+        "commits": cc.commits.len(),
+        "units": unit_json.len(),
+        "linesAdded": total_lines,
+        "linesSurviving": surv.len(),
+        "linesWritten": lines_written,
+        "tokens": tokens,
+        "costUsd": total_est.cost_usd,
+        "costSource": total_est.cost_source,
+        "pricingVersion": creditia_core::pricing::PRICING_CATALOG_VERSION,
+        "acceptanceRate": acceptance_rate,
+        "humanOverrides": human_overrides,
+        "sessions": sessions.iter().filter(|s| !s.reviewer).count(),
+        "days": days.len(),
+        "binaryFiles": binary_files.values().sum::<usize>(),
+    });
+    if has_total_split {
+        totals_json["inputTokens"] = json!(total_in);
+        totals_json["outputTokens"] = json!(total_out);
+        totals_json["cacheReadTokens"] = json!(total_cr);
+        totals_json["cacheWriteTokens"] = json!(total_cw);
+    }
     let credits = json!({
         "$schema": "https://creditia.dev/schema/v0.json",
         "schemaVersion": 0,
@@ -1114,10 +1313,10 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         "versions": tags.iter().map(|(t, ts)| json!({ "tag": t, "date": date_local(*ts) })).collect::<Vec<_>>(),
         "coverage": coverage,
         "contributors": contributors,
-        "totals": { "commits": cc.commits.len(), "units": unit_json.len(), "linesAdded": total_lines, "linesSurviving": surv.len(), "linesWritten": lines_written, "tokens": tokens, "sessions": sessions.iter().filter(|s| !s.reviewer).count(), "days": days.len(), "binaryFiles": binary_files.values().sum::<usize>() },
+        "totals": totals_json,
         "breakdown": breakdown,
         "authors": authors_json.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-        "human": { "prompts": prompts, "plans": doc_lines_director, "reviews": human_reviews, "tabAssistedLines": tab_total, "agentReviews": reviews + bot_reviews },
+        "human": { "prompts": prompts, "plans": doc_lines_director, "reviews": human_reviews, "tabAssistedLines": tab_total, "agentReviews": reviews + bot_reviews, "overrides": human_overrides },
         "timeline": timeline,
         "days": by_day.iter().map(|(d, m)| json!({ "date": d, "by": m })).collect::<Vec<_>>(),
         "clock": clock,
@@ -1163,7 +1362,24 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     if timing {
         eprintln!("@timing phase=total seconds={secs:.6}");
     }
-    Ok(Report { name: cfg.name.clone(), head, commits: cc.commits.len(), new_commits: n_new, units: unit_json.len(), lines: total_lines, secs, out, tier, notes: st.notes, warnings, blame: None })
+    Ok(Report {
+        name: cfg.name.clone(),
+        head,
+        commits: cc.commits.len(),
+        new_commits: n_new,
+        units: unit_json.len(),
+        lines: total_lines,
+        secs,
+        out,
+        tier,
+        cost_usd: total_est.cost_usd,
+        cost_source: total_est.cost_source.as_str().to_string(),
+        acceptance_rate,
+        human_overrides,
+        notes: st.notes,
+        warnings,
+        blame: None,
+    })
 }
 
 #[cfg(test)]
