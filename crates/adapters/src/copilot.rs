@@ -15,7 +15,7 @@
 
 use crate::{
     added_lines, any_ts, apply_patch_files, file_uri_path, home, source_dir, vscode_user_dirs,
-    Activity, Health, Stats,
+    Activity, ActivityMap, Health, Stats,
 };
 use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
@@ -722,22 +722,12 @@ fn mtime(p: &Path) -> i64 {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<String, Activity> = HashMap::new();
-    let mut add = |cwd: String, n: u64, last: i64| {
-        let e = m.entry(cwd.clone()).or_insert(Activity {
-            src: Src::Copilot,
-            cwd,
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        e.sessions += n;
-        e.last = e.last.max(last);
-    };
+    let mut m = ActivityMap::new();
     for ws in workspaces() {
         let Some(f) = ws.folder else { continue };
         let files: Vec<&PathBuf> = ws.chats.iter().chain(ws.transcripts.iter()).collect();
-        add(
+        m.record_sessions(
+            Src::Copilot,
             f,
             files.len() as u64,
             files.iter().map(|p| mtime(p)).max().unwrap_or(0),
@@ -745,10 +735,10 @@ pub fn discover() -> Vec<Activity> {
     }
     for (_, events) in cli_sessions() {
         if let Some(c) = cli_cwd(&events) {
-            add(c, 1, mtime(&events));
+            m.record(Src::Copilot, c, mtime(&events));
         }
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Vec<Health> {

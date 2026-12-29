@@ -9,7 +9,7 @@
 //! Current chatModel is rewritten by ensureMessagesChatMode; it is NOT a
 //! historical execution model. Native histories therefore keep models unknown.
 
-use crate::{added_lines, any_ts, Activity, Health, Stats};
+use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
 use serde_json::Value;
@@ -286,7 +286,7 @@ fn repo(path: &str) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for p in dirs()
         .iter()
         .flat_map(|dir| sessions(dir).unwrap_or_default())
@@ -296,18 +296,10 @@ pub fn discover() -> Vec<Activity> {
             roots.insert(p.cwd);
         }
         for cwd in roots {
-            let a = out.entry(cwd.clone()).or_insert(Activity {
-                src: Src::CodeFlicker,
-                cwd,
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            a.sessions += 1;
-            a.last = a.last.max(p.end);
+            out.record(Src::CodeFlicker, cwd, p.end);
         }
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     let parsed: Vec<_> = dirs()

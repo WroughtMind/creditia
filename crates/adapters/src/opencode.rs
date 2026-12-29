@@ -11,7 +11,8 @@
 //! Kilo Code 的命令行是 OpenCode 的分支：`~/.local/share/kilo/kilo.db`，同样的表，记为 Kilo Code。
 
 use crate::{
-    any_ts, apply_patch_files, new_text, open_ro, path_arg, source_dir, Activity, Health, Stats,
+    any_ts, apply_patch_files, new_text, open_ro, path_arg, source_dir, Activity, ActivityMap,
+    Health, Stats,
 };
 use creditia_core::model::{fingerprint, Ev, FileGroup, PathMap, Session, Src, Store};
 use creditia_core::util::date_local;
@@ -687,19 +688,11 @@ pub(crate) fn tabnine_native_session_ids() -> HashSet<String> {
 }
 
 pub fn discover() -> Vec<Activity> {
-    let mut m: HashMap<(Src, String), Activity> = HashMap::new();
+    let mut m = ActivityMap::new();
     for (src, dir, _, updated) in all_sessions().into_iter().filter(|s| !s.1.is_empty()) {
-        let e = m.entry((src, dir.clone())).or_insert(Activity {
-            src,
-            cwd: dir,
-            remote: None,
-            sessions: 0,
-            last: 0,
-        });
-        e.sessions += 1;
-        e.last = e.last.max(updated);
+        m.record(src, dir, updated);
     }
-    m.into_values().collect()
+    m.into_vec()
 }
 
 pub fn doctor() -> Vec<Health> {
