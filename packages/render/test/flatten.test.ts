@@ -41,3 +41,43 @@ test('渐变解析保留祖先字体继承和百分比位置，等同显式排�
     assert.deepEqual(raster.rgba(flat, 500), raster.rgba(raster.flat(reference), 500));
   }
 });
+
+test('渐变文本跳过可丢弃首遍，剥离无关图像与兄弟元素，并缓存相同渐变上下文', () => {
+  const gradDefs = '<defs><linearGradient id="gold"><stop stop-color="#ffe588"/><stop offset="1" stop-color="#654321"/></linearGradient><linearGradient id="blue"><stop stop-color="blue"/><stop offset="1" stop-color="cyan"/></linearGradient></defs>';
+  const unrelatedImage = '<image x="0" y="0" width="10" height="10" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="/>';
+  const unrelatedRect = '<rect x="0" y="0" width="700" height="260" fill="#111"/>';
+
+  // Two distinct gradient texts -> U = 2, total calls = U + 1 = 3 (skips throwaway first pass).
+  const twoDistinct = `<svg xmlns="http://www.w3.org/2000/svg" width="700" height="260">${gradDefs}${unrelatedImage}${unrelatedRect}<g transform="translate(10 4)"><text x="25" y="90" font-family="Inter" font-size="70" fill="url(#gold)">CATNAP</text><text x="300" y="190" font-family="Inter" font-size="38" fill="url(#blue)">TITLE</text></g></svg>`;
+  const seenInputs: string[] = [];
+  const flatDistinct = flattenSvg(twoDistinct, source => {
+    seenInputs.push(source);
+    return new Resvg(source, { font: { fontFiles: fontFiles(), loadSystemFonts: false } }).toString();
+  });
+  assert.equal(seenInputs.length, 3, 'two unique gradient texts should run 2 isolation passes + 1 final pass');
+  assert.doesNotMatch(seenInputs[0], /<image\b|<rect\b/, 'isolation pass strips unrelated image and sibling elements');
+  assert.doesNotMatch(seenInputs[1], /<image\b|<rect\b/, 'isolation pass strips unrelated image and sibling elements');
+  assert.doesNotMatch(flatDistinct, /url\(#\)|\bid=""|<text\b/);
+  assert.deepEqual(raster.rgba(flatDistinct, 700), raster.rgba(twoDistinct, 700));
+
+  // Two identical gradient texts in identical ancestor context -> U = 1, total calls = 2.
+  const twoIdentical = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="120">${gradDefs}<g transform="translate(8 4)"><text x="20" y="80" font-family="Inter" font-size="48" fill="url(#gold)">SAME</text></g><g transform="translate(8 4)"><text x="20" y="80" font-family="Inter" font-size="48" fill="url(#gold)">SAME</text></g></svg>`;
+  let identicalCalls = 0;
+  const flatIdentical = flattenSvg(twoIdentical, source => {
+    identicalCalls++;
+    return new Resvg(source, { font: { fontFiles: fontFiles(), loadSystemFonts: false }, shapeRendering: 2, textRendering: 1, imageRendering: 0 }).toString();
+  });
+  assert.equal(identicalCalls, 2, 'identical gradient text contexts should reuse cached resolved gradient');
+  assert.doesNotMatch(flatIdentical, /url\(#\)|\bid=""|<text\b/);
+  assert.equal([...flatIdentical.matchAll(/<linearGradient\b/g)].length, 1, 'cached gradient should be emitted only once');
+  assert.equal(flatIdentical, raster.flat(twoIdentical));
+
+  // userSpaceOnUse text gradient stays single-pass.
+  const userSpace = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><defs><linearGradient id="u" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="300" y2="0"><stop stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient></defs><text x="10" y="60" font-family="Inter" font-size="40" fill="url(#u)">Creditia</text></svg>';
+  let userSpaceCalls = 0;
+  flattenSvg(userSpace, source => {
+    userSpaceCalls++;
+    return new Resvg(source, { font: { fontFiles: fontFiles(), loadSystemFonts: false } }).toString();
+  });
+  assert.equal(userSpaceCalls, 1, 'userSpaceOnUse text gradient should remain single-pass');
+});
