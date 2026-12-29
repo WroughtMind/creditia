@@ -186,70 +186,9 @@ pub fn lookup(model: &str) -> Option<ModelPricing> {
         _ => {}
     }
 
-    // Prefix / family fallbacks for minor version suffixes or preview tags.
-    if m.starts_with("claude-opus-4-5")
-        || m.starts_with("claude-opus-4-6")
-        || m.starts_with("claude-opus-5")
-    {
-        Some(ModelPricing::new(5.0, 25.0, 0.50, 6.25))
-    } else if m.starts_with("claude-opus-") || m.starts_with("claude-3-opus") {
-        Some(ModelPricing::new(15.0, 75.0, 1.50, 18.75))
-    } else if m.starts_with("claude-sonnet-")
-        || m.starts_with("claude-3-5-sonnet")
-        || m.starts_with("claude-3-7-sonnet")
-    {
-        Some(ModelPricing::new(3.0, 15.0, 0.30, 3.75))
-    } else if m.starts_with("claude-haiku-4") {
-        Some(ModelPricing::new(1.0, 5.0, 0.10, 1.25))
-    } else if m.starts_with("claude-3-5-haiku") || m.starts_with("claude-haiku") {
-        Some(ModelPricing::new(0.80, 4.0, 0.08, 1.00))
-    } else if m.starts_with("gpt-5") && m.contains("nano") {
-        Some(ModelPricing::new(0.05, 0.40, 0.005, 0.05))
-    } else if m.starts_with("gpt-5") && m.contains("mini") {
-        Some(ModelPricing::new(0.25, 2.0, 0.025, 0.25))
-    } else if m.starts_with("gpt-5") || m.starts_with("gpt-6") {
-        Some(ModelPricing::new(1.25, 10.0, 0.125, 1.25))
-    } else if m.starts_with("gpt-4.1-nano") {
-        Some(ModelPricing::new(0.10, 0.40, 0.025, 0.10))
-    } else if m.starts_with("gpt-4.1-mini") {
-        Some(ModelPricing::new(0.40, 1.60, 0.10, 0.40))
-    } else if m.starts_with("gpt-4.1") {
-        Some(ModelPricing::new(2.0, 8.0, 0.50, 2.0))
-    } else if m.starts_with("gpt-4o-mini") {
-        Some(ModelPricing::new(0.15, 0.60, 0.075, 0.15))
-    } else if m.starts_with("gpt-4o") {
-        Some(ModelPricing::new(2.50, 10.0, 1.25, 2.50))
-    } else if m.starts_with("o4-mini") || m.starts_with("o3-mini") {
-        Some(ModelPricing::new(1.10, 4.40, 0.275, 1.10))
-    } else if m.starts_with("o3") {
-        Some(ModelPricing::new(2.0, 8.0, 0.50, 2.0))
-    } else if m.starts_with("gemini-") && m.contains("flash-lite") {
-        Some(ModelPricing::new(0.10, 0.40, 0.025, 0.10))
-    } else if m.starts_with("gemini-") && m.contains("flash") {
-        Some(ModelPricing::new(0.30, 2.50, 0.075, 0.30))
-    } else if m.starts_with("gemini-") && m.contains("pro") {
-        Some(ModelPricing::new(1.25, 10.0, 0.3125, 1.25))
-    } else if m.starts_with("deepseek-r1") || m.starts_with("deepseek-reasoner") {
-        Some(ModelPricing::new(0.55, 2.19, 0.14, 0.55))
-    } else if m.starts_with("deepseek-") {
-        Some(ModelPricing::new(0.27, 1.10, 0.07, 0.27))
-    } else if m.starts_with("qwen3-coder") || m.starts_with("qwen2.5-coder") {
-        Some(ModelPricing::new(0.40, 1.60, 0.10, 0.40))
-    } else if m.starts_with("kimi-k") {
-        Some(ModelPricing::new(0.60, 2.50, 0.15, 0.60))
-    } else if m.starts_with("grok-") && (m.contains("fast") || m.contains("mini")) {
-        Some(ModelPricing::new(0.20, 1.50, 0.05, 0.20))
-    } else if m.starts_with("grok-") {
-        Some(ModelPricing::new(3.0, 15.0, 0.75, 3.0))
-    } else if m.starts_with("devstral") || m.starts_with("codestral") {
-        Some(ModelPricing::new(0.30, 0.90, 0.075, 0.30))
-    } else if m.starts_with("glm-4") {
-        Some(ModelPricing::new(0.60, 2.20, 0.11, 0.60))
-    } else if m.starts_with("minimax-") {
-        Some(ModelPricing::new(0.30, 1.20, 0.03, 0.30))
-    } else {
-        None
-    }
+    // normalize_model already strips release dates, preview tags and aliases.
+    // Only a catalog entry can establish a price for the remaining model ID.
+    None
 }
 
 /// Estimate USD cost for a single session using split tokens when available,
@@ -413,5 +352,14 @@ mod tests {
         let total = acc.finish();
         assert_eq!(total.cost_source, CostSource::Mixed);
         assert_eq!(total.cost_usd, Some(2.0));
+    }
+
+    #[test]
+    fn unlisted_variants_do_not_inherit_another_models_price() {
+        for name in ["gpt-50", "gpt-5-custom-local", "deepseek-private", "claude-opus-unlisted"] {
+            assert_eq!(estimate_session(&base_session(name, 1_000_000)).cost_usd, None, "{name}");
+        }
+        assert_eq!(lookup("gemini-2.5-pro-preview-05-06"), lookup("gemini-2.5-pro"));
+        assert!(lookup("gemini-2.5-pro").is_some());
     }
 }
