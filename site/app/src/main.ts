@@ -323,7 +323,7 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
+  state.raw = null; state.model = null; $('#vibe-open').hidden = true; $('#booster-pack').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -374,6 +374,7 @@ async function swapRaw(raw: any) {
 }
 function rebuildModel() {
   $('#vibe-open').hidden = !state.raw;
+  $('#booster-pack').hidden = !state.raw;
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -632,7 +633,8 @@ function tileHtml(id: string, vs: string[], cur?: string) {
  *  提前的距离计入代价，尽量保留作品顺序，不按等待次数强行留下空洞 */
 function layout(board: HTMLElement = $('#board')) {
   const tiles = [...board.querySelectorAll('.tile')] as HTMLElement[];
-  const available = Math.min(innerWidth - 120, 1680);
+  const margin = innerWidth <= 640 ? 32 : 120;
+  const available = Math.min(innerWidth - margin, 1680);
   const gap = 40;
   // 普通窗口按三栏缩略预览；窄窗口保留可辨认的作品尺寸，剩余空间留在墙的两侧。
   const cw = Math.min(available, 360, Math.max(300, Math.floor((available - gap * 2) / 3)));
@@ -671,8 +673,11 @@ function layout(board: HTMLElement = $('#board')) {
     }
     const t = queue.splice(pick, 1)[0];
     const x = f.best * (cw + gap) + (f.full - f.w) / 2;
-    t.style.left = `${x}px`; t.style.top = `${f.y}px`; t.style.width = `${f.w}px`;
-    for (let c = f.best; c < f.best + f.span; c++) hs[c] = f.y + f.h + gap + 22;
+    t.style.width = `${f.w}px`;
+    const nameH = t.querySelector?.<HTMLElement>('.name')?.offsetHeight ?? 0;
+    const y = f.y + Math.max(0, nameH - 18);
+    t.style.left = `${x}px`; t.style.top = `${y}px`;
+    for (let c = f.best; c < f.best + f.span; c++) hs[c] = y + f.h + gap + 22;
     if (!t.classList.contains('placed')) requestAnimationFrame(() => t.classList.add('placed')); // 第一次放好之后，再挪位置才有过渡
   }
   board.style.width = `${W}px`;
@@ -1286,6 +1291,14 @@ function placeNow() {
       el.innerHTML = `<div class="name">${labelHtml(t.id, state.style.variants(t.id), t.v)}</div>
         <div class="bar glass"><button data-act="export">${L('导出', 'Export')}</button></div><div class="art"></div>`;
       const artEl = el.querySelector('.art') as HTMLElement;
+      tileA11y(el, t.id);
+      artEl.addEventListener('keydown', (e) => {
+        if (e.target === artEl && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          adopt(t);
+          openFocus(t.id, t.k);
+        }
+      });
       mountRoamPreview(artEl, t.a, t.p, Math.ceil(t.w * devicePixelRatio));
       mountRoamHits(artEl, t.a);
       (el as any)._item = t;
@@ -1294,7 +1307,27 @@ function placeNow() {
       loaded();
     }
   }
-  for (const [key, el] of roam.els) if (!want.has(key)) { releaseRoamPreview(el.querySelector('.art') as HTMLElement); el.remove(); roam.els.delete(key); }
+  const active = document.activeElement;
+  let lostFocus = false;
+  for (const [key, el] of roam.els) if (!want.has(key)) {
+    if (active && el.contains?.(active)) lostFocus = true;
+    releaseRoamPreview(el.querySelector('.art') as HTMLElement);
+    el.remove();
+    roam.els.delete(key);
+  }
+  if (lostFocus) {
+    const vx = roam.x + innerWidth / 2, vy = roam.y + innerHeight / 2;
+    let bestArt: HTMLElement | null = null, bestDist = Infinity;
+    for (const [key, el] of roam.els) {
+      const t = (el as any)._item as RItem | undefined;
+      const art = el.querySelector<HTMLElement>('.art');
+      if (!t || !art) continue;
+      const X = Number(key.split(':')[0]);
+      const d = (X * P + cw / 2 - vx) ** 2 + (t.y + t.h / 2 - vy) ** 2;
+      if (d < bestDist) { bestDist = d; bestArt = art; }
+    }
+    (bestArt ?? ($('#roam-controls') as HTMLElement | null))?.focus?.({ preventScroll: true });
+  }
 }
 /** 全屏和调整窗口时原地重排，保留已有图像和视口中心，避免清空后再画一整屏。 */
 function resizeRoam(oldWidth: number, oldViewportWidth: number, oldViewportHeight: number) {
@@ -1410,6 +1443,13 @@ function wireRoam() {
     const tile = b.closest('.rt') as HTMLElement, t = (tile as any)._item as RItem;
     adopt(t); toggleFormats(tile, t.id, (f) => doExport(f, t.id, t.k));
   });
+  const panDirs: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  const panBy = (dx: number, dy: number) => glide(roam.x + dx * pitch(), roam.y + dy * innerHeight * 0.6);
+  $('#roam-controls').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-pan]');
+    const d = b?.dataset.pan ? panDirs[b.dataset.pan] : undefined;
+    if (d) panBy(d[0], d[1]);
+  };
   $('#home').onclick = () => glide(...home());
   $('#view').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!b) return;
@@ -1418,8 +1458,8 @@ function wireRoam() {
   addEventListener('keydown', (e) => {
     if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
-    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (d) { e.preventDefault(); glide(roam.x + d[0] * pitch(), roam.y + d[1] * innerHeight * 0.6); }
+    const d = { ArrowLeft: panDirs.left, ArrowRight: panDirs.right, ArrowUp: panDirs.up, ArrowDown: panDirs.down }[e.key];
+    if (d) { e.preventDefault(); panBy(d[0], d[1]); }
     if (e.key === 'Home' || e.key === '0') glide(...home());
   });
 }
@@ -1432,7 +1472,7 @@ function applyView() {
   const was = document.body.classList.contains('roam');
   document.body.classList.toggle('roam', on);
   if (!on && was) clearRoamElements();
-  $('#roam').hidden = !on; $('#home').hidden = !on;
+  $('#roam').hidden = !on; $('#roam-controls').hidden = !on;
   if (on && !roam.ready) { roam.ready = true; [roam.x, roam.y] = home(); roamViewport?.moveTo(roam.x, roam.y); roamReset(); }
   else if (on && !was) { roamViewport?.moveTo(roam.x, roam.y); place(); }
 }
@@ -1498,7 +1538,25 @@ function applyLang() {
   w.setAttribute('aria-label', L('墙', 'Wall')); r.setAttribute('aria-label', L('漫游', 'Roam'));
   w.title = `${L('墙', 'Wall')} (${MOD}1)`; r.title = `${L('漫游', 'Roam')} (${MOD}2)`;
   $('#view').setAttribute('aria-label', L('视图', 'View'));
+  const roamControls = $('#roam-controls');
+  roamControls.setAttribute('aria-label', L('漫游导航', 'Roam navigation'));
+  const panLabels: Record<string, string> = {
+    left: L('向左平移', 'Pan left'),
+    right: L('向右平移', 'Pan right'),
+    up: L('向上平移', 'Pan up'),
+    down: L('向下平移', 'Pan down'),
+  };
+  roamControls.querySelectorAll<HTMLElement>('button[data-pan]').forEach((b) => {
+    const label = panLabels[b.dataset.pan ?? ''];
+    if (!label) return;
+    b.setAttribute('aria-label', label);
+    b.title = label;
+  });
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
+  for (const el of roam.els.values()) {
+    const t = (el as any)._item as RItem | undefined;
+    if (t) tileA11y(el, t.id);
+  }
 }
 function wireTop() {
   $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
@@ -1562,7 +1620,7 @@ function exportHere() {
   if (exportsOpen) { exportsOpen = false; renderExports(); }
   const fb = document.querySelector<HTMLElement>('#focus:not([hidden]) [data-act="export"]');
   if (fb) return fb.click();
-  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:hover');
+  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:focus-within, #roam .rt:hover');
   if (tile?.closest('[inert]')) return;
   tile?.querySelector<HTMLElement>('.bar [data-act="export"]')?.click();
 }
@@ -1850,6 +1908,7 @@ async function addProjects(paths: string[], each?: (path: string, st: 'run' | 'd
 let welcomeDraw: (() => void) | null = null;
 function welcome() {
   $('#vibe-open').hidden = true;
+  $('#booster-pack').hidden = true;
   const el = $('#welcome');
   el.hidden = false; $('#empty').hidden = true; $('#board').innerHTML = '';
   applyView();
@@ -2015,7 +2074,7 @@ async function settings(tab: Tab = settingsTab) {
   };
   if (tab === 'general') {
     sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
-      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文'], ['en', 'English']] as const).map(([v, n]) => `<button data-lang="${v}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文', 'zh-CN'], ['en', 'English', 'en']] as const).map(([v, n, bcp]) => `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>
       <div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>`;
     sec.onclick = async (e) => {

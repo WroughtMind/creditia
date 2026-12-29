@@ -39,17 +39,56 @@ export const piecesOf = (l: Look) => (l.kind === 'classic' ? PIECE_IDS : V2_PIEC
 export const LOOKS: Look[] = [...ORDERED_THEMES.map((t) => ({ kind: 'classic' as const, t })), ...V2_STYLES.map((s) => ({ kind: 'v2' as const, s }))];
 
 type ArtOptions = Pick<Options, 'lang' | 'named' | 'group'> & { lang: 'zh' | 'en' };
+const classicModels = new WeakMap<object, Map<string, ReturnType<typeof buildModel>>>();
+const v2Models = new WeakMap<object, Map<string, ReturnType<typeof V2.buildModel>>>();
+const modelCacheKey = (options: ArtOptions) => `${options.lang}|${options.named !== false}|${options.group ?? 'auto'}`;
+
+function classicModelOf(raw: any, options: ArtOptions): ReturnType<typeof buildModel> {
+  if (!raw || typeof raw !== 'object') return buildModel(raw, { director: false, ...options });
+  const key = modelCacheKey(options);
+  let byKey = classicModels.get(raw);
+  let model = byKey?.get(key);
+  if (!model) {
+    model = buildModel(raw, { director: false, ...options });
+    if (!byKey) { byKey = new Map(); classicModels.set(raw, byKey); }
+    byKey.set(key, model);
+  }
+  return model;
+}
+
+function v2ModelOf(raw: any, options: ArtOptions): ReturnType<typeof V2.buildModel> {
+  if (!raw || typeof raw !== 'object') return V2.buildModel(raw, { sign: '', ...options });
+  const key = modelCacheKey(options);
+  let byKey = v2Models.get(raw);
+  let model = byKey?.get(key);
+  if (!model) {
+    model = V2.buildModel(raw, { sign: '', ...options });
+    if (!byKey) { byKey = new Map(); v2Models.set(raw, byKey); }
+    byKey.set(key, model);
+  }
+  return model;
+}
+
 async function artOf(id: string, raw: any, l: Look, options: ArtOptions): Promise<Art | null> {
-  if (l.kind === 'classic') return art(id, buildModel(raw, { director: false, ...options }), l.t, { lang: options.lang });
-  return V2.art(id, V2.buildModel(raw, { sign: '', ...options }), l.s, {});
+  if (l.kind === 'classic') return art(id, classicModelOf(raw, options), l.t, { lang: options.lang });
+  return V2.art(id, v2ModelOf(raw, options), l.s, {});
 }
 /** 动画帧；不会动的作品返回 null */
 async function framesOf(id: string, raw: any, l: Look, options: ArtOptions, variant: string | undefined, n: number): Promise<Art[] | null> {
-  if (l.kind === 'v2') return V2.PIECES[id]?.animated ? V2.frames(id, V2.buildModel(raw, { sign: '', ...options }), l.s, { variant }, n) : null;
-  return animatedClassic(id) ? classicFrames(id, buildModel(raw, { director: false, ...options }), l.t, { lang: options.lang, variant }, n) : null;
+  if (l.kind === 'v2') return V2.PIECES[id]?.animated ? V2.frames(id, v2ModelOf(raw, options), l.s, { variant }, n) : null;
+  return animatedClassic(id) ? classicFrames(id, classicModelOf(raw, options), l.t, { lang: options.lang, variant }, n) : null;
 }
 export async function artsOf(ids: string[], raw: any, l: Look, options: ArtOptions): Promise<Art[]> {
+  const allowed = new Set(piecesOf(l));
+  const validIds = ids.filter((id) => allowed.has(id));
+  if (!validIds.length) return [];
   const out: Art[] = [];
-  for (const id of ids) if (piecesOf(l).includes(id)) { const a = await artOf(id, raw, l, options); if (a) out.push(a); }
+  if (l.kind === 'classic') {
+    const model = classicModelOf(raw, options);
+    for (const id of validIds) { const a = await art(id, model, l.t, { lang: options.lang }); if (a) out.push(a); }
+    return out;
+  }
+  const model = v2ModelOf(raw, options);
+  for (const id of validIds) { const a = V2.art(id, model, l.s, {}); if (a) out.push(a); }
   return out;
 }
