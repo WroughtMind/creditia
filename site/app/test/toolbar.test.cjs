@@ -22,18 +22,24 @@ function deferred() {
 
 function createScene() {
   const nodes = new Map();
-  const makeNode = (hidden = false) => ({
+  const makeNode = (hidden = false, dataset = {}) => ({
     hidden,
     innerHTML: '',
     textContent: '',
     title: '',
+    dataset,
     attrs: new Map(),
     setAttribute(k, v) { this.attrs.set(k, v); },
     getAttribute(k) { return this.attrs.get(k); },
+    querySelectorAll() { return []; },
   });
   nodes.set('#vibe-open', makeNode(true));
   nodes.set('#booster-pack', makeNode(true));
   nodes.set('.vibe-label', makeNode(false));
+  const panBtns = ['left', 'up', 'down', 'right'].map((pan) => makeNode(false, { pan }));
+  const roamControls = makeNode(true);
+  roamControls.querySelectorAll = (s) => (s === 'button[data-pan]' ? panBtns : []);
+  nodes.set('#roam-controls', roamControls);
   const viewBtns = [makeNode(false), makeNode(false)];
   const ctx = vm.createContext({
     state: {
@@ -65,6 +71,8 @@ function createScene() {
     toolsOf: () => '',
     closeFocus() {},
     store: { set() {} },
+    roam: { els: new Map() },
+    tileA11y() {},
     roamReset() {},
     slotWall() {},
     mark: { set() {} },
@@ -97,7 +105,7 @@ function createScene() {
     markError() {},
     api: async () => [],
   });
-  return { ctx, nodes };
+  return { ctx, nodes, panBtns };
 }
 
 test('index.html gives #vibe-open and #booster-pack shared .tool-btn class, type="button", and initial hidden state', () => {
@@ -135,8 +143,12 @@ test('style.css aligns .tools .tool-btn and .vibe-open to monochrome :root token
   assert.match(toolBtnHoverRule, /background:\s*var\(--glass2\)/);
   assert.match(toolBtnHoverRule, /color:\s*var\(--ink\)/);
 
-  // No hardcoded #tools .vibe-open pixel/color overrides
-  assert.doesNotMatch(css, /#tools\s+\.vibe-open\b/);
+  // #tools .vibe-open may keep narrow-viewport spacing, but must not override colors/backgrounds/borders
+  const vibeOpenOverrides = [...css.matchAll(/#tools\s+\.vibe-open[^{]*\{([^}]*)\}/g)];
+  for (const [, body] of vibeOpenOverrides) {
+    assert.doesNotMatch(body, /(?:^|[;\s])(?:color|background(?:-[a-z-]+)?|border(?:-[a-z-]+)?)\s*:/i);
+  }
+  assert.match(css, /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?#tools\s+\.vibe-open\s*\{[^}]*padding:/);
   assert.doesNotMatch(css, /#8242db/i);
 
   const vibeIconRule = css.match(/\.vibe-open\s+span:first-child\s*\{([^}]*)\}/)?.[1];
@@ -152,19 +164,41 @@ test('style.css aligns .tools .tool-btn and .vibe-open to monochrome :root token
   assert.match(darkBlock, /--glass2:/);
 });
 
-test('applyLang updates #vibe-open and #booster-pack labels for Chinese and English', () => {
-  const { ctx } = createScene();
+test('applyLang updates toolbar and roam control labels for Chinese and English', () => {
+  const { ctx, panBtns } = createScene();
   load(ctx, 'function applyLang(', 'function wireTop(');
 
   ctx.state.lang = 'zh';
   ctx.applyLang();
   assert.equal(ctx.$('.vibe-label').textContent, '项目回顾');
   assert.equal(ctx.$('#booster-pack').textContent, '纪念卡包');
+  assert.equal(ctx.$('#roam-controls').getAttribute('aria-label'), '漫游导航');
+  assert.deepEqual(
+    panBtns.map((b) => [b.dataset.pan, b.getAttribute('aria-label'), b.title]),
+    [
+      ['left', '向左平移', '向左平移'],
+      ['up', '向上平移', '向上平移'],
+      ['down', '向下平移', '向下平移'],
+      ['right', '向右平移', '向右平移'],
+    ],
+  );
+  assert.equal(ctx.$('#home').innerHTML, '回到起点');
 
   ctx.state.lang = 'en';
   ctx.applyLang();
   assert.equal(ctx.$('.vibe-label').textContent, 'Replay');
   assert.equal(ctx.$('#booster-pack').textContent, 'Card Pack');
+  assert.equal(ctx.$('#roam-controls').getAttribute('aria-label'), 'Roam navigation');
+  assert.deepEqual(
+    panBtns.map((b) => [b.dataset.pan, b.getAttribute('aria-label'), b.title]),
+    [
+      ['left', 'Pan left', 'Pan left'],
+      ['up', 'Pan up', 'Pan up'],
+      ['down', 'Pan down', 'Pan down'],
+      ['right', 'Pan right', 'Pan right'],
+    ],
+  );
+  assert.equal(ctx.$('#home').innerHTML, 'Back to start');
 });
 
 test('openProject keeps #vibe-open and #booster-pack hidden until the active archive resolves', async () => {
