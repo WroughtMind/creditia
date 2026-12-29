@@ -367,7 +367,7 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
+  state.raw = null; state.model = null; $('#vibe-open').hidden = true; $('#booster-pack').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -418,6 +418,7 @@ async function swapRaw(raw: any) {
 }
 function rebuildModel() {
   $('#vibe-open').hidden = !state.raw;
+  $('#booster-pack').hidden = !state.raw;
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -676,7 +677,8 @@ function tileHtml(id: string, vs: string[], cur?: string) {
  *  提前的距离计入代价，尽量保留作品顺序，不按等待次数强行留下空洞 */
 function layout(board: HTMLElement = $('#board')) {
   const tiles = [...board.querySelectorAll('.tile')] as HTMLElement[];
-  const available = Math.min(innerWidth - 120, 1680);
+  const margin = innerWidth <= 640 ? 32 : 120;
+  const available = Math.min(innerWidth - margin, 1680);
   const gap = 40;
   // 普通窗口按三栏缩略预览；窄窗口保留可辨认的作品尺寸，剩余空间留在墙的两侧。
   const cw = Math.min(available, 360, Math.max(300, Math.floor((available - gap * 2) / 3)));
@@ -715,8 +717,11 @@ function layout(board: HTMLElement = $('#board')) {
     }
     const t = queue.splice(pick, 1)[0];
     const x = f.best * (cw + gap) + (f.full - f.w) / 2;
-    t.style.left = `${x}px`; t.style.top = `${f.y}px`; t.style.width = `${f.w}px`;
-    for (let c = f.best; c < f.best + f.span; c++) hs[c] = f.y + f.h + gap + 22;
+    t.style.width = `${f.w}px`;
+    const nameH = t.querySelector?.<HTMLElement>('.name')?.offsetHeight ?? 0;
+    const y = f.y + Math.max(0, nameH - 18);
+    t.style.left = `${x}px`; t.style.top = `${y}px`;
+    for (let c = f.best; c < f.best + f.span; c++) hs[c] = y + f.h + gap + 22;
     if (!t.classList.contains('placed')) requestAnimationFrame(() => t.classList.add('placed')); // 第一次放好之后，再挪位置才有过渡
   }
   board.style.width = `${W}px`;
@@ -1921,6 +1926,7 @@ async function addProjects(paths: string[], each?: (path: string, st: 'run' | 'd
 let welcomeDraw: (() => void) | null = null;
 function welcome() {
   $('#vibe-open').hidden = true;
+  $('#booster-pack').hidden = true;
   const el = $('#welcome');
   el.hidden = false; $('#empty').hidden = true; $('#board').innerHTML = '';
   applyView();
@@ -2133,7 +2139,7 @@ async function settings(tab: Tab = settingsTab) {
     sec = el.querySelector('.sec') as HTMLElement;
     if (tab === 'general') {
       sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
-        <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文'], ['en', 'English']] as const).map(([v, n]) => `<button data-lang="${v}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文', 'zh-CN'], ['en', 'English', 'en']] as const).map(([v, n, bcp]) => `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>
         <div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>`;
     } else if (tab === 'export') {
