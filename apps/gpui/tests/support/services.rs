@@ -501,9 +501,11 @@ fn settings_and_persistence(h: &mut Harness, _: &Workspace) {
             && service::config_of(BETA.into()).unwrap()["display"]["sign"]
                 == "Native signature 测试"
     });
-    assert_eq!(
-        service::config_of(BETA.into()).unwrap()["custom"]["retained"],
-        true
+    let beta_config = service::config_of(BETA.into()).unwrap();
+    assert_eq!(beta_config["custom"]["retained"], true);
+    assert!(
+        beta_config["display"].get("hideNames").is_none(),
+        "saving signature must not inject global named preference into display.hideNames"
     );
     for (index, expected) in [(1, Some(true)), (2, Some(false)), (0, None)] {
         h.click(("project-auto", index as usize));
