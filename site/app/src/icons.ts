@@ -22,6 +22,8 @@ const PATHS: Record<string, string> = {
   close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
   prev: '<path d="M9.75 3.75 5.5 8l4.25 4.25"/>',
   next: '<path d="M6.25 3.75 10.5 8l-4.25 4.25"/>',
+  up: '<path d="M3.75 9.75 8 5.5l4.25 4.25"/>',
+  down: '<path d="M3.75 6.25 8 10.5l4.25-4.25"/>',
   updown: '<path d="M5.5 6.25 8 3.75l2.5 2.5M5.5 9.75 8 12.25l2.5-2.5"/>',
   more: '<circle cx="3.75" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.25" cy="8" r=".6"/>',
   search: '<circle cx="7.25" cy="7.25" r="4.25"/><path d="M10.5 10.5l3 3"/>',
@@ -35,6 +37,7 @@ const PATHS: Record<string, string> = {
   remove: '<path d="M2.75 4.5h10.5M6.25 4.5V3a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 .75.75v1.5M4.25 4.5l.6 8.3a1 1 0 0 0 1 .95h4.3a1 1 0 0 0 1-.95l.6-8.3"/>',
   info: '<circle cx="8" cy="8" r="5.75"/><path d="M8 7.25v3.75"/><circle cx="8" cy="5" r=".4"/>',
   home: '<circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5"/>',
+  map: '<path d="M2.25 3.75 6 2.5l4 1.5 3.75-1.25v9.5L10 13.5 6 12l-3.75 1.25z"/><path d="M6 2.5V12M10 4v9.5"/>',
   check: '<path d="M3.5 8.5l3 3 6-6.5"/>',
 };
 
