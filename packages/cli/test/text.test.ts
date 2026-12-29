@@ -5,7 +5,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { creditsBlock, mergeCreditsMd, MARK_START, MARK_END } from '../../render/src/text.ts';
 import { buildModel } from '../../render/src/data.ts';
 
@@ -22,8 +21,8 @@ test('help and doc work without graphic engines or font assets', () => {
       }
     });
   `;
-  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
-  const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
+  const fixture = path.resolve(import.meta.dirname, '../../render/fixtures/catnap.json');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
   const run = (...args: string[]) => execFileSync(process.execPath,
     ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
@@ -72,9 +71,9 @@ test('creditsBlock：工具表、版本段落，默认不写开发者那一段�
 });
 
 test('CLI：doc 在 group=model 与 group=tool 下均无整列空值；badge-json 支持 --top；export 透传 --variant 并支持双主题', () => {
-  const bin = fileURLToPath(new URL('../bin/creditia.mjs', import.meta.url));
-  const repoCredits = fileURLToPath(new URL('../../../credits.json', import.meta.url));
-  const fixture = fileURLToPath(new URL('../../render/fixtures/catnap.json', import.meta.url));
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
+  const repoCredits = path.resolve(import.meta.dirname, '../../../credits.json');
+  const fixture = path.resolve(import.meta.dirname, '../../render/fixtures/catnap.json');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-rich-cli-'));
   try {
     // 1. doc 在 group=model 与 group=tool 下使用仓库当前 credits.json
@@ -124,7 +123,7 @@ test('CLI：doc 在 group=model 与 group=tool 下均无整列空值；badge-jso
 });
 
 test('action.yml：配置 dark-style、badge-variant 与 card-piece 时导出亮暗双主题 SVG 并输出 <picture> 片段', () => {
-  const root = fileURLToPath(new URL('../../..', import.meta.url));
+  const root = path.resolve(import.meta.dirname, '../../..');
   const actionYml = readFileSync(path.join(root, 'action.yml'), 'utf8');
   // 提取 Generate 步骤的 bash 脚本并在隔离目录中运行
   const match = /id: generate[\s\S]*?run: \|\n([\s\S]*?)\n    - name:/.exec(actionYml);
