@@ -23,15 +23,32 @@
     <div class="seg" id="view" role="group"><button data-v="wall" data-icon="wall"></button><button data-v="roam" data-icon="roam"></button></div><i class="sep" aria-hidden="true"></i>
     <button class="round" id="export-tasks" aria-controls="exports" aria-expanded="false" aria-live="polite" hidden></button>
     <button id="booster-pack" class="tool-btn" type="button" hidden>纪念卡包</button>
+    <button class="round" id="tools-more" data-icon="more" aria-haspopup="menu" aria-expanded="false" aria-controls="tools-menu"></button>
     <button class="round" id="gear" data-icon="gear"></button>
   </div>
 </header>
 <div id="menu" class="menu glass" hidden></div>
+<div id="tools-menu" class="tools-menu glass" role="menu" hidden></div>
 
 <main id="stage"><div id="board"></div><div id="empty" hidden></div></main>
 <div id="center" hidden><div class="box"><span class="mslot"></span><p class="lbl" aria-live="polite"></p></div></div>
 <section id="welcome" hidden></section>
 <div id="roam" hidden><div class="plane"></div></div>
+<div id="roam-nav" hidden>
+  <div class="roam-panel glass" id="roam-panel" hidden>
+    <div class="roam-map-head">
+      <span class="roam-coords" id="roam-coords">0, 0</span>
+      <span class="roam-range" id="roam-range"></span>
+    </div>
+    <div class="roam-map" id="roam-map" role="button" tabindex="0">
+      <div class="roam-cols" id="roam-cols"></div>
+      <div class="roam-origin" id="roam-origin"></div>
+      <div class="roam-vp" id="roam-vp"></div>
+    </div>
+    <div class="roam-jumps" id="roam-jumps" role="group"></div>
+  </div>
+  <button class="glass" id="roam-map-toggle" type="button" aria-expanded="false" aria-controls="roam-panel"></button>
+</div>
 <div id="roam-controls" class="glass" role="group" tabindex="-1" hidden>
   <div class="pan-pad">
     <button type="button" data-pan="left" data-icon="prev"></button>
@@ -50,11 +67,11 @@
   <div class="sizes" id="sizes"></div>
 </div>
 
-<div id="focus" hidden></div>
-<div id="sheet" hidden></div>
+<dialog id="focus"></dialog>
+<dialog id="sheet"></dialog>
 <div id="ghost" hidden></div>
-<div id="toast" class="glass" hidden></div>
-<div id="exports" class="glass" role="status" aria-live="polite" hidden></div>
+<div id="toast" class="glass" popover="manual" hidden></div>
+<div id="exports" class="glass" role="status" aria-live="polite" popover="manual" hidden></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

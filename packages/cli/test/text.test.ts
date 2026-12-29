@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { creditsBlock, mergeCreditsMd, MARK_START, MARK_END } from '../../render/src/text.ts';
+import { creditsBlock, mergeCreditsMd, fetchSegs, MARK_START, MARK_END } from '../../render/src/text.ts';
 import { buildModel } from '../../render/src/data.ts';
 
 test('help and doc work without graphic engines or font assets', () => {
@@ -27,7 +27,15 @@ test('help and doc work without graphic engines or font assets', () => {
   const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => execFileSync(process.execPath,
     ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8', env });
   try {
-    assert.match(run(['--help']), /creditia </);
+    const helpZh = run(['--help']);
+    assert.match(helpZh, /creditia </);
+    assert.ok(!helpZh.includes('--harness'), 'zh help should not expose --harness');
+    assert.match(helpZh, /capture\s+--agent/);
+    assert.match(helpZh, /stamp\s+--agent/);
+    const helpEn = run(['--help', '--lang', 'en']);
+    assert.ok(!helpEn.includes('--harness'), 'en help should not expose --harness');
+    assert.match(helpEn, /capture\s+--agent/);
+    assert.match(helpEn, /stamp\s+--agent/);
     run(['doc', '--credits', fixture, '--out', 'CREDITS.md']);
     assert.ok(readFileSync(path.join(cwd, 'CREDITS.md'), 'utf8').includes(MARK_START));
     const card = run(['fetch', '--credits', fixture], { ...process.env, NO_COLOR: '1' });
@@ -39,6 +47,32 @@ test('help and doc work without graphic engines or font assets', () => {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test('export --list shows unified catalog in zh and en while keeping --json compatible', () => {
+  const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
+  const run = (...args: string[]) => execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
+  const listZh = run('export', '--list');
+  assert.ok(listZh.includes('卡片\n'));
+  assert.ok(listZh.includes('\n风格\n'));
+  assert.ok(!listZh.includes('原版主题'));
+  assert.ok(!listZh.includes('新风格'));
+  assert.ok(listZh.includes('minimal-light'));
+  assert.ok(listZh.includes('ink'));
+
+  const listEn = run('export', '--list', '--lang', 'en');
+  assert.ok(listEn.includes('Cards\n'));
+  assert.ok(listEn.includes('\nStyles\n'));
+  assert.ok(!listEn.includes('Cards (classic themes)'));
+  assert.ok(!listEn.includes('Classic themes'));
+  assert.ok(!listEn.includes('Newer styles'));
+  assert.ok(listEn.includes('minimal-light'));
+  assert.ok(listEn.includes('ink'));
+
+  const listJson = JSON.parse(run('export', '--list', '--json'));
+  assert.ok(Array.isArray(listJson.pieces) && listJson.pieces.length > 0);
+  assert.ok(Array.isArray(listJson.v2pieces) && listJson.v2pieces.length > 0);
+  assert.equal(listJson.styles.length, 29);
 });
 
 function fakeModel() {
@@ -94,4 +128,73 @@ test('没有标记时，新块追加在文件末尾', () => {
   const s = mergeCreditsMd('# 我自己的 Credits\n\n手写内容\n', 'BLOCK');
   assert.ok(s.includes('手写内容'));
   assert.ok(s.indexOf('手写内容') < s.indexOf(MARK_START));
+});
+
+function displayWidth(s: string): number {
+  let w = 0;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const wide = (cp >= 0x2e80 && cp <= 0x9fff)
+      || (cp >= 0xf900 && cp <= 0xfaff)
+      || (cp >= 0xff00 && cp <= 0xff60)
+      || (cp >= 0x3000 && cp <= 0x303f);
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+
+test('fetchSegs displays cost, acceptance rate, and human overrides within 80 columns (en & zh)', () => {
+  const raw = {
+    project: { name: 'pricing-demo', range: { from: '2026-10-01', to: '2026-10-10' } },
+    generatedAt: '2026-10-10T12:00:00Z',
+    totals: {
+      commits: 10,
+      units: 4,
+      linesAdded: 1200,
+      costUsd: 3.6,
+      costSource: 'catalog' as const,
+      acceptanceRate: 0.75,
+      humanOverrides: 2,
+    },
+    breakdown: [
+      { contributor: 'a:claude-code/claude-sonnet-4-5', linesAdded: 900, linesSurviving: 800, byVersion: {}, byEvidence: {}, costUsd: 3.6, costSource: 'catalog' as const, acceptanceRate: 0.75, humanOverrides: 2 },
+      { contributor: 'unattributed', linesAdded: 300, linesSurviving: 300, byVersion: {}, byEvidence: {} },
+    ],
+    contributors: [
+      { id: 'a:claude-code/claude-sonnet-4-5', kind: 'agent' as const, harness: 'claude-code', model: 'claude-sonnet-4-5', roles: ['author'] },
+      { id: 'unattributed', kind: 'unattributed' as const, roles: [] },
+    ],
+    human: { prompts: 8, reviews: 1, overrides: 2 },
+    coverage: [],
+    versions: [],
+    units: [],
+  };
+
+  for (const lang of ['en', 'zh'] as const) {
+    const m = buildModel(raw, lang);
+    const lines = fetchSegs(m).map(row => row.map(seg => seg.text).join(''));
+    const text = lines.join('\n');
+    assert.ok(text.includes('$3.60'), `${lang} missing $3.60:\n${text}`);
+    assert.ok(text.includes('75.0%'), `${lang} missing 75.0%:\n${text}`);
+    assert.ok(text.includes('2'), `${lang} missing overrides 2:\n${text}`);
+    for (const line of lines) {
+      assert.ok(displayWidth(line) <= 80, `${lang} line exceeds 80 cols (${displayWidth(line)}): ${line}`);
+    }
+  }
+
+  // Blended cost gets a ~ prefix
+  const blended = buildModel({
+    ...raw,
+    totals: { ...raw.totals, costUsd: 1.5, costSource: 'blended' as const },
+  }, 'en');
+  const blendedText = fetchSegs(blended).map(row => row.map(seg => seg.text).join('')).join('\n');
+  assert.ok(blendedText.includes('~$1.50'), `blended missing ~$1.50:\n${blendedText}`);
+});
+
+test('fetchSegs omits ROI line for legacy archives without cost/acceptance/overrides', () => {
+  const m = fakeModel();
+  const text = fetchSegs(m).map(row => row.map(seg => seg.text).join('')).join('\n');
+  assert.ok(!text.includes('费用'), text);
+  assert.ok(!text.includes('采纳'), text);
+  assert.ok(!text.includes('覆盖'), text);
 });
