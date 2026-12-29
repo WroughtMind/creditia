@@ -15,6 +15,8 @@ import { playFocusMotion } from './focus-motion.ts';
 import { motionDuration } from '../../../packages/render/src/motion.ts';
 import { mountRoamPreview, releaseRoamPreview } from './roam-preview.ts';
 import { RoamViewport } from './roam-viewport.ts';
+import { attachTactileTilt, type TiltController } from './tactile-tilt.ts';
+import { roamNavSnapshot, mapPointToWorld, pieceJumpTarget, type RoamWorldBounds } from './roam-nav.ts';
 import { wallTiles, tileKey as keyOf, wallVariant, selectWallVariant } from './wall.ts';
 import { LOGOS, DEFAULT_LOGO, logoSvg } from './logo.ts';
 import { markPaths, sharePetals, type Petal } from '../../../packages/render/src/mark.ts';
@@ -304,7 +306,7 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
+  state.raw = null; state.model = null; $('#vibe-open').hidden = true; $('#booster-pack').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -355,6 +357,7 @@ async function swapRaw(raw: any) {
 }
 function rebuildModel() {
   $('#vibe-open').hidden = !state.raw;
+  $('#booster-pack').hidden = !state.raw;
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -613,7 +616,8 @@ function tileHtml(id: string, vs: string[], cur?: string) {
  *  提前的距离计入代价，尽量保留作品顺序，不按等待次数强行留下空洞 */
 function layout(board: HTMLElement = $('#board')) {
   const tiles = [...board.querySelectorAll('.tile')] as HTMLElement[];
-  const available = Math.min(innerWidth - 120, 1680);
+  const margin = innerWidth <= 640 ? 32 : 120;
+  const available = Math.min(innerWidth - margin, 1680);
   const gap = 40;
   // 普通窗口按三栏缩略预览；窄窗口保留可辨认的作品尺寸，剩余空间留在墙的两侧。
   const cw = Math.min(available, 360, Math.max(300, Math.floor((available - gap * 2) / 3)));
@@ -652,8 +656,11 @@ function layout(board: HTMLElement = $('#board')) {
     }
     const t = queue.splice(pick, 1)[0];
     const x = f.best * (cw + gap) + (f.full - f.w) / 2;
-    t.style.left = `${x}px`; t.style.top = `${f.y}px`; t.style.width = `${f.w}px`;
-    for (let c = f.best; c < f.best + f.span; c++) hs[c] = f.y + f.h + gap + 22;
+    t.style.width = `${f.w}px`;
+    const nameH = t.querySelector?.<HTMLElement>('.name')?.offsetHeight ?? 0;
+    const y = f.y + Math.max(0, nameH - 18);
+    t.style.left = `${x}px`; t.style.top = `${y}px`;
+    for (let c = f.best; c < f.best + f.span; c++) hs[c] = y + f.h + gap + 22;
     if (!t.classList.contains('placed')) requestAnimationFrame(() => t.classList.add('placed')); // 第一次放好之后，再挪位置才有过渡
   }
   board.style.width = `${W}px`;
@@ -906,7 +913,7 @@ function startDrag(e: PointerEvent, tile: HTMLElement, id: string, k: string) {
   };
   const up = (ev: PointerEvent) => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!dragging) return ev.type === 'pointerup' ? openFocus(id, k) : undefined;
+    if (!dragging) return ev.type === 'pointerup' ? openFocus(id, k, ev.pointerType === 'touch') : undefined;
     if (ev.type === 'pointercancel') { over?.classList.remove('over'); over = null; }
     document.body.classList.remove('dragging');
     dragging = false; releasePreview(ghost);
@@ -933,19 +940,55 @@ function closeTop() {
 }
 const closeBtn = () => `<button class="closer glass" data-act="close" aria-label="${L('关闭', 'Close')}" title="${L('关闭', 'Close')} (Esc)">${icon('close', 14)}</button>`;
 
-function openFocus(id: string, k: string) {
+function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   const el = $('#focus');
+  type FocusStage = 'bare' | 'readme-light' | 'readme-dark' | 'social' | 'frame';
+  const STAGES: { id: FocusStage; label: () => string }[] = [
+    { id: 'bare', label: () => L('裸图', 'Bare') },
+    { id: 'readme-light', label: () => L('README 亮', 'README Light') },
+    { id: 'readme-dark', label: () => L('README 暗', 'README Dark') },
+    { id: 'social', label: () => L('社交卡片', 'Social') },
+    { id: 'frame', label: () => L('画廊装裱', 'Frame') },
+  ];
   // 放大视图里可以只给这一件换风格试试：kit 是正在看的那一套，墙上的风格不动
   let kit = state.style, art: Art | null = null, preview: Blob | null = null, seq = 0, open = true, exportReady = false;
+  let stage: FocusStage = 'bare';
+  let tiltOn = typeof matchMedia === 'function'
+    ? !matchMedia('(pointer: coarse)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    : true;
   let cancelMotion: (() => void) | undefined;
+  let tiltCtrl: TiltController | null = null;
+  let motionObs: MutationObserver | null = null;
   const tried: Record<string, string> = {};
   const variantNow = () => kit === state.style ? curVariant(k) : tried[kit.id] ?? kit.current(id);
+  const isTiltPaused = () =>
+    stage === 'readme-light' || stage === 'readme-dark'
+    || !!el.querySelector('.big .art')?.classList?.contains?.('motion-playing')
+    || !!el.querySelector('.big')?.classList?.contains?.('loading');
+  const syncStageAndTilt = () => {
+    const stageEl = el.querySelector<HTMLElement>('.big-stage');
+    stageEl?.setAttribute?.('data-stage', stage);
+    el.querySelectorAll<HTMLElement>('.stages button[data-stage]').forEach((btn) => {
+      const on = btn.dataset?.stage === stage;
+      btn.classList?.toggle?.('on', on);
+      btn.setAttribute?.('aria-pressed', String(on));
+    });
+    const paused = isTiltPaused();
+    const active = tiltOn && !paused;
+    el.querySelector<HTMLElement>('.big')?.classList?.toggle?.('tilt-on', active);
+    const tiltBtn = el.querySelector<HTMLElement>('.tilt-toggle');
+    tiltBtn?.classList?.toggle?.('on', tiltOn);
+    tiltBtn?.setAttribute?.('aria-pressed', String(tiltOn));
+    tiltBtn?.setAttribute?.('data-paused', String(tiltOn && paused));
+    tiltCtrl?.sync();
+  };
   const pending = () => {
     cancelMotion?.(); cancelMotion = undefined;
     exportReady = false; seq++; closeFormats();
     const button = el.querySelector<HTMLButtonElement>('.xp');
     if (button) button.disabled = true;
     el.querySelector('.big')?.classList.add('loading');
+    syncStageAndTilt();
   };
   const setVariant = async (v: string) => {
     pending();
@@ -965,15 +1008,36 @@ function openFocus(id: string, k: string) {
   };
   const chrome = () => {
     cancelMotion?.(); cancelMotion = undefined;
+    tiltCtrl?.destroy(); tiltCtrl = null;
+    motionObs?.disconnect(); motionObs = null;
     const oldArt = el.querySelector<HTMLElement>('.big .art');
     if (oldArt) releasePreview(oldArt);
     const vs = kit.variants(id), v = variantNow(), all = keyList(), at = all.indexOf(k);
     const multiModel = !!state.raw && resolveGroup(state.raw, 'auto') === 'model';
+    const pieceName = esc(kit.pieceName(id, state.lang, state.raw));
+    const projName = esc(state.current?.name ?? state.model?.project ?? 'creditia');
     el.innerHTML = `${closeBtn()}
-      <div class="fhead"><b>${esc(kit.pieceName(id, state.lang, state.raw))}</b></div>
+      <div class="fhead"><b>${pieceName}</b></div>
       <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (←)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
       <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (→)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
-      <div class="big"><div class="art"></div></div>
+      <div class="big-stage" data-stage="${stage}">
+        <div class="stage-head" aria-hidden="true">
+          <div class="stage-readme-bar">
+            <span class="stage-readme-file"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg><span>README.md</span></span>
+            <span class="stage-readme-dots"><i></i><i></i></span>
+          </div>
+          <div class="stage-readme-h">${projName}</div>
+          <div class="stage-social-head">
+            <span class="stage-social-avatar">✦</span>
+            <div class="stage-social-meta"><b>${projName}</b><span>@creditia · ${L('贡献致谢', 'Project credits')}</span></div>
+          </div>
+        </div>
+        <div class="big"><div class="art"></div></div>
+        <div class="stage-foot" aria-hidden="true">
+          <div class="stage-social-foot"><span>${pieceName}</span><span>creditia.dev</span></div>
+          <div class="stage-frame-placard"><b>${projName}</b><span>${pieceName}</span></div>
+        </div>
+      </div>
       ${all.length > 0 && at >= 0 ? `<nav class="stepper glass" aria-label="${L('卡片切换', 'Card navigation')}">
         <button class="step prev" data-act="prev" ${at <= 0 ? 'disabled' : ''} aria-label="${L('上一张', 'Previous')}">${icon('prev', 14)}</button>
         <span class="pos">${at + 1} / ${all.length}</span>
@@ -981,17 +1045,33 @@ function openFocus(id: string, k: string) {
       </nav>` : ''}
       <div class="strip glass">
         ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (↑ ↓)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
+        <div class="stages" role="group" aria-label="${L('展示舞台切换', 'Preview stage')}">${STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s.id === stage}" class="${s.id === stage ? 'on' : ''}">${esc(s.label())}</button>`).join('')}</div>
+        <span class="sep"></span>
+        <button class="tilt-toggle${tiltOn ? ' on' : ''}" data-act="tilt" aria-pressed="${tiltOn}" title="${L('3D 随鼠倾角与光泽检视', '3D tactile tilt & gloss')}"><i aria-hidden="true"></i><span>${L('3D 触感', '3D Tilt')}</span></button>
+        <span class="sep"></span>
         <div class="pop"><button class="kit" data-act="kits"><svg viewBox="0 0 24 24">${kit.dot}</svg>${esc(kit.name(state.lang))}</button></div>
         ${kit !== state.style ? `<button class="apply" data-act="apply">${L('设为全局风格', 'Use for all cards')}</button>` : ''}
         <span class="sep"></span>
         <div class="pop"><button class="xp" data-act="export" disabled>${L('导出', 'Export')}</button></div>
       </div>`;
-    if (art && preview) { mountPreview(el.querySelector('.big .art') as HTMLElement, art, preview); place(art); } // 换风格时旧图先留着，新的画好再换
+    const big = el.querySelector<HTMLElement>('.big');
+    const artEl = el.querySelector<HTMLElement>('.big .art');
+    if (big && typeof attachTactileTilt === 'function' && typeof big.addEventListener === 'function') {
+      tiltCtrl = attachTactileTilt(big, { isActive: () => tiltOn && !isTiltPaused() });
+    }
+    if (artEl && typeof MutationObserver === 'function') {
+      motionObs = new MutationObserver(() => syncStageAndTilt());
+      motionObs.observe(artEl, { attributes: true, attributeFilter: ['class'] });
+    }
+    syncStageAndTilt();
+    if (art && preview && artEl) { mountPreview(artEl, art, preview); place(art); } // 换风格时旧图先留着，新的画好再换
   };
   const place = (a: Pick<Art, 'w' | 'h' | 'motion'>) => {
     const big = el.querySelector('.big') as HTMLElement | null; if (!big) return;
     const w = a.motion?.viewW ?? a.w, h = a.motion?.viewH ?? a.h;
-    const width = Math.max(320, Math.min(w, 1100, ((innerHeight - 240) * w) / h));
+    const padY = stage === 'bare' ? 240 : stage === 'frame' ? 340 : 370;
+    const maxW = stage === 'bare' ? 1100 : 880;
+    const width = Math.max(280, Math.min(w, maxW, (Math.max(220, innerHeight - padY) * w) / h));
     big.style.width = `${width}px`;
     big.style.height = a.motion ? `${big.getBoundingClientRect().width * h / w}px` : '';
   };
@@ -1011,6 +1091,7 @@ function openFocus(id: string, k: string) {
       if (k0 === state.style) state.arts.set(k, a);
       const big = el.querySelector('.big') as HTMLElement, artEl = el.querySelector('.big .art') as HTMLElement;
       big.classList.remove('loading');
+      syncStageAndTilt();
       releasePreview(artEl); artEl.replaceChildren();
       mountPreview(artEl, a, p);
       place(a);
@@ -1080,7 +1161,15 @@ function openFocus(id: string, k: string) {
   addEventListener('pointermove', onPointerMove);
   addEventListener('pointerup', onPointerUp);
   addEventListener('pointercancel', onPointerCancel);
+  // 触屏在 pointerup 打开放大图后，可能把同一次轻触的 click 派发给新出现的背景或按钮。
+  // 下一次按下就放行，即使浏览器没有合成 click。键盘激活的 detail 为 0。
+  if (ignoreOpeningTap) el.onpointerdown = () => { ignoreOpeningTap = false; };
   el.onclick = (e) => {
+    if (ignoreOpeningTap && e.detail > 0) {
+      ignoreOpeningTap = false;
+      e.stopPropagation();
+      return;
+    }
     if (focusState.__swipeBlock && Date.now() < focusState.__swipeBlock) return;
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null;
     if (!b) { el.querySelector('.kits')?.remove(); closeFormats(); if (e.target === el) close(); return; }
@@ -1099,11 +1188,15 @@ function openFocus(id: string, k: string) {
       return void paint();
     }
     if (act === 'export' && exportReady) { el.querySelector('.kits')?.remove(); return toggleFormats(b.parentElement!, id, (f) => { if (exportReady && art) doExport(f, id, k, kit === state.style ? {} : { kit, art, variant: variantNow() }); }, kit); }
+    if (act === 'tilt') { tiltOn = !tiltOn; syncStageAndTilt(); return; }
+    if (b.dataset.stage) { stage = b.dataset.stage as FocusStage; syncStageAndTilt(); if (art) place(art); return; }
     if (b.dataset.v) void setVariant(b.dataset.v);
   };
   // 版式已同步到墙上；关闭后键盘焦点回到刚才的位置。
   const close = (refocus = true) => {
     cancelMotion?.(); cancelMotion = undefined;
+    tiltCtrl?.destroy(); tiltCtrl = null;
+    motionObs?.disconnect(); motionObs = null;
     const artEl = el.querySelector<HTMLElement>('.big .art');
     if (artEl) releasePreview(artEl);
     swipe = null;
@@ -1112,6 +1205,7 @@ function openFocus(id: string, k: string) {
     removeEventListener('pointerup', onPointerUp);
     removeEventListener('pointercancel', onPointerCancel);
     removeEventListener('resize', resize);
+    el.onpointerdown = null;
     open = false; el.hidden = true; el.innerHTML = ''; closeFocus = null; focusKeys = null;
     document.body.classList.remove('focusing');
     document.querySelector('.ct-tip')?.classList.remove('on');
@@ -1253,6 +1347,14 @@ function placeNow() {
       el.innerHTML = `<div class="name">${labelHtml(t.id, state.style.variants(t.id), t.v)}</div>
         <div class="bar glass"><button data-act="export">${L('导出', 'Export')}</button></div><div class="art"></div>`;
       const artEl = el.querySelector('.art') as HTMLElement;
+      tileA11y(el, t.id);
+      artEl.addEventListener('keydown', (e) => {
+        if (e.target === artEl && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          adopt(t);
+          openFocus(t.id, t.k);
+        }
+      });
       mountRoamPreview(artEl, t.a, t.p, Math.ceil(t.w * devicePixelRatio));
       mountRoamHits(artEl, t.a);
       (el as any)._item = t;
@@ -1261,7 +1363,28 @@ function placeNow() {
       loaded();
     }
   }
-  for (const [key, el] of roam.els) if (!want.has(key)) { releaseRoamPreview(el.querySelector('.art') as HTMLElement); el.remove(); roam.els.delete(key); }
+  const active = document.activeElement;
+  let lostFocus = false;
+  for (const [key, el] of roam.els) if (!want.has(key)) {
+    if (active && el.contains?.(active)) lostFocus = true;
+    releaseRoamPreview(el.querySelector('.art') as HTMLElement);
+    el.remove();
+    roam.els.delete(key);
+  }
+  if (lostFocus) {
+    const vx = roam.x + innerWidth / 2, vy = roam.y + innerHeight / 2;
+    let bestArt: HTMLElement | null = null, bestDist = Infinity;
+    for (const [key, el] of roam.els) {
+      const t = (el as any)._item as RItem | undefined;
+      const art = el.querySelector<HTMLElement>('.art');
+      if (!t || !art) continue;
+      const X = Number(key.split(':')[0]);
+      const d = (X * P + cw / 2 - vx) ** 2 + (t.y + t.h / 2 - vy) ** 2;
+      if (d < bestDist) { bestDist = d; bestArt = art; }
+    }
+    (bestArt ?? ($('#roam-controls') as HTMLElement | null))?.focus?.({ preventScroll: true });
+  }
+  if (typeof syncRoamNav === 'function') syncRoamNav();
 }
 /** 全屏和调整窗口时原地重排，保留已有图像和视口中心，避免清空后再画一整屏。 */
 function resizeRoam(oldWidth: number, oldViewportWidth: number, oldViewportHeight: number) {
@@ -1318,6 +1441,67 @@ function roamReset() {
 function glide(tx: number, ty: number) {
   roamViewport?.moveTo(tx, ty, 'smooth');
 }
+const ROAM_GRID = 28;
+let roamMapBounds: RoamWorldBounds | null = null;
+function syncRoamGrid(x: number, y: number) {
+  const root = $('#roam');
+  if (!root?.style?.setProperty) return;
+  const gx = ((-x % ROAM_GRID) + ROAM_GRID) % ROAM_GRID;
+  const gy = ((-y % ROAM_GRID) + ROAM_GRID) % ROAM_GRID;
+  root.style.setProperty('--grid-x', `${gx.toFixed(1)}px`);
+  root.style.setProperty('--grid-y', `${gy.toFixed(1)}px`);
+}
+function renderRoamJumps() {
+  const host = $('#roam-jumps');
+  if (!host) return;
+  const seen = new Set<string>();
+  const chips: string[] = [];
+  for (let i = 0; i < state.style.board.length; i++) {
+    const b = state.style.board[i];
+    if (seen.has(b.id)) continue;
+    seen.add(b.id);
+    chips.push(`<button type="button" data-jump-idx="${i}">${esc(state.style.pieceName(b.id, state.lang, state.raw))}</button>`);
+  }
+  host.innerHTML = chips.join('');
+}
+function syncRoamNav() {
+  const panel = $('#roam-panel');
+  if (!panel || panel.hidden) return;
+  const [hx, hy] = home();
+  const P = pitch(), cw = rcw();
+  const cols: { col: number; top: number; bottom: number }[] = [];
+  for (const [col, c] of roam.cols) {
+    if (!c.items.length) continue;
+    const first = c.items[0], last = c.items[c.items.length - 1];
+    cols.push({ col, top: first.y, bottom: last.y + last.h });
+  }
+  const snap = roamNavSnapshot({ x: roam.x, y: roam.y, vw: innerWidth, vh: innerHeight, originX: hx, originY: hy, pitch: P, colWidth: cw, columns: cols });
+  roamMapBounds = snap.bounds;
+  const coords = $('#roam-coords'), range = $('#roam-range');
+  if (coords) coords.textContent = `${snap.dx >= 0 ? '+' : ''}${snap.dx}, ${snap.dy >= 0 ? '+' : ''}${snap.dy}`;
+  if (range) range.textContent = snap.colRange ? `${L('列', 'Cols')} ${snap.colRange[0]}..${snap.colRange[1]}` : '';
+  const origin = $('#roam-origin'), vp = $('#roam-vp'), colHost = $('#roam-cols');
+  if (origin) { origin.style.left = `${snap.origin.left.toFixed(2)}%`; origin.style.top = `${snap.origin.top.toFixed(2)}%`; }
+  if (vp) {
+    vp.style.left = `${snap.viewport.left.toFixed(2)}%`;
+    vp.style.top = `${snap.viewport.top.toFixed(2)}%`;
+    vp.style.width = `${snap.viewport.width.toFixed(2)}%`;
+    vp.style.height = `${snap.viewport.height.toFixed(2)}%`;
+  }
+  if (colHost) {
+    colHost.innerHTML = snap.columns.map((c) =>
+      `<i style="left:${c.left.toFixed(2)}%;top:${c.top.toFixed(2)}%;width:${c.width.toFixed(2)}%;height:${c.height.toFixed(2)}%"></i>`
+    ).join('');
+  }
+  const listLen = state.style.board.length;
+  if (listLen > 0) {
+    const centerCol = Math.round((roam.x + innerWidth / 2 - cw / 2) / P);
+    const activeIdx = mod(centerCol, listLen);
+    document.querySelectorAll<HTMLElement>('#roam-jumps button').forEach((btn) => {
+      btn.classList.toggle('on', Number(btn.dataset.jumpIdx) === activeIdx);
+    });
+  }
+}
 function wireRoam() {
   const el = $('#roam');
   let movingTimer = 0;
@@ -1327,7 +1511,7 @@ function wireRoam() {
     clearTimeout(movingTimer);
     movingTimer = window.setTimeout(() => { if (!drag?.moved) el.classList.remove('moving'); }, 120);
   };
-  roamViewport = new RoamViewport(el, (x, y) => { roam.x = x; roam.y = y; moving(); place(); });
+  roamViewport = new RoamViewport(el, (x, y) => { roam.x = x; roam.y = y; syncRoamGrid(x, y); moving(); place(); });
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, .fmts')) return;
     roamViewport!.stop();
@@ -1351,7 +1535,7 @@ function wireRoam() {
       // 没拖动就是点了一下：放大这一张
       const tile = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains('rt')) as HTMLElement | undefined;
       const t = (tile as any)?._item as RItem | undefined;
-      if (t) { adopt(t); openFocus(t.id, t.k); }
+      if (t) { adopt(t); openFocus(t.id, t.k, e.pointerType === 'touch'); }
       return;
     }
     // 松手后按最后一小段的速度滑一会儿
@@ -1377,7 +1561,45 @@ function wireRoam() {
     const tile = b.closest('.rt') as HTMLElement, t = (tile as any)._item as RItem;
     adopt(t); toggleFormats(tile, t.id, (f) => doExport(f, t.id, t.k));
   });
+  const panDirs: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  const panBy = (dx: number, dy: number) => glide(roam.x + dx * pitch(), roam.y + dy * innerHeight * 0.6);
+  $('#roam-controls').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-pan]');
+    const d = b?.dataset.pan ? panDirs[b.dataset.pan] : undefined;
+    if (d) panBy(d[0], d[1]);
+  };
   $('#home').onclick = () => glide(...home());
+  const mapToggle = $('#roam-map-toggle'), mapPanel = $('#roam-panel'), mapEl = $('#roam-map'), jumpsEl = $('#roam-jumps');
+  if (mapToggle && mapPanel) {
+    mapToggle.onclick = () => {
+      const opening = mapPanel.hidden;
+      mapPanel.hidden = !opening;
+      mapToggle.setAttribute('aria-expanded', String(opening));
+      mapToggle.classList.toggle('on', opening);
+      if (opening) { renderRoamJumps(); syncRoamNav(); }
+    };
+  }
+  if (mapEl) {
+    mapEl.onclick = (e) => {
+      if (!roamMapBounds) return;
+      const r = mapEl.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const [tx, ty] = mapPointToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, roamMapBounds, innerWidth, innerHeight);
+      glide(tx, ty);
+    };
+    mapEl.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); glide(...home()); }
+    };
+  }
+  if (jumpsEl) {
+    jumpsEl.onclick = (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-jump-idx]') as HTMLElement | null;
+      if (!btn) return;
+      const idx = Number(btn.dataset.jumpIdx);
+      const [tx, ty] = pieceJumpTarget(idx, pitch(), rcw(), colOff(idx), innerWidth);
+      glide(tx, ty);
+    };
+  }
   $('#view').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null; if (!b) return;
     setView(b.dataset.v as 'wall' | 'roam');
@@ -1385,8 +1607,8 @@ function wireRoam() {
   addEventListener('keydown', (e) => {
     if (view() !== 'roam' || !document.body.classList.contains('roam') || closeFocus || !$('#sheet').hidden || !$('#menu').hidden) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
-    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (d) { e.preventDefault(); glide(roam.x + d[0] * pitch(), roam.y + d[1] * innerHeight * 0.6); }
+    const d = { ArrowLeft: panDirs.left, ArrowRight: panDirs.right, ArrowUp: panDirs.up, ArrowDown: panDirs.down }[e.key];
+    if (d) { e.preventDefault(); panBy(d[0], d[1]); }
     if (e.key === 'Home' || e.key === '0') glide(...home());
   });
 }
@@ -1399,7 +1621,8 @@ function applyView() {
   const was = document.body.classList.contains('roam');
   document.body.classList.toggle('roam', on);
   if (!on && was) clearRoamElements();
-  $('#roam').hidden = !on; $('#home').hidden = !on;
+  $('#roam').hidden = !on; $('#roam-controls').hidden = !on;
+  const nav = $('#roam-nav'); if (nav) nav.hidden = !on;
   if (on && !roam.ready) { roam.ready = true; [roam.x, roam.y] = home(); roamViewport?.moveTo(roam.x, roam.y); roamReset(); }
   else if (on && !was) { roamViewport?.moveTo(roam.x, roam.y); place(); }
 }
@@ -1444,6 +1667,7 @@ async function useStyle(t: Kit, turn = 1) {
   state.style = t; store.set('theme', t.id);
   state.variants = {};
   renderDots();
+  if (!$('#roam-panel')?.hidden) renderRoamJumps();
   mark.turn(turn); // 和风格按钮呼应：* 跟着转一瓣
   await paint();
 }
@@ -1465,7 +1689,34 @@ function applyLang() {
   w.setAttribute('aria-label', L('墙', 'Wall')); r.setAttribute('aria-label', L('漫游', 'Roam'));
   w.title = `${L('墙', 'Wall')} (${MOD}1)`; r.title = `${L('漫游', 'Roam')} (${MOD}2)`;
   $('#view').setAttribute('aria-label', L('视图', 'View'));
+  const roamControls = $('#roam-controls');
+  roamControls.setAttribute('aria-label', L('漫游导航', 'Roam navigation'));
+  const panLabels: Record<string, string> = {
+    left: L('向左平移', 'Pan left'),
+    right: L('向右平移', 'Pan right'),
+    up: L('向上平移', 'Pan up'),
+    down: L('向下平移', 'Pan down'),
+  };
+  roamControls.querySelectorAll<HTMLElement>('button[data-pan]').forEach((b) => {
+    const label = panLabels[b.dataset.pan ?? ''];
+    if (!label) return;
+    b.setAttribute('aria-label', label);
+    b.title = label;
+  });
   $('#home').innerHTML = `${icon('home', 14)}${L('回到起点', 'Back to start')}`;
+  const mapToggle = $('#roam-map-toggle');
+  if (mapToggle) {
+    mapToggle.innerHTML = `${icon('map', 14)}<span>${L('导航', 'Map')}</span>`;
+    mapToggle.title = L('空间导航小地图', 'Spatial minimap');
+    mapToggle.setAttribute('aria-label', mapToggle.title);
+  }
+  $('#roam-map')?.setAttribute('aria-label', L('点击小地图跳转到对应画布位置', 'Click minimap to glide to canvas position'));
+  $('#roam-jumps')?.setAttribute('aria-label', L('作品快捷跳转', 'Quick jump to artwork'));
+  if (!$('#roam-panel')?.hidden) { renderRoamJumps(); syncRoamNav(); }
+  for (const el of roam.els.values()) {
+    const t = (el as any)._item as RItem | undefined;
+    if (t) tileA11y(el, t.id);
+  }
 }
 function wireTop() {
   $('#vibe-open').onclick = () => { if (state.raw) openVibe(state.raw, state.lang, namesOn()); };
@@ -1522,7 +1773,7 @@ function exportHere() {
   if (exportsOpen) { exportsOpen = false; renderExports(); }
   const fb = document.querySelector<HTMLElement>('#focus:not([hidden]) [data-act="export"]');
   if (fb) return fb.click();
-  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:hover');
+  const tile = document.querySelector<HTMLElement>('#board .tile:not(.slot):focus-within, #board .tile:not(.slot):hover, #roam .rt:focus-within, #roam .rt:hover');
   if (tile?.closest('[inert]')) return;
   tile?.querySelector<HTMLElement>('.bar [data-act="export"]')?.click();
 }
@@ -1810,6 +2061,7 @@ async function addProjects(paths: string[], each?: (path: string, st: 'run' | 'd
 let welcomeDraw: (() => void) | null = null;
 function welcome() {
   $('#vibe-open').hidden = true;
+  $('#booster-pack').hidden = true;
   const el = $('#welcome');
   el.hidden = false; $('#empty').hidden = true; $('#board').innerHTML = '';
   applyView();
@@ -1975,7 +2227,7 @@ async function settings(tab: Tab = settingsTab) {
   };
   if (tab === 'general') {
     sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
-      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文'], ['en', 'English']] as const).map(([v, n]) => `<button data-lang="${v}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文', 'zh-CN'], ['en', 'English', 'en']] as const).map(([v, n, bcp]) => `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>
       <div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>`;
     sec.onclick = async (e) => {
