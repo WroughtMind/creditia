@@ -226,6 +226,7 @@
   populateVinyl();
 
   function syncVinylUI() {
+    if (!turntableEl || !vinylFlipper || !vinylBack || !tonearmBtn || !vinylPlayBtn || !vinylFlipBtn || !vinylAudioBtn) return;
     turntableEl.classList.toggle('playing', vinylPlaying);
     vinylFlipper.classList.toggle('flipped', vinylFlipped);
     vinylBack.setAttribute('aria-hidden', String(!vinylFlipped));
@@ -251,19 +252,19 @@
     vinylPlaying = !vinylPlaying;
     syncVinylUI();
   }
-  tonearmBtn.onclick = toggleNeedle;
-  vinylPlayBtn.onclick = toggleNeedle;
-  vinylFlipBtn.onclick = () => {
+  if (tonearmBtn) tonearmBtn.onclick = toggleNeedle;
+  if (vinylPlayBtn) vinylPlayBtn.onclick = toggleNeedle;
+  if (vinylFlipBtn) vinylFlipBtn.onclick = () => {
     vinylFlipped = !vinylFlipped;
     syncVinylUI();
   };
-  vinylAudioBtn.onclick = () => {
+  if (vinylAudioBtn) vinylAudioBtn.onclick = () => {
     vinylAudioOn = !vinylAudioOn;
     if (vinylAudioOn && !vinylPlaying) vinylPlaying = true;
     syncVinylUI();
     if (vinylAudioOn) announce(local('已开启柔和 Lo-Fi 氛围音', 'Lo-Fi ambient audio enabled'));
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) lofi.stop(); });
+  document.addEventListener?.('visibilitychange', () => { if (document.hidden) lofi.stop(); });
   addEventListener('pagehide', () => lofi.stop());
 
   // ── Annual Passport Page Viewer ──
@@ -299,8 +300,9 @@
       pills.append(btn);
     });
   }
-  byId('passport-prev').onclick = () => renderPassportPage(passportIndex - 1);
-  byId('passport-next').onclick = () => renderPassportPage(passportIndex + 1);
+  const onClick = (id, fn) => { const el = byId(id); if (el) el.onclick = fn; };
+  onClick('passport-prev', () => renderPassportPage(passportIndex - 1));
+  onClick('passport-next', () => renderPassportPage(passportIndex + 1));
   inspector.addEventListener('keydown', e => {
     if (current?.id !== 'passport' || !pack.passport?.pages?.length) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); renderPassportPage(passportIndex - 1); }
@@ -602,14 +604,16 @@
     renderDiyItems();
   }
 
-  for (const item of pack.stickers) {
-    const btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'tray-btn'; btn.dataset.sticker = item.id;
-    btn.title = btn.ariaLabel = item.name;
-    const img = new Image(); img.src = prints.get(item); img.alt = '';
-    btn.append(img);
-    btn.onclick = () => addOrSelectSticker(item.id);
-    diyTray.append(btn);
+  if (diyTray) {
+    for (const item of pack.stickers) {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'tray-btn'; btn.dataset.sticker = item.id;
+      btn.title = btn.ariaLabel = item.name;
+      const img = new Image(); img.src = prints.get(item); img.alt = '';
+      btn.append(img);
+      btn.onclick = () => addOrSelectSticker(item.id);
+      diyTray.append(btn);
+    }
   }
   document.querySelectorAll('.surface-btn').forEach(btn => {
     btn.onclick = () => {
@@ -618,49 +622,50 @@
       renderDiyItems();
     };
   });
-  scaleInput.oninput = () => {
+  if (scaleInput) scaleInput.oninput = () => {
     const it = getSelectedItem(); if (!it) return;
     it.scale = Number(scaleInput.value) / 100;
     const el = diyLayer.querySelector(`[data-sticker="${it.id}"]`);
     if (el) applyItemStyle(el, it);
     scaleVal.textContent = scaleInput.value + '%';
   };
-  rotInput.oninput = () => {
+  if (rotInput) rotInput.oninput = () => {
     const it = getSelectedItem(); if (!it) return;
     it.rot = Number(rotInput.value);
     const el = diyLayer.querySelector(`[data-sticker="${it.id}"]`);
     if (el) applyItemStyle(el, it);
     rotVal.textContent = rotInput.value + '°';
   };
-  byId('diy-scale-down').onclick = () => {
+  onClick('diy-scale-down', () => {
     const it = getSelectedItem(); if (!it) return;
     it.scale = Math.max(0.4, +(it.scale - 0.1).toFixed(2)); renderDiyItems();
-  };
-  byId('diy-scale-up').onclick = () => {
+  });
+  onClick('diy-scale-up', () => {
     const it = getSelectedItem(); if (!it) return;
     it.scale = Math.min(1.8, +(it.scale + 0.1).toFixed(2)); renderDiyItems();
-  };
-  byId('diy-rot-left').onclick = () => {
+  });
+  onClick('diy-rot-left', () => {
     const it = getSelectedItem(); if (!it) return;
     it.rot = Math.max(-180, it.rot - 15); renderDiyItems();
-  };
-  byId('diy-rot-right').onclick = () => {
+  });
+  onClick('diy-rot-right', () => {
     const it = getSelectedItem(); if (!it) return;
     it.rot = Math.min(180, it.rot + 15); renderDiyItems();
-  };
-  byId('diy-front').onclick = () => {
+  });
+  onClick('diy-front', () => {
     const it = getSelectedItem(); if (!it) return;
     bringToFront(it); renderDiyItems();
-  };
-  byId('diy-remove').onclick = () => {
+  });
+  onClick('diy-remove', () => {
     const it = getSelectedItem(); if (!it) return;
     removeDiyItem(it.id);
-  };
-  byId('diy-shuffle').onclick = shuffleDiyLayout;
-  byId('diy-reset').onclick = () => { diy.items = []; diy.selected = null; renderDiyItems(); };
+  });
+  onClick('diy-shuffle', shuffleDiyLayout);
+  onClick('diy-reset', () => { diy.items = []; diy.selected = null; renderDiyItems(); });
 
   let workshopOpener = null;
   function openWorkshop(trigger) {
+    if (!workshop) return;
     workshopOpener = trigger;
     if (inspector.open) inspector.close();
     renderDiySurface();
@@ -671,10 +676,10 @@
     workshop.scrollTop = 0;
     byId('workshop-close').focus({ preventScroll: true });
   }
-  byId('open-diy').onclick = () => openWorkshop(byId('open-diy'));
-  byId('peeler-open-diy').onclick = () => openWorkshop(byId('peeler-open-diy'));
-  byId('workshop-close').onclick = () => workshop.close();
-  workshop.addEventListener('close', () => {
+  onClick('open-diy', () => openWorkshop(byId('open-diy')));
+  onClick('peeler-open-diy', () => openWorkshop(byId('peeler-open-diy')));
+  onClick('workshop-close', () => workshop?.close());
+  workshop?.addEventListener('close', () => {
     notice.textContent = ''; document.body.append(notice); workshopOpener?.focus({ preventScroll: true });
   });
 
@@ -710,10 +715,10 @@
       canvas.width = canvas.height = 0;
     }
   }
-  byId('diy-export-png').onclick = () => run(byId('diy-export-png'), async () => {
+  onClick('diy-export-png', () => run(byId('diy-export-png'), async () => {
     save(await renderDiyPng(), filename + '-diy-' + diy.surface + '.png');
     announce(local('已导出 2× 贴纸拼贴图', 'Exported 2× Sticker DIY PNG'));
-  });
+  }));
 
   function buildOfflineHTML() {
     const updated = { ...pack };
@@ -725,7 +730,10 @@
     } else {
       delete updated.diyLayout;
     }
-    const serialized = JSON.stringify(updated).replace(/</g, '\\u003c');
+    const serialized = JSON.stringify(updated)
+      .replace(/</g, '\\u003c')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
     return pristineHTML.replace(
       /(<script id="pack-data" type="application\/json">)[\s\S]*?(<\/script>)/,
       (_, open, close) => open + serialized + close
