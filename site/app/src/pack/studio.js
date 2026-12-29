@@ -51,9 +51,14 @@
       state = 'open'; byId('collection-title').focus({preventScroll: true});
     }, reduced.matches ? 0 : 620);
   }
-  byId('rip').addEventListener('click', rip);
+  const ripButton = byId('rip');
+  ripButton.addEventListener('click', rip);
   addEventListener('keydown', e => {
-    if (state === 'sealed' && e.code === 'Space' && !e.repeat) { e.preventDefault(); rip(); }
+    if (state !== 'sealed' || e.defaultPrevented || e.code !== 'Space' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+    const active = document.activeElement;
+    if (active !== packet && active !== ripButton && active !== document.body && active !== document.documentElement) return;
+    e.preventDefault();
+    rip();
   });
   let drag = null;
   tear.addEventListener('pointerdown', e => {

@@ -29,9 +29,10 @@ impl std::ops::Deref for Diagnostic {
 }
 
 pub fn scan_all(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
-    // A previous ACP capture is derived evidence, never a native record that
-    // may suppress a more complete native/host reader during this scan.
-    store.groups.retain(|key, _| !key.starts_with("acp:"));
+    crate::harness_paths::with_path_cache(|| {
+        // A previous ACP capture is derived evidence, never a native record that
+        // may suppress a more complete native/host reader during this scan.
+        store.groups.retain(|key, _| !key.starts_with("acp:"));
     crate::codex::scan(store, pm, st);
     crate::claude::scan(store, pm, st);
     crate::cursor::scan(store, pm, st);
@@ -114,10 +115,12 @@ pub fn scan_all(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stat
     // and the same written line aren't counted again through another entry point.
     crate::t3::scan(store, pm, st);
     crate::acp::scan(store, pm, st);
+    });
 }
 
 pub fn discover_all() -> Vec<Activity> {
-    let mut all = vec![];
+    crate::harness_paths::with_path_cache(|| {
+        let mut all = vec![];
     for discover in [
         crate::codex::discover,
         crate::claude::discover,
@@ -199,6 +202,7 @@ pub fn discover_all() -> Vec<Activity> {
         all.extend(crate::pi::discover(src));
     }
     all
+    })
 }
 
 pub fn doctor_all() -> Vec<Diagnostic> {
