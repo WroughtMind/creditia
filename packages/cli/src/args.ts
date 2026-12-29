@@ -32,6 +32,21 @@ const ARCHIVE_OPTIONS: OptionsMap = {
 };
 
 export const NODE_COMMANDS: Record<string, CommandSchema> = {
+  ci: {
+    options: {
+      ...GLOBAL_OPTIONS,
+      repo: { type: 'string' },
+      credits: { type: 'string' },
+      base: { type: 'string' },
+      head: { type: 'string' },
+      out: { type: 'string' },
+      group: { type: 'string' },
+      'artifact-dir': { type: 'string' },
+    },
+    maxPositionals: 2,
+    usageZh: '用法：creditia ci github install|uninstall|status|run | gitlab install|uninstall|status|run | local [--base R] [--head R] [--out F] [--artifact-dir DIR] [--credits FILE] [--repo P] [--group auto|tool|model] [--lang zh|en] [--json]',
+    usageEn: 'Usage: creditia ci github install|uninstall|status|run | gitlab install|uninstall|status|run | local [--base R] [--head R] [--out F] [--artifact-dir DIR] [--credits FILE] [--repo P] [--group auto|tool|model] [--lang zh|en] [--json]',
+  },
   vibe: {
     options: { ...ARCHIVE_OPTIONS, out: { type: 'string' } },
     maxPositionals: 0,
@@ -160,7 +175,7 @@ export const PASS_COMMANDS: Record<string, [string, string]> = {
   agents: ['用法：creditia agents [--agent ID] [--tier tier1|tier2] [--lang zh|en] [--json]', 'Usage: creditia agents [--agent ID] [--tier tier1|tier2] [--lang zh|en] [--json]'],
   run: ['用法：creditia run (--agent ID | --harness H) [--model M] [--lang zh|en] -- <命令> [参数]', 'Usage: creditia run (--agent ID | --harness H) [--model M] [--lang zh|en] -- <command> [args]'],
   capture: ['用法：creditia capture (--harness H | --agent ID) [--out F] [--lang zh|en] -- <ACP agent 命令> [参数]', 'Usage: creditia capture (--harness H | --agent ID) [--out F] [--lang zh|en] -- <ACP agent command> [args]'],
-  blame: ['用法：creditia blame <路径>:<行号> [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]', 'Usage: creditia blame <path>:<line> [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]'],
+  blame: ['用法：creditia blame <路径>[:<行号>] [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]', 'Usage: creditia blame <path>[:<line>] [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]'],
   status: ['用法：creditia status [--repo P] [--staged] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]', 'Usage: creditia status [--repo P] [--staged] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]'],
   diff: ['用法：creditia diff [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]', 'Usage: creditia diff [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]'],
   projects: ['用法：creditia projects [--lang zh|en] [--json]', 'Usage: creditia projects [--lang zh|en] [--json]'],
