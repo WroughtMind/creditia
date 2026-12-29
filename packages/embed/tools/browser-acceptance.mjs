@@ -245,9 +245,12 @@ try {
       const root = card.shadowRoot ?? card;
       const state = root.querySelector('.ct-state');
       const retry = root.querySelector('.ct-retry');
+      const status = root.querySelector('.ct-status');
       resolve({
         ariaBusy: card.getAttribute('aria-busy'),
         role: card.getAttribute('role'),
+        statusRole: status?.getAttribute('role'),
+        statusText: status?.textContent,
         kind: state?.dataset.kind,
         title: state?.querySelector('.ct-state-title')?.textContent,
         detail: state?.querySelector('.ct-state-detail')?.textContent,
@@ -258,7 +261,9 @@ try {
     document.body.appendChild(card);
   }));
   assert.equal(error404.ariaBusy, 'false');
-  assert.equal(error404.role, 'status');
+  assert.equal(error404.role, null);
+  assert.equal(error404.statusRole, 'status');
+  assert(error404.statusText.includes('Unable to load artwork'), 'Child live region should announce error status');
   assert.equal(error404.kind, 'error');
   assert.equal(error404.title, 'Unable to load artwork');
   assert(error404.detail.includes('404'), 'Error detail should surface HTTP status safely');

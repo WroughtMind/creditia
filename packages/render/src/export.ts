@@ -5,6 +5,7 @@ import * as gifenc from 'gifenc';
 const G: any = (gifenc as any).GIFEncoder ? gifenc : (gifenc as any).default;
 const { GIFEncoder, quantize, applyPalette } = G;
 import { INTERACT_CSS, mountHits, placeTip } from './interact.ts';
+import { SR_ONLY_CSS, a11yLabels } from './a11y.ts';
 import type { Hit } from './svg.ts';
 import { scrollTransforms, scrollY, type ScrollMotion } from './scroll-motion.ts';
 import { scrollPaperPose, scrollPaperTexture } from './scroll-paper.ts';
@@ -178,8 +179,10 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
   /** 单文件 HTML：画面是文字转路径后的 SVG，交互层盖在上面。arts 多于一张时排成一页 */
   function html(arts: Art[], o: { title: string; lang?: string; bg?: string; note?: string; fontMode?: 'outline' | 'embed'; reducedMotion?: boolean; motionWidth?: number } ): string {
     const bg = o.bg ?? arts[0]?.bg ?? '#111';
+    const lang = o.lang ?? 'zh';
+    const a11y = a11yLabels(lang);
     const light = lumOf(bg) > 0.5;
-    const isEn = (o.lang ?? 'zh').startsWith('en');
+    const isEn = lang.startsWith('en');
     const materials: any[] = [];
     const blocks = arts.map((a, i) => {
       const flat = svg(a, o.fontMode);
@@ -192,10 +195,10 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
           let binary = '';
           for (let offset = 0; offset < encoded.length; offset += 0x8000) binary += String.fromCharCode(...encoded.subarray(offset, offset + 0x8000));
           materials.push({ i, width: o.motionWidth, source: `data:image/svg+xml;base64,${btoa(binary)}`, atlas: { originalW: atlas.originalW, originalH: atlas.originalH, layers: atlas.layers.map(({ paint: _paint, ...layer }) => ({ ...layer, paint: '' })) }, motion: { ...m, material: { style: m.material.style, layers: [] } } });
-          return `<figure class="screen material-screen ct-framed" data-card="${i}" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button><div class="ct-face ct-back ct-screen-back" aria-hidden="true"></div></figure>`;
+          return `<figure class="screen material-screen ct-framed" tabindex="0" role="region" aria-label="${attr(a11y.creditsRegion)}" data-card="${i}" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button type="button" class="replay" aria-label="${attr(a11y.replay)}">↻</button><div class="ct-face ct-back ct-screen-back" aria-hidden="true"></div></figure>`;
         }
         const keys = scrollTransforms(m.keys, a.h).map(key => `${key.offset * 100}%{transform:${key.transform};animation-timing-function:${key.easing ?? 'linear'}}`).join('');
-        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen ct-framed" data-card="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button class="replay" aria-label="replay">↻</button><div class="ct-face ct-back ct-screen-back" aria-hidden="true"></div></figure>`;
+        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen ct-framed" tabindex="0" role="region" aria-label="${attr(a11y.creditsRegion)}" data-card="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button type="button" class="replay" aria-label="${attr(a11y.replay)}">↻</button><div class="ct-face ct-back ct-screen-back" aria-hidden="true"></div></figure>`;
       }
       return `<figure class="piece ct-framed${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" data-card="${i}" style="max-width:${a.w + 28}px"><div class="ct-card"><div class="ct-flipper"><div class="ct-face ct-front"><div class="ct-art" id="a${i}">${flat}</div></div><div class="ct-face ct-back" aria-hidden="true"></div></div></div></figure>`;
     }).join('\n');
@@ -213,7 +216,7 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
       ? { flip: 'Flip details', back: 'Back to artwork', copy: 'Copy link', copied: 'Link copied', heading: 'Attribution details', empty: 'No attribution details recorded.', toolbar: 'Share and inspect' }
       : { flip: '翻转明细', back: '返回作品', copy: '复制链接', copied: '已复制链接', heading: '归因明细', empty: '暂无归因明细。', toolbar: '分享与明细' };
     return `<!doctype html>
-<html lang="${o.lang ?? 'zh'}">
+<html lang="${attr(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -222,6 +225,7 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
 <style>
 *{box-sizing:border-box}html,body{margin:0}
 body{min-height:100vh;background:${bg};display:flex;flex-direction:column;align-items:center;gap:4vmin;padding:6vmin 4vmin 92px;font-family:Inter,-apple-system,"PingFang SC","Noto Sans SC",sans-serif}
+body:not(.wall) main{width:100%;display:flex;flex-direction:column;align-items:center;gap:4vmin}
 figure{margin:0;width:100%}
 body.wall main{width:min(1640px,100%);columns:420px 3;column-gap:40px}
 body.wall .piece{break-inside:avoid;margin:0 auto 40px;display:block}
@@ -243,6 +247,7 @@ body.wall .piece.wide{column-span:all;max-width:100%!important}
 .ct-back-empty{margin:0;font-size:13px;color:${backMuted}}
 .piece .ct-art{width:100%;border-radius:6px;overflow:hidden}
 .screen{position:relative;max-width:var(--vw);overflow:hidden;border-radius:16px;background:${bg};box-shadow:${frameShadow};padding:0}
+.screen:focus-visible{outline:2px solid ${light ? '#000' : '#fff'};outline-offset:4px}
 .screen .reel{position:absolute;inset:0}
 .screen .reel .ct-art{position:absolute;left:0;top:0;animation:var(--roll) var(--secs) linear forwards}
 .screen .ct-screen-back{display:none;transform:none;z-index:4;border-radius:14px}
@@ -252,27 +257,30 @@ body.wall .piece.wide{column-span:all;max-width:100%!important}
 .material-screen>canvas{position:absolute;inset:0;pointer-events:none}
 .screen:hover .ct-art{animation-play-state:paused}
 .replay{position:absolute;right:12px;bottom:12px;border:0;border-radius:99px;width:32px;height:32px;background:rgba(255,255,255,.14);color:#fff;font-size:16px;cursor:pointer;backdrop-filter:blur(8px);z-index:3}
+.replay:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .ct-share-bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:8px;padding:6px;border-radius:999px;background:${barBg};border:1px solid ${frameBorder};box-shadow:0 12px 32px rgba(0,0,0,${light ? '.14' : '.42'});backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .ct-share-btn{appearance:none;border:0;background:transparent;color:${barInk};font:600 12.5px/1 Inter,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;padding:8px 14px;border-radius:999px;cursor:pointer;white-space:nowrap}
 .ct-share-btn:hover{background:${light ? 'rgba(15,23,42,.06)' : 'rgba(255,255,255,.1)'}}
 .ct-share-btn[aria-pressed="true"]{background:${light ? '#17161b' : '#f4f4f6'};color:${light ? '#fff' : '#17161b'}}
 .ct-share-btn:focus-visible{outline:2px solid #245bff;outline-offset:2px}
 .ct-share-btn[hidden]{display:none}
+@media(forced-colors:active){.screen:focus-visible,.replay:focus-visible{outline:2px solid Highlight}}
 @media(prefers-reduced-motion:reduce){.screen{overflow-y:auto}.screen .reel,.screen .reel .ct-art{position:relative;transform:none!important}.screen .reel .ct-art,.piece{animation:none}.replay,.material-screen>canvas{display:none}.material-screen.material-ready .ct-art>svg{visibility:visible}.ct-flipper{transition:none!important;transform:none!important}.ct-card .ct-back{transform:none!important;display:none}.ct-framed.flipped .ct-front{display:none}.ct-framed.flipped .ct-back{display:flex;position:relative}}
 @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 footer{font:12px/1.4 Inter,-apple-system,"PingFang SC",sans-serif;color:${light ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)'};text-align:center}
+${SR_ONLY_CSS}
 ${INTERACT_CSS}
 ${o.reducedMotion ? '.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip,.ct-flipper{transition:none!important}.ct-flipper{transform:none!important}.ct-card .ct-back{transform:none!important;display:none}.ct-framed.flipped .ct-front{display:none}.ct-framed.flipped .ct-back{display:flex;position:relative}' : ''}
 @media(prefers-reduced-motion:reduce){.piece,.screen .reel{animation:none!important}.screen .reel .ct-art{top:0}.ct-hit,.ct-tip{transition:none!important}}
 </style>
 </head>
 <body${wall ? ' class="wall"' : ''}>
-${wall ? `<main>${blocks}</main>` : blocks}
+<main><h1 class="sr-only">${esc(o.title)}</h1>${blocks}</main>
+<footer>${o.note ? esc(o.note) + ' · ' : ''}creditia</footer>
 <div class="ct-share-bar" role="toolbar" aria-label="${attr(labels.toolbar)}">
   <button type="button" class="ct-share-btn" data-act="flip" aria-pressed="false">${esc(labels.flip)}</button>
   <button type="button" class="ct-share-btn" data-act="copy-link">${esc(labels.copy)}</button>
 </div>
-<footer>${o.note ? esc(o.note) + ' · ' : ''}creditia</footer>
 <script>
 const DATA=${JSON.stringify(data).replace(/</g, '\\u003c')};
 const LABELS=${JSON.stringify(labels).replace(/</g, '\\u003c')};
