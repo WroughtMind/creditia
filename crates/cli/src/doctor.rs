@@ -602,6 +602,19 @@ fn check_schedule() -> Check {
             fixed: None,
         };
     }
+    if sh.unparseable {
+        return Check {
+            id: "schedule".into(),
+            status: CheckStatus::Warn,
+            message: tr!(
+                "定时任务已自定义或无法安全解析，无法自动修复（请手动检查可执行路径以保留自定义设置）",
+                "scheduled job is customized or couldn't be safely parsed; cannot auto-fix (please check the binary path manually to preserve custom settings)"
+            ),
+            fixable: false,
+            fix_hint: None,
+            fixed: None,
+        };
+    }
     if sh.binary_missing || sh.binary_stale {
         let old = sh
             .configured_core
@@ -630,8 +643,8 @@ fn check_schedule() -> Check {
             message: msg,
             fixable: true,
             fix_hint: Some(tr!(
-                "更新定时任务二进制路径为 {cur}",
-                "update scheduled job binary path to {cur}"
+                "仅更新定时任务中的可执行路径为 {cur}（保留原有调度与自定义设置）",
+                "update only the binary path in the scheduled job to {cur} (preserving schedule and custom settings)"
             )),
             fixed: None,
         };

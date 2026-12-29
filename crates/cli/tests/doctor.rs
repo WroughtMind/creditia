@@ -108,8 +108,8 @@ fn run_raw(env: &TestEnv, args: &[&str]) -> Output {
         .args(args)
         .current_dir(&env.repo)
         .env_clear()
-        .envs(&env.vars)
         .env("PATH", std::env::var("PATH").unwrap())
+        .envs(&env.vars)
         .output()
         .unwrap()
 }
@@ -192,7 +192,8 @@ fn read_zip_entries(bytes: &[u8]) -> HashMap<String, String> {
 
 #[test]
 fn doctor_reports_structured_checks_and_repairs_with_fix_force() {
-    let env = setup("fix");
+    #[allow(unused_mut)]
+    let mut env = setup("fix");
     let repo_str = env.repo.to_str().unwrap();
 
     // Initialize config, hook, and release workflow
@@ -241,20 +242,36 @@ fn doctor_reports_structured_checks_and_repairs_with_fix_force() {
     fs::write(&bad_json, "{ corrupt json").unwrap();
     fs::write(&bad_zst, b"not zstd data").unwrap();
 
-    // 4. Create a stale systemd user timer/service on Linux
+    // 4. Create a stale systemd user timer/service on Linux with custom daily schedule and custom service directives
     #[cfg(all(unix, not(target_os = "macos")))]
-    let service_path = {
+    let (service_path, timer_path, timer_original, systemctl_log) = {
+        use std::os::unix::fs::PermissionsExt;
+        let fake_bin = env.root.join("fake-bin");
+        fs::create_dir_all(&fake_bin).unwrap();
+        let log_path = env.root.join("systemctl.log");
+        let fake_systemctl = fake_bin.join("systemctl");
+        fs::write(
+            &fake_systemctl,
+            format!("#!/bin/sh\necho \"$*\" >> \"{}\"\nexit 0\n", log_path.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&fake_systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+        let orig_path = std::env::var("PATH").unwrap_or_default();
+        env.vars
+            .insert("PATH".into(), format!("{}:{orig_path}", fake_bin.display()));
+
         let unit_dir = env.root.join(".config/systemd/user");
         fs::create_dir_all(&unit_dir).unwrap();
         let svc = unit_dir.join("creditia-collect.service");
         let tmr = unit_dir.join("creditia-collect.timer");
         fs::write(
             &svc,
-            "[Service]\nType=oneshot\nExecStart=/bin/sh -c \"echo\" \"/old/moved/creditia-core\" \"/tmp/lib\"\n",
+            "# custom user comment\n[Service]\nType=oneshot\nEnvironment=\"CUSTOM_VAR=1\"\nExecStart=/bin/sh -c \"echo\" \"/old/moved/creditia-core\" \"/tmp/lib\"\nNice=5\n",
         )
         .unwrap();
-        fs::write(&tmr, "[Timer]\nOnCalendar=hourly\n").unwrap();
-        svc
+        let tmr_body = "# custom daily timer\n[Timer]\nOnCalendar=daily\nPersistent=true\n";
+        fs::write(&tmr, tmr_body).unwrap();
+        (svc, tmr, tmr_body.to_string(), log_path)
     };
 
     // Default `doctor` MUST be read-only and return exit code 2 (warnings)
@@ -338,11 +355,99 @@ fn doctor_reports_structured_checks_and_repairs_with_fix_force() {
         assert!(fixed.contains(&"schedule"), "{fixed:?}");
         let svc_text = fs::read_to_string(&service_path).unwrap();
         assert!(!svc_text.contains("/old/moved/creditia-core"), "{svc_text}");
+        assert!(svc_text.contains("# custom user comment"), "{svc_text}");
+        assert!(svc_text.contains("Environment=\"CUSTOM_VAR=1\""), "{svc_text}");
+        assert!(svc_text.contains("Nice=5"), "{svc_text}");
+        // Timer file and its custom OnCalendar=daily schedule must remain completely unchanged
+        let tmr_text = fs::read_to_string(&timer_path).unwrap();
+        assert_eq!(tmr_text, timer_original, "custom timer schedule must not be overwritten");
+        let reload_log = fs::read_to_string(&systemctl_log).unwrap();
+        assert!(reload_log.contains("--user daemon-reload"), "{reload_log}");
     }
 
     // Subsequent `doctor` run must exit 0
     let (code, v) = run_json(&env, &["doctor", "--repo", repo_str]);
     assert_eq!(code, 0, "subsequent doctor run should exit 0: {v}");
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn doctor_fix_preserves_custom_schedule_and_reports_reload_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // 1. When systemctl daemon-reload fails, doctor --fix --force must report an error (exit 1)
+    //    while still leaving the custom timer untouched.
+    let mut env = setup("sched-reload-fail");
+    let repo_str = env.repo.to_str().unwrap();
+
+    let fake_bin = env.root.join("fake-bin");
+    fs::create_dir_all(&fake_bin).unwrap();
+    let fake_systemctl = fake_bin.join("systemctl");
+    fs::write(
+        &fake_systemctl,
+        "#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&fake_systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+    let orig_path = std::env::var("PATH").unwrap_or_default();
+    env.vars
+        .insert("PATH".into(), format!("{}:{orig_path}", fake_bin.display()));
+
+    let unit_dir = env.root.join(".config/systemd/user");
+    fs::create_dir_all(&unit_dir).unwrap();
+    let svc = unit_dir.join("creditia-collect.service");
+    let tmr = unit_dir.join("creditia-collect.timer");
+    fs::write(
+        &svc,
+        "[Service]\nType=oneshot\nExecStart=/bin/sh -c \"echo\" \"/old/moved/creditia-core\" \"/tmp/lib\"\nNice=7\n",
+    )
+    .unwrap();
+    let tmr_original = "[Timer]\nOnCalendar=daily\nPersistent=true\n";
+    fs::write(&tmr, tmr_original).unwrap();
+
+    let (code, v) = run_json(&env, &["doctor", "--repo", repo_str, "--fix", "--force"]);
+    assert_eq!(code, 1, "systemctl reload failure must exit 1: {v}");
+    assert!(
+        v["fixed"]
+            .as_array()
+            .is_none_or(|arr| !arr.iter().any(|x| x == "schedule")),
+        "schedule must not be marked fixed when reload fails: {v}"
+    );
+    let warnings_text = v["warnings"].to_string();
+    assert!(
+        warnings_text.contains("daemon-reload") || warnings_text.contains("Failed to connect to bus"),
+        "reload failure must be reported in warnings: {v}"
+    );
+    assert_eq!(
+        fs::read_to_string(&tmr).unwrap(),
+        tmr_original,
+        "custom daily timer must remain unchanged"
+    );
+
+    // 2. When the service uses a custom ExecStart that cannot be safely patched,
+    //    doctor must mark schedule as not auto-fixable and preserve both files verbatim.
+    let custom_svc = "[Service]\nType=oneshot\nExecStart=/usr/local/bin/my-custom-wrapper --daily\n";
+    fs::write(&svc, custom_svc).unwrap();
+
+    let (code, v) = run_json(&env, &["doctor", "--repo", repo_str]);
+    assert_eq!(code, 2, "unparseable custom schedule should warn: {v}");
+    let checks = v["checks"].as_array().unwrap();
+    let sched_check = checks.iter().find(|c| c["id"] == "schedule").unwrap();
+    assert_eq!(sched_check["status"], "warn", "{sched_check}");
+    assert_eq!(sched_check["fixable"], false, "{sched_check}");
+
+    let (code, v) = run_json(&env, &["doctor", "--repo", repo_str, "--fix", "--force"]);
+    assert_eq!(code, 2, "unparseable custom schedule should remain warn after --fix --force: {v}");
+    assert_eq!(
+        fs::read_to_string(&svc).unwrap(),
+        custom_svc,
+        "custom service must be preserved verbatim"
+    );
+    assert_eq!(
+        fs::read_to_string(&tmr).unwrap(),
+        tmr_original,
+        "custom timer must be preserved verbatim"
+    );
 }
 
 #[test]
