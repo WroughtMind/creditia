@@ -279,3 +279,40 @@ fn help_exposes_status_and_diff_in_zh_and_en() {
         assert!(txt.contains("diff"), "missing diff in {lang} help:\n{txt}");
     }
 }
+
+#[test]
+fn historical_diff_uses_attributes_at_the_right_hand_revision() {
+    let env = setup("diff-attributes");
+    let repo = &env.repo;
+    git(repo, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    fs::write(repo.join("a.rs"), "fn example() {}\n").unwrap();
+    git(repo, &["add", "a.rs"]);
+    git(repo, &["commit", "-q", "-m", "handwritten"]);
+    fs::write(repo.join(".gitattributes"), "a.rs linguist-generated\n").unwrap();
+    git(repo, &["add", ".gitattributes"]);
+    git(repo, &["commit", "-q", "-m", "mark generated later"]);
+    for spec in ["HEAD~1", "HEAD~2..HEAD~1", "HEAD~2...HEAD~1"] {
+        let (code, v) = run_json(&env, &["diff", spec, "--repo", repo.to_str().unwrap()], &[]);
+        assert_eq!(code, 0, "{spec}: {v}");
+        assert_eq!(v["totalLines"], 1, "{spec}: {v}");
+        assert_eq!(v["files"][0]["path"], "a.rs");
+    }
+}
+
+#[test]
+fn diff_uses_the_repository_object_format_for_empty_trees() {
+    let mut env = setup("diff-object-format");
+    env.repo = env.root.join("sha256");
+    fs::create_dir_all(&env.repo).unwrap();
+    git(&env.repo, &["init", "-q", "-b", "main", "--object-format=sha256"]);
+    fs::write(env.repo.join("a.rs"), "fn example() {}\n").unwrap();
+    git(&env.repo, &["add", "a.rs"]);
+    let rs = env.repo.to_str().unwrap();
+    let (code, v) = run_json(&env, &["diff", "--repo", rs], &[]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["totalLines"], 1, "{v}");
+    git(&env.repo, &["commit", "-q", "-m", "first"]);
+    let (code, v) = run_json(&env, &["diff", "HEAD", "--repo", rs], &[]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["totalLines"], 1, "{v}");
+}

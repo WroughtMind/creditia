@@ -411,7 +411,18 @@ pub fn diff_attribution(repo: &Path, opts: &DiffOpts<'_>) -> Result<DiffAttribut
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let ts = ident.rsplit_once('>').and_then(|(_, r)| r.split_whitespace().next()?.parse().ok()).unwrap_or(now);
     let (mut c, stamps) = ad::git::diff_commit(repo, opts.target, &email, ts)?;
-    let generated = ad::git::generated_patterns(repo, &head);
+    // Match the snapshot on the added side of the diff, even when HEAD has newer rules.
+    let attributes_at = match opts.target {
+        ad::git::DiffTarget::Rev(spec) => {
+            let spec = spec.trim();
+            let tip = spec.split_once("...").or_else(|| spec.split_once(".."))
+                .map_or(spec, |(_, right)| right);
+            let tip = if tip.is_empty() { "HEAD" } else { tip };
+            ad::git::resolve_commit(repo, tip).ok_or_else(|| format!("cannot resolve revision: {tip}"))?
+        }
+        _ => head.clone(),
+    };
+    let generated = ad::git::generated_patterns(repo, &attributes_at);
     let mut skipped_generated = HashSet::new();
     if !generated.is_empty() {
         c.files.retain(|f| {

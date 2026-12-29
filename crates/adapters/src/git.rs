@@ -301,8 +301,15 @@ pub fn read_history(repo: &Path, rev: &str, range: Option<&str>, paths: Option<&
     Ok((commits, stamps))
 }
 
-/// Git empty tree SHA-1, used when diffing against an unborn HEAD or a root commit.
-pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+/// Ask Git for the empty tree in this repository's object format. No object is written.
+fn empty_tree(repo: &Path) -> Result<String, String> {
+    let tree = git(repo, &["hash-object", "-t", "tree", "--stdin"]);
+    let tree = tree.trim();
+    if tree.is_empty() {
+        return Err("cannot resolve Git empty tree".into());
+    }
+    Ok(tree.to_owned())
+}
 
 /// Target for building a synthetic commit or unified diff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,7 +341,7 @@ fn diff_args(repo: &Path, target: DiffTarget<'_>, unified: usize) -> Result<Vec<
             if resolve_commit(repo, "HEAD").is_some() {
                 args.push("HEAD".to_string());
             } else {
-                args.push(EMPTY_TREE.to_string());
+                args.push(empty_tree(repo)?);
             }
         }
         DiffTarget::Rev(spec) => {
@@ -349,12 +356,13 @@ fn diff_args(repo: &Path, target: DiffTarget<'_>, unified: usize) -> Result<Vec<
                 if let Some(parent) = resolve_commit(repo, &format!("{sha}^")) {
                     args.push(parent);
                 } else {
-                    args.push(EMPTY_TREE.to_string());
+                    args.push(empty_tree(repo)?);
                 }
                 args.push(sha);
             }
         }
     }
+    args.push("--".to_string());
     Ok(args)
 }
 
