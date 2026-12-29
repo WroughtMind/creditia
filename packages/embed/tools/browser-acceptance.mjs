@@ -439,9 +439,12 @@ try {
             clearTimeout(timeout);
             const state = card.querySelector('.ct-state');
             const retry = card.querySelector('.ct-retry');
+            const status = card.querySelector('.ct-status');
             resolve({
               ariaBusy: card.getAttribute('aria-busy'),
               role: card.getAttribute('role'),
+              statusRole: status?.getAttribute('role'),
+              statusText: status?.textContent,
               kind: state?.dataset.kind,
               title: state?.querySelector('.ct-state-title')?.textContent,
               detail: state?.querySelector('.ct-state-detail')?.textContent,
@@ -455,7 +458,9 @@ try {
       }),
   );
   assert.equal(error404.ariaBusy, 'false');
-  assert.equal(error404.role, 'status');
+  assert.equal(error404.role, null);
+  assert.equal(error404.statusRole, 'status');
+  assert(error404.statusText.includes('Unable to load artwork'), 'Child live region should announce error status');
   assert.equal(error404.kind, 'error');
   assert.equal(error404.title, 'Unable to load artwork');
   assert(error404.detail.includes('404'), 'Error detail should surface HTTP status safely');
@@ -654,6 +659,158 @@ try {
     defensiveButton: 'passed',
     nonLoopingReplay: 'passed',
   };
+
+  // Privacy regression for legacy embeds: omitting `named` must hide contributor
+  // names across visible text, SVG, hits, and interactive hover tooltips just like
+  // explicit `named="false"`, while `named="true"` displays them.
+  const inspectNamedMode = async (namedAttr) => {
+    const rendered = await page.evaluate(
+      (attr) =>
+        new Promise((resolve, reject) => {
+          document.querySelector('creditia-card')?.remove();
+          const card = document.createElement('creditia-card');
+          card.setAttribute('src', '/acceptance/fixture.json');
+          card.setAttribute('theme', 'ink');
+          card.setAttribute('renderer', 'svg');
+          card.setAttribute('piece', 'people');
+          card.setAttribute('lang', 'en');
+          if (attr !== undefined) card.setAttribute('named', attr);
+          const timeout = setTimeout(() => reject(new Error(`Named privacy check timed out (${String(attr)})`)), 60000);
+          card.addEventListener(
+            'creditia-ready',
+            (event) => {
+              clearTimeout(timeout);
+              resolve({
+                art: event.detail.art,
+                visibleText: card.textContent || '',
+                svgTexts: Array.from(card.querySelectorAll('svg text'), (el) => (el.textContent || '').trim()),
+                svgHtml: card.querySelector('svg')?.outerHTML || '',
+                hitCount: card.querySelectorAll('.ct-hit').length,
+              });
+            },
+            { once: true },
+          );
+          card.addEventListener(
+            'creditia-error',
+            (event) => {
+              clearTimeout(timeout);
+              reject(new Error(String(event.detail)));
+            },
+            { once: true },
+          );
+          document.body.appendChild(card);
+        }),
+      namedAttr,
+    );
+    assert(rendered.art, `Expected people artwork for named=${String(namedAttr)}`);
+    assert(rendered.hitCount > 0, `Expected interactive hits for named=${String(namedAttr)}`);
+    const tooltips = [];
+    for (let i = 0; i < rendered.hitCount; i++) {
+      await page.locator('creditia-card .ct-hit').nth(i).hover();
+      const tipText = await page.evaluate(() => {
+        const tip = document.querySelector('.ct-tip');
+        return {
+          active: !!tip?.classList.contains('on'),
+          heading: tip?.querySelector('b')?.textContent?.trim() || '',
+          text: tip?.textContent || '',
+        };
+      });
+      assert.equal(tipText.active, true, `Tooltip must activate on hover (${String(namedAttr)} #${i})`);
+      tooltips.push(tipText);
+    }
+    return { ...rendered, tooltips };
+  };
+
+  const namedOmitted = await inspectNamedMode(undefined);
+  const namedFalse = await inspectNamedMode('false');
+  const namedTrue = await inspectNamedMode('true');
+  const hasName = (texts) => texts.some((t) => t === 'Lin' || t.includes('Mara Okafor'));
+
+  for (const [label, result] of [
+    ['omitted', namedOmitted],
+    ['false', namedFalse],
+  ]) {
+    assert.equal(
+      hasName(result.svgTexts),
+      false,
+      `Visible SVG text must hide contributor names when named is ${label}`,
+    );
+    assert.equal(
+      result.visibleText.includes('Mara Okafor'),
+      false,
+      `Visible text must hide Mara Okafor when named is ${label}`,
+    );
+    assert.equal(
+      result.svgHtml.includes('Mara Okafor') || result.svgHtml.includes('>Lin<'),
+      false,
+      `SVG must hide contributor names when named is ${label}`,
+    );
+    assert.equal(
+      hasName(result.art.hits.map((h) => h.t)),
+      false,
+      `Hits must hide contributor names when named is ${label}`,
+    );
+    assert.equal(
+      JSON.stringify(result.art.hits).includes('Mara Okafor'),
+      false,
+      `Hits payload must hide Mara Okafor when named is ${label}`,
+    );
+    assert.equal(
+      hasName(result.tooltips.map((t) => t.heading)),
+      false,
+      `Hover tooltip headings must hide contributor names when named is ${label}`,
+    );
+    assert.equal(
+      result.tooltips.some((t) => t.text.includes('Mara Okafor')),
+      false,
+      `Hover tooltips must hide Mara Okafor when named is ${label}`,
+    );
+    assert(
+      result.svgTexts.includes('Maintainer'),
+      `Visible SVG text should show anonymized Maintainer label when named is ${label}`,
+    );
+    assert(
+      result.tooltips.some((t) => t.heading === 'Maintainer'),
+      `Hover tooltip should show anonymized Maintainer label when named is ${label}`,
+    );
+  }
+  assert.equal(
+    normalize(namedOmitted.art.svg),
+    normalize(namedFalse.art.svg),
+    'Omitting named must render identically to named="false"',
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(namedOmitted.art.hits)),
+    JSON.parse(JSON.stringify(namedFalse.art.hits)),
+    'Omitting named must produce identical hits to named="false"',
+  );
+
+  assert(
+    namedTrue.svgTexts.includes('Lin') && namedTrue.svgTexts.includes('Mara Okafor'),
+    'Visible SVG text must show contributor names when named="true"',
+  );
+  assert(
+    namedTrue.visibleText.includes('Lin') && namedTrue.visibleText.includes('Mara Okafor'),
+    'Visible text must show contributor names when named="true"',
+  );
+  assert(
+    namedTrue.svgHtml.includes('>Lin<') && namedTrue.svgHtml.includes('Mara Okafor'),
+    'SVG must show contributor names when named="true"',
+  );
+  const namedTrueHitTitles = namedTrue.art.hits.map((h) => h.t);
+  assert(
+    namedTrueHitTitles.includes('Lin') && namedTrueHitTitles.includes('Mara Okafor'),
+    'Hits must show contributor names when named="true"',
+  );
+  assert(
+    namedTrue.tooltips.some((t) => t.heading === 'Lin'),
+    'Hover tooltip must show Lin when named="true"',
+  );
+  assert(
+    namedTrue.tooltips.some((t) => t.heading === 'Mara Okafor'),
+    'Hover tooltip must show Mara Okafor when named="true"',
+  );
+  report.privacy = { omitted: 'passed', false: 'passed', true: 'passed' };
 
   assert.deepEqual(errors, []);
   assert(

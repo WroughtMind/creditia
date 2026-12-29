@@ -289,7 +289,15 @@ export function embedSnippet(
       /[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
     );
-  const attributes = Object.entries({ src, piece, theme: style, ...(variant ? { variant } : {}), ...options })
+  const { renderer, ...rest } = options;
+  const attributes = Object.entries({
+    src,
+    piece,
+    style,
+    ...(variant ? { variant } : {}),
+    ...(renderer ? { renderer } : {}),
+    ...rest,
+  })
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => ` ${key}="${escapeAttr(value)}"`)
     .join('');

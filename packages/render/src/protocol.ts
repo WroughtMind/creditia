@@ -1,6 +1,7 @@
 // One platform-neutral request contract for native, browser and CLI rendering.
 import { agentOf, buildModel, resolveGroup, type GroupOpt, type Lang } from './data.ts';
 import { STYLES } from './styles/index.ts';
+import { SKIP_STYLES, resolveStyle } from './style-resolver.ts';
 import { PIECES, art, frame, variantName } from './registry.ts';
 import { FORMS, type Ctx } from './classic/registry.ts';
 import { buildModel as classicModel, type Model as ClassicModel } from './classic/data.ts';
@@ -29,7 +30,6 @@ import { nativeFonts } from './fonts.ts';
 export const PROTOCOL_VERSION = 1;
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 export const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
-const SKIP_STYLES = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
 const GRAPHIC_FORMATS = new Set(['png', 'svg', 'pdf', 'gif', 'html']);
 const TEXT_FORMATS = new Set(['md', 'txt', 'json', 'embed']);
 const encoder = new TextEncoder();
@@ -409,26 +409,30 @@ export async function dispatchRender(
         format,
       );
     }
-    const styleId = string(input.style, 'style'),
+    const requestedStyle = string(input.style, 'style'),
       pieceId = string(input.piece, 'piece');
     if (input.renderer !== undefined && !['classic', 'svg'].includes(input.renderer))
       fail('invalid_request', 'renderer must be classic or svg');
+    const resolved = resolveStyle(requestedStyle, input.renderer);
+    if (!resolved) fail('unknown_style', `Unknown style: ${requestedStyle}`);
+    const styleId = resolved.id;
     const all = catalogCache ?? renderCatalog();
-    const styleEntry = (input.renderer === 'svg' ? all.sharedStyles : all.styles).find(
-      (s) => s.id === styleId && (!input.renderer || s.renderer === input.renderer),
+    const styleEntry = (resolved.renderer === 'svg' ? all.sharedStyles : all.styles).find(
+      (s) => s.id === styleId && s.renderer === resolved.renderer,
     );
-    if (!styleEntry) fail('unknown_style', `Unknown style: ${styleId}`);
+    if (!styleEntry) fail('unknown_style', `Unknown style: ${requestedStyle}`);
     const piece = styleEntry.pieces.find((p) => p.id === pieceId);
     if (!piece) fail('unknown_piece', `Unknown piece for ${styleId}: ${pieceId}`);
     const variant = input.variant === undefined ? undefined : string(input.variant, 'variant');
     if (variant !== undefined && !piece.variants.some((v) => v.id === variant))
       fail('unknown_variant', `Unknown variant for ${pieceId}: ${variant}`);
+    const needsRenderer = input.renderer !== undefined && resolveStyle(styleId)?.renderer !== styleEntry.renderer;
     if (op === 'export' && format === 'embed')
       return output(
         id,
         encoder.encode(
           embedSnippet(pieceId, styleId, '/.creditia/credits.json', variant, {
-            renderer: styleEntry.renderer,
+            ...(needsRenderer ? { renderer: styleEntry.renderer } : {}),
             lang,
             group,
             named,
@@ -472,8 +476,8 @@ export async function dispatchRender(
       }
       if (format === 'gif' && !piece.animated) fail('not_animated', 'This piece does not support GIF animation');
     }
-    const theme = styleEntry.renderer === 'classic' ? ORDERED_THEMES.find((t) => t.id === styleId) : undefined;
-    const baseStyle = theme ? bridgeStyle(theme) : STYLES.find((s) => s.id === styleId)!;
+    const theme = resolved.renderer === 'classic' ? resolved.theme : undefined;
+    const baseStyle = resolved.renderer === 'classic' ? bridgeStyle(resolved.theme) : resolved.style;
     const style: Style = transparent
       ? {
           ...baseStyle,
