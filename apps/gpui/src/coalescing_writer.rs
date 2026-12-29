@@ -10,40 +10,41 @@ pub(crate) enum ErrorPolicy {
     HaltAndRequeue,
 }
 
-pub(crate) struct WriterConfig {
+pub(crate) struct WriterConfig<E = String> {
     pub(crate) thread_name: &'static str,
-    pub(crate) spawn_error_prefix: &'static str,
     pub(crate) error_policy: ErrorPolicy,
     pub(crate) notify_on_spawn_error: bool,
+    pub(crate) spawn_error: fn(std::io::Error) -> E,
 }
 
-struct State<T> {
+struct State<T, E> {
     pending: Option<T>,
     writing: bool,
     stopping: bool,
     alive: bool,
-    last_error: Option<String>,
-    unread_error: Option<String>,
+    last_error: Option<E>,
+    unread_error: Option<E>,
 }
 
-type Shared<T> = Arc<(Mutex<State<T>>, Condvar)>;
+type Shared<T, E> = Arc<(Mutex<State<T, E>>, Condvar)>;
 
-pub(crate) struct CoalescingWriter<T> {
-    shared: Shared<T>,
+pub(crate) struct CoalescingWriter<T, E = String> {
+    shared: Shared<T, E>,
     worker: Option<JoinHandle<()>>,
 }
 
-impl<T> CoalescingWriter<T> {
+impl<T, E> CoalescingWriter<T, E> {
     pub(crate) fn start<F>(
-        config: WriterConfig,
+        config: WriterConfig<E>,
         mut save: F,
         notify: Arc<dyn Fn() + Send + Sync>,
     ) -> Self
     where
         T: Clone + Send + 'static,
-        F: FnMut(T) -> Result<(), String> + Send + 'static,
+        E: Clone + Send + 'static,
+        F: FnMut(T) -> Result<(), E> + Send + 'static,
     {
-        let shared: Shared<T> = Arc::new((
+        let shared: Shared<T, E> = Arc::new((
             Mutex::new(State {
                 pending: None,
                 writing: false,
@@ -115,7 +116,7 @@ impl<T> CoalescingWriter<T> {
                 worker: Some(worker),
             },
             Err(error) => {
-                let message = format!("{}: {error}", config.spawn_error_prefix);
+                let message = (config.spawn_error)(error);
                 let (lock, _) = &*shared;
                 let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
                 state.alive = false;
@@ -144,7 +145,7 @@ impl<T> CoalescingWriter<T> {
         true
     }
 
-    pub(crate) fn take_error(&self) -> Option<String> {
+    pub(crate) fn take_error(&self) -> Option<E> {
         let (lock, _) = &*self.shared;
         lock.lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -160,7 +161,10 @@ impl<T> CoalescingWriter<T> {
             .is_some()
     }
 
-    pub(crate) fn flush(&self) -> Result<(), String> {
+    pub(crate) fn flush(&self) -> Result<(), E>
+    where
+        E: Clone,
+    {
         let (lock, changed) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
         while state.alive && (state.pending.is_some() || state.writing) {
@@ -172,7 +176,7 @@ impl<T> CoalescingWriter<T> {
     }
 }
 
-impl<T> Drop for CoalescingWriter<T> {
+impl<T, E> Drop for CoalescingWriter<T, E> {
     fn drop(&mut self) {
         {
             let (lock, changed) = &*self.shared;
@@ -198,9 +202,9 @@ mod tests {
     fn config(error_policy: ErrorPolicy) -> WriterConfig {
         WriterConfig {
             thread_name: "creditia-test-writer",
-            spawn_error_prefix: "Cannot start test writer",
             error_policy,
             notify_on_spawn_error: false,
+            spawn_error: |error| format!("Cannot start test writer: {error}"),
         }
     }
 
