@@ -1,5 +1,7 @@
-// Unified builder persona classifier shared by Collectibles and Vibe Replay.
+// Unified builder persona classifier shared by Collectibles, Vibe Replay, and terminal cards.
+// Must remain free of graphic engine and font dependencies.
 import type { Credits } from '../../schema/types.ts';
+import type { Model } from './data.ts';
 import { splitModel } from './vibe/models.ts';
 
 export const VIBE_TOYS = ['scroll', 'visor', 'lamp', 'stamp', 'laptop', 'gamepad', 'pencils', 'trophy'] as const;
@@ -296,4 +298,78 @@ export function longestStreakLength(raw: RawArchiveLike | null | undefined): num
     if (i - start + 1 > best) best = i - start + 1;
   }
   return best;
+}
+
+const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+
+export function personaSignals(m: Model) {
+  const tools = m.tools.flatMap(a => a.members ?? [a]).filter(a => a.kind === 'agent' && a.lines > 0 && !isBotTool(a.tool)).sort((a, b) => b.lines - a.lines);
+  const ids = new Set(tools.map(a => a.tool));
+  const models = new Set<string>();
+  const normalizedModels = new Set<string>();
+  for (const a of tools) {
+    for (const b of a.models) {
+      models.add(b.id);
+      normalizedModels.add(splitModel(b.id).name);
+    }
+  }
+  const contributorIds = new Set<string>();
+  for (const c of m.raw.contributors ?? []) {
+    if (c.id) contributorIds.add(c.id);
+    if (c.kind !== 'agent') continue;
+    if (c.roles?.length && !c.roles.includes('author')) continue;
+    if (c.harness && isBotTool(c.harness)) continue;
+    if (c.harness) ids.add(c.harness);
+    if (c.model) {
+      models.add(c.model);
+      normalizedModels.add(splitModel(c.model, c.family).name);
+    }
+  }
+  for (const b of m.raw.breakdown ?? []) {
+    if (typeof b?.contributor !== 'string' || !b.contributor.startsWith('a:') || contributorIds.has(b.contributor)) continue;
+    const [harness, ...tail] = b.contributor.slice(2).split('/');
+    const model = tail.join('/');
+    if (harness && !isBotTool(harness)) {
+      ids.add(harness);
+      if (model) {
+        models.add(model);
+        normalizedModels.add(splitModel(model).name);
+      }
+    }
+  }
+  const hours = Array.from({ length: 24 }, (_, i) => m.clock.reduce((sum, row) => sum + (validCount(row?.[i]) ? row[i] : 0), 0));
+  const total = hours.reduce((sum, n) => sum + n, 0);
+  const peak = total > 0 ? hours.indexOf(Math.max(...hours)) : null;
+  const sessions = validCount(m.raw.totals?.sessions) ? m.raw.totals.sessions : m.timeline.filter(s => !s.review).length;
+  const prompts = m.hand.prompts || m.timeline.reduce((sum, s) => sum + s.prompts, 0);
+  const tokens = validCount(m.raw.totals?.tokens) ? m.raw.totals.tokens : m.timeline.reduce((sum, s) => sum + s.tokens, 0);
+  const writing = new Set(tools.map(a => a.tool));
+  const coOpResult = detectCoOp(m.raw, writing, tools.map(a => a.pct / 100));
+  const streak = longestStreakLength(m.raw);
+  const agentLines = tools.reduce((sum, a) => sum + a.lines, 0);
+  const leadAgentLines = tools[0]?.lines ?? 0;
+  return {
+    tools, ids, models, modelCount: normalizedModels.size, peak, sessions, prompts, tokens,
+    sharedFiles: coOpResult.sharedFiles, coOp: coOpResult.coOp, streak, agentLines, leadAgentLines,
+    night: total > 0 ? hours.slice(0, 6).reduce((sum, n) => sum + n, 0) / total : 0,
+  };
+}
+
+export function resolvePersona(m: Model, evidence = personaSignals(m)) {
+  const signals: PersonaSignals = {
+    modelCount: evidence.modelCount,
+    toolCount: evidence.ids.size,
+    peak: evidence.peak,
+    nightShare: evidence.night,
+    linesAdded: m.linesAdded,
+    agentLines: evidence.agentLines,
+    leadAgentLines: evidence.leadAgentLines,
+    prompts: evidence.prompts,
+    sessions: evidence.sessions,
+    tokens: evidence.tokens,
+    coOp: evidence.coOp,
+    streak: evidence.streak,
+  };
+  const resolved = resolvePrimaryPersona(signals);
+  return { toy: resolved.collectibleToy, zh: resolved.zh, en: resolved.en, title: m.lang === 'zh' ? resolved.zh : resolved.en };
 }
