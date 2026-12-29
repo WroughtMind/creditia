@@ -39,9 +39,9 @@ impl PreferenceWriter {
             writer: CoalescingWriter::start(
                 WriterConfig {
                     thread_name: "creditia-preferences",
-                    spawn_error_prefix: "Cannot start preference writer",
                     error_policy: ErrorPolicy::Continue,
                     notify_on_spawn_error: false,
+                    spawn_error: |error| format!("Cannot start preference writer: {error}"),
                 },
                 move |value| save(value),
                 notify,
