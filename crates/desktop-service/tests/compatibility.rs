@@ -153,9 +153,15 @@ fn settings_and_project_display_preserve_existing_fields() {
     let config = Path::new(&project.path).join(".creditia/config.json");
     std::fs::write(&config, r#"{"branch":"release","custom":{"keep":true}}"#).unwrap();
     service::set_display(project.id.clone(), true, "— test".into()).unwrap();
-    let value = service::config_of(project.id).unwrap();
+    let value = service::config_of(project.id.clone()).unwrap();
     assert_eq!(value["branch"], "release");
     assert_eq!(value["custom"]["keep"], true);
+    assert_eq!(value["display"]["hideNames"], true);
+    assert_eq!(value["display"]["sign"], "— test");
+    service::set_signature(project.id.clone(), "— updated".into()).unwrap();
+    let value = service::config_of(project.id).unwrap();
+    assert_eq!(value["display"]["hideNames"], true);
+    assert_eq!(value["display"]["sign"], "— updated");
     service::set_project_config(
         "existing-project".into(),
         json!({"privacy":{"hidePaths":true,"aliases":{"person":"alias"}},"level":"strict"}),
