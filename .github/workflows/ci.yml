@@ -1,4 +1,4 @@
-# Linux verifies the shared core and renderer. macOS builds and tests the GPUI desktop and the website demo.
+# Linux verifies the shared core, renderer, and website demo. macOS builds and tests the GPUI desktop.
 name: ci
 on:
   pull_request:
@@ -10,6 +10,9 @@ on:
         description: 'Verify every web artwork combination'
         type: boolean
         default: false
+
+permissions:
+  contents: read
 
 # Superseded PR commits can stop; main and manual runs keep unique groups.
 concurrency:
@@ -153,7 +156,7 @@ jobs:
             packages/cli/package-lock.json
       - run: npm ci
         working-directory: packages/render
-      - run: node --test packaging/*.test.mjs site/*.test.mjs
+      - run: node --test packaging/*.test.mjs
       - name: Exercise shared artwork and export behavior
         id: render-tests
         shell: bash
@@ -199,6 +202,8 @@ jobs:
 
   web-renderer:
     runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_VERSION: '1.62.1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -214,11 +219,22 @@ jobs:
           npm ci --prefix packages/embed
           npm run build --prefix packages/embed
           node packages/embed/tools/fixtures.mjs ${{ inputs.full_catalog && '--full' || '' }}
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
+      - name: Install Playwright
+        run: npm install --prefix "$RUNNER_TEMP/creditia-browser-qa" --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
+      - name: Install Playwright Chromium and system dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: '"$RUNNER_TEMP/creditia-browser-qa/node_modules/.bin/playwright" install --with-deps chromium'
+      - name: Install Playwright Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: '"$RUNNER_TEMP/creditia-browser-qa/node_modules/.bin/playwright" install-deps chromium'
       - name: Exercise the real browser against native artwork and animation output
-        run: |
-          npm install --prefix "$RUNNER_TEMP/creditia-browser-qa" --no-audit --no-fund playwright@1.62.1
-          "$RUNNER_TEMP/creditia-browser-qa/node_modules/.bin/playwright" install --with-deps chromium
-          CREDITIA_PLAYWRIGHT_MODULES="$RUNNER_TEMP/creditia-browser-qa/node_modules" node packages/embed/tools/browser-acceptance.mjs
+        run: CREDITIA_PLAYWRIGHT_MODULES="$RUNNER_TEMP/creditia-browser-qa/node_modules" node packages/embed/tools/browser-acceptance.mjs
       - name: Seal full browser catalog evidence
         if: inputs.full_catalog
         run: >-
@@ -239,10 +255,10 @@ jobs:
           retention-days: 7
 
       - name: Retain exact renderer dependencies for reproducing failed acceptance
-        if: always()
+        if: failure()
         run: tar -czf "$RUNNER_TEMP/creditia-render-runtime.tar.gz" packages/render/node_modules packages/embed/node_modules
       - name: Retain the exact browser binary for local reproduction
-        if: always()
+        if: failure()
         run: |
           if [ -d "$HOME/.cache/ms-playwright" ]; then
             python - <<'PYTHON'
@@ -255,13 +271,33 @@ jobs:
           PYTHON
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: failure()
         with:
           name: creditia-render-debug-runtime
           path: |
             ${{ runner.temp }}/creditia-render-runtime.tar.gz
             ${{ runner.temp }}/creditia-browser-runtime.tar.gz
           retention-days: 3
+
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            packages/render/package-lock.json
+            site/app/package-lock.json
+      - run: npm ci --prefix packages/render
+      - run: npm ci --prefix site/app
+      - name: Verify website helper scripts
+        run: node --test site/*.test.mjs
+      - name: Check the web preview used by the site
+        run: npm test --prefix site/app
+      - name: Build the website demo with Vite
+        run: npm run build --prefix site/app
 
   desktop-macos:
     runs-on: macos-15
@@ -280,12 +316,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            packages/render/package-lock.json
-            site/app/package-lock.json
+          cache-dependency-path: packages/render/package-lock.json
       - run: npm ci --prefix packages/render
       - name: Build GPUI and verify native contracts
         run: cargo test --manifest-path apps/gpui/Cargo.toml --features visual-test --lib --bins --locked
-      - run: npm ci --prefix site/app
-      - name: Check the web preview used by the site
-        run: npm test --prefix site/app
