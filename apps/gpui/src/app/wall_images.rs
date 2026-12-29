@@ -87,6 +87,9 @@ impl Creditia {
             .and_then(|style| style["id"].as_str())
             .unwrap_or(&self.preferences.style)
             .to_string();
+        let mut wall_dims = Vec::new();
+        let mut roam_dims = Vec::new();
+        let mut empty_roam = Vec::new();
         for tile in &mut self.tiles {
             if tile.image.is_some() || tile.error.is_some() {
                 continue;
@@ -103,22 +106,28 @@ impl Creditia {
                     )));
                     tile.pixels = 4096;
                     tile.art = Some(art.clone());
-                    self.dimensions
-                        .insert(tile.spec.key.clone(), (art.w, art.h));
-                    self.roam_dimensions.insert(
+                    wall_dims.push((tile.spec.key.clone(), (art.w, art.h)));
+                    roam_dims.push((
                         crate::roam::canonical_key(&tile.spec.piece, tile.spec.variant.as_deref()),
                         (art.w, art.h),
-                    );
+                    ));
                 } else {
                     tile.error = Some("__empty__".into());
-                    if let Some(roam) = &mut self.roam_layout {
-                        roam.mark_empty(&crate::roam::canonical_key(
-                            &tile.spec.piece,
-                            tile.spec.variant.as_deref(),
-                        ));
-                    }
+                    empty_roam.push(crate::roam::canonical_key(
+                        &tile.spec.piece,
+                        tile.spec.variant.as_deref(),
+                    ));
                 }
             }
+        }
+        for (key, size) in wall_dims {
+            self.set_wall_dimension(key, size);
+        }
+        for (key, size) in roam_dims {
+            self.set_roam_dimension(key, size);
+        }
+        for key in empty_roam {
+            self.mark_roam_empty(&key);
         }
     }
 
@@ -336,6 +345,9 @@ impl Creditia {
                 }
                 view.preview_busy = false;
                 view.preview_cancellation = None;
+                let mut wall_dim = None;
+                let mut roam_dim = None;
+                let mut empty_roam = None;
                 if let Some(tile) = view.tiles.iter_mut().find(|t| t.identity == key) {
                     tile.loading = false;
                     match result {
@@ -352,22 +364,19 @@ impl Creditia {
                                 size: (raster.width, raster.height),
                             });
                             tile.loading = true;
-                            view.dimensions
-                                .insert(tile.spec.key.clone(), (art.w, art.h));
-                            view.roam_dimensions.insert(
+                            wall_dim = Some((tile.spec.key.clone(), (art.w, art.h)));
+                            roam_dim = Some((
                                 crate::roam::canonical_key(
                                     &tile.spec.piece,
                                     tile.spec.variant.as_deref(),
                                 ),
                                 (art.w, art.h),
-                            );
+                            ));
                             tile.art = Some(art);
                         }
                         Err(error) => {
-                            if error == "__empty__"
-                                && let Some(roam) = &mut view.roam_layout
-                            {
-                                roam.mark_empty(&crate::roam::canonical_key(
+                            if error == "__empty__" {
+                                empty_roam = Some(crate::roam::canonical_key(
                                     &tile.spec.piece,
                                     tile.spec.variant.as_deref(),
                                 ));
@@ -375,6 +384,15 @@ impl Creditia {
                             tile.error = Some(error);
                         }
                     }
+                }
+                if let Some((key, size)) = wall_dim {
+                    view.set_wall_dimension(key, size);
+                }
+                if let Some((key, size)) = roam_dim {
+                    view.set_roam_dimension(key, size);
+                }
+                if let Some(key) = empty_roam {
+                    view.mark_roam_empty(&key);
                 }
                 view.evict_distant(cx);
                 cx.notify();
