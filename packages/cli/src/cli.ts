@@ -419,7 +419,19 @@ async function main() {
       // 跨项目汇总：作品库里全部项目。--out 写成一份档案（再用 --credits 出任何作品），否则在终端里印一张名片
       const raw = allProjects();
       if (flags.out) return write(flags.out, JSON.stringify(raw, null, 1) + '\n');
-      if (json) return console.log(JSON.stringify({ projects: raw.projects, totals: raw.totals, contributors: raw.breakdown.map((b: any) => ({ id: b.contributor, linesAdded: b.linesAdded })) }));
+      if (json) {
+        return console.log(JSON.stringify({
+          projects: raw.projects,
+          totals: raw.totals,
+          contributors: raw.breakdown.map((b: any) => ({
+            id: b.contributor,
+            linesAdded: b.linesAdded,
+            ...(b.costUsd !== undefined ? { costUsd: b.costUsd, costSource: b.costSource } : {}),
+            ...(b.acceptanceRate !== undefined ? { acceptanceRate: b.acceptanceRate } : {}),
+            ...(b.humanOverrides !== undefined ? { humanOverrides: b.humanOverrides } : {}),
+          })),
+        }));
+      }
       const tm = textModel(raw);
       const termOpts = { compact: on.has('compact') };
       console.log(ansi(fetchSegs(tm, VIEW(tm), termOpts)));
