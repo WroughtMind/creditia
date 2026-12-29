@@ -23,14 +23,27 @@ const FALLBACK_VIBE_PLAYER = `(() => {
   if (!data || !data.replay || !screen) return;
   const r = data.replay, en = data.lang === 'en';
   document.documentElement.lang = en ? 'en' : 'zh-CN';
-  if (label) label.textContent = r.project || '';
-  const total = r.totals?.linesAdded ?? 0;
-  const commits = r.totals?.commits ?? 0;
-  const top = (r.roll || []).slice(0, 5).map(x => '<li><strong>' + (x.model || x.tool) + '</strong><span>' + (x.lines ?? 0) + '</span></li>').join('');
-  screen.innerHTML = '<section style="max-width:640px;margin:48px auto;padding:32px;font-family:Inter,sans-serif">'
-    + '<h1 style="font-size:32px;margin:0 0 12px">' + (r.project || 'Creditia') + '</h1>'
-    + '<p style="opacity:.7;margin:0 0 24px">' + (en ? 'Vibe Replay · ' + total + ' lines · ' + commits + ' commits' : 'Vibe Replay · ' + total + ' 行 · ' + commits + ' 次提交') + '</p>'
-    + '<ul style="list-style:none;padding:0;display:grid;gap:8px">' + top + '</ul></section>';
+  if (label) label.textContent = r.name || '';
+  const elWithText = (tag, value) => {
+    const item = document.createElement(tag);
+    item.textContent = value;
+    return item;
+  };
+  const section = document.createElement('section');
+  section.style.cssText = 'max-width:640px;margin:48px auto;padding:32px;font-family:Inter,sans-serif';
+  const lines = r.lines ?? '—', commits = r.commits ?? '—';
+  section.append(elWithText('h1', r.name || 'Creditia'));
+  section.append(elWithText('p', en
+    ? 'Vibe Replay · ' + lines + ' lines · ' + commits + ' commits'
+    : 'Vibe Replay · ' + lines + ' 行 · ' + commits + ' 次提交'));
+  const list = document.createElement('ul');
+  for (const row of (r.roll?.entries ?? []).slice(0, 5)) {
+    const item = document.createElement('li');
+    item.append(elWithText('strong', row.model || row.tool), elWithText('span', ' · ' + (row.lines ?? '—')));
+    list.append(item);
+  }
+  section.append(list);
+  screen.replaceChildren(section);
 })();`;
 
 async function loadVibeShell(): Promise<string> {

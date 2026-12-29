@@ -62,6 +62,12 @@ export async function stage({ target, output, appBin, coreBin, nodeBin = process
   await fs.mkdir(destination, { recursive: true });
   for (const name of ['src', 'tools']) await fs.cp(path.join(render, name), path.join(destination, name), { recursive: true });
   for (const name of ['package.json', 'package-lock.json']) await copyFile(path.join(render, name), path.join(destination, name));
+  const materials = 'assets/collectibles/materials.json';
+  await copyFile(path.join(render, materials), path.join(destination, materials));
+  // The installed bridge has no checkout to fall back to for its offline card studio.
+  for (const name of ['studio.html', 'studio.css', 'studio.js']) {
+    await copyFile(path.join(source, 'site/app/src/pack', name), path.join(destination, 'assets/pack', name));
+  }
   // Shared imports intentionally retain the monorepo's render/schema sibling
   // relationship (for example src/tool-names.ts → ../../schema/agents.json).
   await fs.cp(path.join(source, 'packages/schema'), path.join(paths.resources, 'schema'), { recursive: true });

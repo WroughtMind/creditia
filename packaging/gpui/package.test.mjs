@@ -62,6 +62,9 @@ test('staging preserves schema and required fonts while pruning previews and unu
     await write('source/apps/gpui/Cargo.toml','[package]\nversion = "0.1.0"\n');
     await write('source/packages/render/src/fonts.ts',`export const FONTS=[{pkg:'sample',dir:'400Regular'}];`);
     await write('source/packages/render/src/classic/fonts.ts',`export const CLASSIC_FONTS=[];`);
+    await write('source/packages/render/assets/collectibles/materials.json', '{"material":true}');
+    const studio = ['studio.html', 'studio.css', 'studio.js'];
+    for (const name of studio) await write('source/site/app/src/pack/' + name, 'test ' + name);
     await write('source/packages/render/tools/bridge.mjs','');
     await write('source/packages/render/package.json','{"type":"module"}');
     await write('source/packages/render/package-lock.json','{}');
@@ -75,6 +78,10 @@ test('staging preserves schema and required fonts while pruning previews and unu
     await write('source/packaging/gpui/INSTALL.md','install');
     const app=await write('binaries/app','app'),core=await write('binaries/core','core'),license=await write('binaries/LICENSE','node license');
     const result=await stage({target:'test-platform',output:path.join(root,'output'),appBin:app,coreBin:core,nodeLicense:license,source:path.join(root,'source'),platform:'linux'});
+    assert.equal(await fs.readFile(path.join(result.resources, 'render/assets/collectibles/materials.json'), 'utf8'), '{"material":true}');
+    for (const name of studio) {
+      assert.equal(await fs.readFile(path.join(result.resources, 'render/assets/pack', name), 'utf8'), 'test ' + name);
+    }
     const fonts=path.join(result.resources,'render/node_modules/@expo-google-fonts/sample');
     assert.equal(await fs.readFile(path.join(fonts,'400Regular/Font.ttf'),'utf8'),'required face');
     assert.equal(await fs.readFile(path.join(fonts,'OFL.txt'),'utf8'),'font license');
