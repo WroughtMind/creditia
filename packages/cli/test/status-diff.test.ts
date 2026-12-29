@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -19,31 +19,44 @@ test('creditia --help exposes status and diff in zh and en', () => {
   }
 });
 
-test('creditia status and diff forward to creditia-core', () => {
+test('creditia status and diff forward the command and every argument without downloading a core', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'creditia-cli-pass-'));
   try {
-    const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
-    git('init', '-q', '-b', 'main');
-    const env = { ...process.env, CREDITIA_HOME: path.join(dir, 'lib') };
-    const st = spawnSync(process.execPath, [bin, 'status', '--repo', dir, '--json', '--lang', 'en'], {
-      encoding: 'utf8',
-      env,
-    });
-    if (st.status === 0) {
-      const v = JSON.parse(st.stdout);
+    // Node treats the forwarded command as a script name. Capture its argv in an isolated directory.
+    for (const command of ['status', 'diff']) {
+      writeFileSync(path.join(dir, command), 'process.stdout.write(JSON.stringify(process.argv.slice(1)))');
+      const args = ['--repo', dir, '--json', '--lang', 'en'];
+      const r = spawnSync(process.execPath, [bin, command, ...args], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, CREDITIA_CORE: process.execPath, CREDITIA_HOME: path.join(dir, 'lib') },
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(JSON.parse(r.stdout), [path.join(dir, command), ...args]);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const exe = process.platform === 'win32' ? 'creditia-core.exe' : 'creditia-core';
+const core = process.env.CREDITIA_CORE || ['debug', 'release']
+  .map(profile => path.resolve(import.meta.dirname, '../../../target', profile, exe)).find(p => existsSync(p));
+
+test('status and diff report an empty working tree with the local core', { skip: !core }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'creditia-cli-empty-'));
+  try {
+    const init = spawnSync('git', ['-C', dir, 'init', '-q', '-b', 'main'], { encoding: 'utf8' });
+    assert.equal(init.status, 0, init.stderr);
+    for (const command of ['status', 'diff']) {
+      const r = spawnSync(process.execPath, [bin, command, '--repo', dir, '--json', '--lang', 'en'], {
+        encoding: 'utf8',
+        env: { ...process.env, CREDITIA_CORE: core, CREDITIA_HOME: path.join(dir, 'lib') },
+      });
+      assert.equal(r.status, 0, r.stderr);
+      const v = JSON.parse(r.stdout);
       assert.equal(v.scope, 'working');
       assert.equal(v.totalLines, 0);
-      const df = spawnSync(process.execPath, [bin, 'diff', '--repo', dir, '--json', '--lang', 'en'], {
-        encoding: 'utf8',
-        env,
-      });
-      assert.equal(df.status, 0, df.stderr);
-      const dv = JSON.parse(df.stdout);
-      assert.equal(dv.scope, 'working');
-      assert.equal(dv.totalLines, 0);
-    } else {
-      // When creditia-core binary is not built in CI render job, forwarding still attempts to invoke it
-      assert.match(st.stderr + st.stdout, /creditia-core|download/i);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
