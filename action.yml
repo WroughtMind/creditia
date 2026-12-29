@@ -76,7 +76,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 24
     - name: 计算渲染缓存键 · Compute render cache key
@@ -95,7 +95,7 @@ runs:
     - name: 缓存渲染依赖 · Cache render dependencies
       id: render-cache
       if: inputs.badge != '' || inputs.asterisk != '' || inputs.site != ''
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.action_path }}/packages/render/node_modules
         key: creditia-render-${{ runner.os }}-${{ runner.arch }}-node${{ steps.render-cache-key.outputs.node_major }}-${{ steps.render-cache-key.outputs.lock_hash }}
