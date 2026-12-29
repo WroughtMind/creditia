@@ -19,7 +19,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-fn heading(text: &'static str, p: Palette) -> Div {
+pub(super) fn heading(text: &'static str, p: Palette) -> Div {
     div()
         .mt(px(18.))
         .mb(px(4.))

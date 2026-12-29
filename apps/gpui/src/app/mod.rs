@@ -278,6 +278,16 @@ pub struct Fixture {
     pub blame: Option<Value>,
 }
 
+#[cfg(test)]
+type DetailsLoader = Arc<
+    dyn Fn(
+            String,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Value, service::Fail>> + Send>,
+        > + Send
+        + Sync,
+>;
+
 pub struct Creditia {
     live_mark: crate::live_mark::LiveMark,
     center_mark: crate::live_mark::LiveMark,
@@ -408,7 +418,13 @@ pub struct Creditia {
     animation_busy: bool,
     panel: Option<Panel>,
     details: Option<Value>,
+    details_loading: bool,
+    details_generation: u64,
+    details_task_project: Option<String>,
+    details_stale: bool,
     details_task: Option<Task<()>>,
+    #[cfg(test)]
+    details_loader: Option<DetailsLoader>,
     report_task: Option<Task<()>>,
     collect: Value,
     report: Option<Value>,
@@ -663,7 +679,13 @@ impl Creditia {
             animation_busy: false,
             panel: None,
             details: None,
+            details_loading: false,
+            details_generation: 0,
+            details_task_project: None,
+            details_stale: false,
             details_task: None,
+            #[cfg(test)]
+            details_loader: None,
             report_task: None,
             collect: Value::Null,
             report: None,
@@ -934,6 +956,7 @@ impl Creditia {
             "hover": self.hover.as_ref().map(|hit| &hit.t),
             "batch": self.batch_results
         });
+        state["details_loading"] = json!(self.details_loading);
         state["animation_busy"] = json!(self.animation_busy);
         state["export_format"] = json!(self.export_format);
         state["panel_closing"] = json!(self.panel_closing);
