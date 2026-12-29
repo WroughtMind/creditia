@@ -97,6 +97,33 @@ fn run(env: &Env, args: &[&str]) -> (bool, serde_json::Value) {
 }
 
 #[test]
+fn notes_add_replace_and_remove_invalidate_cached_attribution_at_same_head() {
+    let env = setup();
+    let repo = &env.repo;
+    fs::write(repo.join("example.rs"), "pub fn greeting() { println!(\"hello\"); }\n").unwrap();
+    let head = commit(repo, "example", "me@example.com", "2026-10-01T12:00:00+0800");
+    let analyze = || {
+        let (ok, report) = run(&env, &["analyze", "--repo", repo.to_str().unwrap()]);
+        assert!(ok, "{report}");
+        assert_eq!(report["head"], head);
+        let data = fs::read_to_string(repo.join(".creditia/credits.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&data).unwrap();
+        v["contributors"].as_array().unwrap().iter()
+            .filter_map(|c| c["harness"].as_str().map(String::from)).collect::<Vec<_>>()
+    };
+    assert!(analyze().is_empty());
+    for tool in ["cursor", "codex"] {
+        let meta = serde_json::json!({"schema_version":"authorship/3.0.0","prompts":{"p1":{"agent_id":{"tool":tool}}}});
+        let note = format!("example.rs\n  p1 1\n---\n{meta}");
+        git(repo, &["notes", "--ref=ai", "add", "-f", "-m", &note, "HEAD"]);
+        assert_eq!(analyze(), [tool]);
+        assert_eq!(analyze(), [tool]);
+    }
+    git(repo, &["notes", "--ref=ai", "remove", "HEAD"]);
+    assert!(analyze().is_empty());
+}
+
+#[test]
 fn worktree_links_cannot_claim_to_unlink_an_automatic_path() {
     let env = setup();
     fs::write(env.repo.join("README.md"), "# worktree fixture\n").unwrap();

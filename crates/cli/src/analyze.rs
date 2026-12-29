@@ -52,6 +52,9 @@ struct CommitCache {
     /// 提交缓存的格式版本：读法变了（比如开始记改动块）就整份重读
     #[serde(default)]
     version: u32,
+    /// Git notes are mutable independently of the source branch.
+    #[serde(default)]
+    ai_notes_head: Option<String>,
     head: Option<String>,
     commits: Vec<Commit>,
     #[serde(default)]
@@ -61,7 +64,7 @@ struct CommitCache {
     paths: Option<HashSet<String>>,
 }
 
-const COMMIT_CACHE_VERSION: u32 = 7;
+const COMMIT_CACHE_VERSION: u32 = 8;
 
 fn load_cache<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, bool) {
     let packed = File::open(path).ok()
@@ -120,6 +123,7 @@ pub fn load_config(repo: &Path, override_path: Option<&Path>, meta: &RepoMeta<'_
     match Config::load(&p) {
         Err(_) => detect_config_with_meta(repo, meta),
         Ok(mut c) => {
+            c.merge_catalogue_defaults();
             c.repo = repo.display().to_string();
             if c.name.is_empty() {
                 c.name = crate::project_name_from_remotes(repo, &meta.identity().1);
@@ -615,8 +619,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     phase("setup");
     let commits_path = cache.join("commits.json.zst");
     let (mut cc, packed): (CommitCache, _) = load_cache(&commits_path);
-    if cc.version != COMMIT_CACHE_VERSION {
-        cc = CommitCache { version: COMMIT_CACHE_VERSION, ..Default::default() };
+    let ai_notes_head = ad::git::resolve_commit(repo, "refs/notes/ai");
+    if cc.version != COMMIT_CACHE_VERSION || cc.ai_notes_head != ai_notes_head {
+        cc = CommitCache { version: COMMIT_CACHE_VERSION, ai_notes_head, ..Default::default() };
     }
     let complete = ad::git::git(repo, &["rev-parse", "--is-shallow-repository"]).trim() == "false";
     let standard_paths = complete && ad::git::git(repo, &[
@@ -1172,12 +1177,9 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
     let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
     let prompts: i64 = sessions.iter().filter(|s| !s.reviewer).map(|s| s.prompts).sum();
-    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和已知的 review 应用，其余都是人
-    const REVIEW_APPS: [&str; 7] = ["copilot-pull-request-reviewer", "chatgpt-codex-connector", "coderabbitai", "gemini-code-assist", "cursor", "sourcery-ai", "greptile-apps"];
+    // GitHub PR review：bot 看账号形式（GitHub 的 bot 账号以 [bot] 结尾）和目录/已知的 review 应用，其余都是人
     let (human_reviews, bot_reviews) = prs.iter().flat_map(|p| p.reviews.iter()).fold((0usize, 0usize), |(h, b), r| {
-        let r = r.to_lowercase();
-        let is_bot = r.ends_with("[bot]") || REVIEW_APPS.contains(&r.as_str()) || r.starts_with("app/");
-        if is_bot { (h, b + 1) } else { (h + 1, b) }
+        if creditia_core::agents::is_review_bot(r) { (h, b + 1) } else { (h + 1, b) }
     });
     let coverage: Vec<Value> = seg
         .iter()
