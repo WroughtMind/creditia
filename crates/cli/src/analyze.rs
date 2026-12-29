@@ -357,11 +357,12 @@ pub fn commit_note(repo: &Path, rev: &str) -> Result<CommitNoteData, String> {
     if total == 0 {
         return Ok((vec![], vec![], 0));
     }
-    let cfg = load_config(repo, None);
+    let meta = RepoMeta::new(repo);
+    let cfg = load_config(repo, None, &meta);
     let mut lib = Library::open()?;
-    let proj = project_of(repo, &cfg, Some(&lib));
+    let proj = project_of(repo, &cfg, Some(&lib), &meta);
     lib.upsert_project(&proj)?;
-    let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &c.hash, None)?;
+    let (store, _) = evidence(repo, &cfg, &mut lib, &proj.id, &c.hash, None, &meta)?;
     let idx = Index::build(&store);
     let sessions: Vec<Session> = store.groups.values().flat_map(|g| g.sessions.clone()).collect();
     let mut eng = Engine::new(&cfg, &idx, &sessions, &[], HashMap::new());
