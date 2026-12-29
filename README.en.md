@@ -166,6 +166,8 @@ Run `creditia agents --json` for the full catalogue, or add `--tier tier1` or `-
 
 The native desktop uses GPUI. Download a DMG for Apple silicon or Intel, an installer or portable ZIP for Windows x64, or a DEB or tar.gz for Linux x64. [Desktop downloads](https://github.com/WroughtMind/creditia/releases/tag/gpui-v0.1.0-rc.1) · [Install and roll back](packaging/gpui/INSTALL.md)
 
+The `creditia` CLI provides terminal views and artwork export. The standalone `creditia-core` handles analysis. Run `creditia analyze` and `creditia fetch` in a Git repository, or use `creditia fetch --credits FILE` to view an existing record.
+
 Source installation requires Git, Rust and Node 22.18+:
 
 ```bash
