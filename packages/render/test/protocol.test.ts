@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Readable, Writable } from 'node:stream';
 import { dispatchRender, renderCatalog, createRenderSession, MAX_REQUEST_BYTES } from '../src/protocol.ts';
 import { nativeBackend, renderRequest } from '../src/native-protocol.ts';
@@ -32,7 +31,7 @@ test('the installed bridge serves requests through a directory alias', () => {
   const directory = mkdtempSync(join(tmpdir(), 'creditia-bridge-'));
   try {
     const alias = join(directory, 'installed renderer');
-    symlinkSync(fileURLToPath(new URL('..', import.meta.url)), alias, 'junction');
+    symlinkSync(join(import.meta.dirname, '..'), alias, 'junction');
     const output = execFileSync(process.execPath, [join(alias, 'tools/bridge.mjs')], {
       cwd: directory, encoding: 'utf8', timeout: 30_000,
       input: JSON.stringify({ version: 1, id: 'alias', op: 'catalog' }) + '\n',
