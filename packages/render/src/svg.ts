@@ -148,6 +148,7 @@ export interface TextOpts {
   stroke?: string;
   strokeW?: number;
   rotate?: number;
+  tabularNums?: boolean;
   extra?: Attrs;
 }
 
@@ -218,6 +219,7 @@ export class Scene {
     const dx = track && o.anchor === 'middle' ? (track * size) / 2 : track && o.anchor === 'end' ? track * size : 0;
     this.out.push(el('text', {
       x: runs ? r(x0) : x + dx, y: yy, fontFamily: o.font.family, fontSize: size, fontWeight: o.font.weight ?? 400, fontStyle: o.font.italic ? 'italic' : null,
+      fontVariantNumeric: o.tabularNums ? 'tabular-nums' : null,
       fill: o.fill ?? '#000', textAnchor: !runs && o.anchor && o.anchor !== 'start' ? o.anchor : null, letterSpacing: track ? r(track * size) : null,
       opacity: o.opacity, stroke: o.stroke, strokeWidth: o.strokeW, paintOrder: o.stroke ? 'stroke' : null, strokeLinejoin: o.stroke ? 'round' : null,
       transform: o.rotate ? `rotate(${o.rotate} ${r(x)} ${r(y)})` : null, ...(o.extra ?? {}),
