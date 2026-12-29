@@ -22,7 +22,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
   const aux = (s: string) => `<p class="note">${s}</p>`;
   const hint = (action: string, label: string) => `<button class="detail-link" data-act="${action}" aria-haspopup="dialog">${esc(label)} <span aria-hidden="true">↗</span></button>`;
   const name = r.name || t('未命名项目','Untitled project');
-  const stage = (html: string, cls = '') => `<section class="scene ${cls}" data-scene="${scene + 1}" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0,sequence-1)*105+930}ms">${html}</section>`;
+  const stage = (html: string, cls = '') => `<section class="scene ${cls}" data-scene="${scene + 1}" tabindex="-1" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0,sequence-1)*105+930}ms">${html}</section>`;
   if (scene === 0) {
     const meta = [r.commits !== null ? t(`${number(r.commits)} 次提交`,`${number(r.commits)} commits`) : '', r.activeDays !== null ? t(`${number(r.activeDays)} 天有提交`,`${number(r.activeDays)} active days`) : ''].filter(Boolean).join('  /  ');
     return stage(`<div class="cover-composition">${toy('pencils','satellite left')}${toy('laptop','satellite right')}`
@@ -39,7 +39,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
       const icon = e.model ? logoSvg(mat.logo) : toolLogo(e.tool);
       return `<div class="roll-row" style="--drift:${[-1.25,-.36,.55,1.13,.1][j%5]}em;--i:${Math.min(j,6)}"><button class="capsule" style="--hue:${mat.color};--shine:${mat.light};--shade:${mat.shade};--tilt:${[-2.5,-1.6,1.2,-2,1.7][j%5]}deg" data-act="model" data-p="${pi}" data-j="${j}" aria-haspopup="dialog">${icon}<span class="wordmark"><b>${esc(m.family)}</b>${m.series ? `<b>${esc(m.series)}</b>` : ''}</span>${m.variant ? `<small>${esc(m.variant)}</small>` : ''}</button></div>`;
     }).join('')}</div>`).join('');
-    return stage(`<h1 class="roll-heading">${t('按时间看，谁先后上过场','Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型','Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻','Scroll up')}">↑</button><span>${t('点名字看具体行数','Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻','Scroll down')}">↓</button></div>`, 'casting');
+    return stage(`<h1 class="roll-heading" tabindex="-1">${t('按时间看，谁先后上过场','Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型','Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻','Scroll up')}">↑</button><span>${t('点名字看具体行数','Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻','Scroll down')}">↓</button></div>`, 'casting');
   }
   if (scene === 2) {
     const lead = r.agents[0];
@@ -69,15 +69,17 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
     if (r.peak === null) return stage(line(t('没有时段记录','No hourly breakdown'))+line(mark(t('这份档案没有按小时统计提交。','Hourly commit counts weren’t recorded here.')))+toy('lamp'));
     const h = r.peak, night = h < 6, late = h >= 21;
     const partner = r.roll.partners[h];
+    const hourBtn = (n: number, i: number) => `<button data-act="hour" data-hour="${i}" aria-pressed="${i===h}" aria-label="${time(i*60)} · ${n}" class="${i===h?'on':''}"><i style="--height:${4+30*n/r.hours[h]}px"></i></button>`;
+    const hourLabels = (start: number) => `<div class="clock-labels" aria-hidden="true">${Array.from({length:12},(_,k)=>`<span>${String(start+k).padStart(2,'0')}</span>`).join('')}</div>`;
     return stage(line(t(night?'凌晨':late?'夜里':'白天',night?'At':late?'Late at':''))
       +line(candy(time(h*60),'violet','large-stat'))+line(t('提交最密，一共交了 ','was your busiest hour, with ')+candy(number(r.hours[h]),'pink','inline-stat')+t(' 次。',' commits.'))
       +line(mark(t(night?'外头都睡了，你还在催 AI 改代码。':late?'白天聊完，晚上才开始真写。':'作息很稳，到点就交活。',night?'Everyone else was asleep; you were still prompting.':late?'Quiet nights got the most code done.':'Steady daytime hours.')),'punch')
-      +toy('lamp','small-toy')+`<div class="clock-strip" aria-label="${t('24 小时提交分布','Commits across 24 hours')}">${r.hours.map((n,i)=>`<button data-act="hour" data-hour="${i}" aria-pressed="${i===h}" aria-label="${time(i*60)} · ${n}" class="${i===h?'on':''}"><i style="--height:${4+30*n/r.hours[h]}px"></i></button>`).join('')}</div><div class="clock-labels"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div><output class="hour-detail" aria-live="polite">${partner ? esc(t(`${entryName(r.roll.entries[partner.index])} 在这个钟点开了 ${partner.starts} 次会话。`,`${entryName(r.roll.entries[partner.index])} started ${partner.starts} sessions during this hour.`)) : `${time(h*60)}–${time(h*60+59)}　${r.hours[h]} ${t('次提交','commits')}`}</output>`, 'midnight');
+      +toy('lamp','small-toy')+`<div class="clock-strip" aria-label="${t('24 小时提交分布','Commits across 24 hours')}">${r.hours.slice(0,12).map((n,i)=>hourBtn(n,i)).join('')}${hourLabels(0)}${r.hours.slice(12).map((n,i)=>hourBtn(n,i+12)).join('')}${hourLabels(12)}</div><output class="hour-detail" aria-live="polite">${partner ? esc(t(`${entryName(r.roll.entries[partner.index])} 在这个钟点开了 ${partner.starts} 次会话。`,`${entryName(r.roll.entries[partner.index])} started ${partner.starts} sessions during this hour.`)) : `${time(h*60)}–${time(h*60+59)}　${r.hours[h]} ${t('次提交','commits')}`}</output>`, 'midnight');
   }
   if (scene === 6) {
     const traits = personas(r,lang), h = traits[v.trait] ?? headline(r,lang), year = r.from && r.from.slice(0,4)===r.to.slice(0,4) ? r.from.slice(0,4) : '';
     return stage(line(t('这个项目的 ','Your ')+(year ? candy(year,'pink','inline-stat') : '')+t(' 写法画像',' builder persona'),'persona-intro')
-      +`<h1 class="persona-name">${mark(h.title)}</h1>`+toy(h.toy,'persona-toy')+aux(esc(h.reason))
+      +`<h1 class="persona-name" tabindex="-1">${mark(h.title)}</h1>`+toy(h.toy,'persona-toy')+aux(esc(h.reason))
       +(traits.length>1?`<div class="traits" aria-label="${t('其他符合的特征','Other matching traits')}">${traits.map((a,i)=>`<button data-act="trait" data-i="${i}" aria-pressed="${v.trait===i}" class="${v.trait===i?'on':''}">${esc(a.short)}</button>`).join('')}</div>`:''),'persona');
   }
   if (!v.deck) return stage(line(t('关键数字','Key numbers,'))+line(mark(t('一页贴齐','on stickers')),'punch')
