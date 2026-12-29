@@ -4,6 +4,7 @@
 mod analyze;
 mod schedule;
 mod agents;
+mod ci;
 
 use creditia_adapters as ad;
 use creditia_core::config::{Config, Director, Integrations};
@@ -37,7 +38,7 @@ fn parse_args() -> Args {
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
                 a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color") {
+            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color" | "staged") {
                 a.flags.insert(k.into(), raw[i + 1].clone());
                 i += 1;
             } else {
@@ -64,6 +65,16 @@ impl Args {
         // worktree 映射回主仓库
         Ok(ad::git::main_worktree(&p).unwrap_or(p))
     }
+    /// 当前工作树根目录（status / diff 应在当前工作树运行，而非映射回主仓库）
+    fn worktree(&self) -> R<PathBuf> {
+        let p = self.flags.get("repo").map(PathBuf::from).unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+        let p = p.canonicalize().map_err(|_| tr!("目录不存在：{}", "no such folder: {}", p.display()))?;
+        if !ad::git::git_ok(&p, &["rev-parse", "--git-dir"]) {
+            return Err(tr!("不是 git 仓库：{}", "not a git repository: {}", p.display()));
+        }
+        let top = ad::git::git(&p, &["rev-parse", "--show-toplevel"]).trim().to_string();
+        if top.is_empty() { Ok(p) } else { Ok(PathBuf::from(top)) }
+    }
 }
 
 const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
@@ -81,9 +92,15 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   capture   --agent ID [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
   blame     <路径>:<行号> [--repo P]  这一行是谁写的
+  status    [--repo P] [--staged] [--level strict|standard|loose]
+                                   查看未提交（或已暂存）变更的实时 AI 行级归因与活跃 agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
+                                   查看带 AI 工具/模型标注的统一差异（工作区、暂存区或提交范围）
   stamp     --agent ID [--model M] [--share S]   给下一次提交盖章
   hook      install|uninstall|status [--repo P]    提交盖章 hook：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
-  release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
+  ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
+                                                   统一 CI 归因：安装/运行 GitHub Actions（含 Fork 安全评论）与 GitLab CI，或本地预览
+  release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（ci github install 的兼容别名）
   integrations [--repo P]          上面两项的现状
   hook-trailers <msgfile>          （hook 调用）追加 Creditia-* trailer
   evidence  export [--out F] | import <文件>   多台电脑之间合并证据库
@@ -115,9 +132,15 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   capture   --agent ID [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
   blame     <path>:<line> [--repo P]  which tool and model wrote this line
+  status    [--repo P] [--staged] [--level strict|standard|loose]
+                                   live AI line-level attribution for uncommitted (or staged) changes and active agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
+                                   unified diff with inline AI tool/model annotations (working tree, staged, or revision range)
   stamp     --agent ID [--model M] [--share S]   stamp the next commit
   hook      install|uninstall|status [--repo P]    commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
-  release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
+  ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
+                                                   unified CI attribution: install/run GitHub Actions (fork-safe) & GitLab CI, or preview locally
+  release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (alias for ci github install)
   integrations [--repo P]          where those two stand
   hook-trailers <msgfile>          (called by the hook) append Creditia-* trailers
   evidence  export [--out F] | import <file>   merge evidence between machines
@@ -168,8 +191,11 @@ fn main() {
         "doctor" => cmd_doctor(&a),
         "agents" => agents::list(&a),
         "blame" => cmd_blame(&a),
+        "status" => cmd_status(&a),
+        "diff" => cmd_diff(&a),
         "stamp" => cmd_stamp(&a),
         "hook" => cmd_hook(&a),
+        "ci" => ci::cmd_ci(&a, a.repo().ok().is_some_and(|r| hook_installed(&r))),
         "release" => cmd_release(&a),
         "integrations" => cmd_integrations(&a),
         "hook-trailers" => cmd_hook_trailers(&a),
@@ -785,6 +811,378 @@ fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     Ok((v, r.warnings))
 }
 
+// ───────────────────────── status / diff ─────────────────────────
+
+fn format_agent_tag(harness: &str, model: Option<&str>) -> String {
+    match model.filter(|m| !m.is_empty()) {
+        Some(m) => format!("{harness}/{m}"),
+        None => harness.to_string(),
+    }
+}
+
+fn cmd_status(a: &Args) -> R<(Value, Vec<String>)> {
+    let repo = a.worktree()?;
+    let staged = a.on("staged");
+    let target = if staged { ad::git::DiffTarget::Staged } else { ad::git::DiffTarget::WorkingTree };
+    let opts = analyze::DiffOpts {
+        target,
+        config: a.flags.get("config").map(Path::new),
+        level: a.flags.get("level").map(String::as_str),
+    };
+    let res = analyze::diff_attribution(&repo, &opts)?;
+    let env: HashMap<String, String> = std::env::vars().collect();
+    let active = detect_agent(&env);
+    let scope = if staged { "staged" } else { "working" };
+
+    let agent_json = active.as_ref().map(|(h, m)| json!({ "harness": h, "model": m }));
+    let by_json: Vec<Value> = res.by.iter().map(|(k, n)| json!({ "id": k, "lines": n })).collect();
+    let files_json: Vec<Value> = res
+        .files
+        .iter()
+        .map(|f| {
+            json!({
+                "path": f.rel,
+                "binary": f.binary,
+                "totalLines": f.total,
+                "aiLines": f.ai,
+                "humanLines": f.human,
+                "unattributedLines": f.unattributed,
+                "tools": f.by.iter().map(|(k, n)| json!({ "id": k, "lines": n })).collect::<Vec<_>>(),
+                "ranges": f.ranges,
+            })
+        })
+        .collect();
+
+    let mut lines: Vec<String> = Vec::new();
+    lines.push(if staged {
+        tr!("状态（暂存区）", "Status (staged)")
+    } else {
+        tr!("状态（工作区）", "Status (working tree)")
+    });
+    let agent_str = match &active {
+        Some((h, Some(m))) => format!("{h} · {m}"),
+        Some((h, None)) => h.clone(),
+        None => tr!("无", "none"),
+    };
+    lines.push(format!("{:<14} {agent_str}", tr!("活跃 Agent", "Active agent")));
+
+    if res.total == 0 && res.files.is_empty() {
+        lines.push(if staged {
+            tr!("暂存区没有新增变更", "No staged added lines")
+        } else {
+            tr!("工作区没有未提交的新增变更", "No uncommitted added lines in the working tree")
+        });
+    } else {
+        let pct = if res.total > 0 { (res.ai as f64 / res.total as f64) * 100.0 } else { 0.0 };
+        lines.push(format!("{:<14} {}", tr!("总新增行数", "Added lines"), res.total));
+        lines.push(format!("{:<14} {} ({pct:.1}%)", tr!("AI 行数", "AI lines"), res.ai));
+        if res.human > 0 {
+            lines.push(format!("{:<14} {}", tr!("人工行数", "Human lines"), res.human));
+        }
+        lines.push(format!("{:<14} {}", tr!("未归因行数", "Unattributed"), res.unattributed));
+
+        if !res.tools.is_empty() {
+            lines.push(String::new());
+            lines.push(tr!("工具与模型", "Tools and models"));
+            for t in &res.tools {
+                lines.push(format!("  {:<18} {} {}", t.harness, t.lines, tr!("行", "lines")));
+                for m in &t.models {
+                    if let Some(model) = &m.model {
+                        lines.push(format!("    {:<16} {} {}", model, m.lines, tr!("行", "lines")));
+                    }
+                }
+            }
+        }
+
+        if !res.files.is_empty() {
+            lines.push(String::new());
+            lines.push(tr!("文件明细", "Files"));
+            for f in &res.files {
+                if f.binary {
+                    lines.push(format!("  {}  ({})", f.rel, tr!("二进制文件", "binary")));
+                } else {
+                    let detail = if f.by.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "  [{}]",
+                            f.by.iter().map(|(k, n)| format!("{k}: {n}")).collect::<Vec<_>>().join(", ")
+                        )
+                    };
+                    lines.push(format!("  {}  +{}/{} AI{detail}", f.rel, f.ai, f.total));
+                }
+            }
+        }
+    }
+
+    let v = json!({
+        "scope": scope,
+        "agent": agent_json,
+        "totalLines": res.total,
+        "aiLines": res.ai,
+        "humanLines": res.human,
+        "unattributedLines": res.unattributed,
+        "tools": res.tools,
+        "byToolModel": by_json,
+        "files": files_json,
+        "summary": lines.join("\n"),
+    });
+    Ok((v, res.warnings))
+}
+
+fn parse_hunk_header(line: &str) -> (u32, u32, u32, u32) {
+    let parse_span = |tok: &str, prefix: char| -> (u32, u32) {
+        let s = tok.trim_start_matches(prefix);
+        match s.split_once(',') {
+            Some((a, b)) => (a.parse().unwrap_or(0), b.parse().unwrap_or(0)),
+            None => (s.parse().unwrap_or(0), 1),
+        }
+    };
+    let mut parts = line.split(' ');
+    let _ = parts.next(); // "@@"
+    let old = parts.next().map(|t| parse_span(t, '-')).unwrap_or((0, 0));
+    let new = parts.next().map(|t| parse_span(t, '+')).unwrap_or((0, 0));
+    (old.0, old.1, new.0, new.1)
+}
+
+fn cmd_diff(a: &Args) -> R<(Value, Vec<String>)> {
+    let repo = a.worktree()?;
+    let staged = a.on("staged");
+    let rev = a.pos.first().map(String::as_str);
+    if staged && rev.is_some() {
+        return Err(tr!("--staged 不能与版本参数同时使用", "--staged cannot be combined with a revision"));
+    }
+    let target = if staged {
+        ad::git::DiffTarget::Staged
+    } else if let Some(r) = rev {
+        ad::git::DiffTarget::Rev(r)
+    } else {
+        ad::git::DiffTarget::WorkingTree
+    };
+    let opts = analyze::DiffOpts {
+        target,
+        config: a.flags.get("config").map(Path::new),
+        level: a.flags.get("level").map(String::as_str),
+    };
+    let res = analyze::diff_attribution(&repo, &opts)?;
+    let raw = ad::git::raw_diff(&repo, target, 3)?;
+
+    let mut lookup: HashMap<(&str, u32), &analyze::LineAttr> = HashMap::new();
+    for f in &res.files {
+        for l in &f.lines {
+            lookup.insert((f.rel.as_str(), l.line), l);
+        }
+    }
+
+    let is_excluded = |rel: &str| {
+        creditia_core::model::excluded(rel) || res.skipped_generated.contains(rel)
+    };
+
+    struct DiffHunk {
+        header: String,
+        old_start: u32,
+        old_lines: u32,
+        new_start: u32,
+        new_lines: u32,
+        lines: Vec<Value>,
+    }
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut file_hunks: HashMap<String, Vec<Value>> = HashMap::new();
+    let mut header_buf: Vec<String> = Vec::new();
+    let mut cur_file: Option<String> = None;
+    let mut cur_skip = false;
+    let mut in_header = false;
+    let mut old_line: u32 = 0;
+    let mut new_line: u32 = 0;
+    let mut cur_hunk: Option<DiffHunk> = None;
+
+    let flush_hunk = |cur_file: &Option<String>, cur_hunk: &mut Option<DiffHunk>, file_hunks: &mut HashMap<String, Vec<Value>>| {
+        if let (Some(rel), Some(h)) = (cur_file.as_ref(), cur_hunk.take()) {
+            file_hunks.entry(rel.clone()).or_default().push(json!({
+                "header": h.header,
+                "oldStart": h.old_start,
+                "oldLines": h.old_lines,
+                "newStart": h.new_start,
+                "newLines": h.new_lines,
+                "lines": h.lines,
+            }));
+        }
+    };
+
+    let diff_text = String::from_utf8_lossy(&raw);
+    for raw_line in diff_text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.starts_with("diff --git ") {
+            flush_hunk(&cur_file, &mut cur_hunk, &mut file_hunks);
+            header_buf.clear();
+            header_buf.push(line.to_string());
+            cur_file = None;
+            cur_skip = false;
+            in_header = true;
+            continue;
+        }
+        if in_header {
+            if let Some(p) = line.strip_prefix("+++ ") {
+                let rel = p.strip_prefix("b/").unwrap_or(p).trim_matches('"').to_string();
+                if rel != "/dev/null" && is_excluded(&rel) {
+                    cur_skip = true;
+                    header_buf.clear();
+                } else {
+                    if rel != "/dev/null" {
+                        cur_file = Some(rel);
+                    }
+                    out_lines.append(&mut header_buf);
+                    out_lines.push(line.to_string());
+                }
+                continue;
+            }
+            if line.starts_with("Binary files ") {
+                let rel = line
+                    .split(" and ")
+                    .nth(1)
+                    .map(|b| b.trim_end_matches(" differ").trim_start_matches("b/").to_string())
+                    .unwrap_or_default();
+                if !rel.is_empty() && rel != "/dev/null" && is_excluded(&rel) {
+                    cur_skip = true;
+                    header_buf.clear();
+                } else {
+                    if !rel.is_empty() && rel != "/dev/null" {
+                        cur_file = Some(rel);
+                    }
+                    out_lines.append(&mut header_buf);
+                    out_lines.push(line.to_string());
+                }
+                continue;
+            }
+            if line.starts_with("@@ ") {
+                in_header = false;
+                if !cur_skip {
+                    out_lines.append(&mut header_buf);
+                    let (os, ol, ns, nl) = parse_hunk_header(line);
+                    old_line = os;
+                    new_line = ns;
+                    cur_hunk = Some(DiffHunk { header: line.to_string(), old_start: os, old_lines: ol, new_start: ns, new_lines: nl, lines: Vec::new() });
+                    out_lines.push(line.to_string());
+                }
+                continue;
+            }
+            if !cur_skip {
+                header_buf.push(line.to_string());
+            }
+            continue;
+        }
+        if cur_skip {
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            flush_hunk(&cur_file, &mut cur_hunk, &mut file_hunks);
+            let (os, ol, ns, nl) = parse_hunk_header(line);
+            old_line = os;
+            new_line = ns;
+            cur_hunk = Some(DiffHunk { header: line.to_string(), old_start: os, old_lines: ol, new_start: ns, new_lines: nl, lines: Vec::new() });
+            out_lines.push(line.to_string());
+        } else if let Some(text) = line.strip_prefix('+') {
+            let attr = cur_file.as_deref().and_then(|rel| lookup.get(&(rel, new_line)).copied());
+            let annotated = match attr {
+                Some(la) if la.kind == "agent" => {
+                    let tag = format_agent_tag(la.harness.as_deref().unwrap_or("agent"), la.model.as_deref());
+                    format!("+{text}  [{tag}]")
+                }
+                _ => format!("+{text}"),
+            };
+            out_lines.push(annotated);
+            if let Some(ref mut h) = cur_hunk {
+                let mut entry = json!({
+                    "op": "add",
+                    "newLine": new_line,
+                    "text": text,
+                });
+                if let Some(la) = attr {
+                    entry["kind"] = json!(la.kind);
+                    entry["level"] = json!(la.level);
+                    if let Some(harness) = &la.harness {
+                        entry["harness"] = json!(harness);
+                    }
+                    if let Some(model) = &la.model {
+                        entry["model"] = json!(model);
+                    }
+                }
+                h.lines.push(entry);
+            }
+            new_line += 1;
+        } else if let Some(text) = line.strip_prefix('-') {
+            out_lines.push(line.to_string());
+            if let Some(ref mut h) = cur_hunk {
+                h.lines.push(json!({
+                    "op": "del",
+                    "oldLine": old_line,
+                    "text": text,
+                }));
+            }
+            old_line += 1;
+        } else if let Some(text) = line.strip_prefix(' ') {
+            out_lines.push(line.to_string());
+            if let Some(ref mut h) = cur_hunk {
+                h.lines.push(json!({
+                    "op": "context",
+                    "oldLine": old_line,
+                    "newLine": new_line,
+                    "text": text,
+                }));
+            }
+            old_line += 1;
+            new_line += 1;
+        } else {
+            out_lines.push(line.to_string());
+        }
+    }
+    flush_hunk(&cur_file, &mut cur_hunk, &mut file_hunks);
+
+    let scope = match target {
+        ad::git::DiffTarget::WorkingTree => "working",
+        ad::git::DiffTarget::Staged => "staged",
+        ad::git::DiffTarget::Rev(_) => "rev",
+    };
+
+    let files_json: Vec<Value> = res
+        .files
+        .iter()
+        .map(|f| {
+            json!({
+                "path": f.rel,
+                "binary": f.binary,
+                "totalLines": f.total,
+                "aiLines": f.ai,
+                "humanLines": f.human,
+                "unattributedLines": f.unattributed,
+                "tools": f.by.iter().map(|(k, n)| json!({ "id": k, "lines": n })).collect::<Vec<_>>(),
+                "ranges": f.ranges,
+                "hunks": file_hunks.remove(&f.rel).unwrap_or_default(),
+            })
+        })
+        .collect();
+
+    let summary = if out_lines.is_empty() {
+        tr!("没有可显示的差异", "No diff to display")
+    } else {
+        out_lines.join("\n")
+    };
+
+    let v = json!({
+        "scope": scope,
+        "rev": rev,
+        "totalLines": res.total,
+        "aiLines": res.ai,
+        "humanLines": res.human,
+        "unattributedLines": res.unattributed,
+        "tools": res.tools,
+        "files": files_json,
+        "summary": summary,
+    });
+    Ok((v, res.warnings))
+}
+
 // ───────────────────────── stamp / hook ─────────────────────────
 
 fn git_dir(repo: &Path) -> R<PathBuf> {
@@ -926,28 +1324,14 @@ fn hook_set(repo: &Path, act: Option<&str>) -> R<Value> {
     }
 }
 
-// ───────────────────────── release：跟着发版走 ─────────────────────────
-
-const RELEASE_MARK: &str = "# creditia-release";
+// ───────────────────────── release：跟着发版走（ci github 的兼容别名） ─────────────────────────
 
 fn workflow_path(repo: &Path) -> PathBuf {
-    repo.join(".github/workflows/creditia.yml")
+    ci::workflow_path(repo)
 }
 
 fn release_installed(repo: &Path) -> bool {
-    std::fs::read_to_string(workflow_path(repo)).is_ok_and(|t| t.contains(RELEASE_MARK))
-}
-
-/// 写进用户仓库的 workflow。CI 里没有 agent 日志，用的是仓库里的 credits.json（creditia publish 写出）
-fn release_workflow(lang: &str) -> String {
-    let head = if lang == "en" {
-        "# Written by `creditia release install`; `creditia release uninstall` removes it.\n# When a release is published, its credits go into the release notes; pull requests get a comment with their credits.\n# CI has no agent logs: this reads the line counts that commit stamps (`creditia hook install`) put on each commit, or credits.json if the repo has one."
-    } else {
-        "# 由 creditia release install 写入；creditia release uninstall 删除。\n# 发 Release 时把这一版的署名写进说明；PR 上评论这个 PR 的署名。\n# CI 里没有 agent 日志：读提交盖章（creditia hook install）在每个提交上记下的各工具行数；仓库里有 credits.json 时优先用它。"
-    };
-    format!(
-        "{RELEASE_MARK}\n{head}\nname: creditia\non:\n  pull_request:\n  release:\n    types: [published]\npermissions:\n  contents: write\n  pull-requests: write\njobs:\n  credits:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - uses: WroughtMind/creditia@main\n        with:\n          release-notes: true\n          pr-comment: true\n          lang: {lang}\n"
-    )
+    ci::release_installed(repo)
 }
 
 fn cmd_release(a: &Args) -> R<(Value, Vec<String>)> {
@@ -956,58 +1340,55 @@ fn cmd_release(a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 fn release_set(repo: &Path, act: Option<&str>) -> R<Value> {
-    let wf = workflow_path(repo);
-    let lang = if creditia_core::i18n::en() { "en" } else { "zh" };
     match act {
-        Some("status") => {
-            let on = release_installed(repo);
-            Ok(json!({ "installed": on, "decided": Integrations::of(repo).release, "path": wf, "summary": if on { tr!("已接入：{}", "on: {}", wf.display()) } else { tr!("没有接入", "off") } }))
-        }
-        Some("install") => {
-            let existing = std::fs::read_to_string(&wf).ok();
-            if existing.as_deref().is_some_and(|t| !t.contains(RELEASE_MARK)) {
-                return Err(tr!("{} 已存在，而且不是 creditia 写的；没有覆盖", "{} already exists and wasn't written by creditia; left it alone", wf.display()));
-            }
-            Integrations::record(repo, "release", true)?;
-            std::fs::create_dir_all(wf.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&wf, release_workflow(lang)).map_err(|e| e.to_string())?;
-            let next = if hook_installed(repo) || repo.join("credits.json").exists() {
-                String::new()
-            } else {
-                tr!("\n提交盖章还没打开：打开后，之后的提交会自动带上各工具写的行数，PR 评论和 Release 说明就有内容了（creditia hook install）。", "\nCommit stamps are off: turn them on and new commits carry each tool's line count, which is what PR comments and release notes read (creditia hook install).")
-            };
-            Ok(json!({ "installed": true, "path": wf, "summary": tr!(
-                "已写入 {}\n提交并推送后生效。它读每个提交上的盖章（各工具写了几行）；仓库根目录有 credits.json 时优先用它。{next}",
-                "Wrote {}\nCommit and push it to turn it on. It reads the stamps on each commit (lines per tool), or credits.json at the repo root if there is one.{next}",
-                wf.display()
-            ) }))
-        }
-        Some("uninstall") => {
-            Integrations::record(repo, "release", false)?;
-            if !release_installed(repo) {
-                return Ok(json!({ "installed": false, "path": wf, "summary": tr!("没有接入，不用删除", "not on; nothing to remove") }));
-            }
-            std::fs::remove_file(&wf).map_err(|e| e.to_string())?;
-            Ok(json!({ "installed": false, "path": wf, "summary": tr!("已删除 {}（提交后生效）", "removed {} (commit to apply)", wf.display()) }))
-        }
+        Some("install") | Some("uninstall") | Some("status") => ci::github_set(repo, act, hook_installed(repo)),
         _ => Err(tr!("用法：creditia release install|uninstall|status", "usage: creditia release install|uninstall|status")),
     }
 }
 
-/// 两项接入的现状（App 的开关读这个）
+/// 接入现状（App 的开关读这个）：同时检测 GitHub 与 GitLab 远程仓库
 fn cmd_integrations(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let d = Integrations::of(&repo);
     if hook_installed(&repo) {
         upgrade_hook(&repo);
     }
-    let github = ad::git::git(&repo, &["remote", "-v"]).contains("github.com");
+    let (github, gitlab) = ci::detect_forges(&repo);
+    let mut forges: Vec<&str> = vec![];
+    if github {
+        forges.push("github");
+    }
+    if gitlab {
+        forges.push("gitlab");
+    }
+    let gitlab_on = ci::gitlab_installed(&repo);
     let v = json!({
         "hook": { "installed": hook_installed(&repo), "decided": d.hook, "path": hook_path(&repo)? },
-        "release": { "installed": release_installed(&repo), "decided": d.release, "path": workflow_path(&repo), "github": github, "published": repo.join("credits.json").exists() },
+        "release": {
+            "installed": release_installed(&repo),
+            "forkSafe": ci::fork_workflow_installed(&repo),
+            "decided": d.release,
+            "path": workflow_path(&repo),
+            "forkWorkflowPath": ci::fork_workflow_path(&repo),
+            "github": github,
+            "gitlab": gitlab,
+            "published": repo.join("credits.json").exists(),
+        },
+        "gitlab": {
+            "installed": gitlab_on,
+            "path": ci::active_gitlab_path(&repo),
+            "gitlab": gitlab,
+        },
+        "forges": forges,
     });
     let on = |b: bool| if b { tr!("开", "on") } else { tr!("关", "off") };
-    let summary = tr!("提交盖章：{}\n跟着发版：{}", "Commit stamps: {}\nRelease credits: {}", on(hook_installed(&repo)), on(release_installed(&repo)));
+    let summary = tr!(
+        "提交盖章：{}\nGitHub CI：{}\nGitLab CI：{}",
+        "Commit stamps: {}\nGitHub CI: {}\nGitLab CI: {}",
+        on(hook_installed(&repo)),
+        on(release_installed(&repo)),
+        on(gitlab_on)
+    );
     let mut v = v;
     v["summary"] = json!(summary);
     Ok((v, vec![]))
