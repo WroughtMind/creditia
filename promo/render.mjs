@@ -6,10 +6,10 @@
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const require = createRequire(join(resolve(process.env.PLAYWRIGHT_DIR ?? here), 'noop.js'));
 const { chromium } = require('playwright');
 const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
