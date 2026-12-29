@@ -727,7 +727,11 @@ impl Creditia {
                     .border_1()
                     .border_color(palette.edge)
                     .bg(palette.bg)
-                    .child(img(image).size_full().object_fit(ObjectFit::Contain))
+                    .child(
+                        img(image.into_image_source())
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    )
             } else {
                 div()
                     .w(px(88.))
