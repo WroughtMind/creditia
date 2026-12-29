@@ -80,6 +80,7 @@ test('settings General tab renders BCP 47 lang attributes on both language radio
     const ctx = vm.createContext({
       $: () => sheet,
       closeMenu() {},
+      closeToolsMenu() {},
       closeBtn: () => '',
       closeSheet() {},
       L: (zh, en) => (currentLang === 'zh' ? zh : en),

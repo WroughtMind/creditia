@@ -219,6 +219,10 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
       night = h < 6,
       late = h >= 21;
     const partner = r.roll.partners[h];
+    const hourBtn = (n: number, i: number) =>
+      `<button data-act="hour" data-hour="${i}" aria-pressed="${i === h}" aria-label="${time(i * 60)} · ${n}" class="${i === h ? 'on' : ''}"><i style="--height:${4 + (30 * n) / r.hours[h]}px"></i></button>`;
+    const hourLabels = (start: number) =>
+      `<div class="clock-labels" aria-hidden="true">${Array.from({ length: 12 }, (_, k) => `<span>${String(start + k).padStart(2, '0')}</span>`).join('')}</div>`;
     return stage(
       line(t(night ? '凌晨' : late ? '夜里' : '白天', night ? 'At' : late ? 'Late at' : '')) +
         line(candy(time(h * 60), 'violet', 'large-stat')) +
@@ -245,7 +249,15 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
           'punch',
         ) +
         toy('lamp', 'small-toy') +
-        `<div class="clock-strip" aria-label="${t('24 小时提交分布', 'Commits across 24 hours')}">${r.hours.map((n, i) => `<button data-act="hour" data-hour="${i}" aria-pressed="${i === h}" aria-label="${time(i * 60)} · ${n}" class="${i === h ? 'on' : ''}"><i style="--height:${4 + (30 * n) / r.hours[h]}px"></i></button>`).join('')}</div><div class="clock-labels"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div><output class="hour-detail" aria-live="polite">${partner ? esc(t(`${entryName(r.roll.entries[partner.index])} 在这个钟点开了 ${partner.starts} 次会话。`, `${entryName(r.roll.entries[partner.index])} started ${partner.starts} sessions during this hour.`)) : `${time(h * 60)}–${time(h * 60 + 59)}　${r.hours[h]} ${t('次提交', 'commits')}`}</output>`,
+        `<div class="clock-strip" aria-label="${t('24 小时提交分布', 'Commits across 24 hours')}">${r.hours
+          .slice(0, 12)
+          .map((n, i) => hourBtn(n, i))
+          .join('')}${hourLabels(0)}${r.hours
+          .slice(12)
+          .map((n, i) => hourBtn(n, i + 12))
+          .join(
+            '',
+          )}${hourLabels(12)}</div><output class="hour-detail" aria-live="polite">${partner ? esc(t(`${entryName(r.roll.entries[partner.index])} 在这个钟点开了 ${partner.starts} 次会话。`, `${entryName(r.roll.entries[partner.index])} started ${partner.starts} sessions during this hour.`)) : `${time(h * 60)}–${time(h * 60 + 59)}　${r.hours[h]} ${t('次提交', 'commits')}`}</output>`,
       'midnight',
     );
   }

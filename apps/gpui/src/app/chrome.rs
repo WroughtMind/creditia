@@ -1,10 +1,10 @@
 use super::{
     Analyze, CancelAnalysis, CancelCurrent, CancelExport, CloseWindow, CopyArchive, Creditia,
     CycleAppearance, ExportArtwork, ExportHistory, Fixture, FocusArtwork, FullScreen, HideApp,
-    HideOthers, MinimizeWindow, NextLayout, NextPiece, NextStyle, OpenProject, Panel, Play,
-    PreviousLayout, PreviousPiece, PreviousStyle, ProjectSettings, Quit, Refresh, Replay,
-    ResetZoom, RevealProject, Roam, Settings, ShowAll, SwitchProject, ToggleLanguage, ToggleMotion,
-    Wall, ZoomIn, ZoomOut, write_performance_event,
+    HideOthers, MinimizeWindow, NextLayout, NextPiece, NextStyle, OpenDocs, OpenProject,
+    OpenReleases, Panel, Play, PreviousLayout, PreviousPiece, PreviousStyle, ProjectSettings, Quit,
+    Refresh, Replay, ReportIssue, ResetZoom, RevealProject, Roam, Settings, ShowAll, ShowShortcuts,
+    SwitchProject, ToggleLanguage, ToggleMotion, Wall, ZoomIn, ZoomOut, write_performance_event,
 };
 use crate::live_mark::MarkStatus;
 use crate::material::Palette;
@@ -602,7 +602,15 @@ impl Creditia {
                 ),
             ));
         if self.preferences.view == "roam" && !self.focused {
-            controls = controls.child(div().flex_1()).child(self.zoom_controls(cx));
+            controls = controls
+                .child(div().flex_1())
+                .children(self.render_key_hints(HintMode::Roam, cx))
+                .child(div().flex_1())
+                .child(self.zoom_controls(cx));
+        } else if !self.focused {
+            controls = controls
+                .child(div().flex_1())
+                .children(self.render_key_hints(HintMode::Wall, cx));
         }
         if self.focused {
             self.focus_controls(cx)
@@ -610,6 +618,205 @@ impl Creditia {
             controls.into_any_element()
         }
     }
+
+    pub(super) fn render_key_hints(
+        &self,
+        mode: HintMode,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let bar = key_hints_for_mode(
+            mode,
+            self.viewport_size.0,
+            platform_modifier(),
+            &self.preferences.language,
+        )?;
+        let p = Palette::of(cx);
+        let shortcuts_tip = format!(
+            "{} (?)",
+            self.text("键盘快捷键", "Keyboard shortcuts")
+        );
+        let mut pill = div()
+            .id("key-hints")
+            .relative()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .h(px(34.))
+            .pl(px(if bar.hints.is_empty() { 4. } else { 12. }))
+            .pr(px(4.))
+            .gap(px(10.))
+            .rounded_full()
+            .border_1()
+            .border_color(p.edge)
+            .shadow(p.shadows())
+            .child(crate::material::surface(
+                self.backdrop_image.clone(),
+                p.glass,
+                17.,
+                p,
+            ));
+        for hint in bar.hints {
+            pill = pill.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_size(px(11.))
+                    .child(
+                        div()
+                            .px(px(5.))
+                            .py(px(1.))
+                            .rounded(px(5.))
+                            .bg(p.selected)
+                            .border_1()
+                            .border_color(p.edge)
+                            .text_color(p.ink)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(hint.key),
+                    )
+                    .child(div().text_color(p.soft).child(hint.label)),
+            );
+        }
+        pill = pill.child(
+            Button::new("shortcut-hints-trigger")
+                .ghost()
+                .w(px(26.))
+                .h(px(26.))
+                .p_0()
+                .rounded_full()
+                .text_color(p.soft)
+                .accessibility_label(shortcuts_tip.clone())
+                .tooltip(shortcuts_tip)
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("?"),
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.open_panel(Panel::Shortcuts, window, cx)
+                })),
+        );
+        Some(pill.into_any_element())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HintMode {
+    Wall,
+    Roam,
+    Focus,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct KeyHint {
+    pub(super) key: String,
+    pub(super) label: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct KeyHintBar {
+    pub(super) hints: Vec<KeyHint>,
+}
+
+pub(super) fn key_hints_for_mode(
+    mode: HintMode,
+    viewport_width: f32,
+    modifier: &str,
+    language: &Language,
+) -> Option<KeyHintBar> {
+    let max_hints = match mode {
+        HintMode::Wall => {
+            if viewport_width < 460. {
+                return None;
+            } else if viewport_width < 600. {
+                0
+            } else if viewport_width < 760. {
+                1
+            } else if viewport_width < 960. {
+                2
+            } else {
+                3
+            }
+        }
+        HintMode::Roam => {
+            if viewport_width < 640. {
+                return None;
+            } else if viewport_width < 760. {
+                0
+            } else if viewport_width < 920. {
+                1
+            } else if viewport_width < 1120. {
+                2
+            } else {
+                3
+            }
+        }
+        HintMode::Focus => {
+            if viewport_width < 680. {
+                return None;
+            } else if viewport_width < 820. {
+                0
+            } else if viewport_width < 980. {
+                1
+            } else if viewport_width < 1180. {
+                2
+            } else {
+                3
+            }
+        }
+    };
+    let all: Vec<KeyHint> = match mode {
+        HintMode::Wall => vec![
+            KeyHint {
+                key: "↑↓".into(),
+                label: language.text("选择", "Select"),
+            },
+            KeyHint {
+                key: format_shortcut_key("enter", modifier),
+                label: language.text("聚焦", "Focus"),
+            },
+            KeyHint {
+                key: format_shortcut_key(if modifier == "cmd" { "cmd-k" } else { "ctrl-k" }, modifier),
+                label: language.text("项目", "Projects"),
+            },
+        ],
+        HintMode::Roam => vec![
+            KeyHint {
+                key: if modifier == "cmd" {
+                    "⌘+/−".into()
+                } else {
+                    "Ctrl+±".into()
+                },
+                label: language.text("缩放", "Zoom"),
+            },
+            KeyHint {
+                key: "0".into(),
+                label: language.text("重置", "Reset"),
+            },
+            KeyHint {
+                key: format_shortcut_key(if modifier == "cmd" { "cmd-1" } else { "ctrl-1" }, modifier),
+                label: language.text("展墙", "Wall"),
+            },
+        ],
+        HintMode::Focus => vec![
+            KeyHint {
+                key: "←→".into(),
+                label: language.text("版式", "Layout"),
+            },
+            KeyHint {
+                key: "Space".into(),
+                label: language.text("播放", "Play"),
+            },
+            KeyHint {
+                key: "Esc".into(),
+                label: language.text("返回", "Back"),
+            },
+        ],
+    };
+    Some(KeyHintBar {
+        hints: all.into_iter().take(max_hints).collect(),
+    })
 }
 
 pub(super) fn apply_appearance(appearance: &Appearance, window: &mut Window, cx: &mut App) {
@@ -731,86 +938,481 @@ pub(super) fn install_menus(language: &Language, cx: &mut App) {
                 MenuItem::action(language.text("导出记录…", "Export history…"), ExportHistory),
             ],
         },
+        Menu {
+            name: language.text("帮助", "Help").into(),
+            disabled: false,
+            items: vec![
+                MenuItem::action(
+                    language.text("键盘快捷键", "Keyboard shortcuts"),
+                    ShowShortcuts,
+                ),
+                MenuItem::separator(),
+                MenuItem::action(language.text("文档", "Documentation"), OpenDocs),
+                MenuItem::action(language.text("反馈问题", "Report issue"), ReportIssue),
+                MenuItem::action(language.text("版本发布", "Releases"), OpenReleases),
+            ],
+        },
     ]);
 }
-pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys(key_bindings(if cfg!(target_os = "macos") {
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ShortcutSection {
+    Navigation,
+    View,
+    Playback,
+    Project,
+    Export,
+    Window,
+}
+
+impl ShortcutSection {
+    pub(super) const ALL: [Self; 6] = [
+        Self::Navigation,
+        Self::View,
+        Self::Playback,
+        Self::Project,
+        Self::Export,
+        Self::Window,
+    ];
+
+    pub(super) fn label(self, language: &Language) -> &'static str {
+        match self {
+            Self::Navigation => language.text("导航", "Navigation"),
+            Self::View => language.text("视图", "View"),
+            Self::Playback => language.text("回放", "Playback"),
+            Self::Project => language.text("项目", "Project"),
+            Self::Export => language.text("导出", "Export"),
+            Self::Window => language.text("窗口", "Window"),
+        }
+    }
+}
+
+pub(super) struct ShortcutBinding {
+    pub(super) mac_key: &'static str,
+    pub(super) other_key: &'static str,
+    pub(super) context: Option<&'static str>,
+    pub(super) visible_in_overlay: bool,
+}
+
+impl ShortcutBinding {
+    const fn dual(
+        mac_key: &'static str,
+        other_key: &'static str,
+        context: Option<&'static str>,
+        visible_in_overlay: bool,
+    ) -> Self {
+        Self {
+            mac_key,
+            other_key,
+            context,
+            visible_in_overlay,
+        }
+    }
+
+    const fn same(
+        key: &'static str,
+        context: Option<&'static str>,
+        visible_in_overlay: bool,
+    ) -> Self {
+        Self {
+            mac_key: key,
+            other_key: key,
+            context,
+            visible_in_overlay,
+        }
+    }
+
+    pub(super) fn key(&self, modifier: &str) -> &'static str {
+        if modifier == "cmd" {
+            self.mac_key
+        } else {
+            self.other_key
+        }
+    }
+}
+
+pub(super) struct ShortcutEntry {
+    pub(super) section: ShortcutSection,
+    pub(super) zh: &'static str,
+    pub(super) en: &'static str,
+    pub(super) bindings: &'static [ShortcutBinding],
+    bind: fn(&'static str, Option<&'static str>) -> KeyBinding,
+}
+
+impl ShortcutEntry {
+    pub(super) fn label(&self, language: &Language) -> &'static str {
+        language.text(self.zh, self.en)
+    }
+}
+
+pub(super) const SHORTCUT_CATALOG: &[ShortcutEntry] = &[
+    // Navigation
+    ShortcutEntry {
+        section: ShortcutSection::Navigation,
+        zh: "上一张作品",
+        en: "Previous artwork",
+        bindings: &[ShortcutBinding::same(
+            "up",
+            Some("Creditia && !CreditiaModal"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, PreviousPiece, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Navigation,
+        zh: "下一张作品",
+        en: "Next artwork",
+        bindings: &[ShortcutBinding::same(
+            "down",
+            Some("Creditia && !CreditiaModal"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, NextPiece, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Navigation,
+        zh: "聚焦作品",
+        en: "Focus artwork",
+        bindings: &[ShortcutBinding::same(
+            "enter",
+            Some("Creditia && !CreditiaModal"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, FocusArtwork, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Navigation,
+        zh: "上一个版式",
+        en: "Previous layout",
+        bindings: &[ShortcutBinding::same(
+            "left",
+            Some("Creditia && !CreditiaModal"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, PreviousLayout, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Navigation,
+        zh: "下一个版式",
+        en: "Next layout",
+        bindings: &[ShortcutBinding::same(
+            "right",
+            Some("Creditia && !CreditiaModal"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, NextLayout, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Navigation,
+        zh: "返回 / 关闭弹窗",
+        en: "Back / close panel",
+        bindings: &[
+            ShortcutBinding::same("escape", Some("Creditia"), true),
+            ShortcutBinding::same("escape", Some("CreditiaExport"), false),
+        ],
+        bind: |key, ctx| KeyBinding::new(key, CancelCurrent, ctx),
+    },
+    // View
+    ShortcutEntry {
+        section: ShortcutSection::View,
+        zh: "展墙视图",
+        en: "Wall view",
+        bindings: &[ShortcutBinding::dual("cmd-1", "ctrl-1", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, Wall, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::View,
+        zh: "漫游视图",
+        en: "Roam view",
+        bindings: &[ShortcutBinding::dual("cmd-2", "ctrl-2", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, Roam, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::View,
+        zh: "上一种风格",
+        en: "Previous style",
+        bindings: &[ShortcutBinding::dual("cmd-[", "ctrl-[", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, PreviousStyle, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::View,
+        zh: "下一种风格",
+        en: "Next style",
+        bindings: &[ShortcutBinding::dual("cmd-]", "ctrl-]", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, NextStyle, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::View,
+        zh: "放大",
+        en: "Zoom in",
+        bindings: &[ShortcutBinding::dual("cmd-=", "ctrl-=", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, ZoomIn, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::View,
+        zh: "缩小",
+        en: "Zoom out",
+        bindings: &[ShortcutBinding::dual("cmd--", "ctrl--", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, ZoomOut, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::View,
+        zh: "重置缩放",
+        en: "Reset zoom",
+        bindings: &[
+            ShortcutBinding::dual("cmd-0", "ctrl-0", Some("Creditia"), true),
+            ShortcutBinding::same("home", Some("Creditia && !CreditiaModal"), true),
+            ShortcutBinding::same("0", Some("Creditia && !CreditiaModal"), true),
+        ],
+        bind: |key, ctx| KeyBinding::new(key, ResetZoom, ctx),
+    },
+    // Playback
+    ShortcutEntry {
+        section: ShortcutSection::Playback,
+        zh: "播放 / 暂停",
+        en: "Play / pause",
+        bindings: &[ShortcutBinding::same(
+            "space",
+            Some("Creditia && !CreditiaModal"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, Play, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Playback,
+        zh: "从头重播",
+        en: "Replay from start",
+        bindings: &[ShortcutBinding::dual(
+            "cmd-shift-space",
+            "ctrl-shift-space",
+            Some("Creditia && !CreditiaModal"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, Replay, ctx),
+    },
+    // Project
+    ShortcutEntry {
+        section: ShortcutSection::Project,
+        zh: "切换项目",
+        en: "Switch project",
+        bindings: &[ShortcutBinding::dual("cmd-k", "ctrl-k", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, SwitchProject, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Project,
+        zh: "添加文件夹",
+        en: "Add folder",
+        bindings: &[ShortcutBinding::dual("cmd-o", "ctrl-o", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, OpenProject, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Project,
+        zh: "重新分析",
+        en: "Re-analyze",
+        bindings: &[ShortcutBinding::dual("cmd-r", "ctrl-r", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, Analyze, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Project,
+        zh: "刷新",
+        en: "Refresh",
+        bindings: &[ShortcutBinding::dual(
+            "cmd-shift-r",
+            "ctrl-shift-r",
+            Some("Creditia"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, Refresh, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Project,
+        zh: "项目设置",
+        en: "Project settings",
+        bindings: &[ShortcutBinding::dual("cmd-i", "ctrl-i", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, ProjectSettings, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Project,
+        zh: "复制档案",
+        en: "Copy archive",
+        bindings: &[ShortcutBinding::dual(
+            "cmd-shift-c",
+            "ctrl-shift-c",
+            Some("Creditia"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, CopyArchive, ctx),
+    },
+    // Export
+    ShortcutEntry {
+        section: ShortcutSection::Export,
+        zh: "导出作品",
+        en: "Export artwork",
+        bindings: &[
+            ShortcutBinding::dual("cmd-e", "ctrl-e", Some("Creditia"), true),
+            ShortcutBinding::dual("cmd-e", "ctrl-e", Some("CreditiaExport"), false),
+        ],
+        bind: |key, ctx| KeyBinding::new(key, ExportArtwork, ctx),
+    },
+    // Window
+    ShortcutEntry {
+        section: ShortcutSection::Window,
+        zh: "键盘快捷键",
+        en: "Keyboard shortcuts",
+        bindings: &[
+            ShortcutBinding::dual("cmd-/", "ctrl-/", Some("Creditia"), true),
+            ShortcutBinding::same("?", Some("Creditia && !CreditiaModal && !Input"), true),
+        ],
+        bind: |key, ctx| KeyBinding::new(key, ShowShortcuts, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Window,
+        zh: "设置",
+        en: "Settings",
+        bindings: &[ShortcutBinding::dual("cmd-,", "ctrl-,", Some("Creditia"), true)],
+        bind: |key, ctx| KeyBinding::new(key, Settings, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Window,
+        zh: "最小化窗口",
+        en: "Minimize window",
+        bindings: &[
+            ShortcutBinding::dual("cmd-m", "ctrl-m", Some("Creditia && !Input"), true),
+            ShortcutBinding::dual("cmd-m", "ctrl-m", Some("CreditiaExport"), false),
+        ],
+        bind: |key, ctx| KeyBinding::new(key, MinimizeWindow, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Window,
+        zh: "关闭窗口",
+        en: "Close window",
+        bindings: &[
+            ShortcutBinding::dual("cmd-w", "ctrl-w", Some("Creditia"), true),
+            ShortcutBinding::dual("cmd-w", "ctrl-w", Some("CreditiaExport"), false),
+        ],
+        bind: |key, ctx| KeyBinding::new(key, CloseWindow, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Window,
+        zh: "隐藏 Creditia",
+        en: "Hide Creditia",
+        bindings: &[ShortcutBinding::dual(
+            "cmd-h",
+            "ctrl-h",
+            Some("Creditia && !Input"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, HideApp, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Window,
+        zh: "隐藏其他应用",
+        en: "Hide Others",
+        bindings: &[ShortcutBinding::dual(
+            "cmd-alt-h",
+            "ctrl-alt-h",
+            Some("Creditia && !Input"),
+            true,
+        )],
+        bind: |key, ctx| KeyBinding::new(key, HideOthers, ctx),
+    },
+    ShortcutEntry {
+        section: ShortcutSection::Window,
+        zh: "退出 Creditia",
+        en: "Quit Creditia",
+        bindings: &[ShortcutBinding::dual("cmd-q", "ctrl-q", None, true)],
+        bind: |key, ctx| KeyBinding::new(key, Quit, ctx),
+    },
+];
+
+pub(super) fn platform_modifier() -> &'static str {
+    if cfg!(target_os = "macos") {
         "cmd"
     } else {
         "ctrl"
-    }));
+    }
 }
-pub(super) fn key_bindings(modifier: &str) -> Vec<KeyBinding> {
-    const SHORTCUTS: &[(&str, &str, &str)] = &[
-        ("q", "cmd-q", "ctrl-q"),
-        ("h", "cmd-h", "ctrl-h"),
-        ("alt-h", "cmd-alt-h", "ctrl-alt-h"),
-        ("w", "cmd-w", "ctrl-w"),
-        ("m", "cmd-m", "ctrl-m"),
-        ("k", "cmd-k", "ctrl-k"),
-        ("o", "cmd-o", "ctrl-o"),
-        ("r", "cmd-r", "ctrl-r"),
-        ("i", "cmd-i", "ctrl-i"),
-        (",", "cmd-,", "ctrl-,"),
-        ("1", "cmd-1", "ctrl-1"),
-        ("2", "cmd-2", "ctrl-2"),
-        ("[", "cmd-[", "ctrl-["),
-        ("]", "cmd-]", "ctrl-]"),
-        ("e", "cmd-e", "ctrl-e"),
-        ("shift-r", "cmd-shift-r", "ctrl-shift-r"),
-        ("shift-c", "cmd-shift-c", "ctrl-shift-c"),
-        ("shift-space", "cmd-shift-space", "ctrl-shift-space"),
-        ("=", "cmd-=", "ctrl-="),
-        ("-", "cmd--", "ctrl--"),
-        ("0", "cmd-0", "ctrl-0"),
-    ];
-    let shortcut = |key: &str| -> &'static str {
-        let row = SHORTCUTS
-            .iter()
-            .find(|row| row.0 == key)
-            .expect("registered shortcut");
-        if modifier == "cmd" { row.1 } else { row.2 }
+
+pub(super) fn format_shortcut_key(key: &str, modifier: &str) -> String {
+    let mac = modifier == "cmd";
+    let mut parts: Vec<&str> = Vec::new();
+    let mut rest = key;
+    loop {
+        if let Some(next) = rest.strip_prefix("cmd-") {
+            parts.push("cmd");
+            rest = next;
+        } else if let Some(next) = rest.strip_prefix("ctrl-") {
+            parts.push("ctrl");
+            rest = next;
+        } else if let Some(next) = rest.strip_prefix("shift-") {
+            parts.push("shift");
+            rest = next;
+        } else if let Some(next) = rest.strip_prefix("alt-") {
+            parts.push("alt");
+            rest = next;
+        } else {
+            break;
+        }
+    }
+    let key_label = match rest {
+        "escape" => "Esc".to_string(),
+        "enter" => if mac { "↩" } else { "Enter" }.to_string(),
+        "space" => "Space".to_string(),
+        "up" => "↑".to_string(),
+        "down" => "↓".to_string(),
+        "left" => "←".to_string(),
+        "right" => "→".to_string(),
+        "home" => "Home".to_string(),
+        other if other.len() == 1 => other.to_ascii_uppercase(),
+        other => other.to_string(),
     };
-    vec![
-        KeyBinding::new(shortcut("q"), Quit, None),
-        KeyBinding::new(shortcut("h"), HideApp, Some("Creditia && !Input")),
-        KeyBinding::new(shortcut("alt-h"), HideOthers, Some("Creditia && !Input")),
-        KeyBinding::new(shortcut("w"), CloseWindow, Some("Creditia")),
-        KeyBinding::new(shortcut("m"), MinimizeWindow, Some("Creditia && !Input")),
-        KeyBinding::new(shortcut("k"), SwitchProject, Some("Creditia")),
-        KeyBinding::new(shortcut("o"), OpenProject, Some("Creditia")),
-        KeyBinding::new(shortcut("r"), Analyze, Some("Creditia")),
-        KeyBinding::new(shortcut("i"), ProjectSettings, Some("Creditia")),
-        KeyBinding::new(shortcut(","), Settings, Some("Creditia")),
-        KeyBinding::new(shortcut("1"), Wall, Some("Creditia")),
-        KeyBinding::new(shortcut("2"), Roam, Some("Creditia")),
-        KeyBinding::new(shortcut("["), PreviousStyle, Some("Creditia")),
-        KeyBinding::new(shortcut("]"), NextStyle, Some("Creditia")),
-        KeyBinding::new(shortcut("e"), ExportArtwork, Some("Creditia")),
-        KeyBinding::new(shortcut("shift-r"), Refresh, Some("Creditia")),
-        KeyBinding::new(shortcut("shift-c"), CopyArchive, Some("Creditia")),
-        KeyBinding::new("escape", CancelCurrent, Some("Creditia")),
-        KeyBinding::new("escape", CancelCurrent, Some("CreditiaExport")),
-        KeyBinding::new(shortcut("w"), CloseWindow, Some("CreditiaExport")),
-        KeyBinding::new(shortcut("m"), MinimizeWindow, Some("CreditiaExport")),
-        KeyBinding::new(shortcut("e"), ExportArtwork, Some("CreditiaExport")),
-        KeyBinding::new(shortcut("="), ZoomIn, Some("Creditia")),
-        KeyBinding::new(shortcut("-"), ZoomOut, Some("Creditia")),
-        KeyBinding::new(shortcut("0"), ResetZoom, Some("Creditia")),
-        KeyBinding::new("home", ResetZoom, Some("Creditia && !CreditiaModal")),
-        KeyBinding::new("0", ResetZoom, Some("Creditia && !CreditiaModal")),
-        KeyBinding::new("up", PreviousPiece, Some("Creditia && !CreditiaModal")),
-        KeyBinding::new("down", NextPiece, Some("Creditia && !CreditiaModal")),
-        KeyBinding::new("enter", FocusArtwork, Some("Creditia && !CreditiaModal")),
-        KeyBinding::new("space", Play, Some("Creditia && !CreditiaModal")),
-        KeyBinding::new(
-            shortcut("shift-space"),
-            Replay,
-            Some("Creditia && !CreditiaModal"),
-        ),
-        KeyBinding::new("left", PreviousLayout, Some("Creditia && !CreditiaModal")),
-        KeyBinding::new("right", NextLayout, Some("Creditia && !CreditiaModal")),
-    ]
+    if mac {
+        let mut out = String::new();
+        if parts.contains(&"ctrl") {
+            out.push('⌃');
+        }
+        if parts.contains(&"alt") {
+            out.push('⌥');
+        }
+        if parts.contains(&"shift") {
+            out.push('⇧');
+        }
+        if parts.contains(&"cmd") {
+            out.push('⌘');
+        }
+        out.push_str(&key_label);
+        out
+    } else {
+        let mut tokens: Vec<String> = Vec::new();
+        if parts.contains(&"ctrl") {
+            tokens.push("Ctrl".to_string());
+        }
+        if parts.contains(&"alt") {
+            tokens.push("Alt".to_string());
+        }
+        if parts.contains(&"shift") {
+            tokens.push("Shift".to_string());
+        }
+        if parts.contains(&"cmd") {
+            tokens.push("Cmd".to_string());
+        }
+        tokens.push(key_label);
+        tokens.join("+")
+    }
+}
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys(key_bindings(platform_modifier()));
+}
+
+pub(super) fn key_bindings(modifier: &str) -> Vec<KeyBinding> {
+    let mut bindings = Vec::new();
+    for entry in SHORTCUT_CATALOG {
+        for binding in entry.bindings {
+            bindings.push((entry.bind)(binding.key(modifier), binding.context));
+        }
+    }
+    bindings
 }
 pub fn init_fonts(cx: &mut App) -> Result<(), String> {
     let files = renderer::ui_font_files()?;

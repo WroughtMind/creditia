@@ -1,9 +1,9 @@
 //! The original settings information structure, using native controls.
 
-use super::chrome::{logo_image, style_dot};
+use super::chrome::{HintMode, logo_image, style_dot};
 use super::{
-    CancelAnalysis, CancelExport, Creditia, CycleAppearance, ExportStage, Panel, ToggleLanguage,
-    ToggleMotion,
+    CancelAnalysis, CancelExport, Creditia, CycleAppearance, DOCS_URL, ExportStage, ISSUES_URL,
+    Panel, RELEASES_URL, ToggleLanguage, ToggleMotion,
 };
 use crate::material::{Palette, ShellLabel};
 use crate::ui_controls::{icon_button, row_button, toggle_button, value_button};
@@ -726,16 +726,37 @@ impl Creditia {
                     })),
                 ),
             );
-        let mut root = div().absolute().inset_0().child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(22.))
-                .flex()
-                .justify_center()
-                .child(strip),
-        );
+        let mut root = div()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(22.))
+                    .flex()
+                    .justify_center()
+                    .child(strip),
+            )
+            .when_some(self.render_key_hints(HintMode::Focus, cx), |root, hints| {
+                root.child(
+                    div()
+                        .absolute()
+                        .right(px(18.))
+                        .bottom(px(28.))
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|view, _, _, cx| {
+                                view.drag = None;
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(hints),
+                )
+            });
         for (id, direction, left, disabled, name) in [
             (
                 "previous-piece",
@@ -1092,12 +1113,82 @@ impl Creditia {
                 );
             }
             _ => {
-                content = content.items_center().text_center().pt(px(40.))
+                content = content
+                    .items_center()
+                    .text_center()
+                    .pt(px(24.))
                     .child(img(logo_preview("star")).w(px(56.)).h(px(56.)).mb(px(14.)))
-                    .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child("creditia"))
-                    .child(div().mt(px(4.)).text_size(px(12.)).text_color(p.faint).child(format!("{} {}", self.text("版本", "Version"), env!("CARGO_PKG_VERSION"))))
-                    .child(div().mt(px(14.)).max_w(px(380.)).text_size(px(12.)).text_color(p.soft).child(self.text("看清每个 AI 工具在你的仓库里写了多少，再把它做成能放进 README、发版说明和作品集的署名。", "See how much each AI tool wrote in your repos, then turn it into credits for your README, releases and portfolio.")))
-                    .child(div().mt(px(6.)).text_size(px(12.)).text_color(p.faint).child(self.text("只在本机运行，不上传任何代码或记录。", "Runs only on this computer. No code or logs are uploaded.")));
+                    .child(
+                        div()
+                            .text_size(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("creditia"),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(12.))
+                            .text_color(p.faint)
+                            .child(format!(
+                                "{} {}",
+                                self.text("版本", "Version"),
+                                env!("CARGO_PKG_VERSION")
+                            )),
+                    )
+                    .child(
+                        div()
+                            .mt(px(14.))
+                            .max_w(px(380.))
+                            .text_size(px(12.))
+                            .text_color(p.soft)
+                            .child(self.text(
+                                "看清每个 AI 工具在你的仓库里写了多少，再把它做成能放进 README、发版说明和作品集的署名。",
+                                "See how much each AI tool wrote in your repos, then turn it into credits for your README, releases and portfolio.",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .mt(px(6.))
+                            .text_size(px(12.))
+                            .text_color(p.faint)
+                            .child(self.text(
+                                "只在本机运行，不上传任何代码或记录。",
+                                "Runs only on this computer. No code or logs are uploaded.",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .mt(px(20.))
+                            .w_full()
+                            .max_w(px(360.))
+                            .text_left()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                row_button("about-docs", self.text("文档", "Documentation"), "globe")
+                                    .rounded(px(10.))
+                                    .on_click(cx.listener(|_, _, _, cx| cx.open_url(DOCS_URL))),
+                            )
+                            .child(
+                                row_button(
+                                    "about-issues",
+                                    self.text("反馈问题", "Report issue"),
+                                    "link",
+                                )
+                                .rounded(px(10.))
+                                .on_click(cx.listener(|_, _, _, cx| cx.open_url(ISSUES_URL))),
+                            )
+                            .child(
+                                row_button(
+                                    "about-releases",
+                                    self.text("版本发布", "Releases"),
+                                    "file",
+                                )
+                                .rounded(px(10.))
+                                .on_click(cx.listener(|_, _, _, cx| cx.open_url(RELEASES_URL))),
+                            ),
+                    );
             }
         }
         content.into_any_element()

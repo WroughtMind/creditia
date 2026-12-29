@@ -54,6 +54,7 @@ test('settings() hides Data tab, App icon, and Catch up toggle in web mode while
     caps: WEB_CAPABILITIES,
     $: () => sheet,
     closeMenu() {},
+    closeToolsMenu() {},
     closeBtn: () => '',
     markEl: () => '',
     BRAND: [],
@@ -201,6 +202,7 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
     $: (s) => nodes[s],
     closeFocus() {},
     closeSheet() {},
+    closeToolsMenu() {},
     icon: () => '',
     L: (_, en) => en,
     esc: String,
@@ -215,6 +217,7 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
     UNREAD: [],
     revealLabel: () => 'Show in Finder',
     canAnalyze: () => false,
+    innerWidth: 1280,
     innerHeight: 900,
     state: { projects: [project], current: project, lang: 'en' },
     discover: async () => {
