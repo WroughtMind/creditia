@@ -42,10 +42,17 @@ struct RasterPermits {
     available: std::sync::Condvar,
 }
 
-struct RasterPermit;
+struct RasterPermit<'a>(&'a RasterPermits);
 
 impl RasterPermits {
-    fn acquire(&self, cancellation: &Cancellation) -> Result<RasterPermit, String> {
+    const fn new() -> Self {
+        Self {
+            active: Mutex::new(0),
+            available: std::sync::Condvar::new(),
+        }
+    }
+
+    fn acquire(&self, cancellation: &Cancellation) -> Result<RasterPermit<'_>, String> {
         let mut active = self
             .active
             .lock()
@@ -56,7 +63,7 @@ impl RasterPermits {
             }
             if *active < STATIC_RASTER_LANES {
                 *active += 1;
-                return Ok(RasterPermit);
+                return Ok(RasterPermit(self));
             }
             let (guard, _) = self
                 .available
@@ -76,19 +83,16 @@ impl RasterPermits {
     }
 }
 
-impl Drop for RasterPermit {
+impl Drop for RasterPermit<'_> {
     fn drop(&mut self) {
-        RASTER.release();
+        self.0.release();
     }
 }
 
 // Static preview jobs share a bounded 2-lane permit (matching animation's
 // RASTER_LANES = 2) so multiple visible tiles rasterize in parallel without
 // unbounded transient pixmap allocations.
-static RASTER: RasterPermits = RasterPermits {
-    active: Mutex::new(0),
-    available: std::sync::Condvar::new(),
-};
+static RASTER: RasterPermits = RasterPermits::new();
 type FontDatabase = Arc<resvg::usvg::fontdb::Database>;
 type FontCacheEntry = (Vec<crate::ui_model::FontFace>, FontDatabase);
 static FONTS: OnceLock<Mutex<Option<FontCacheEntry>>> = OnceLock::new();
@@ -703,46 +707,46 @@ mod tests {
         use std::sync::Barrier;
         use std::time::{Duration, Instant};
 
-        let entered = Arc::new(Barrier::new(STATIC_RASTER_LANES));
-        let release = Arc::new(Barrier::new(STATIC_RASTER_LANES + 1));
-        let mut workers = Vec::new();
-        for _ in 0..STATIC_RASTER_LANES {
-            let entered = entered.clone();
-            let release = release.clone();
-            workers.push(std::thread::spawn(move || {
-                let _permit = RASTER.acquire(&Cancellation::default()).unwrap();
-                // Both lanes must enter concurrently; a single mutex would deadlock here.
-                entered.wait();
-                release.wait();
-            }));
-        }
-
-        // Wait briefly until both lanes are active, then confirm a 3rd caller
-        // blocks and exits promptly when cancelled.
-        let wait_start = Instant::now();
-        while *RASTER.active.lock().unwrap() < STATIC_RASTER_LANES {
-            assert!(
-                wait_start.elapsed() < Duration::from_secs(2),
-                "two static raster lanes did not enter concurrently"
-            );
-            std::thread::sleep(Duration::from_millis(2));
-        }
-
+        let permits = RasterPermits::new();
+        let entered = Barrier::new(STATIC_RASTER_LANES);
+        let release = Barrier::new(STATIC_RASTER_LANES + 1);
         let third_cancel = Cancellation::default();
-        let third_cancel_clone = third_cancel.clone();
-        let third = std::thread::spawn(move || RASTER.acquire(&third_cancel_clone));
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(
-            !third.is_finished(),
-            "third static raster caller must wait while both lanes are busy"
-        );
-        third_cancel.cancel();
-        assert_eq!(third.join().unwrap().err().unwrap(), "Preview cancelled");
+        std::thread::scope(|scope| {
+            let mut workers = Vec::new();
+            for _ in 0..STATIC_RASTER_LANES {
+                workers.push(scope.spawn(|| {
+                    let _permit = permits.acquire(&Cancellation::default()).unwrap();
+                    // Both lanes must enter concurrently; a single mutex would deadlock here.
+                    entered.wait();
+                    release.wait();
+                }));
+            }
 
-        release.wait();
-        for worker in workers {
-            worker.join().unwrap();
-        }
-        assert_eq!(*RASTER.active.lock().unwrap(), 0);
+            // Wait briefly until both lanes are active, then confirm a 3rd caller
+            // blocks and exits promptly when cancelled.
+            let wait_start = Instant::now();
+            while *permits.active.lock().unwrap() < STATIC_RASTER_LANES {
+                assert!(
+                    wait_start.elapsed() < Duration::from_secs(2),
+                    "two static raster lanes did not enter concurrently"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+
+            let third = scope.spawn(|| permits.acquire(&third_cancel));
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(
+                !third.is_finished(),
+                "third static raster caller must wait while both lanes are busy"
+            );
+            third_cancel.cancel();
+            assert_eq!(third.join().unwrap().err().unwrap(), "Preview cancelled");
+
+            release.wait();
+            for worker in workers {
+                worker.join().unwrap();
+            }
+        });
+        assert_eq!(*permits.active.lock().unwrap(), 0);
     }
 }
