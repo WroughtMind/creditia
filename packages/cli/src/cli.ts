@@ -10,6 +10,7 @@ import { stampedOf } from './stamps.ts';
 import { installGithubCi, uninstallGithubCi, statusGithubCi, runGithubCi, installGitlabCi, uninstallGitlabCi, statusGitlabCi, runGitlabCi, runLocalCi, type CiResult } from './ci.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
+import { CoreDownloadError, downloadVerifiedCore, resolveReleaseBaseUrl, verifiedCachedCore } from './core.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
 import type { Look } from './graphics.ts';
 
@@ -59,7 +60,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   run       --agent ID -- <命令>    在指定 agent 身份下启动命令
   doctor                            检查各数据源
   capture   --agent ID -- <ACP agent 命令> [参数]   按需采集 ACP 成功编辑
-  blame     <路径>:<行号>           这一行是谁写的
+  blame     <路径>[:<行号>]         这一行或整个文件是谁写的
   status    [--repo P] [--staged] [--level strict|standard|loose]  查看未提交（或已暂存）变更的 AI 归因与活跃 agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]  带 AI 标注的统一差异视图
   paths | link <路径> | unlink <路径>   一个项目的多处路径
@@ -111,7 +112,7 @@ Analysis (Rust core, all local, never calls a model)
   run       --agent ID -- <command> run with an explicit agent identity
   doctor                            check every data source
   capture   --agent ID -- <ACP agent command> [args]   opt-in capture of completed ACP edits
-  blame     <path>:<line>           which tool and model wrote this line
+  blame     <path>[:<line>]         which tool and model wrote this line or file
   status    [--repo P] [--staged] [--level strict|standard|loose]  live AI attribution for uncommitted (or staged) changes and active agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]  unified diff with inline AI annotations
   paths | link <path> | unlink <path>   one project in several places
@@ -165,24 +166,75 @@ const cachedCore = () => path.join(process.env.CREDITIA_HOME ?? path.join(proces
 
 function corePath(): string | null {
   if (process.env.CREDITIA_CORE) return process.env.CREDITIA_CORE;
-  for (const p of [path.join(ROOT, 'target/release', exeName), path.join(ROOT, 'target/debug', exeName), cachedCore()]) if (existsSync(p)) return p;
+  for (const p of [path.join(ROOT, 'target/release', exeName), path.join(ROOT, 'target/debug', exeName)]) if (existsSync(p)) return p;
+  const target = TARGETS[`${process.platform}-${process.arch}`];
+  const cached = cachedCore();
+  if (existsSync(cached)) {
+    if (target && verifiedCachedCore(cached, path.join(HERE, '../core-checksums.json'), VERSION, target)) return cached;
+    // Never rediscover a rejected cached binary via PATH.
+    return null;
+  }
   const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', [exeName], { encoding: 'utf8' });
   return which.status === 0 ? which.stdout.split('\n')[0].trim() : null;
 }
-/** 第一次用分析功能时，从 GitHub Releases 下载对应平台的核心（只下一次） */
+/** 第一次用分析功能时，从 GitHub Releases 下载对应平台的核心并校验固定 SHA-256（只下一次） */
 async function ensureCore(): Promise<string> {
+  if (!PASS.has(cmd) && !LOCAL.has(cmd)) die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
   const found = corePath();
   if (found) return found;
   const target = TARGETS[`${process.platform}-${process.arch}`];
   if (!target) die(L(`这个平台（${process.platform}-${process.arch}）没有预编译的核心；请从源码 cargo build --release，再设置 CREDITIA_CORE`, `no prebuilt core for this platform (${process.platform}-${process.arch}); build it with cargo build --release and set CREDITIA_CORE`));
-  const url = `https://github.com/WroughtMind/creditia/releases/download/v${VERSION}/creditia-core-${target}${process.platform === 'win32' ? '.exe' : ''}`;
-  if (!json) console.error(L(`第一次运行，下载分析核心：${url}`, `First run: downloading the analysis core: ${url}`));
-  const res = await fetch(url);
-  if (!res.ok) die(L(`下载失败（${res.status}）：${url}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`, `download failed (${res.status}): ${url}\nYou can build it with cargo build --release and set CREDITIA_CORE`));
   const out = cachedCore();
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, new Uint8Array(await res.arrayBuffer()), { mode: 0o755 });
-  return out;
+  const manifestPath = path.join(HERE, '../core-checksums.json');
+  let url = '';
+  try {
+    const baseUrl = resolveReleaseBaseUrl(VERSION, process.env);
+    url = `${baseUrl}/creditia-core-${target}${process.platform === 'win32' ? '.exe' : ''}`;
+    return await downloadVerifiedCore({
+      version: VERSION,
+      target,
+      url,
+      destPath: out,
+      manifestPath,
+      onDownloadStart: (u) => {
+        if (!json) console.error(L(`第一次运行，下载分析核心：${u}`, `First run: downloading the analysis core: ${u}`));
+      },
+    });
+  } catch (err: any) {
+    if (err instanceof CoreDownloadError) {
+      if (err.code === 'invalid-url') {
+        die(L(
+          `下载地址协议不安全（仅允许 https://，本地测试仅允许 http://localhost 或 http://127.0.0.1）：${err.details.url ?? url}`,
+          `insecure download URL protocol (only https:// is allowed; http:// is permitted only for localhost or 127.0.0.1): ${err.details.url ?? url}`,
+        ));
+      }
+      if (err.code === 'checksum-missing') {
+        die(L(
+          `当前版本（v${VERSION}）缺少目标平台 ${target} 的固定 SHA-256 校验和，已拒绝下载；请重新安装正式发布包，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
+          `missing pinned SHA-256 checksum for v${VERSION} (${target}), refusing to download; reinstall a release package, or build from source with cargo build --release and set CREDITIA_CORE`,
+        ));
+      }
+      if (err.code === 'checksum-mismatch') {
+        die(L(
+          `分析核心 SHA-256 校验失败（${url}）：期望 ${err.details.expected}，实际 ${err.details.actual}；已中止安装。请稍后重试，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
+          `SHA-256 checksum mismatch for ${url}: expected ${err.details.expected}, got ${err.details.actual}; installation aborted. Retry later, or build from source with cargo build --release and set CREDITIA_CORE`,
+        ));
+      }
+      if (err.code === 'download-failed') {
+        const status = err.details.status ? `（${err.details.status}）` : '';
+        const statusEn = err.details.status ? ` (${err.details.status})` : '';
+        die(L(
+          `下载失败${status}：${url}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
+          `download failed${statusEn}: ${url}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
+        ));
+      }
+      die(L(
+        `校验或安装分析核心失败：${err.message}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
+        `failed to verify or install analysis core: ${err.message}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
+      ));
+    }
+    throw err;
+  }
 }
 let coreBin: string | null = null;
 function core(args: string[], inherit = true): { code: number; out: string } {
@@ -286,10 +338,22 @@ function write(out: string | undefined, data: string | Uint8Array) {
 // ───────────────────────── 命令 ─────────────────────────
 const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'status', 'diff', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
 
+const LOCAL = new Set(['vibe', 'doc', 'release-notes', 'pr-comment', 'summary', 'badge-json', 'pack', 'export', 'board', 'site', 'publish', 'fetch']);
+
+function needsRepo(command: string): boolean {
+  if (command === 'analyze' || command === 'update') return true;
+  if (['init', 'blame', 'status', 'diff', 'hook', 'release', 'integrations', 'evidence', 'paths', 'link', 'unlink'].includes(command)
+      || (command === 'collect' && !on.has('all'))) return !corePath();
+  if (!LOCAL.has(command) || command === 'summary' || on.has('all-projects') || flags.credits) return false;
+  return !(command === 'export' && on.has('list'));
+}
+
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
   if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
   if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
+  // Validate repository requirements before requesting a core.
+  if (needsRepo(cmd)) repoOf();
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
   const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
@@ -353,7 +417,19 @@ async function main() {
       // 跨项目汇总：作品库里全部项目。--out 写成一份档案（再用 --credits 出任何作品），否则在终端里印一张名片
       const raw = allProjects();
       if (flags.out) return write(flags.out, JSON.stringify(raw, null, 1) + '\n');
-      if (json) return console.log(JSON.stringify({ projects: raw.projects, totals: raw.totals, contributors: raw.breakdown.map((b: any) => ({ id: b.contributor, linesAdded: b.linesAdded })) }));
+      if (json) {
+        return console.log(JSON.stringify({
+          projects: raw.projects,
+          totals: raw.totals,
+          contributors: raw.breakdown.map((b: any) => ({
+            id: b.contributor,
+            linesAdded: b.linesAdded,
+            ...(b.costUsd !== undefined ? { costUsd: b.costUsd, costSource: b.costSource } : {}),
+            ...(b.acceptanceRate !== undefined ? { acceptanceRate: b.acceptanceRate } : {}),
+            ...(b.humanOverrides !== undefined ? { humanOverrides: b.humanOverrides } : {}),
+          })),
+        }));
+      }
       const tm = textModel(raw);
       const termOpts = { compact: on.has('compact') };
       console.log(ansi(fetchSegs(tm, VIEW(tm), termOpts)));
