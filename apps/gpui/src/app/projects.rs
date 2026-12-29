@@ -97,10 +97,23 @@ impl Creditia {
                             }
                         }
                         Err(error) => {
-                            view.set_error(error.to_string(), ErrorAction::RefreshLibrary)
+                            view.set_error(
+                                crate::ui_reports::wrap_error(
+                                    "读取项目列表失败",
+                                    "Could not read project list",
+                                    error,
+                                    &view.preferences.language,
+                                ),
+                                ErrorAction::RefreshLibrary,
+                            );
                         }
                     },
-                    Err(error) => view.set_error(error.to_string(), ErrorAction::RefreshLibrary),
+                    Err(error) => {
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::RefreshLibrary,
+                        );
+                    }
                 }
                 cx.notify();
             });
@@ -339,8 +352,28 @@ impl Creditia {
                         );
                     }
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => view.set_error(error.to_string(), ErrorAction::None),
-                    Err(error) => view.set_error(error.to_string(), ErrorAction::None),
+                    Ok(Err(error)) => {
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开文件夹对话框",
+                                "Could not open folder dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
+                    }
+                    Err(error) => {
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开文件夹对话框",
+                                "Could not open folder dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
+                    }
                 }
                 cx.notify();
             });
@@ -532,7 +565,17 @@ impl Creditia {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     self.show_success(self.text("档案已复制", "Archive copied").into(), cx);
                 }
-                Err(error) => self.set_error(error.to_string(), ErrorAction::None),
+                Err(error) => {
+                    self.set_error(
+                        crate::ui_reports::wrap_error(
+                            "无法复制项目档案",
+                            "Could not copy archive",
+                            error,
+                            &self.preferences.language,
+                        ),
+                        ErrorAction::None,
+                    );
+                }
             }
             cx.notify();
         }
@@ -636,7 +679,17 @@ impl Creditia {
                         view.live_mark.set_project(Some(mark.clone()), cx);
                         view.center_mark.set_project(Some(mark), cx);
                     }
-                    Err(error) => view.show_notice(error, cx),
+                    Err(error) => {
+                        view.show_notice(
+                            crate::ui_reports::wrap_error(
+                                "加载项目印记失败",
+                                "Could not load project mark",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            cx,
+                        );
+                    }
                 }
                 cx.notify();
             });
@@ -912,7 +965,11 @@ impl Creditia {
         let directory = match service::default_export_dir() {
             Ok(path) => path,
             Err(error) => {
-                self.set_error(error.to_string(), ErrorAction::None);
+                self.set_error(
+                    crate::ui_reports::failure(&error, &self.preferences.language),
+                    ErrorAction::None,
+                );
+                cx.notify();
                 return;
             }
         };
@@ -924,24 +981,48 @@ impl Creditia {
                 Ok(Ok(None)) => return,
                 Ok(Err(error)) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.set_error(error.to_string(), ErrorAction::None);
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开保存对话框",
+                                "Could not open save dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
                         cx.notify();
                     });
                     return;
                 }
                 Err(error) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.set_error(error.to_string(), ErrorAction::None);
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开保存对话框",
+                                "Could not open save dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
                         cx.notify();
                     });
                     return;
                 }
             };
+            enum ExportEvidenceError {
+                Service(service::Fail),
+                Serialize(String),
+                Write(String),
+            }
             let result = cx
                 .background_spawn(async move {
-                    let evidence = service::evidence_archive(id).map_err(|e| e.to_string())?;
-                    let bytes = serde_json::to_vec_pretty(&evidence).map_err(|e| e.to_string())?;
+                    let evidence =
+                        service::evidence_archive(id).map_err(ExportEvidenceError::Service)?;
+                    let bytes = serde_json::to_vec_pretty(&evidence)
+                        .map_err(|error| ExportEvidenceError::Serialize(error.to_string()))?;
                     renderer::write_export(&path, &bytes, renderer::Cancellation::default())
+                        .map_err(ExportEvidenceError::Write)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
@@ -950,7 +1031,34 @@ impl Creditia {
                         view.text("证据档案已保存", "Evidence archive saved").into(),
                         cx,
                     ),
-                    Err(error) => view.set_error(error, ErrorAction::None),
+                    Err(ExportEvidenceError::Service(error)) => {
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::None,
+                        );
+                    }
+                    Err(ExportEvidenceError::Serialize(detail)) => {
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法序列化证据档案",
+                                "Could not serialize evidence archive",
+                                detail,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
+                    }
+                    Err(ExportEvidenceError::Write(detail)) => {
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "保存证据档案失败",
+                                "Could not save evidence archive",
+                                detail,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
+                    }
                 }
                 cx.notify();
             });
@@ -980,14 +1088,30 @@ impl Creditia {
                 Ok(Ok(None)) => return,
                 Ok(Err(error)) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.set_error(error.to_string(), ErrorAction::None);
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开文件对话框",
+                                "Could not open file dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
                         cx.notify();
                     });
                     return;
                 }
                 Err(error) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.set_error(error.to_string(), ErrorAction::None);
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开文件对话框",
+                                "Could not open file dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
                         cx.notify();
                     });
                     return;
@@ -1031,7 +1155,12 @@ impl Creditia {
                         );
                         view.refresh_details_for(selection, cx);
                     }
-                    Err(error) => view.set_error(error.to_string(), ErrorAction::None),
+                    Err(error) => {
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::None,
+                        );
+                    }
                 }
                 view.start_next_project(cx);
                 cx.notify();
@@ -1220,8 +1349,28 @@ impl Creditia {
                         }
                     }
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => view.set_error(error.to_string(), ErrorAction::None),
-                    Err(error) => view.set_error(error.to_string(), ErrorAction::None),
+                    Ok(Err(error)) => {
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开文件夹对话框",
+                                "Could not open folder dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
+                    }
+                    Err(error) => {
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开文件夹对话框",
+                                "Could not open folder dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
+                    }
                 }
                 cx.notify();
             });
@@ -1265,9 +1414,15 @@ impl Creditia {
         self.render_archive = None;
         let lang = self.preferences.language.code().to_string();
         self.archive_task = Some(cx.spawn(async move |this, cx| {
-            let result: Result<(Value, Vec<Value>), String> = cx
+            enum AllProjectsError {
+                Service(service::Fail),
+                NoArchives,
+                Renderer(String),
+            }
+            let result: Result<(Value, Vec<Value>), AllProjectsError> = cx
                 .background_spawn(async move {
-                    let collection = service::project_archives().map_err(|e| e.to_string())?;
+                    let collection =
+                        service::project_archives().map_err(AllProjectsError::Service)?;
                     let projects = collection
                         .as_array()
                         .into_iter()
@@ -1275,7 +1430,7 @@ impl Creditia {
                         .filter_map(|p| p.get("raw").filter(|v| v.is_object()).cloned())
                         .collect::<Vec<_>>();
                     if projects.is_empty() {
-                        return Err("No project archives are available".into());
+                        return Err(AllProjectsError::NoArchives);
                     }
                     let result = renderer::request(
                         json!({
@@ -1286,7 +1441,8 @@ impl Creditia {
                             "lang": lang
                         }),
                         renderer::Cancellation::default(),
-                    )?;
+                    )
+                    .map_err(AllProjectsError::Renderer)?;
                     Ok((result["raw"].clone(), projects))
                 })
                 .await;
@@ -1301,7 +1457,29 @@ impl Creditia {
                         view.all_archives = Arc::new(projects);
                         view.load_catalog(cx);
                     }
-                    Err(error) => view.set_error(error, ErrorAction::ReloadAllProjects),
+                    Err(AllProjectsError::Service(error)) => {
+                        view.set_error(
+                            crate::ui_reports::failure(&error, &view.preferences.language),
+                            ErrorAction::ReloadAllProjects,
+                        );
+                    }
+                    Err(AllProjectsError::NoArchives) => {
+                        view.set_error(
+                            view.text("没有可用的项目档案", "No project archives are available"),
+                            ErrorAction::ReloadAllProjects,
+                        );
+                    }
+                    Err(AllProjectsError::Renderer(detail)) => {
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "合并项目档案失败",
+                                "Could not merge project archives",
+                                detail,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::ReloadAllProjects,
+                        );
+                    }
                 }
                 cx.notify();
             });
