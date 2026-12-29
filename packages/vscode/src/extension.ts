@@ -49,7 +49,7 @@ class RealVscodeAdapter implements VscodeAdapter {
     const cfg = vscode.workspace.getConfiguration('creditia');
     return {
       enabled: cfg.get<boolean>('enabled', true),
-      binaryPath: cfg.get<string>('binaryPath', ''),
+      binaryPath: cfg.inspect<string>('binaryPath')?.globalValue ?? '',
       showGutterMarkers: cfg.get<boolean>('showGutterMarkers', true),
       showInlineAnnotation: cfg.get<boolean>('showInlineAnnotation', true),
       showUnattributed: cfg.get<boolean>('showUnattributed', false),
@@ -180,6 +180,7 @@ class RealVscodeAdapter implements VscodeAdapter {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  if (!vscode.workspace.isTrusted) return;
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   const adapter = new RealVscodeAdapter(statusBar);
   const controller = new BlameController(adapter);

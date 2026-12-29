@@ -31,6 +31,9 @@
     "vscode": "^1.85.0"
   },
   "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false }
+  },
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -58,6 +61,7 @@
           "description": "Show Creditia AI attribution gutter markers, active-line inline labels, and hover details."
         },
         "creditia.binaryPath": {
+          "scope": "machine",
           "type": "string",
           "default": "",
           "description": "Path to the creditia-core or creditia executable. When empty, searches creditia-core then creditia on PATH."

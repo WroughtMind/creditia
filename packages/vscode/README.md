@@ -24,7 +24,7 @@ All attribution runs locally—no remote APIs or LLMs are called.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `creditia.enabled` | `true` | Enable gutter markers, active-line inline label, and hover details |
-| `creditia.binaryPath` | `""` | Custom path to `creditia-core` or `creditia` (searches `PATH` when empty) |
+| `creditia.binaryPath` | `""` | Machine setting only, requires a trusted workspace. Custom path to `creditia-core` or `creditia` (searches `PATH` when empty) |
 | `creditia.showGutterMarkers` | `true` | Render color-coded gutter bars for AI-attributed lines |
 | `creditia.showInlineAnnotation` | `true` | Render compact inline attribution text on the active line |
 | `creditia.showUnattributed` | `false` | Show inline text for unattributed lines |
