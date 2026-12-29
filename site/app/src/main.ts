@@ -304,7 +304,7 @@ async function openProject(p: any) {
   const seq = ++state.openSeq;
   const prev = state.current;
   state.current = p; store.set('project', p.id);
-  state.raw = null; state.model = null; $('#vibe-open').hidden = true; state.arts.clear(); state.variants = {};
+  state.raw = null; state.model = null; $('#vibe-open').hidden = true; $('#booster-pack').hidden = true; state.arts.clear(); state.variants = {};
   roamReset(); // 读新档案前释放旧项目的漫游预览
   $('#group').hidden = true;
   ++state.token; // 让正在画的旧项目停下
@@ -355,6 +355,7 @@ async function swapRaw(raw: any) {
 }
 function rebuildModel() {
   $('#vibe-open').hidden = !state.raw;
+  $('#booster-pack').hidden = !state.raw;
   // 全部项目的名字跟着界面语言
   const name = L('全部项目', 'All projects');
   if (state.current?.all && state.raw?.project && state.raw.project.name !== name) {
@@ -1824,6 +1825,7 @@ async function addProjects(paths: string[], each?: (path: string, st: 'run' | 'd
 let welcomeDraw: (() => void) | null = null;
 function welcome() {
   $('#vibe-open').hidden = true;
+  $('#booster-pack').hidden = true;
   const el = $('#welcome');
   el.hidden = false; $('#empty').hidden = true; $('#board').innerHTML = '';
   applyView();
@@ -1989,7 +1991,7 @@ async function settings(tab: Tab = settingsTab) {
   };
   if (tab === 'general') {
     sec.innerHTML = `<h3>${L('通用', 'General')}</h3>
-      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文'], ['en', 'English']] as const).map(([v, n]) => `<button data-lang="${v}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="row kv"><span class="k">${L('语言', 'Language')}</span><span class="v grow"></span><div class="seg" role="radiogroup" aria-label="${L('语言', 'Language')}">${([['zh', '中文', 'zh-CN'], ['en', 'English', 'en']] as const).map(([v, n, bcp]) => `<button data-lang="${v}" lang="${bcp}" role="radio" aria-checked="${state.lang === v}" class="${state.lang === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <div class="row kv"><span class="k">${L('程序坞图标', 'App icon')}</span><span class="v grow"></span><div class="logos" role="radiogroup" aria-label="${L('程序坞图标', 'App icon')}">${Object.entries(LOGOS).map(([id, g]) => `<button data-logo="${id}" role="radio" aria-checked="${id === logoNow()}" title="${esc(L(...g.name))}" aria-label="${esc(L(...g.name))}">${g.svg}</button>`).join('')}</div></div>
       <div class="sw${autoDefault() ? ' on' : ''}"><span class="t"><b>${L('有新提交时自动跟上', 'Catch up on new commits')}</b><small>${L('仓库里有了新提交，就在后台增量分析一次。每个项目可以在项目设置里单独改。', 'Analyze new commits in the background. Each project can override this in its settings.')}</small></span><button role="switch" aria-checked="${autoDefault()}" aria-label="${L('有新提交时自动跟上', 'Catch up on new commits')}" data-fresh><i></i></button></div>`;
     sec.onclick = async (e) => {
