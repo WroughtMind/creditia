@@ -161,6 +161,8 @@ export const PASS_COMMANDS: Record<string, [string, string]> = {
   run: ['用法：creditia run (--agent ID | --harness H) [--model M] [--lang zh|en] -- <命令> [参数]', 'Usage: creditia run (--agent ID | --harness H) [--model M] [--lang zh|en] -- <command> [args]'],
   capture: ['用法：creditia capture (--harness H | --agent ID) [--out F] [--lang zh|en] -- <ACP agent 命令> [参数]', 'Usage: creditia capture (--harness H | --agent ID) [--out F] [--lang zh|en] -- <ACP agent command> [args]'],
   blame: ['用法：creditia blame <路径>:<行号> [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]', 'Usage: creditia blame <path>:<line> [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]'],
+  status: ['用法：creditia status [--repo P] [--staged] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]', 'Usage: creditia status [--repo P] [--staged] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]'],
+  diff: ['用法：creditia diff [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]', 'Usage: creditia diff [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose] [--config F] [--lang zh|en] [--json]'],
   projects: ['用法：creditia projects [--lang zh|en] [--json]', 'Usage: creditia projects [--lang zh|en] [--json]'],
   stamp: ['用法：creditia stamp (--harness H | --agent ID) [--model M] [--share S] [--repo P] [--lang zh|en] [--json]', 'Usage: creditia stamp (--harness H | --agent ID) [--model M] [--share S] [--repo P] [--lang zh|en] [--json]'],
   hook: ['用法：creditia hook install|uninstall|status [--repo P] [--lang zh|en] [--json]', 'Usage: creditia hook install|uninstall|status [--repo P] [--lang zh|en] [--json]'],
