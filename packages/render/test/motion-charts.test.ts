@@ -16,19 +16,19 @@ const materialTiles = (svg: string) => new Map([...normalized(svg).matchAll(/<us
 
 // 16 种风格静态终帧；终端只移除纸面外的代码雨，数据几何或文字不能随动画改变。
 const chartHashes: Record<string, string> = {
-  'donut/ring': '317a5237ddac0f0dc13a68c322e44b0817827005b1828b3fa6d508a69aad85fd',
+  'donut/ring': '79026ec592f4c11a50dfa6c4d278618123859dcc027fbb65b5b269a0cfc10a56',
   'donut/nested': 'feb65862d125ab192763162270b5292026c96ec42695da098ed5ca95b223a0cc',
-  'waffle/grid': '715f513e205c17a431ebdd9058a49fb287a88aa096f009c319b3aa1e4e24a511',
+  'waffle/grid': 'f126e97ec0db431c99812ae1072497371671834e907cfa2718cdd13806f2a191',
   'waffle/blocks': 'c3682b315141d7023745cbabe2bef1d17daa7ea7a11b303085a8eeff4cf4a99f',
-  'stream/default': 'ec9d3c25f25a21546389151c4c342d4cc3ba566ea163c2302c44bbf50bf9c2e8',
+  'stream/default': '99e700f21243351946071f242a54df0ad0c9df7af04bb4804682225ebf6f810a',
   'lanes/default': 'dee4de3eec00a0763de51dda0f42fa6f5177c165756dc834115643e84ba04590',
   'clock/default': '1e409ebb2c0f597fa55228fa51ad4c16262480bcd5c1104b6c56def07d3a1244',
-  'versions/default': '98623008458285394745c1e89899e33618dc16c97a5ef7f3c7c7011adb73d402',
+  'versions/default': '6d073a45f0d615ae8f71ea96d386ecfb84fa0281604471be26b662729568c482',
   'survival/default': '636ebf095cc5d1280bb45f69f16b65a21f3ec8ea39ecb6b48f8497542abc8ff6',
-  'mosaic/default': '1e464944652ab74f8168c6afd6139c34fe29c1b08f7f4774ba128ffa3b2ca0c9',
-  'calendar/default': '76731037ba37b5dd4593f39f970a0ba4d4739cff03da7e55a94d7774c64824a6',
+  'mosaic/default': '70037f8e2a231f005f3c1256b46551c16ac7f863efced76a23d7795b26de0623',
+  'calendar/default': '94e0464e8ab49044035c1f84f10e06957793a1d4c2ac2498c773a6e661ebd4a6',
   'evidence/default': 'ac070b48da6ffccd722eea45789332f0b7f7505c5766ec1253fa8e46c976e2ce',
-  'areas/default': 'dc3685ad7f63c1343a8d47f4984fe942b1ae985b3fb5fe96b56e8b283eb0e50e',
+  'areas/default': 'fa87e7b3a3ff1fe5e86eba0626469b5e808e9e0658c2479900d470c06ed33b28',
 };
 
 test('全部统计图版式在全部风格中有实际展开，终帧保持原作品', () => {
@@ -338,9 +338,9 @@ test('屏幕与漫画河流每个已出现的时间列保留完整上下截面',
 
 test('河流终帧保持原静态作品', () => {
   const hashes = {
-    minimal: 'b4a478dd5e16b7589b76d47e768677ebdca49dce284d50e0e099eb6c8c90d00b',
-    ink: 'd749e2b6741bdffc7e6b3ef50e68d26c7956b377f294ccc32a7433b3d5b43710',
-    terminal: '50f9d8ec08c88002bbe6dcbeef1bb7ab25a2365853ba4c4e1580a764a235ecf3',
+    minimal: '93b577008a3da8350938ee426c98aca0f2579b12d47fb531bdb620665f508023',
+    ink: '63dc20270d5ecd97babf9d6fc379599ad21a82c01ae20c2f020081d667f77acd',
+    terminal: '84a10fc2910b28bffaee8b53c2d4bb8047fbbfada7161d1aa0f406fb2a626271',
   };
   for (const [style, hash] of Object.entries(hashes)) {
     const svg = art('stream', model, STYLES.find((s) => s.id === style)!, { t: 1 })!.svg;

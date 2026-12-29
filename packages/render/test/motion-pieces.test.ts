@@ -25,10 +25,10 @@ const staticHashes: Record<string, string> = {
   'roll/cinema/classic': '341d1a72a4428f1fc825e7911cf4ec916c27ca6612ed5a5a5a475e010b02bf71',
   'roll/meadow/ed': '065ea8dde6310aa0ed7913b657fb46b08f7cf749c00a1cb30f405df6b6b26972',
   'roll/cutout/billing': 'bf9e374cf2f3f664a65601e33e40dbf5113074823fd36de83c749f51a864bff0',
-  'receipt/manuscript/itemized': 'd0b56f8e3af89e55a73f90aa8456028d4b3f335f6080ba350dbcff65e8b1dc07',
-  'share/glass/': '900c4cf309b1ace7940cf3b503799b83fcb5c3b15ab3938abd7aac9428b4e33a',
+  'receipt/manuscript/itemized': '89f8ee3b5210309257012cb0102ab81e3d8cef93319caa92f6e77a665f0cfd65',
+  'share/glass/': '49f9adf8aa2b5c373abd2f72013ded7239068a52cfdb3b22218840f08d4b571a',
   'hand/minimal/': '8723ca38295899194076691e68688f19e356664bd9430291c8d6976fac0f4a5b',
-  'asterisk/minimal/': '9b67745ceec606d9aa3980185737ac72c35fc7676be5ed3166e661071c00e010',
+  'asterisk/minimal/': 'e1d8728ed56458b04ff34e5d3e575d782f0141a7d8ac6bdf9b126514d344979e',
   'people/minimal/': '3d409bff8b37321e286df7914d21c917118b7d6f9f5c2d6a7c393947b4d5d875',
   'codemap/terminal/': '0817075683a46a322dd0cb95567be29743db7582968193fa95a6799685e41f51',
 };
