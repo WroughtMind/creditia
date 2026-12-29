@@ -283,7 +283,10 @@ pub fn shell_targets(cmd: &str, cwd: &str, pm: &PathMap) -> Vec<String> {
     let cwd = join("", cwd);
     let mut dirs = vec![cwd.clone()];
     for c in cd.captures_iter(cmd) {
-        dirs.push(join(&cwd, &c[1]));
+        let dir = join(&cwd, &c[1]);
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
     }
     let mut out: Vec<String> = vec![];
     for tok in cmd.split(|c: char| c.is_whitespace() || ";&|<>()=,`'\"{}[]".contains(c)) {
@@ -758,6 +761,18 @@ mod tests {
             &pm
         )
         .is_empty());
+        // 重复的 cd 子句去重，不放大 token 路径检查
+        harness_paths::reset_cwd_misses();
+        assert_eq!(
+            shell_targets(
+                "cd web && cd web && cd web && printf 'a' > b.ts",
+                "/home/me/demo",
+                &pm
+            ),
+            vec!["web/b.ts"]
+        );
+        // 1 (cwd) + 3 (cd web captures) + 1 (demo/b.ts) + 1 (demo/web/b.ts) = 6; without dedup it would be 8.
+        assert_eq!(harness_paths::cwd_misses(), 6);
     }
 
     #[test]
