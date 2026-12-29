@@ -24,20 +24,26 @@ test('help and doc work without graphic engines or font assets', () => {
   const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
   const fixture = path.resolve(import.meta.dirname, '../../render/fixtures/catnap.json');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
-  const run = (...args: string[]) => execFileSync(process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
+  const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => execFileSync(process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8', env });
   try {
-    const helpZh = run('--help');
+    const helpZh = run(['--help']);
     assert.match(helpZh, /creditia </);
     assert.ok(!helpZh.includes('--harness'), 'zh help should not expose --harness');
     assert.match(helpZh, /capture\s+--agent/);
     assert.match(helpZh, /stamp\s+--agent/);
-    const helpEn = run('--help', '--lang', 'en');
+    const helpEn = run(['--help', '--lang', 'en']);
     assert.ok(!helpEn.includes('--harness'), 'en help should not expose --harness');
     assert.match(helpEn, /capture\s+--agent/);
     assert.match(helpEn, /stamp\s+--agent/);
-    run('doc', '--credits', fixture, '--out', 'CREDITS.md');
+    run(['doc', '--credits', fixture, '--out', 'CREDITS.md']);
     assert.ok(readFileSync(path.join(cwd, 'CREDITS.md'), 'utf8').includes(MARK_START));
+    const card = run(['fetch', '--credits', fixture], { ...process.env, NO_COLOR: '1' });
+    assert.ok(card.includes('╭') && card.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(card), 'NO_COLOR=1 时不应包含 ANSI 转义符');
+    const compactCard = run(['fetch', '--credits', fixture, '--compact'], { ...process.env, NO_COLOR: '1' });
+    assert.ok(!compactCard.includes('╭') && compactCard.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(compactCard), '--compact + NO_COLOR=1 不应包含 ANSI 转义符');
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
