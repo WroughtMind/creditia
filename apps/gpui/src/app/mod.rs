@@ -30,6 +30,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub(super) const DOCS_URL: &str = "https://wroughtmind.github.io/creditia/";
+pub(super) const ISSUES_URL: &str = "https://github.com/WroughtMind/creditia/issues/new";
+pub(super) const RELEASES_URL: &str = "https://github.com/WroughtMind/creditia/releases";
+
 actions!(
     creditia,
     [
@@ -50,6 +54,10 @@ actions!(
         SwitchProject,
         Settings,
         ProjectSettings,
+        ShowShortcuts,
+        OpenDocs,
+        ReportIssue,
+        OpenReleases,
         Wall,
         Roam,
         PreviousStyle,
@@ -92,6 +100,7 @@ enum Panel {
     Details,
     Blame,
     Exports,
+    Shortcuts,
 }
 #[derive(Clone)]
 struct PendingImage {
@@ -177,6 +186,23 @@ struct FocusTransition {
     from: Rect,
     started: Instant,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WallLayoutKey {
+    width_bits: u32,
+    version: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RoamLayoutKey {
+    x_bits: u32,
+    y_bits: u32,
+    zoom_bits: u32,
+    width_bits: u32,
+    height_bits: u32,
+    dimensions_version: u64,
+    layout_generation: u64,
+}
+
 struct DragState {
     tile: Option<usize>,
     clicked_tile: Option<usize>,
@@ -210,6 +236,16 @@ pub struct Fixture {
     #[serde(default)]
     pub blame: Option<Value>,
 }
+
+#[cfg(test)]
+type DetailsLoader = Arc<
+    dyn Fn(
+            String,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Value, service::Fail>> + Send>,
+        > + Send
+        + Sync,
+>;
 
 pub struct Creditia {
     live_mark: crate::live_mark::LiveMark,
@@ -305,8 +341,17 @@ pub struct Creditia {
     dimensions: BTreeMap<String, (f32, f32)>,
     rects: Vec<Rect>,
     wall_height: f32,
+    wall_layout_version: u64,
+    wall_layout_key: Option<WallLayoutKey>,
     roam_layout: Option<crate::roam::RoamLayout>,
     roam_dimensions: BTreeMap<String, (f32, f32)>,
+    roam_dimensions_version: u64,
+    roam_layout_generation: u64,
+    roam_layout_key: Option<RoamLayoutKey>,
+    #[cfg(test)]
+    wall_layout_computations: usize,
+    #[cfg(test)]
+    roam_layout_computations: usize,
     viewport: Viewport,
     viewport_size: (f32, f32),
     display_scale: f32,
@@ -333,7 +378,13 @@ pub struct Creditia {
     animation_busy: bool,
     panel: Option<Panel>,
     details: Option<Value>,
+    details_loading: bool,
+    details_generation: u64,
+    details_task_project: Option<String>,
+    details_stale: bool,
     details_task: Option<Task<()>>,
+    #[cfg(test)]
+    details_loader: Option<DetailsLoader>,
     report_task: Option<Task<()>>,
     collect: Value,
     report: Option<Value>,
@@ -552,8 +603,17 @@ impl Creditia {
             dimensions: BTreeMap::new(),
             rects: vec![],
             wall_height: 0.,
+            wall_layout_version: 0,
+            wall_layout_key: None,
             roam_layout: None,
             roam_dimensions: BTreeMap::new(),
+            roam_dimensions_version: 0,
+            roam_layout_generation: 0,
+            roam_layout_key: None,
+            #[cfg(test)]
+            wall_layout_computations: 0,
+            #[cfg(test)]
+            roam_layout_computations: 0,
             viewport: Viewport::default(),
             viewport_size: (1000., 700.),
             display_scale: 1.,
@@ -580,7 +640,13 @@ impl Creditia {
             animation_busy: false,
             panel: None,
             details: None,
+            details_loading: false,
+            details_generation: 0,
+            details_task_project: None,
+            details_stale: false,
             details_task: None,
+            #[cfg(test)]
+            details_loader: None,
             report_task: None,
             collect: Value::Null,
             report: None,
@@ -835,7 +901,8 @@ impl Creditia {
                 Panel::Exports => "exports",
                 Panel::Settings => "settings",
                 Panel::Project => "project",
-                Panel::Details => "details"
+                Panel::Details => "details",
+                Panel::Shortcuts => "shortcuts",
             }),
             "project": self.selected,
             "project_count": self.projects.len(),
@@ -851,6 +918,7 @@ impl Creditia {
             "hover": self.hover.as_ref().map(|hit| &hit.t),
             "batch": self.batch_results
         });
+        state["details_loading"] = json!(self.details_loading);
         state["animation_busy"] = json!(self.animation_busy);
         state["export_format"] = json!(self.export_format);
         state["panel_closing"] = json!(self.panel_closing);
@@ -1149,6 +1217,12 @@ impl Render for Creditia {
             .on_action(cx.listener(|view, _: &ProjectSettings, window, cx| {
                 view.open_panel(Panel::Project, window, cx)
             }))
+            .on_action(cx.listener(|view, _: &ShowShortcuts, window, cx| {
+                view.open_panel(Panel::Shortcuts, window, cx)
+            }))
+            .on_action(cx.listener(|_, _: &OpenDocs, _, cx| cx.open_url(DOCS_URL)))
+            .on_action(cx.listener(|_, _: &ReportIssue, _, cx| cx.open_url(ISSUES_URL)))
+            .on_action(cx.listener(|_, _: &OpenReleases, _, cx| cx.open_url(RELEASES_URL)))
             .on_action(cx.listener(|view, _: &Wall, _, cx| view.set_view("wall", cx)))
             .on_action(cx.listener(|view, _: &Roam, _, cx| view.set_view("roam", cx)))
             .on_action(cx.listener(|view, _: &PreviousStyle, _, cx| view.step_style(-1, cx)))
@@ -1359,7 +1433,95 @@ mod input_tests {
     #[test]
     fn all_shortcuts_parse_on_both_platform_families() {
         for modifier in ["cmd", "ctrl"] {
-            assert_eq!(key_bindings(modifier).len(), 34);
+            assert_eq!(key_bindings(modifier).len(), 36);
         }
+    }
+
+    #[test]
+    fn shortcut_catalog_covers_all_sections_and_matches_bindings() {
+        use super::chrome::{SHORTCUT_CATALOG, ShortcutSection};
+        let total_bindings: usize = SHORTCUT_CATALOG
+            .iter()
+            .map(|entry| entry.bindings.len())
+            .sum();
+        assert_eq!(total_bindings, key_bindings("cmd").len());
+        assert_eq!(total_bindings, key_bindings("ctrl").len());
+        for section in ShortcutSection::ALL {
+            let entries: Vec<_> = SHORTCUT_CATALOG
+                .iter()
+                .filter(|entry| entry.section == section)
+                .collect();
+            assert!(
+                !entries.is_empty(),
+                "section {section:?} must have at least one shortcut entry"
+            );
+            for entry in entries {
+                assert!(!entry.zh.is_empty());
+                assert!(!entry.en.is_empty());
+                assert!(
+                    entry.bindings.iter().any(|b| b.visible_in_overlay),
+                    "entry {} must expose at least one binding in the overlay",
+                    entry.en
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shortcut_formatting_adapts_to_platform_modifier() {
+        use super::chrome::format_shortcut_key;
+        assert_eq!(format_shortcut_key("cmd-k", "cmd"), "⌘K");
+        assert_eq!(format_shortcut_key("ctrl-k", "ctrl"), "Ctrl+K");
+        assert_eq!(format_shortcut_key("cmd-shift-r", "cmd"), "⇧⌘R");
+        assert_eq!(format_shortcut_key("ctrl-shift-r", "ctrl"), "Ctrl+Shift+R");
+        assert_eq!(format_shortcut_key("cmd-alt-h", "cmd"), "⌥⌘H");
+        assert_eq!(format_shortcut_key("ctrl-alt-h", "ctrl"), "Ctrl+Alt+H");
+        assert_eq!(format_shortcut_key("cmd-/", "cmd"), "⌘/");
+        assert_eq!(format_shortcut_key("ctrl-/", "ctrl"), "Ctrl+/");
+        assert_eq!(format_shortcut_key("?", "cmd"), "?");
+        assert_eq!(format_shortcut_key("escape", "ctrl"), "Esc");
+        assert_eq!(format_shortcut_key("enter", "cmd"), "↩");
+        assert_eq!(format_shortcut_key("enter", "ctrl"), "Enter");
+        assert_eq!(format_shortcut_key("up", "cmd"), "↑");
+        assert_eq!(format_shortcut_key("down", "ctrl"), "↓");
+        assert_eq!(format_shortcut_key("left", "cmd"), "←");
+        assert_eq!(format_shortcut_key("right", "ctrl"), "→");
+    }
+
+    #[test]
+    fn key_hints_truncate_cleanly_for_narrow_viewports() {
+        use super::chrome::{HintMode, key_hints_for_mode};
+        use crate::Language;
+
+        // Wide viewports show full mode hints (3) + shortcut trigger
+        let wall_wide = key_hints_for_mode(HintMode::Wall, 1360., "cmd", &Language::En)
+            .expect("wall wide hints");
+        assert_eq!(wall_wide.hints.len(), 3);
+        assert!(wall_wide.hints.iter().any(|h| h.key == "⌘K"));
+
+        let roam_wide = key_hints_for_mode(HintMode::Roam, 1360., "ctrl", &Language::En)
+            .expect("roam wide hints");
+        assert_eq!(roam_wide.hints.len(), 3);
+        assert!(roam_wide.hints.iter().any(|h| h.key == "Ctrl+1"));
+
+        let focus_wide = key_hints_for_mode(HintMode::Focus, 1360., "cmd", &Language::Zh)
+            .expect("focus wide hints");
+        assert_eq!(focus_wide.hints.len(), 3);
+
+        // Medium viewports progressively drop secondary hints
+        let roam_mid = key_hints_for_mode(HintMode::Roam, 960., "cmd", &Language::En)
+            .expect("roam mid hints");
+        assert_eq!(roam_mid.hints.len(), 2);
+
+        let focus_mid = key_hints_for_mode(HintMode::Focus, 860., "cmd", &Language::En)
+            .expect("focus mid hints");
+        assert_eq!(focus_mid.hints.len(), 1);
+
+        // Very narrow viewports drop hints or hide the capsule to prevent overlap
+        let wall_narrow = key_hints_for_mode(HintMode::Wall, 520., "cmd", &Language::En)
+            .expect("wall narrow still keeps ? trigger");
+        assert!(wall_narrow.hints.is_empty());
+        assert!(key_hints_for_mode(HintMode::Roam, 600., "cmd", &Language::En).is_none());
+        assert!(key_hints_for_mode(HintMode::Focus, 640., "cmd", &Language::En).is_none());
     }
 }

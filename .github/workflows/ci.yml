@@ -1,4 +1,4 @@
-# Linux verifies the shared core, renderer, and website demo. macOS builds and tests the GPUI desktop.
+# Linux verifies the shared core, renderer, and website demo. macOS builds and tests the GPUI desktop when GPUI-related paths change.
 name: ci
 on:
   pull_request:
@@ -20,6 +20,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run_macos: ${{ steps.detect.outputs.run_macos }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - name: Detect GPUI/macOS path changes
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Non-PR event ($EVENT_NAME); enabling desktop-macos."
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+            echo "Unable to resolve PR base/head commits; defaulting run_macos=true."
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! changed_files="$(git -c core.quotepath=false diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
+            echo "git diff failed; defaulting run_macos=true."
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run_macos="false"
+          while IFS= read -r path; do
+            case "$path" in
+              apps/gpui/*|crates/desktop-service/*|crates/store/*|crates/core/*|packages/render/*|packages/schema/agents.json|packaging/icons/*|Cargo.toml|Cargo.lock|.github/workflows/ci.yml)
+                echo "Matched GPUI/macOS path: $path"
+                run_macos="true"
+                break
+                ;;
+            esac
+          done <<< "$changed_files"
+          echo "run_macos=$run_macos"
+          echo "run_macos=$run_macos" >> "$GITHUB_OUTPUT"
+
   command-windows:
     runs-on: windows-latest
     steps:
@@ -300,6 +346,8 @@ jobs:
         run: npm run build --prefix site/app
 
   desktop-macos:
+    needs: changes
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.run_macos == 'true'
     runs-on: macos-15
     env:
       CARGO_INCREMENTAL: 0
@@ -320,3 +368,16 @@ jobs:
       - run: npm ci --prefix packages/render
       - name: Build GPUI and verify native contracts
         run: cargo test --manifest-path apps/gpui/Cargo.toml --features visual-test --lib --bins --locked
+
+  packaging-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24 }
+      - name: Run GPUI packaging and acceptance Node tests
+        run: node --test packaging/gpui/*.test.mjs packaging/gpui-acceptance/*.test.mjs
+      - name: Run GPUI packaging and acceptance Python tests
+        run: |
+          python3 -m unittest discover -s packaging/gpui -p 'test_*.py'
+          python3 -m unittest discover -s packaging/gpui-acceptance -p 'test_*.py'
