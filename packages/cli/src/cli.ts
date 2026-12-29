@@ -13,6 +13,7 @@ import {
   commitsComment,
   mergeMarked,
   fetchSegs,
+  summaryProjectsSegs,
   stampedComment,
   shieldsBadge,
   badgeShares,
@@ -38,6 +39,7 @@ const SWITCHES = new Set([
   'yes',
   'list',
   'no-color',
+  'compact',
   'refresh',
   'check',
   'all-projects',
@@ -122,7 +124,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
   pack           --credits FILE --out 目录或卡包.html   四张纪念卡与七枚透明贴纸，或离线拆包页面
   board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
-  fetch                                                 终端名片
+  fetch          [--compact] [--no-color]               终端名片（--compact 关闭圆角盒框）
   site           [--out 目录] [--style S]               一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
   publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
                  把档案放到仓库根目录，准备公开。先做隐私检查：列出将公开的内容，在终端里逐类问；
@@ -170,7 +172,7 @@ Credits and pieces
   vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
   pack           --credits FILE --out DIR|pack.html     four collectible cards and seven stickers, or an offline pack page
   board          [--style S] [--out credits.html]       every piece on one interactive HTML page
-  fetch                                                 terminal card
+  fetch          [--compact] [--no-color]               terminal card (--compact omits box borders)
   site           [--out DIR] [--style S]                a small site: all pieces on the home page, one page per style (for GitHub Pages)
   publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
                  put the credits file at the repository root for publishing. Runs a privacy check first: lists what
@@ -541,16 +543,10 @@ async function main() {
           }),
         );
       const tm = textModel(raw);
-      console.log(ansi(fetchSegs(tm, VIEW(tm))));
-      console.log(
-        '\n' +
-          raw.projects
-            .map(
-              (p: any) =>
-                `  ${p.name}  ${p.range?.from ?? ''} → ${p.range?.to ?? ''}  ${p.linesAdded} ${L('行', 'lines')}`,
-            )
-            .join('\n'),
-      );
+      const termOpts = { compact: on.has('compact') };
+      console.log(ansi(fetchSegs(tm, VIEW(tm), termOpts)));
+      const projSegs = summaryProjectsSegs(raw.projects ?? [], LANG(), termOpts);
+      if (projSegs.length) console.log(ansi(projSegs));
       return;
     }
     case 'badge-json': {
@@ -579,7 +575,7 @@ async function main() {
     case 'fetch': {
       const { raw } = modelOf(repoOf());
       const tm = textModel(raw);
-      console.log(ansi(fetchSegs(tm, VIEW(tm))));
+      console.log(ansi(fetchSegs(tm, VIEW(tm), { compact: on.has('compact') })));
       return;
     }
     default:
@@ -963,7 +959,8 @@ function ansi(lines: { text: string; color?: string; dim?: boolean; bold?: boole
           let pre = '';
           if (s.bold) pre += '\x1b[1m';
           if (s.dim) pre += '\x1b[2m';
-          if (s.color && BRAND[s.color]) pre += rgb(BRAND[s.color]);
+          const hex = s.color ? (BRAND[s.color] ?? BRAND[s.color.split('/')[0]]) : undefined;
+          if (hex) pre += rgb(hex);
           return pre ? `${pre}${s.text}\x1b[0m` : s.text;
         })
         .join(''),
