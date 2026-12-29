@@ -8,11 +8,13 @@
   "files": [
     "credits.schema.json",
     "types.ts",
-    "agents.json"
+    "agents.json",
+    "vendors.json"
   ],
   "exports": {
     ".": "./types.ts",
     "./schema": "./credits.schema.json",
-    "./agents": "./agents.json"
+    "./agents": "./agents.json",
+    "./vendors": "./vendors.json"
   }
 }
