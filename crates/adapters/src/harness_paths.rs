@@ -67,11 +67,11 @@ pub(crate) fn cwd(path: &str) -> String {
     }
     #[cfg(test)]
     CWD_MISSES.with(|n| n.set(n.get() + 1));
-    let resolved = resolve_cwd(path);
+    let (resolved, canonical) = resolve_cwd(path);
     PATH_CACHE.with(|cache| {
         if let Some(map) = cache.borrow_mut().as_mut() {
             map.insert(path.to_string(), resolved.clone());
-            if !resolved.is_empty() && resolved != path {
+            if canonical && Path::new(&resolved).is_absolute() && resolved != path {
                 map.insert(resolved.clone(), resolved.clone());
             }
         }
@@ -79,13 +79,13 @@ pub(crate) fn cwd(path: &str) -> String {
     resolved
 }
 
-fn resolve_cwd(path: &str) -> String {
+fn resolve_cwd(path: &str) -> (String, bool) {
     let portable = path.replace('\\', "/");
     // A history exported from Windows must not be resolved relative to this
     // machine's working directory when it is read on another platform.
     #[cfg(not(windows))]
     if portable.as_bytes().get(1) == Some(&b':') || path.starts_with("\\\\") {
-        return lexical(&portable);
+        return (lexical(&portable), false);
     }
     let mut ancestor = Path::new(&portable);
     let mut missing = Vec::new();
@@ -100,9 +100,9 @@ fn resolve_cwd(path: &str) -> String {
                 // A missing prefix followed by `..` can reveal an existing
                 // symlink again. Resolve that normalized path before binding it.
                 return if normalized == unresolved {
-                    normalized
+                    (normalized, true)
                 } else {
-                    cwd(&normalized)
+                    (cwd(&normalized), false)
                 };
             }
             Err(e) => {
@@ -111,15 +111,15 @@ fn resolve_cwd(path: &str) -> String {
                 if e.kind() != std::io::ErrorKind::NotFound
                     || std::fs::symlink_metadata(ancestor).is_ok_and(|m| m.file_type().is_symlink())
                 {
-                    return String::new();
+                    return (String::new(), false);
                 }
             }
         }
         let Some(part) = ancestor.components().next_back() else {
-            return lexical(&portable);
+            return (lexical(&portable), false);
         };
         let Some(parent) = ancestor.parent() else {
-            return lexical(&portable);
+            return (lexical(&portable), false);
         };
         missing.push(part.as_os_str().to_os_string());
         ancestor = parent;
@@ -378,5 +378,52 @@ mod tests {
         std::os::unix::fs::symlink(&repo_a, &link).unwrap();
         let after_panic = cwd(link_str);
         assert!(after_panic.ends_with("/repo-a"), "{after_panic}");
+    }
+
+    #[test]
+    fn path_cache_preserves_attribution_regardless_of_query_order() {
+        let process_dir = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert!(process_dir.join("Cargo.toml").is_file());
+        let marker = format!(
+            "/{}/",
+            process_dir
+                .to_string_lossy()
+                .replace('\\', "/")
+                .trim_matches('/')
+                .to_lowercase()
+        );
+        let pm = PathMap {
+            known: ["Cargo.toml".into()].into(),
+            markers: vec![marker],
+            excludes: vec![],
+        };
+        let missing_traversal = "nonexistent-folder/../Cargo.toml";
+        let existing_rel = "Cargo.toml";
+
+        let uncached_traversal = pm.to_rel(&cwd(missing_traversal));
+        let uncached_direct = pm.to_rel(&cwd(existing_rel));
+        assert_eq!(uncached_traversal, None);
+        assert_eq!(uncached_direct.as_deref(), Some("Cargo.toml"));
+
+        // Order 1: lexical relative fallback first, then existing relative path in the same scan.
+        let (order1_traversal, order1_direct) = with_path_cache(|| {
+            let traversal = pm.to_rel(&cwd(missing_traversal));
+            let direct = pm.to_rel(&cwd(existing_rel));
+            (traversal, direct)
+        });
+
+        // Order 2: existing relative path first, then lexical relative fallback in the same scan.
+        let (order2_direct, order2_traversal) = with_path_cache(|| {
+            let direct = pm.to_rel(&cwd(existing_rel));
+            let traversal = pm.to_rel(&cwd(missing_traversal));
+            (direct, traversal)
+        });
+
+        assert_eq!(order1_traversal, uncached_traversal);
+        assert_eq!(order1_direct, uncached_direct);
+        assert_eq!(order2_traversal, uncached_traversal);
+        assert_eq!(order2_direct, uncached_direct);
+        assert_eq!(order1_traversal, order2_traversal);
+        assert_eq!(order1_direct, order2_direct);
     }
 }
