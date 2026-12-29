@@ -567,8 +567,7 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
   .print .cap { font-size: 24px; }
   /* 用法：四种排成一行药丸，下面是演示和安装 */
   .uses { margin-top: 32px; grid-template-columns: 1fr; gap: 14px; }
-  .upick { position: static; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 2px 20px 8px; }
-  .upick::-webkit-scrollbar { display: none; }
+  .upick { position: relative; top: auto; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 2px 0 8px; }
   .upick button { flex: none; padding: 7px 15px; border-radius: 99px; }
   .upick .uglide { border-radius: 99px; }
   .upick b { font-size: 14.5px; }
