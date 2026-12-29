@@ -1,9 +1,9 @@
 import { readFile, readdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 const here = new URL('../', import.meta.url);
 const render = new URL('../../packages/render/', here);
-export const replayEntry = fileURLToPath(new URL('src/vibe/player.ts', here));
+export const replayEntry = path.resolve(import.meta.dirname, '../src/vibe/player.ts');
 
 // Both production builds deliver the same single-document player. It can reopen and export under file://.
 export async function buildReplayShell(bundlePlayer) {

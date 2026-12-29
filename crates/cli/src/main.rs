@@ -1403,7 +1403,9 @@ fn cmd_evidence(
             }
             let (evs, sessions) = lib.load_evidence(&proj.id)?;
             let v = json!({ "creditia": "evidence", "version": 1, "project": proj.id, "name": proj.name, "rootCommit": proj.root_commit, "evidence": evs, "sessions": sessions });
-            let out = out_arg.unwrap_or_else(|| PathBuf::from(format!("creditia-evidence-{}.json", proj.id)));
+            let out = out_arg.unwrap_or_else(|| {
+                PathBuf::from(format!("creditia-evidence-{}.json", creditia_store::safe_project_id(&proj.id)))
+            });
             std::fs::write(&out, serde_json::to_string(&v).unwrap()).map_err(|e| e.to_string())?;
             Ok((json!({ "path": out, "evidence": evs.len(), "sessions": sessions.len(), "summary": tr!("已导出 {} 条证据、{} 个会话到 {}（只含路径、行哈希和元数据）", "exported {} pieces of evidence and {} sessions to {} (paths, line hashes and metadata only)", evs.len(), sessions.len(), out.display()) }), vec![]))
         }
