@@ -118,16 +118,6 @@ struct Parsed {
     prompts: i64,
     edits: Vec<(String, String, i64)>,
 }
-fn abs(cwd: &str, path: &str) -> String {
-    let path = crate::file_uri_path(path);
-    if Path::new(&path).is_absolute() || path.get(1..2) == Some(":") {
-        path
-    } else if cwd.is_empty() {
-        String::new()
-    } else {
-        format!("{}/{path}", cwd.trim_end_matches('/'))
-    }
-}
 fn receipt(meta: &Value, cwd: &str, moved: bool) -> Option<(String, String)> {
     let after = meta["content"].as_str()?;
     let before = if meta.get("originalContent")?.is_null() {
@@ -143,7 +133,8 @@ fn receipt(meta: &Value, cwd: &str, moved: bool) -> Option<(String, String)> {
     } else {
         meta["absolutePath"].as_str()?
     };
-    let path = abs(cwd, path);
+    let path =
+        crate::harness_paths::lexical_join(cwd, path, crate::harness_paths::JoinOptions::FILE_URI);
     let text = added_lines(before, after);
     (!path.is_empty() && !text.is_empty()).then_some((path, text))
 }
