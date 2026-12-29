@@ -78,10 +78,10 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   agents    [--agent ID] [--tier tier1|tier2]  agent 的入口、读取范围与 skill 安装命令
   run       --agent ID -- <命令>   在指定 agent 身份下启动命令（不自动安装 hook）
   doctor                           检查各数据源
-  capture   --harness H [--out F] -- <ACP agent 命令> [参数]
+  capture   --agent ID [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
   blame     <路径>:<行号> [--repo P]  这一行是谁写的
-  stamp     --harness H [--model M] [--share S]   给下一次提交盖章
+  stamp     --agent ID [--model M] [--share S]   给下一次提交盖章
   hook      install|uninstall|status [--global] [--repo P]  提交盖章 hook（--global 启用全局 Git Notes 归因与重写迁移）
   notes     sync|status|show [--remote origin] [--repo P]   同步或查看 refs/notes/creditia 归因记录
   release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（Release 说明、PR 评论）
@@ -114,10 +114,10 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   agents    [--agent ID] [--tier tier1|tier2]  agent catalogue, history scope and skill installation
   run       --agent ID -- <cmd>    run with an explicit agent identity (no hook installation)
   doctor                           check every data source
-  capture   --harness H [--out F] -- <ACP agent command> [args]
+  capture   --agent ID [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
   blame     <path>:<line> [--repo P]  which tool and model wrote this line
-  stamp     --harness H [--model M] [--share S]   stamp the next commit
+  stamp     --agent ID [--model M] [--share S]   stamp the next commit
   hook      install|uninstall|status [--global] [--repo P]  commit stamps (--global enables Git Notes attribution & rewrite migration)
   notes     sync|status|show [--remote origin] [--repo P]   sync or inspect refs/notes/creditia attribution notes
   release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (release notes, PR comments)
