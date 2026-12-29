@@ -66,4 +66,3 @@ test('mergeCredits aggregates costUsd, humanOverrides, and recomputes acceptance
   assert.equal(merged.projects[0].costUsd, 1.5);
   assert.equal(merged.projects[1].costUsd, 2.25);
 });
-

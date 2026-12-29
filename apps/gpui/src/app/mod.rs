@@ -30,6 +30,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub(super) const DOCS_URL: &str = "https://wroughtmind.github.io/creditia/";
+pub(super) const ISSUES_URL: &str = "https://github.com/WroughtMind/creditia/issues/new";
+pub(super) const RELEASES_URL: &str = "https://github.com/WroughtMind/creditia/releases";
+
 actions!(
     creditia,
     [
@@ -50,6 +54,10 @@ actions!(
         SwitchProject,
         Settings,
         ProjectSettings,
+        ShowShortcuts,
+        OpenDocs,
+        ReportIssue,
+        OpenReleases,
         Wall,
         Roam,
         PreviousStyle,
@@ -92,22 +100,73 @@ enum Panel {
     Details,
     Blame,
     Exports,
+    Shortcuts,
 }
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum TileImageKey {
+    Encoded(usize),
+    Direct(usize),
+}
+
 #[derive(Clone)]
-struct PendingImage {
-    image: Arc<Image>,
-    region: Option<Rect>,
-    pixels: u32,
-    bytes: usize,
-    size: (u32, u32),
+pub(super) enum TileImage {
+    Encoded(Arc<Image>),
+    Direct(Arc<RenderImage>),
 }
+
+impl TileImage {
+    pub(super) fn key(&self) -> TileImageKey {
+        match self {
+            Self::Encoded(image) => TileImageKey::Encoded(Arc::as_ptr(image) as usize),
+            Self::Direct(image) => TileImageKey::Direct(Arc::as_ptr(image) as usize),
+        }
+    }
+
+    pub(super) fn ptr_eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Encoded(a), Self::Encoded(b)) => Arc::ptr_eq(a, b),
+            (Self::Direct(a), Self::Direct(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    pub(super) fn render_image(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Arc<RenderImage>> {
+        match self {
+            Self::Encoded(image) => crate::image_assets::track(image, window, cx),
+            Self::Direct(image) => Some(image.clone()),
+        }
+    }
+
+    pub(super) fn into_image_source(self) -> ImageSource {
+        match self {
+            Self::Encoded(image) => ImageSource::Image(image),
+            Self::Direct(image) => ImageSource::Render(image),
+        }
+    }
+
+    pub(super) fn release(self, cx: &mut App) {
+        match self {
+            Self::Encoded(image) => crate::image_assets::release(image, cx),
+            Self::Direct(image) => crate::image_assets::release_frame(image, cx),
+        }
+    }
+}
+
+pub(super) struct PreviewTask {
+    pub(super) _task: Task<()>,
+    pub(super) cancellation: renderer::Cancellation,
+}
+
 #[derive(Clone)]
 struct Tile {
     identity: String,
     spec: TileSpec,
     art: Option<Arc<Artwork>>,
-    image: Option<Arc<Image>>,
-    pending_image: Option<PendingImage>,
+    image: Option<TileImage>,
     image_region: Option<Rect>,
     pixels: u32,
     texture_bytes: usize,
@@ -358,9 +417,8 @@ pub struct Creditia {
     pointer: (f32, f32),
     drag: Option<DragState>,
     preview_generation: u64,
-    preview_task: Option<Task<()>>,
-    preview_cancellation: Option<renderer::Cancellation>,
-    preview_busy: bool,
+    catalog_task: Option<PreviewTask>,
+    preview_tasks: BTreeMap<String, PreviewTask>,
     playback: Option<Playback>,
     animation_control: Option<crate::animation::PlaybackControl>,
     animation_worker: Option<Task<()>>,
@@ -620,9 +678,8 @@ impl Creditia {
             pointer: (0., 0.),
             drag: None,
             preview_generation: 0,
-            preview_task: None,
-            preview_cancellation: None,
-            preview_busy: false,
+            catalog_task: None,
+            preview_tasks: BTreeMap::new(),
             playback: None,
             animation_control: None,
             animation_worker: None,
@@ -877,7 +934,7 @@ impl Creditia {
             "appearance": self.preferences.appearance,
             "export_open": self.export_open,
             "preview_generation": self.preview_generation,
-            "preview_busy": self.preview_busy,
+            "preview_busy": self.preview_busy(),
             "error": self.error,
             "reduced_motion": self.reduced_motion,
             "preview_style": self.focus_styles.as_ref().is_some_and(|styles| styles.current != styles.original),
@@ -892,7 +949,8 @@ impl Creditia {
                 Panel::Exports => "exports",
                 Panel::Settings => "settings",
                 Panel::Project => "project",
-                Panel::Details => "details"
+                Panel::Details => "details",
+                Panel::Shortcuts => "shortcuts",
             }),
             "project": self.selected,
             "project_count": self.projects.len(),
@@ -1031,7 +1089,7 @@ impl Creditia {
                         "error": tile.error,
                         "pixels": tile.pixels,
                         "region": tile.image_region.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})),
-                        "image_ready": tile.image.as_ref().is_some_and(|image| crate::image_assets::track(image, window, cx).is_some()),
+                        "image_ready": tile.image.as_ref().is_some_and(|image| image.render_image(window, cx).is_some()),
                         "rect": {"x": r.x, "y": r.y + 60., "w": r.w, "h": r.h}
                     })
                 })
@@ -1107,9 +1165,7 @@ impl Drop for Creditia {
         if let Some(c) = &self.analysis_cancellation {
             c.cancel();
         }
-        if let Some(c) = &self.preview_cancellation {
-            c.cancel();
-        }
+        self.cancel_all_previews();
         if let Some(c) = &self.animation_cancellation {
             c.cancel();
         }
@@ -1207,6 +1263,12 @@ impl Render for Creditia {
             .on_action(cx.listener(|view, _: &ProjectSettings, window, cx| {
                 view.open_panel(Panel::Project, window, cx)
             }))
+            .on_action(cx.listener(|view, _: &ShowShortcuts, window, cx| {
+                view.open_panel(Panel::Shortcuts, window, cx)
+            }))
+            .on_action(cx.listener(|_, _: &OpenDocs, _, cx| cx.open_url(DOCS_URL)))
+            .on_action(cx.listener(|_, _: &ReportIssue, _, cx| cx.open_url(ISSUES_URL)))
+            .on_action(cx.listener(|_, _: &OpenReleases, _, cx| cx.open_url(RELEASES_URL)))
             .on_action(cx.listener(|view, _: &Wall, _, cx| view.set_view("wall", cx)))
             .on_action(cx.listener(|view, _: &Roam, _, cx| view.set_view("roam", cx)))
             .on_action(cx.listener(|view, _: &PreviousStyle, _, cx| view.step_style(-1, cx)))
@@ -1417,7 +1479,95 @@ mod input_tests {
     #[test]
     fn all_shortcuts_parse_on_both_platform_families() {
         for modifier in ["cmd", "ctrl"] {
-            assert_eq!(key_bindings(modifier).len(), 34);
+            assert_eq!(key_bindings(modifier).len(), 36);
         }
+    }
+
+    #[test]
+    fn shortcut_catalog_covers_all_sections_and_matches_bindings() {
+        use super::chrome::{SHORTCUT_CATALOG, ShortcutSection};
+        let total_bindings: usize = SHORTCUT_CATALOG
+            .iter()
+            .map(|entry| entry.bindings.len())
+            .sum();
+        assert_eq!(total_bindings, key_bindings("cmd").len());
+        assert_eq!(total_bindings, key_bindings("ctrl").len());
+        for section in ShortcutSection::ALL {
+            let entries: Vec<_> = SHORTCUT_CATALOG
+                .iter()
+                .filter(|entry| entry.section == section)
+                .collect();
+            assert!(
+                !entries.is_empty(),
+                "section {section:?} must have at least one shortcut entry"
+            );
+            for entry in entries {
+                assert!(!entry.zh.is_empty());
+                assert!(!entry.en.is_empty());
+                assert!(
+                    entry.bindings.iter().any(|b| b.visible_in_overlay),
+                    "entry {} must expose at least one binding in the overlay",
+                    entry.en
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shortcut_formatting_adapts_to_platform_modifier() {
+        use super::chrome::format_shortcut_key;
+        assert_eq!(format_shortcut_key("cmd-k", "cmd"), "⌘K");
+        assert_eq!(format_shortcut_key("ctrl-k", "ctrl"), "Ctrl+K");
+        assert_eq!(format_shortcut_key("cmd-shift-r", "cmd"), "⇧⌘R");
+        assert_eq!(format_shortcut_key("ctrl-shift-r", "ctrl"), "Ctrl+Shift+R");
+        assert_eq!(format_shortcut_key("cmd-alt-h", "cmd"), "⌥⌘H");
+        assert_eq!(format_shortcut_key("ctrl-alt-h", "ctrl"), "Ctrl+Alt+H");
+        assert_eq!(format_shortcut_key("cmd-/", "cmd"), "⌘/");
+        assert_eq!(format_shortcut_key("ctrl-/", "ctrl"), "Ctrl+/");
+        assert_eq!(format_shortcut_key("?", "cmd"), "?");
+        assert_eq!(format_shortcut_key("escape", "ctrl"), "Esc");
+        assert_eq!(format_shortcut_key("enter", "cmd"), "↩");
+        assert_eq!(format_shortcut_key("enter", "ctrl"), "Enter");
+        assert_eq!(format_shortcut_key("up", "cmd"), "↑");
+        assert_eq!(format_shortcut_key("down", "ctrl"), "↓");
+        assert_eq!(format_shortcut_key("left", "cmd"), "←");
+        assert_eq!(format_shortcut_key("right", "ctrl"), "→");
+    }
+
+    #[test]
+    fn key_hints_truncate_cleanly_for_narrow_viewports() {
+        use super::chrome::{HintMode, key_hints_for_mode};
+        use crate::Language;
+
+        // Wide viewports show full mode hints (3) + shortcut trigger
+        let wall_wide = key_hints_for_mode(HintMode::Wall, 1360., "cmd", &Language::En)
+            .expect("wall wide hints");
+        assert_eq!(wall_wide.hints.len(), 3);
+        assert!(wall_wide.hints.iter().any(|h| h.key == "⌘K"));
+
+        let roam_wide = key_hints_for_mode(HintMode::Roam, 1360., "ctrl", &Language::En)
+            .expect("roam wide hints");
+        assert_eq!(roam_wide.hints.len(), 3);
+        assert!(roam_wide.hints.iter().any(|h| h.key == "Ctrl+1"));
+
+        let focus_wide = key_hints_for_mode(HintMode::Focus, 1360., "cmd", &Language::Zh)
+            .expect("focus wide hints");
+        assert_eq!(focus_wide.hints.len(), 3);
+
+        // Medium viewports progressively drop secondary hints
+        let roam_mid = key_hints_for_mode(HintMode::Roam, 960., "cmd", &Language::En)
+            .expect("roam mid hints");
+        assert_eq!(roam_mid.hints.len(), 2);
+
+        let focus_mid = key_hints_for_mode(HintMode::Focus, 860., "cmd", &Language::En)
+            .expect("focus mid hints");
+        assert_eq!(focus_mid.hints.len(), 1);
+
+        // Very narrow viewports drop hints or hide the capsule to prevent overlap
+        let wall_narrow = key_hints_for_mode(HintMode::Wall, 520., "cmd", &Language::En)
+            .expect("wall narrow still keeps ? trigger");
+        assert!(wall_narrow.hints.is_empty());
+        assert!(key_hints_for_mode(HintMode::Roam, 600., "cmd", &Language::En).is_none());
+        assert!(key_hints_for_mode(HintMode::Focus, 640., "cmd", &Language::En).is_none());
     }
 }

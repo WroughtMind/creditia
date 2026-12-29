@@ -198,4 +198,3 @@ test('fetchSegs omits ROI line for legacy archives without cost/acceptance/overr
   assert.ok(!text.includes('采纳'), text);
   assert.ok(!text.includes('覆盖'), text);
 });
-
