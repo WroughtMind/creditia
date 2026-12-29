@@ -23,10 +23,12 @@
     <div class="seg" id="view" role="group"><button data-v="wall" data-icon="wall"></button><button data-v="roam" data-icon="roam"></button></div><i class="sep" aria-hidden="true"></i>
     <button class="round" id="export-tasks" aria-controls="exports" aria-expanded="false" aria-live="polite" hidden></button>
     <button id="booster-pack" class="tool-btn" type="button" hidden>纪念卡包</button>
+    <button class="round" id="tools-more" data-icon="more" aria-haspopup="menu" aria-expanded="false" aria-controls="tools-menu"></button>
     <button class="round" id="gear" data-icon="gear"></button>
   </div>
 </header>
 <div id="menu" class="menu glass" hidden></div>
+<div id="tools-menu" class="tools-menu glass" role="menu" hidden></div>
 
 <main id="stage"><div id="board"></div><div id="empty" hidden></div></main>
 <div id="center" hidden><div class="box"><span class="mslot"></span><p class="lbl" aria-live="polite"></p></div></div>
@@ -65,11 +67,11 @@
   <div class="sizes" id="sizes"></div>
 </div>
 
-<div id="focus" hidden></div>
-<div id="sheet" hidden></div>
+<dialog id="focus"></dialog>
+<dialog id="sheet"></dialog>
 <div id="ghost" hidden></div>
-<div id="toast" class="glass" hidden></div>
-<div id="exports" class="glass" role="status" aria-live="polite" hidden></div>
+<div id="toast" class="glass" popover="manual" hidden></div>
+<div id="exports" class="glass" role="status" aria-live="polite" popover="manual" hidden></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -138,9 +138,6 @@ fn json_arg(v: &Value) -> Value {
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_else(|| v.clone())
 }
-fn abs(cwd: &str, path: &str) -> String {
-    crate::harness_paths::target(path, cwd)
-}
 
 impl Parsed {
     fn time(&mut self, ts: i64) {
@@ -172,7 +169,7 @@ impl Parsed {
                 .map(String::from)
                 .unwrap_or_else(|| string(args, &["patch", "patchText", "input"]));
             for (path, text) in crate::apply_patch_files(&patch) {
-                self.edits.push((abs(cwd, &path), text, model.into(), ts));
+                self.edits.push((crate::harness_paths::target(&path, cwd), text, model.into(), ts));
             }
             return;
         }
@@ -223,7 +220,7 @@ impl Parsed {
             if old || edits_have_old { crate::new_text(name,args) } else { None }
         };
         if let Some(text) = text.filter(|s| !s.is_empty()) {
-            self.edits.push((abs(cwd, &path), text, model.into(), ts));
+            self.edits.push((crate::harness_paths::target(&path, cwd), text, model.into(), ts));
         }
     }
 }
@@ -449,7 +446,7 @@ fn parse_auggie(v: &Value) -> Parsed {
                     let args=json_arg(&call["input_json"]);
                     if created.contains(id) {
                         if let (Some(path),Some(text))=(args["path"].as_str(),args["file_content"].as_str()) {
-                            if !text.is_empty(){p.edits.push((abs(&p.cwd,path),text.into(),model.into(),ts));}
+                            if !text.is_empty(){p.edits.push((crate::harness_paths::target(path,&p.cwd),text.into(),model.into(),ts));}
                         }
                     }
                     continue;
