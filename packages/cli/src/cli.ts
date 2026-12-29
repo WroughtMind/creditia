@@ -46,6 +46,7 @@ const SWITCHES = new Set([
   'no-names',
   'transparent',
   'reduced-motion',
+  'staged',
 ]);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
@@ -102,6 +103,8 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   doctor                            检查各数据源
   capture   --agent ID -- <ACP agent 命令> [参数]   按需采集 ACP 成功编辑
   blame     <路径>:<行号>           这一行是谁写的
+  status    [--repo P] [--staged] [--level strict|standard|loose]  查看未提交（或已暂存）变更的 AI 归因与活跃 agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]  带 AI 标注的统一差异视图
   paths | link <路径> | unlink <路径>   一个项目的多处路径
   whoami                            当前在哪个 agent 里运行
   stamp     --agent ID [--model M]  给下一次提交盖章
@@ -150,6 +153,8 @@ Analysis (Rust core, all local, never calls a model)
   doctor                            check every data source
   capture   --agent ID -- <ACP agent command> [args]   opt-in capture of completed ACP edits
   blame     <path>:<line>           which tool and model wrote this line
+  status    [--repo P] [--staged] [--level strict|standard|loose]  live AI attribution for uncommitted (or staged) changes and active agent
+  diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]  unified diff with inline AI annotations
   paths | link <path> | unlink <path>   one project in several places
   whoami                            which agent this is running in
   stamp     --agent ID [--model M]  stamp the next commit
@@ -418,6 +423,8 @@ const PASS = new Set([
   'run',
   'capture',
   'blame',
+  'status',
+  'diff',
   'projects',
   'stamp',
   'hook',
