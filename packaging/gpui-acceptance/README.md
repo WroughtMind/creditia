@@ -237,10 +237,11 @@ python3 -m unittest discover -s packaging/gpui -p 'test_*.py'
 python3 -m unittest discover -s packaging/gpui-acceptance -p 'test_*.py'
 ```
 
-To also run the top-level packaging and site Node tests covered by the `render` job (requires `npm ci --prefix packages/render`):
+To also run the top-level packaging Node tests (`render` job) and site helper tests (`site` job; requires `npm ci --prefix packages/render`):
 
 ```sh
-node --test packaging/*.test.mjs site/*.test.mjs
+node --test packaging/*.test.mjs
+node --test site/*.test.mjs
 ```
 
 Baseline equivalence is limited to two explicitly recorded rules: known legacy
