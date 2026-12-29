@@ -94,6 +94,7 @@ pub use registry::{discover_all, doctor_all, scan_all};
 use creditia_core::hash::{ext_of, line_key, normalize, short_hash, short_key};
 use creditia_core::model::{Ev, PathMap, Src};
 use rusqlite::{Connection, OpenFlags};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// adapter 运行时收集的提示：warnings 进退出码 2，notes 进报告
@@ -201,7 +202,10 @@ pub fn shell_targets(cmd: &str, cwd: &str, pm: &PathMap) -> Vec<String> {
     let cwd = join("", cwd);
     let mut dirs = vec![cwd.clone()];
     for c in cd.captures_iter(cmd) {
-        dirs.push(join(&cwd, &c[1]));
+        let dir = join(&cwd, &c[1]);
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
     }
     let mut out: Vec<String> = vec![];
     for tok in cmd.split(|c: char| c.is_whitespace() || ";&|<>()=,`'\"{}[]".contains(c)) {
@@ -419,6 +423,44 @@ pub struct Activity {
     pub last: i64,
 }
 
+/// discover 共享聚合器：按 (Src, cwd) 合并会话数与最近时间戳
+#[derive(Default)]
+pub(crate) struct ActivityMap(HashMap<(Src, String), Activity>);
+
+impl ActivityMap {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn record(&mut self, src: Src, cwd: impl Into<String>, last: i64) -> &mut Activity {
+        self.record_sessions(src, cwd, 1, last)
+    }
+
+    pub(crate) fn record_sessions(
+        &mut self,
+        src: Src,
+        cwd: impl Into<String>,
+        sessions: u64,
+        last: i64,
+    ) -> &mut Activity {
+        let cwd = cwd.into();
+        let entry = self.0.entry((src, cwd.clone())).or_insert_with(|| Activity {
+            src,
+            cwd,
+            remote: None,
+            sessions: 0,
+            last: 0,
+        });
+        entry.sessions += sessions;
+        entry.last = entry.last.max(last);
+        entry
+    }
+
+    pub(crate) fn into_vec(self) -> Vec<Activity> {
+        self.0.into_values().collect()
+    }
+}
+
 /// 百分号解码（Grok 的会话目录名是 URL 编码的 cwd）
 pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -476,6 +518,14 @@ mod tests {
         assert_eq!(shell_targets("cd web && printf 'a' > b.ts", "/home/me/demo", &pm), vec!["web/b.ts"]);
         // 仓库外的文件、选项、变量不算
         assert!(shell_targets("ls -la /etc/hosts $HOME/x.rs --out=foo.rs", "/home/me/demo", &pm).is_empty());
+        // 重复的 cd 子句去重，不放大 token 路径检查
+        harness_paths::reset_cwd_misses();
+        assert_eq!(
+            shell_targets("cd web && cd web && cd web && printf 'a' > b.ts", "/home/me/demo", &pm),
+            vec!["web/b.ts"]
+        );
+        // 1 (cwd) + 3 (cd web captures) + 1 (demo/b.ts) + 1 (demo/web/b.ts) = 6; without dedup it would be 8.
+        assert_eq!(harness_paths::cwd_misses(), 6);
     }
 
     #[test]
@@ -650,5 +700,64 @@ mod tests {
         assert_eq!(read_maybe_zst(&dir.join("b.jsonl.zst")), "packed\n");
         assert_eq!(read_maybe_zst(&dir.join("missing")), "");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn activity_map_merges_separates_and_updates() {
+        let mut map = ActivityMap::new();
+
+        // Single-source merging with out-of-order timestamps keeps max last and sums sessions.
+        let first = map.record(Src::Claude, "/repo/a", 200);
+        assert_eq!(first.sessions, 1);
+        assert_eq!(first.remote, None);
+        first.remote = Some("https://example.test/first.git".into());
+
+        let second = map.record(Src::Claude, "/repo/a", 150);
+        assert_eq!(second.sessions, 2);
+        assert_eq!(second.last, 200);
+        assert_eq!(second.remote.as_deref(), Some("https://example.test/first.git"));
+
+        let third = map.record(Src::Claude, "/repo/a", 350);
+        assert_eq!(third.sessions, 3);
+        assert_eq!(third.last, 350);
+        third.remote = Some("https://example.test/override.git".into());
+
+        // Different source with the same cwd stays separate.
+        map.record(Src::Codex, "/repo/a", 100);
+
+        // Zero-session entries are preserved and later updates accumulate cleanly.
+        let zero = map.record_sessions(Src::Copilot, "/repo/empty", 0, 50);
+        assert_eq!(zero.sessions, 0);
+        assert_eq!(zero.last, 50);
+
+        // Custom session counts accumulate with existing entries.
+        map.record_sessions(Src::Copilot, "/repo/multi", 4, 80);
+        map.record(Src::Copilot, "/repo/multi", 60);
+
+        let mut items = map.into_vec();
+        items.sort_by(|a, b| (a.src.harness(), &a.cwd).cmp(&(b.src.harness(), &b.cwd)));
+
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[0].src, Src::Claude);
+        assert_eq!(items[0].cwd, "/repo/a");
+        assert_eq!(items[0].sessions, 3);
+        assert_eq!(items[0].last, 350);
+        assert_eq!(items[0].remote.as_deref(), Some("https://example.test/override.git"));
+
+        assert_eq!(items[1].src, Src::Codex);
+        assert_eq!(items[1].cwd, "/repo/a");
+        assert_eq!(items[1].sessions, 1);
+        assert_eq!(items[1].last, 100);
+        assert_eq!(items[1].remote, None);
+
+        assert_eq!(items[2].src, Src::Copilot);
+        assert_eq!(items[2].cwd, "/repo/empty");
+        assert_eq!(items[2].sessions, 0);
+        assert_eq!(items[2].last, 50);
+
+        assert_eq!(items[3].src, Src::Copilot);
+        assert_eq!(items[3].cwd, "/repo/multi");
+        assert_eq!(items[3].sessions, 5);
+        assert_eq!(items[3].last, 80);
     }
 }
