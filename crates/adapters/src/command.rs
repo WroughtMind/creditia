@@ -1,19 +1,11 @@
 //! Optional GitHub enrichment owns its helper processes, including helpers whose
 //! direct parent has exited. Process groups / Windows jobs preserve that ownership.
-use command_group::{CommandGroup, GroupChild};
+use creditia_core::process_group::ProcessGroupChild;
 use std::{
     io::Read,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
-
-struct OwnedGroup(GroupChild);
-impl Drop for OwnedGroup {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.inner().wait();
-    }
-}
 
 #[cfg(all(test, windows))]
 mod windows_tests {
@@ -180,11 +172,8 @@ pub(crate) fn output(command: &mut Command, deadline: Instant) -> Result<String,
     command.stdin(Stdio::piped());
     #[cfg(windows)]
     command.stdin(Stdio::null());
-    let mut builder = command.group();
-    #[cfg(windows)]
-    builder.kill_on_drop(true).creation_flags(0x0800_0000);
-    let mut child = OwnedGroup(builder.spawn().map_err(|e| e.to_string())?);
-    let stdout = child.0.inner().stdout.take().ok_or("missing stdout")?;
+    let mut child = ProcessGroupChild::spawn(command).map_err(|e| e.to_string())?;
+    let stdout = child.inner().stdout.take().ok_or("missing stdout")?;
     let (sender, reader) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -201,11 +190,11 @@ pub(crate) fn output(command: &mut Command, deadline: Instant) -> Result<String,
         let _ = sender.send(result);
     });
     loop {
-        match child.0.inner().try_wait() {
+        match child.inner().try_wait() {
             Ok(Some(status)) => {
                 // Terminate any descendants which inherited the output pipe,
                 // even if their direct parent already exited successfully.
-                let _ = child.0.kill();
+                let _ = child.kill();
                 return if status.success() {
                     reader
                         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -332,11 +321,11 @@ mod tests {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let mut owner = OwnedGroup(wrapper.group_spawn().unwrap());
+        let mut owner = ProcessGroupChild::spawn(&mut wrapper).unwrap();
         // Child::wait closes its own stdin; keep the parent's write handle alive
         // separately until we explicitly simulate core death below.
-        let lifeline = owner.0.inner().stdin.take().unwrap();
-        assert!(owner.0.inner().wait().unwrap().success());
+        let lifeline = owner.inner().stdin.take().unwrap();
+        assert!(owner.inner().wait().unwrap().success());
         // Simulate core death between the leader exiting and the next poll.
         drop(lifeline);
         assert_stopped(&path);

@@ -5,6 +5,7 @@ import { fillReplay, type ReplayFile } from '../../../../packages/render/src/vib
 import { posterIds, posterSvg, sceneSnapshotSvg } from '../../../../packages/render/src/vibe/posters.ts';
 import { number, pick, time, type ToyArt } from '../../../../packages/render/src/vibe/story.ts';
 import { details, initial, renderScene, sceneMood, sceneNames } from './scenes.ts';
+import { shouldIgnoreArrowKey } from './keyboard.ts';
 
 const DEMO_ARCHIVE = {
   schemaVersion: 0,
@@ -201,6 +202,7 @@ window.addEventListener('keydown',e=>{
   if(dialog.open||e.altKey||e.ctrlKey||e.metaKey||!r)return;
   if(e.key==='Escape'){if(v.deck){v.deck=false;paint();}else if(framed)window.parent.postMessage('creditia:close-vibe',location.origin);return;}
   if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+  if(shouldIgnoreArrowKey(e))return;
   e.preventDefault();const step=e.key==='ArrowRight'?1:-1;
   if(v.deck)poster(step);else move(step);
 });
