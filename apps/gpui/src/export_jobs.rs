@@ -560,10 +560,40 @@ impl Queue {
     }
 }
 
-type Save = Arc<dyn Fn(u64, &Value) -> Result<u64, String> + Send + Sync>;
+#[derive(Debug)]
+pub enum JournalError {
+    Service(creditia_desktop_service::Fail),
+    Spawn(String),
+}
+impl Clone for JournalError {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Service(error) => Self::Service(creditia_desktop_service::Fail {
+                code: error.code,
+                detail: error.detail.clone(),
+            }),
+            Self::Spawn(detail) => Self::Spawn(detail.clone()),
+        }
+    }
+}
+impl JournalError {
+    pub fn localized(&self, language: &crate::Language) -> String {
+        match self {
+            Self::Service(error) => crate::ui_reports::failure(error, language),
+            Self::Spawn(detail) => crate::ui_reports::wrap_error(
+                "无法启动导出记录写入线程",
+                "Cannot start export recovery writer",
+                detail,
+                language,
+            ),
+        }
+    }
+}
+
+type Save = Arc<dyn Fn(u64, &Value) -> Result<u64, JournalError> + Send + Sync>;
 
 pub struct Journal {
-    writer: crate::coalescing_writer::CoalescingWriter<Queue>,
+    writer: crate::coalescing_writer::CoalescingWriter<Queue, JournalError>,
 }
 impl Journal {
     pub fn new(initial_revision: u64, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
@@ -571,7 +601,7 @@ impl Journal {
             initial_revision,
             Arc::new(|revision, value| {
                 creditia_desktop_service::save_export_jobs(revision, value)
-                    .map_err(|error| error.to_string())
+                    .map_err(JournalError::Service)
             }),
             notify,
         )
@@ -581,11 +611,11 @@ impl Journal {
             writer: crate::coalescing_writer::CoalescingWriter::start(
                 crate::coalescing_writer::WriterConfig {
                     thread_name: "creditia-export-journal",
-                    spawn_error_prefix: "Cannot start export recovery writer",
                     // A compare-and-save conflict must be resolved by
                     // reloading, never by silently advancing our lease.
                     error_policy: crate::coalescing_writer::ErrorPolicy::HaltAndRequeue,
                     notify_on_spawn_error: true,
+                    spawn_error: |error| JournalError::Spawn(error.to_string()),
                 },
                 move |queue: Queue| {
                     // Queue clones contain only Arc-backed input references. Both
@@ -601,14 +631,14 @@ impl Journal {
     pub fn submit(&self, queue: Queue) -> bool {
         self.writer.submit(queue)
     }
-    pub fn take_error(&self) -> Option<String> {
+    pub fn take_error(&self) -> Option<JournalError> {
         self.writer.take_error()
     }
     pub fn blocked(&self) -> bool {
         self.writer.has_error()
     }
     /// For shutdown/tests, never a button handler.
-    pub fn flush(&self) -> Result<(), String> {
+    pub fn flush(&self) -> Result<(), JournalError> {
         self.writer.flush()
     }
 }
@@ -788,7 +818,9 @@ mod tests {
                 if revision == 7 {
                     Ok(8)
                 } else {
-                    Err("another window changed history".into())
+                    Err(JournalError::Service(creditia_desktop_service::Fail::new(
+                        "export_history_conflict",
+                    )))
                 }
             }),
             Arc::new(|| {}),
@@ -798,7 +830,15 @@ mod tests {
         assert!(journal.submit(Queue::default()));
         assert!(journal.flush().is_err());
         assert!(journal.blocked());
-        assert!(journal.take_error().is_some());
+        let error = journal.take_error().expect("journal conflict error");
+        assert_eq!(
+            error.localized(&crate::Language::Zh),
+            "其他窗口更新了导出历史，请重新读取"
+        );
+        assert_eq!(
+            error.localized(&crate::Language::En),
+            "Another window updated export history; reload it before saving"
+        );
         assert!(journal.take_error().is_none());
         assert!(!journal.submit(Queue::default()));
         assert_eq!(*revisions.lock().unwrap(), vec![7, 8]);

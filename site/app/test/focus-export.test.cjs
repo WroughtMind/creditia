@@ -20,13 +20,19 @@ function scene() {
     replaceChildren() {}, scrollIntoView() {}, remove() {},
   };
   const focus = {
-    hidden: true, innerHTML: '', querySelectorAll: () => [],
+    open: false, hidden: true, innerHTML: '', querySelectorAll: () => [],
     querySelector: s => s === '.xp' ? xp : ['.kits', '.vs .on'].includes(s) ? null : element,
   };
   const ctx = vm.createContext({
     state: { style: kits.A, raw: {}, arts: new Map(), lang: 'en' }, $: () => focus,
     curVariant: () => 'original', changeVariant: async () => {},
-    document: { querySelectorAll: () => [{ dataset: { k: 'share#' } }], querySelector: () => null, body: { classList: { add() {}, remove() {} } } },
+    document: { activeElement: null, querySelectorAll: () => [{ dataset: { k: 'share#' } }], querySelector: () => null, body: { classList: { add() {}, remove() {} } } },
+    HTMLElement: class {},
+    isDialogOpen: d => !!d?.open,
+    openModalDialog: (d, o) => { d.open = true; d.hidden = false; d._onClose = o?.onClose; },
+    closeModalDialog: d => { d.open = false; d.hidden = true; d._onClose?.(); },
+    withPreservedFocus: (_c, fn) => fn(),
+    detachModalOverlays() {}, syncModalOverlays() {},
     resolveGroup: () => 'tool', MODEL_VARIANTS: {}, closeBtn: () => '', esc: x => x, L: (_zh, en) => en,
     icon: () => '', innerHeight: 900, mountPreview() {}, releasePreview() {}, mountRoamHits() {},
     drawArt: async (_id, _variant, kit) => artwork(kit.id), kitById: id => kits[id], closeFormats() {},
