@@ -50,7 +50,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
     `<button class="detail-link" data-act="${action}" aria-haspopup="dialog">${esc(label)} <span aria-hidden="true">↗</span></button>`;
   const name = r.name || t('未命名项目', 'Untitled project');
   const stage = (html: string, cls = '') =>
-    `<section class="scene ${cls}" data-scene="${scene + 1}" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0, sequence - 1) * 105 + 930}ms">${html}</section>`;
+    `<section class="scene ${cls}" data-scene="${scene + 1}" tabindex="-1" aria-label="${sceneNames(lang)[scene]}" style="--mark-delay:${Math.max(0, sequence - 1) * 105 + 930}ms">${html}</section>`;
   if (scene === 0) {
     const meta = [
       r.commits !== null ? t(`${number(r.commits)} 次提交`, `${number(r.commits)} commits`) : '',
@@ -101,7 +101,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
       )
       .join('');
     return stage(
-      `<h1 class="roll-heading">${t('按时间看，谁先后上过场', 'Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型', 'Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻', 'Scroll up')}">↑</button><span>${t('点名字看具体行数', 'Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻', 'Scroll down')}">↓</button></div>`,
+      `<h1 class="roll-heading" tabindex="-1">${t('按时间看，谁先后上过场', 'Models, in order of appearance')}</h1><div class="reel" tabindex="0" aria-label="${t('按时间浏览模型', 'Browse models chronologically')}">${groups}</div><div class="roll-controls"><button data-act="roll-up" aria-label="${t('向上翻', 'Scroll up')}">↑</button><span>${t('点名字看具体行数', 'Tap a model for its numbers')}</span><button data-act="roll-down" aria-label="${t('向下翻', 'Scroll down')}">↓</button></div>`,
       'casting',
     );
   }
@@ -272,7 +272,7 @@ export function renderScene(r: Replay, v: View, art: ToyArt) {
           t(' 写法画像', ' builder persona'),
         'persona-intro',
       ) +
-        `<h1 class="persona-name">${mark(h.title)}</h1>` +
+        `<h1 class="persona-name" tabindex="-1">${mark(h.title)}</h1>` +
         toy(h.toy, 'persona-toy') +
         aux(esc(h.reason)) +
         (traits.length > 1

@@ -49,7 +49,13 @@ test('settings() hides Data tab, App icon, and Catch up toggle in web mode while
     querySelector: () => null,
     querySelectorAll: () => [],
   };
-  const sheet = { hidden: true, innerHTML: '', onclick: null, querySelector: (s) => (s === '.sec' ? sec : null) };
+  const sheet = {
+    open: false,
+    hidden: true,
+    innerHTML: '',
+    onclick: null,
+    querySelector: (s) => (s === '.sec' ? sec : null),
+  };
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
     $: () => sheet,
@@ -58,6 +64,17 @@ test('settings() hides Data tab, App icon, and Catch up toggle in web mode while
     closeBtn: () => '',
     markEl: () => '',
     BRAND: [],
+    captureSheetOpener: () => null,
+    cleanupSheet() {},
+    closeSheet() {},
+    isDialogOpen: (d) => !!d?.open,
+    openModalDialog: (d) => {
+      d.open = true;
+      d.hidden = false;
+    },
+    withPreservedFocus: (_c, fn) => fn(),
+    detachModalOverlays() {},
+    syncModalOverlays() {},
     L: (_, en) => en,
     esc: String,
     icon: () => '',
@@ -115,7 +132,7 @@ test('settings() hides Data tab, App icon, and Catch up toggle in web mode while
 
 test('projectSettings() hides desktop-only analysis, git watch, integrations, and link folder controls in web mode', async () => {
   let plugCalls = 0;
-  const sheet = { hidden: true, innerHTML: '', querySelector: () => null };
+  const sheet = { open: false, hidden: true, innerHTML: '', querySelector: () => null };
   const project = {
     id: 'catnap',
     name: 'catnap',
@@ -132,6 +149,17 @@ test('projectSettings() hides desktop-only analysis, git watch, integrations, an
     closeBtn: () => '',
     markEl: () => '',
     markOf: () => null,
+    captureSheetOpener: () => null,
+    cleanupSheet() {},
+    closeSheet() {},
+    isDialogOpen: (d) => !!d?.open,
+    openModalDialog: (d) => {
+      d.open = true;
+      d.hidden = false;
+    },
+    withPreservedFocus: (_c, fn) => fn(),
+    detachModalOverlays() {},
+    syncModalOverlays() {},
     UNREAD: [],
     autoOwn: () => null,
     autoDefault: () => true,

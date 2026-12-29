@@ -16,7 +16,7 @@ test('project settings keep an integration failure visible and allow retry; only
       removed = true;
     },
   };
-  const sheet = { hidden: true, innerHTML: '', querySelector: () => wait };
+  const sheet = { open: false, hidden: true, innerHTML: '', querySelector: () => wait };
   const project = {
     id: 'p',
     name: 'Project',
@@ -30,6 +30,17 @@ test('project settings keep an integration failure visible and allow retry; only
     closeBtn: () => '',
     markEl: () => '',
     markOf: () => null,
+    captureSheetOpener: () => null,
+    cleanupSheet() {},
+    closeSheet() {},
+    isDialogOpen: (d) => !!d?.open,
+    openModalDialog: (d) => {
+      d.open = true;
+      d.hidden = false;
+    },
+    withPreservedFocus: (_c, fn) => fn(),
+    detachModalOverlays() {},
+    syncModalOverlays() {},
     UNREAD: [],
     autoOwn: () => null,
     autoDefault: () => true,

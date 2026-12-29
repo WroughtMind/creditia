@@ -46,6 +46,7 @@ function scene() {
       remove() {},
     };
   const focus = {
+    open: false,
     hidden: true,
     innerHTML: '',
     querySelectorAll: () => [],
@@ -57,10 +58,26 @@ function scene() {
     curVariant: () => 'original',
     changeVariant: async () => {},
     document: {
+      activeElement: null,
       querySelectorAll: () => [{ dataset: { k: 'share#' } }],
       querySelector: () => null,
       body: { classList: { add() {}, remove() {} } },
     },
+    HTMLElement: class {},
+    isDialogOpen: (d) => !!d?.open,
+    openModalDialog: (d, o) => {
+      d.open = true;
+      d.hidden = false;
+      d._onClose = o?.onClose;
+    },
+    closeModalDialog: (d) => {
+      d.open = false;
+      d.hidden = true;
+      d._onClose?.();
+    },
+    withPreservedFocus: (_c, fn) => fn(),
+    detachModalOverlays() {},
+    syncModalOverlays() {},
     resolveGroup: () => 'tool',
     MODEL_VARIANTS: {},
     closeBtn: () => '',

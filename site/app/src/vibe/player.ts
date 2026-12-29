@@ -6,6 +6,7 @@ import { posterIds, posterSvg } from '../../../../packages/render/src/vibe/poste
 import { number, pick, time, type ToyArt } from '../../../../packages/render/src/vibe/story.ts';
 import { details, initial, renderScene, sceneNames } from './scenes.ts';
 import { shouldIgnoreArrowKey } from './keyboard.ts';
+import { captureFocusKey, closeModalDialog, openModalDialog, restoreFocusKey } from '../focus-lifecycle.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const read = (id: string) => JSON.parse($(id).textContent || 'null');
@@ -33,7 +34,13 @@ function status(message: string) {
     n.hidden = true;
   }, 4600);
 }
-function paint() {
+function sceneFocusTarget(): HTMLElement | null {
+  return screen.querySelector<HTMLElement>('h1, h2, .scene') ?? screen;
+}
+function paint(options: { moveFocus?: boolean } = {}) {
+  const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const wasInScreen = Boolean(prevActive && screen.contains(prevActive));
+  const focusKey = wasInScreen ? captureFocusKey(screen) : null;
   const t = pick(v.lang),
     names = sceneNames(v.lang);
   document.documentElement.lang = v.lang === 'zh' ? 'zh-CN' : 'en';
@@ -48,7 +55,8 @@ function paint() {
   for (const lang of ['zh', 'en']) $(`[data-act=${lang}]`).setAttribute('aria-pressed', String(lang === v.lang));
   $('footer').hidden = !r;
   if (!r) {
-    screen.innerHTML = `<section class="scene upload-view"><img class="toy" src="${art.scroll}" alt=""><h1>${t('项目回顾', 'Project Replay')}</h1><button class="start" data-act="upload">${t('打开 credits.json', 'Open credits.json')} <span>→</span></button></section>`;
+    screen.innerHTML = `<section class="scene upload-view" tabindex="-1"><img class="toy" src="${art.scroll}" alt=""><h1 tabindex="-1">${t('项目回顾', 'Project Replay')}</h1><button class="start" data-act="upload">${t('打开 credits.json', 'Open credits.json')} <span>→</span></button></section>`;
+    if (wasInScreen || options.moveFocus) restoreFocusKey(screen, focusKey, sceneFocusTarget);
     return;
   }
   screen.innerHTML = renderScene(r, v, art);
@@ -64,6 +72,12 @@ function paint() {
   $('.progress').textContent = `${String(v.scene + 1).padStart(2, '0')} / 08`;
   $('.progress').setAttribute('aria-label', `${v.scene + 1} / 8 · ${names[v.scene]}`);
   if (v.scene === 4) screen.querySelector('.day-strip .on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const lostToDisabled = prevActive === prev && prev.disabled;
+  if (wasInScreen || lostToDisabled) {
+    restoreFocusKey(screen, options.moveFocus ? null : focusKey, sceneFocusTarget);
+  } else if (options.moveFocus && (!prevActive || prevActive === document.body)) {
+    restoreFocusKey(screen, null, sceneFocusTarget);
+  }
 }
 function move(step: number) {
   if (!r) return;
@@ -72,11 +86,11 @@ function move(step: number) {
     v.scene = step > 0 ? 0 : 7;
   } else if (v.scene === 7 && step > 0) v.deck = true;
   else v.scene = Math.max(0, Math.min(7, v.scene + step));
-  paint();
+  paint({ moveFocus: true });
 }
 function poster(step: number) {
   v.poster = (v.poster + step + posterIds.length) % posterIds.length;
-  paint();
+  paint({ moveFocus: false });
 }
 function disk(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob),
@@ -125,7 +139,7 @@ function showDetails(action: string, button: HTMLElement) {
   $('.dialog-content').innerHTML = details(r, v.lang, action, Number(button.dataset.p), Number(button.dataset.j));
   $('.dialog-content h2').id = 'detail-title';
   $('.dismiss').setAttribute('aria-label', pick(v.lang)('关闭', 'Close'));
-  dialog.showModal();
+  openModalDialog(dialog, { opener: button, labelledBy: 'detail-title', initialFocus: () => $('.dismiss') });
 }
 function activate(b: HTMLButtonElement) {
   const action = b.dataset.act,
@@ -163,7 +177,7 @@ function activate(b: HTMLButtonElement) {
       showDetails(action, b);
       break;
     case 'dismiss':
-      dialog.close();
+      closeModalDialog(dialog);
       break;
     case 'day': {
       const d = r?.days.find((d) => d.date === b.dataset.date);
@@ -188,7 +202,6 @@ function activate(b: HTMLButtonElement) {
     case 'trait':
       v.trait = Number(b.dataset.i);
       paint();
-      screen.querySelector<HTMLElement>(`[data-act=trait][data-i="${v.trait}"]`)?.focus({ preventScroll: true });
       break;
     case 'bubble':
       b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
@@ -196,7 +209,7 @@ function activate(b: HTMLButtonElement) {
     case 'deck':
       v.deck = true;
       v.poster = 0;
-      paint();
+      paint({ moveFocus: true });
       break;
     case 'next-poster':
       poster(1);
@@ -217,7 +230,7 @@ document.addEventListener('click', (e) => {
   if (e.target === dialog) {
     const rect = dialog.getBoundingClientRect();
     if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
-      dialog.close();
+      closeModalDialog(dialog);
   }
 });
 input.addEventListener('change', async () => {
@@ -261,7 +274,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (v.deck) {
       v.deck = false;
-      paint();
+      paint({ moveFocus: true });
     } else if (framed) window.parent.postMessage('creditia:close-vibe', location.origin);
     return;
   }

@@ -59,6 +59,22 @@ function scene(keys = ['share#', 'tier#', 'roll#']) {
   const ctx = vm.createContext({
     state: { style: kit, raw: {}, arts: new Map(), lang: 'en' },
     $: () => focus,
+    HTMLElement: class {},
+    isDialogOpen: (d) => !!d.open,
+    openModalDialog(d, options) {
+      d.open = true;
+      d.hidden = false;
+      d.options = options;
+    },
+    closeModalDialog(d, { restoreFocus }) {
+      d.open = false;
+      d.hidden = true;
+      d.options.onClose();
+      if (restoreFocus) d.options.restoreFocus()?.focus();
+    },
+    withPreservedFocus: (_el, fn) => fn(),
+    detachModalOverlays() {},
+    syncModalOverlays() {},
     curVariant: () => currentVariant,
     requestedVariant: () => currentVariant,
     changeVariant: async (_id, _k, v) => {
@@ -66,6 +82,7 @@ function scene(keys = ['share#', 'tier#', 'roll#']) {
       variantCalls.push(v);
     },
     document: {
+      activeElement: null,
       querySelectorAll: () => keys.map((k) => ({ dataset: { k } })),
       querySelector: (sel) => {
         const m = sel.match(/^\.tile\[data-k="([^"]+)"\] \.art$/);
@@ -165,7 +182,7 @@ test('renders mobile stepper counter, boundary disabled states, and updated desk
   assert.match(s.focus.innerHTML, /<nav class="stepper glass"[^>]*>/);
   assert.match(s.focus.innerHTML, /<button class="step prev" data-act="prev" disabled/);
   assert.match(s.focus.innerHTML, /<span class="pos">1 \/ 3<\/span>/);
-  assert.match(s.focus.innerHTML, /<button class="step next" data-act="next"  aria-label="Next">/);
+  assert.match(s.focus.innerHTML, /<button class="step next" data-act="next" {2}aria-label="Next">/);
 
   s.clickAct('next');
   await tick();
@@ -267,7 +284,9 @@ test('closing Focus removes all pointer and keyboard listeners and refocuses the
   assert.equal(s.winListeners.get('pointercancel')?.size, 1);
   assert.equal(s.winListeners.get('resize')?.size, 1);
 
+  assert.equal(s.focus.open, true);
   s.ctx.closeFocus();
+  assert.equal(s.focus.open, false);
   assert.equal(s.elListeners.get('pointerdown')?.size, 0);
   assert.equal(s.winListeners.get('pointermove')?.size, 0);
   assert.equal(s.winListeners.get('pointerup')?.size, 0);
