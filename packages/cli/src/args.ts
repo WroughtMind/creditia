@@ -64,10 +64,11 @@ export const NODE_COMMANDS: Record<string, CommandSchema> = {
       group: { type: 'string' },
       by: { type: 'string' },
       'no-color': { type: 'boolean' },
+      compact: { type: 'boolean' },
     },
     maxPositionals: 0,
-    usageZh: '用法：creditia summary [--out all.json] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--no-color] [--lang zh|en] [--json]',
-    usageEn: 'Usage: creditia summary [--out all.json] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--no-color] [--lang zh|en] [--json]',
+    usageZh: '用法：creditia summary [--out all.json] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--compact] [--no-color] [--lang zh|en] [--json]',
+    usageEn: 'Usage: creditia summary [--out all.json] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--compact] [--no-color] [--lang zh|en] [--json]',
   },
   'badge-json': {
     options: {
@@ -142,10 +143,10 @@ export const NODE_COMMANDS: Record<string, CommandSchema> = {
     usageEn: 'Usage: creditia site [--out DIR] [--style S] [--hide titles,paths,people,hours,repos] [--credits FILE] [--repo P] [--refresh] [--all-projects] [--no-names] [--group auto|tool|model] [--lang zh|en] [--json]',
   },
   fetch: {
-    options: { ...ARCHIVE_OPTIONS, by: { type: 'string' }, 'no-color': { type: 'boolean' } },
+    options: { ...ARCHIVE_OPTIONS, by: { type: 'string' }, 'no-color': { type: 'boolean' }, compact: { type: 'boolean' } },
     maxPositionals: 0,
-    usageZh: '用法：creditia fetch [--credits FILE] [--repo P] [--refresh] [--all-projects] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--no-color] [--lang zh|en] [--json]',
-    usageEn: 'Usage: creditia fetch [--credits FILE] [--repo P] [--refresh] [--all-projects] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--no-color] [--lang zh|en] [--json]',
+    usageZh: '用法：creditia fetch [--credits FILE] [--repo P] [--refresh] [--all-projects] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--compact] [--no-color] [--lang zh|en] [--json]',
+    usageEn: 'Usage: creditia fetch [--credits FILE] [--repo P] [--refresh] [--all-projects] [--no-names] [--group auto|tool|model] [--by tool|contributor] [--compact] [--no-color] [--lang zh|en] [--json]',
   },
 };
 
@@ -159,7 +160,7 @@ export const PASS_COMMANDS: Record<string, [string, string]> = {
   agents: ['用法：creditia agents [--agent ID] [--tier tier1|tier2] [--lang zh|en] [--json]', 'Usage: creditia agents [--agent ID] [--tier tier1|tier2] [--lang zh|en] [--json]'],
   run: ['用法：creditia run (--agent ID | --harness H) [--model M] [--lang zh|en] -- <命令> [参数]', 'Usage: creditia run (--agent ID | --harness H) [--model M] [--lang zh|en] -- <command> [args]'],
   capture: ['用法：creditia capture (--harness H | --agent ID) [--out F] [--lang zh|en] -- <ACP agent 命令> [参数]', 'Usage: creditia capture (--harness H | --agent ID) [--out F] [--lang zh|en] -- <ACP agent command> [args]'],
-  blame: ['用法：creditia blame <路径>:<行号> [--repo P] [--config F] [--level strict|standard|loose] [--lang zh|en] [--json]', 'Usage: creditia blame <path>:<line> [--repo P] [--config F] [--level strict|standard|loose] [--lang zh|en] [--json]'],
+  blame: ['用法：creditia blame <路径>:<行号> [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]', 'Usage: creditia blame <path>:<line> [--repo P] [--config F] [--level strict|standard|loose] [--no-color] [--lang zh|en] [--json]'],
   projects: ['用法：creditia projects [--lang zh|en] [--json]', 'Usage: creditia projects [--lang zh|en] [--json]'],
   stamp: ['用法：creditia stamp (--harness H | --agent ID) [--model M] [--share S] [--repo P] [--lang zh|en] [--json]', 'Usage: creditia stamp (--harness H | --agent ID) [--model M] [--share S] [--repo P] [--lang zh|en] [--json]'],
   hook: ['用法：creditia hook install|uninstall|status [--repo P] [--lang zh|en] [--json]', 'Usage: creditia hook install|uninstall|status [--repo P] [--lang zh|en] [--json]'],
