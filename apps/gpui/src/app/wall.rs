@@ -661,7 +661,13 @@ impl Creditia {
                                     .collect(),
                             );
                             if view.all_archives.is_empty() {
-                                view.error = Some("No project archives are available".into());
+                                view.error = Some(
+                                    view.text(
+                                        "没有可用的项目档案",
+                                        "No project archives are available",
+                                    )
+                                    .into(),
+                                );
                             } else {
                                 view.cancel_all_previews();
                                 view.preview_generation = view.preview_generation.wrapping_add(1);
@@ -672,7 +678,12 @@ impl Creditia {
                                 view.select_piece(piece, cx);
                             }
                         }
-                        Err(error) => view.error = Some(error.to_string()),
+                        Err(error) => {
+                            view.error = Some(crate::ui_reports::failure(
+                                &error,
+                                &view.preferences.language,
+                            ))
+                        }
                     }
                     cx.notify();
                 });
