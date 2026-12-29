@@ -20,7 +20,25 @@
       "name": "Amp",
       "harness": "amp",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "amp@ampcode.com",
+          "amp@sourcegraph.com"
+        ],
+        "botLogins": [
+          "ampcode",
+          "amp-code"
+        ],
+        "trailerAliases": [
+          "amp",
+          "sourcegraph-amp",
+          "ampcode"
+        ],
+        "branchPrefixes": [
+          "amp/"
+        ]
+      }
     },
     {
       "id": "antigravity",
@@ -36,7 +54,14 @@
       "name": "Antigravity CLI",
       "harness": "antigravity",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "trailerAliases": [
+          "agy",
+          "antigravity",
+          "google-antigravity"
+        ]
+      }
     },
     {
       "id": "astrbot",
@@ -62,7 +87,20 @@
       "name": "Augment",
       "harness": "auggie",
       "skillsDir": ".augment/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "augment@augmentcode.com"
+        ],
+        "botLogins": [
+          "augmentcode"
+        ],
+        "trailerAliases": [
+          "auggie",
+          "augment",
+          "augment-code"
+        ]
+      }
     },
     {
       "id": "bob",
@@ -78,7 +116,27 @@
       "name": "Claude Code",
       "harness": "claude-code",
       "skillsDir": ".claude/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "noreply@anthropic.com"
+        ],
+        "botLogins": [
+          "claude",
+          "claude-code"
+        ],
+        "trailerAliases": [
+          "claude",
+          "claude-code",
+          "claudecode",
+          "anthropic-claude",
+          "anthropic-claude-code",
+          "claude-code-cli"
+        ],
+        "branchPrefixes": [
+          "claude/"
+        ]
+      }
     },
     {
       "id": "openclaw",
@@ -94,7 +152,23 @@
       "name": "Cline",
       "harness": "cline",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "cline@cline.bot",
+          "noreply@cline.bot"
+        ],
+        "botLogins": [
+          "cline-bot"
+        ],
+        "trailerAliases": [
+          "cline",
+          "cline-bot"
+        ],
+        "branchPrefixes": [
+          "cline/"
+        ]
+      }
     },
     {
       "id": "codearts-agent",
@@ -140,7 +214,26 @@
       "name": "Codex",
       "harness": "codex",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "codex@users.noreply.github.com",
+          "codex@openai.com"
+        ],
+        "botLogins": [
+          "codex",
+          "chatgpt-codex-connector"
+        ],
+        "trailerAliases": [
+          "codex",
+          "openai-codex",
+          "codex-cli",
+          "chatgpt-codex"
+        ],
+        "branchPrefixes": [
+          "codex/"
+        ]
+      }
     },
     {
       "id": "command-code",
@@ -156,7 +249,13 @@
       "name": "Continue",
       "harness": "continue",
       "skillsDir": ".continue/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "trailerAliases": [
+          "continue",
+          "continue-dev"
+        ]
+      }
     },
     {
       "id": "cortex",
@@ -172,7 +271,16 @@
       "name": "Crush",
       "harness": "crush",
       "skillsDir": ".crush/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "crush@charm.land"
+        ],
+        "trailerAliases": [
+          "crush",
+          "charm-crush"
+        ]
+      }
     },
     {
       "id": "cursor",
@@ -180,7 +288,26 @@
       "name": "Cursor",
       "harness": "cursor",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "cursoragent@cursor.com"
+        ],
+        "botLogins": [
+          "cursor",
+          "cursor-agent"
+        ],
+        "trailerAliases": [
+          "cursor",
+          "cursor-agent",
+          "cursoragent",
+          "cursor-composer",
+          "composer"
+        ],
+        "branchPrefixes": [
+          "cursor/"
+        ]
+      }
     },
     {
       "id": "deepagents",
@@ -198,7 +325,24 @@
       "name": "Devin for Terminal",
       "harness": "devin",
       "skillsDir": ".devin/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "158243242+devin-ai-integration[bot]@users.noreply.github.com",
+          "devin-ai-integration[bot]@users.noreply.github.com",
+          "devin@cognition.ai"
+        ],
+        "botLogins": [
+          "devin-ai-integration"
+        ],
+        "trailerAliases": [
+          "devin",
+          "devin-ai"
+        ],
+        "branchPrefixes": [
+          "devin/"
+        ]
+      }
     },
     {
       "id": "dexto",
@@ -216,7 +360,26 @@
       "name": "Droid",
       "harness": "droid",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "droid@factory.ai",
+          "factory-droid[bot]@users.noreply.github.com"
+        ],
+        "botLogins": [
+          "factory-droid",
+          "droid-bot"
+        ],
+        "trailerAliases": [
+          "droid",
+          "factory-droid",
+          "factory"
+        ],
+        "branchPrefixes": [
+          "droid/",
+          "factory/"
+        ]
+      }
     },
     {
       "id": "eve",
@@ -264,7 +427,27 @@
       "name": "Gemini CLI",
       "harness": "gemini",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "gemini-code-assist[bot]@users.noreply.github.com",
+          "gemini@google.com",
+          "gemini-cli@google.com"
+        ],
+        "botLogins": [
+          "gemini-code-assist"
+        ],
+        "trailerAliases": [
+          "gemini",
+          "gemini-cli",
+          "google-gemini",
+          "google-gemini-cli",
+          "gemini-code-assist"
+        ],
+        "branchPrefixes": [
+          "gemini/"
+        ]
+      }
     },
     {
       "id": "github-copilot",
@@ -272,7 +455,31 @@
       "name": "GitHub Copilot",
       "harness": "copilot",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "198982749+copilot@users.noreply.github.com",
+          "167198135+copilot@users.noreply.github.com",
+          "copilot@github.com"
+        ],
+        "botLogins": [
+          "copilot-swe-agent",
+          "copilot-pull-request-reviewer",
+          "copilot"
+        ],
+        "trailerAliases": [
+          "copilot",
+          "copilot-cli",
+          "github-copilot",
+          "gh-copilot",
+          "copilot-chat",
+          "github-copilot-chat",
+          "copilot-coding"
+        ],
+        "branchPrefixes": [
+          "copilot/"
+        ]
+      }
     },
     {
       "id": "goose",
@@ -280,7 +487,16 @@
       "name": "Goose",
       "harness": "goose",
       "skillsDir": ".goose/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "goose@block.xyz"
+        ],
+        "trailerAliases": [
+          "goose",
+          "block-goose"
+        ]
+      }
     },
     {
       "id": "grok",
@@ -288,7 +504,17 @@
       "name": "Grok Build",
       "harness": "grok",
       "skillsDir": ".grok/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "trailerAliases": [
+          "grok",
+          "xai-grok",
+          "grok-code"
+        ],
+        "branchPrefixes": [
+          "grok/"
+        ]
+      }
     },
     {
       "id": "hermes-agent",
@@ -324,7 +550,24 @@
       "name": "Junie",
       "harness": "junie",
       "skillsDir": ".junie/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "junie@jetbrains.com",
+          "junie-agent[bot]@users.noreply.github.com"
+        ],
+        "botLogins": [
+          "junie-agent",
+          "jetbrains-junie"
+        ],
+        "trailerAliases": [
+          "junie",
+          "jetbrains-junie"
+        ],
+        "branchPrefixes": [
+          "junie/"
+        ]
+      }
     },
     {
       "id": "iflow-cli",
@@ -340,7 +583,21 @@
       "name": "Kilo Code",
       "harness": "kilo",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "kilo@kilocode.ai",
+          "noreply@kilocode.ai"
+        ],
+        "trailerAliases": [
+          "kilo",
+          "kilo-code",
+          "kilocode"
+        ],
+        "branchPrefixes": [
+          "kilo/"
+        ]
+      }
     },
     {
       "id": "kimchi",
@@ -356,7 +613,17 @@
       "name": "Kimi Code CLI",
       "harness": "kimi",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "trailerAliases": [
+          "kimi",
+          "kimi-code",
+          "moonshot-kimi"
+        ],
+        "branchPrefixes": [
+          "kimi/"
+        ]
+      }
     },
     {
       "id": "kiro-cli",
@@ -364,7 +631,25 @@
       "name": "Kiro CLI",
       "harness": "kiro",
       "skillsDir": ".kiro/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "kiro@aws.amazon.com",
+          "kiro@kiro.dev",
+          "noreply@kiro.dev"
+        ],
+        "botLogins": [
+          "kiro-agent"
+        ],
+        "trailerAliases": [
+          "kiro",
+          "kiro-cli",
+          "aws-kiro"
+        ],
+        "branchPrefixes": [
+          "kiro/"
+        ]
+      }
     },
     {
       "id": "kode",
@@ -420,7 +705,16 @@
       "name": "Mistral Vibe",
       "harness": "mistral-vibe",
       "skillsDir": ".vibe/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "vibe@mistral.ai"
+        ],
+        "trailerAliases": [
+          "mistral-vibe",
+          "vibe"
+        ]
+      }
     },
     {
       "id": "moxby",
@@ -448,7 +742,21 @@
       "name": "OpenCode",
       "harness": "opencode",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "opencode@sst.dev",
+          "noreply@opencode.ai"
+        ],
+        "trailerAliases": [
+          "opencode",
+          "open-code",
+          "sst-opencode"
+        ],
+        "branchPrefixes": [
+          "opencode/"
+        ]
+      }
     },
     {
       "id": "openhands",
@@ -456,7 +764,25 @@
       "name": "OpenHands",
       "harness": "openhands",
       "skillsDir": ".openhands/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "openhands@all-hands.dev",
+          "openhands-agent@all-hands.dev"
+        ],
+        "botLogins": [
+          "openhands-agent",
+          "all-hands-bot"
+        ],
+        "trailerAliases": [
+          "openhands",
+          "open-hands",
+          "all-hands"
+        ],
+        "branchPrefixes": [
+          "openhands/"
+        ]
+      }
     },
     {
       "id": "ona",
@@ -508,7 +834,20 @@
       "name": "Qwen Code",
       "harness": "qwen",
       "skillsDir": ".qwen/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "qwen-code@alibaba-inc.com"
+        ],
+        "trailerAliases": [
+          "qwen",
+          "qwen-code",
+          "qwencode"
+        ],
+        "branchPrefixes": [
+          "qwen/"
+        ]
+      }
     },
     {
       "id": "replit",
@@ -516,7 +855,18 @@
       "name": "Replit",
       "harness": "replit",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "replit-agent@replit.com"
+        ],
+        "botLogins": [
+          "replit-agent"
+        ],
+        "branchPrefixes": [
+          "replit/"
+        ]
+      }
     },
     {
       "id": "reasonix",
@@ -536,7 +886,16 @@
       "skillsDir": ".rovodev/skills",
       "history": "reader",
       "historyNote": "原生 session_context：成功创建和实际编辑差分、逐响应模型；保留已裁剪历史证据",
-      "historyNoteEn": "Native session_context: successful creation and actual edit diffs, per-response model; preserves pruned evidence"
+      "historyNoteEn": "Native session_context: successful creation and actual edit diffs, per-response model; preserves pruned evidence",
+      "git": {
+        "emails": [
+          "rovodev@atlassian.com"
+        ],
+        "trailerAliases": [
+          "rovodev",
+          "rovo-dev"
+        ]
+      }
     },
     {
       "id": "roo",
@@ -544,7 +903,25 @@
       "name": "Roo Code",
       "harness": "roo",
       "skillsDir": ".roo/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "roo@roocode.com",
+          "noreply@roocode.com"
+        ],
+        "botLogins": [
+          "roo-code-bot"
+        ],
+        "trailerAliases": [
+          "roo",
+          "roo-code",
+          "roocode",
+          "roo-cline"
+        ],
+        "branchPrefixes": [
+          "roo/"
+        ]
+      }
     },
     {
       "id": "sarvam-code",
@@ -590,7 +967,12 @@
       "name": "Trae",
       "harness": "trae-ide",
       "skillsDir": ".trae/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "trailerAliases": [
+          "trae-ide"
+        ]
+      }
     },
     {
       "id": "trae-cn",
@@ -606,7 +988,16 @@
       "name": "Warp",
       "harness": "warp",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "agent@warp.dev"
+        ],
+        "trailerAliases": [
+          "warp",
+          "warp-agent"
+        ]
+      }
     },
     {
       "id": "windsurf",
@@ -614,7 +1005,25 @@
       "name": "Windsurf",
       "harness": "windsurf",
       "skillsDir": ".windsurf/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "emails": [
+          "windsurf@codeium.com",
+          "cascade@codeium.com",
+          "noreply@windsurf.ai"
+        ],
+        "botLogins": [
+          "windsurf-bot"
+        ],
+        "trailerAliases": [
+          "windsurf",
+          "cascade",
+          "codeium"
+        ],
+        "branchPrefixes": [
+          "windsurf/"
+        ]
+      }
     },
     {
       "id": "zed",
@@ -622,7 +1031,13 @@
       "name": "Zed",
       "harness": "zed",
       "skillsDir": ".agents/skills",
-      "history": "reader"
+      "history": "reader",
+      "git": {
+        "trailerAliases": [
+          "zed",
+          "zed-ai"
+        ]
+      }
     },
     {
       "id": "zcode",
@@ -640,7 +1055,12 @@
       "skillsDir": ".zencoder/skills",
       "history": "reader",
       "historyNote": "CLI 原生历史与 IDE 执行后差分；CLI 逐消息模型",
-      "historyNoteEn": "Native CLI history and IDE post-execution diffs; per-message CLI model"
+      "historyNoteEn": "Native CLI history and IDE post-execution diffs; per-message CLI model",
+      "git": {
+        "botLogins": [
+          "zencoder-agent"
+        ]
+      }
     },
     {
       "id": "zenflow",
