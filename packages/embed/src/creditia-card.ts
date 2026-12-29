@@ -1,6 +1,7 @@
 // Browser embedding shares the desktop artwork, layout and animation requests.
 import { styleById } from '../../render/src/styles/index.ts';
 import { INTERACT_CSS, mountHits } from '../../render/src/interact.ts';
+import { a11yLabels, createStatusRegion, SR_ONLY_CSS } from '../../render/src/a11y.ts';
 import type { Art } from '../../render/src/export.ts';
 import { timeAt, type Animation } from '../../render/src/timeline.ts';
 import { renderWeb } from './backend.ts';
@@ -124,6 +125,7 @@ class CreditiaCard extends HTMLElement {
   private media = matchMedia('(prefers-reduced-motion: reduce)');
   private artRoot: HTMLDivElement | null = null;
   private control: HTMLButtonElement | null = null;
+  private statusRegion: HTMLElement | null = null;
   private activity = () => { this.lastTick = 0; this.schedule(); };
   private reduced = () => {
     this.lastTick = 0;
@@ -136,6 +138,8 @@ class CreditiaCard extends HTMLElement {
     } else { this.updateControl(); this.schedule(); }
   };
   connectedCallback() {
+    this.ensureStyles();
+    this.ensureStatusRegion();
     this.observer = new IntersectionObserver(entries => {
       this.visible = entries[0]?.isIntersecting ?? false; this.activity();
     });
@@ -158,44 +162,63 @@ class CreditiaCard extends HTMLElement {
   private pieceId() { return this.getAttribute('piece') || this.getAttribute('form') || 'tier'; }
   private aspectRatio() { return PIECE_ASPECT_RATIOS[this.pieceId()] ?? DEFAULT_ASPECT_RATIO; }
   private ensureStyles() {
-    if (document.getElementById('creditia-interact')) return;
-    const css = document.createElement('style'); css.id = 'creditia-interact';
-    css.textContent = INTERACT_CSS + CARD_CSS;
-    (document.head ?? document.documentElement).appendChild(css);
+    const doc = this.ownerDocument;
+    if (doc.getElementById('creditia-interact')) return;
+    const css = doc.createElement('style'); css.id = 'creditia-interact';
+    css.textContent = INTERACT_CSS + '\n' + SR_ONLY_CSS + CARD_CSS;
+    (doc.head ?? doc.documentElement).appendChild(css);
+  }
+  private ensureStatusRegion(): HTMLElement {
+    if (!this.statusRegion) this.statusRegion = createStatusRegion(this.ownerDocument, { className: 'ct-status sr-only' });
+    if (this.statusRegion.parentNode !== this) this.appendChild(this.statusRegion);
+    return this.statusRegion;
+  }
+  private clearContent() {
+    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+    for (const node of [...this.childNodes]) {
+      if (node !== this.statusRegion) node.remove();
+    }
   }
   private showSkeleton() {
     this.ensureStyles();
-    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+    const status = this.ensureStatusRegion();
     const existing = this.firstElementChild;
-    const skeleton = existing instanceof HTMLDivElement && existing.classList.contains('ct-skeleton') && this.childElementCount === 1
-      ? existing : document.createElement('div');
+    if (existing instanceof HTMLDivElement && existing.classList.contains('ct-skeleton') && this.childElementCount === 2 && existing.nextElementSibling === status) {
+      existing.style.setProperty('--ct-aspect-ratio', this.aspectRatio());
+      return;
+    }
+    this.clearContent();
+    const skeleton = this.ownerDocument.createElement('div');
     skeleton.className = 'ct-skeleton';
     skeleton.setAttribute('aria-hidden', 'true');
     skeleton.style.setProperty('--ct-aspect-ratio', this.aspectRatio());
-    if (skeleton.parentElement !== this) this.replaceChildren(skeleton);
+    this.insertBefore(skeleton, status);
   }
   private showState(kind: 'error' | 'empty', titleText: string, detailText: string, retryable: boolean) {
     this.ensureStyles();
-    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
-    const box = document.createElement('div');
+    const status = this.ensureStatusRegion();
+    this.clearContent();
+    const doc = this.ownerDocument;
+    const box = doc.createElement('div');
     box.className = 'ct-state';
     box.dataset.kind = kind;
-    const title = document.createElement('p');
+    const title = doc.createElement('p');
     title.className = 'ct-state-title';
     title.textContent = titleText;
-    const detail = document.createElement('p');
+    const detail = doc.createElement('p');
     detail.className = 'ct-state-detail';
     detail.textContent = detailText;
     box.append(title, detail);
     if (retryable) {
-      const retry = document.createElement('button');
+      const retry = doc.createElement('button');
       retry.type = 'button';
       retry.className = 'ct-retry';
       retry.textContent = this.language() === 'zh' ? '重试' : 'Retry';
       retry.onclick = () => { if (this.source) void this.paint(); else void this.load(); };
       box.appendChild(retry);
     }
-    this.replaceChildren(box);
+    this.insertBefore(box, status);
+    status.textContent = detailText ? `${titleText}: ${detailText}` : titleText;
   }
   /** Assign data before connecting, or replace it while the card is displayed. */
   set data(value: ArtworkSource | null) {
@@ -228,8 +251,8 @@ class CreditiaCard extends HTMLElement {
   private async load() {
     const version = ++this.generation;
     this.loading?.abort(); this.stop(); this.raw = null; this.source = null;
+    this.ensureStatusRegion().textContent = '';
     const abort = this.loading = new AbortController();
-    this.removeAttribute('role');
     this.setAttribute('aria-busy', 'true');
     this.showSkeleton();
     try {
@@ -246,7 +269,8 @@ class CreditiaCard extends HTMLElement {
   private async paint() {
     if (!this.raw || !this.isConnected) return;
     const version = ++this.generation;
-    this.removeAttribute('role');
+    const status = this.ensureStatusRegion();
+    status.textContent = '';
     this.stop(); this.animation = null; this.elapsed = 0; this.index = -1;
     this.setAttribute('aria-busy', 'true');
     this.showSkeleton();
@@ -259,16 +283,16 @@ class CreditiaCard extends HTMLElement {
         this.showState(
           'empty',
           lang === 'zh' ? '暂无该作品数据' : 'Artwork unavailable',
-          lang === 'zh' ? '这份档案没有该作品所需的数据' : 'This archive has no data for this artwork',
+          a11yLabels(lang).emptyArchive,
           false,
         );
         this.setAttribute('aria-busy', 'false');
         this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: null } })); return;
       }
       this.ensureStyles();
-      this.off?.(); this.replaceChildren();
+      this.clearContent();
       this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
-      this.artRoot.style.width = '100%'; this.appendChild(this.artRoot);
+      this.artRoot.style.width = '100%'; this.insertBefore(this.artRoot, status);
       this.control = null; this.show(result.displayArt ?? result.art); this.setAttribute('aria-busy', 'false');
       this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: result.art } }));
       if (this.hasAttribute('animated')) {
@@ -278,7 +302,7 @@ class CreditiaCard extends HTMLElement {
           this.animation = {...sequence,frames:sequence.displayFrames ?? sequence.frames}; this.paused = false;
           this.control = document.createElement('button'); this.control.className = 'ct-play'; this.control.type = 'button';
           this.control.onclick = () => this.paused ? this.play() : this.pause();
-          this.appendChild(this.control); this.updateControl(); this.schedule();
+          this.insertBefore(this.control, status); this.updateControl(); this.schedule();
           this.dispatchEvent(new CustomEvent('creditia-animation-ready', { detail: {
             timeline: sequence.timeline, frameCount: sequence.frames.length } }));
         } catch (error) { this.dispatchEvent(new CustomEvent('creditia-animation-error', { detail: error })); }
@@ -293,10 +317,10 @@ class CreditiaCard extends HTMLElement {
   }
   private fail(error: unknown) {
     const lang = this.language();
-    this.setAttribute('aria-busy', 'false'); this.setAttribute('role', 'status');
+    this.setAttribute('aria-busy', 'false');
     this.showState(
       'error',
-      lang === 'zh' ? '作品加载失败' : 'Unable to load artwork',
+      a11yLabels(lang).loadError,
       errorReason(error, lang),
       true,
     );
@@ -324,11 +348,11 @@ class CreditiaCard extends HTMLElement {
     if (!this.control) return;
     this.control.disabled = this.media.matches || !this.animation || this.animation.frames.length < 2;
     this.control.hidden = this.control.disabled;
-    const zh = this.language() === 'zh';
+    const lang = this.language();
+    const labels = a11yLabels(lang);
     this.control.textContent = this.paused
-      ? (this.isEnded() ? (zh ? '重播' : 'Replay') : (zh ? '播放' : 'Play'))
-      : (zh ? '暂停' : 'Pause');
-    this.control.setAttribute('aria-pressed', String(!this.paused));
+      ? (this.isEnded() ? (lang === 'zh' ? '重播' : 'Replay') : labels.play)
+      : labels.pause;
   }
   play() {
     if (this.isEnded()) { this.elapsed = 0; this.index = -1; }
