@@ -933,7 +933,7 @@ function startDrag(e: PointerEvent, tile: HTMLElement, id: string, k: string) {
 // ───────────────────────── 聚焦：大图 + 全部版式 ─────────────────────────
 /** 关掉最上面那一层：Esc 只是个快捷键，每一层都有看得见的关闭按钮，点空白处也能关 */
 let closeFocus: (() => void) | null = null;
-/** 放大视图开着时的方向键：← → 换版式，↑ ↓ 换作品 */
+/** 放大视图开着时的方向键：← → 换作品，↑ ↓ 换版式 */
 let focusKeys: ((e: KeyboardEvent) => boolean) | null = null;
 function closeTop() {
   if (!$('#sheet').hidden) return closeSheet();
@@ -1026,8 +1026,8 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
     const projName = esc(state.current?.name ?? state.model?.project ?? 'creditia');
     el.innerHTML = `${closeBtn()}
       <div class="fhead"><b>${pieceName}</b></div>
-      <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (↑)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
-      <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (↓)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
+      <button class="nav prev glass" data-act="prev" ${at <= 0 ? 'disabled' : ''} title="${L('上一张', 'Previous')} (←)" aria-label="${L('上一张', 'Previous')}">${icon('prev')}</button>
+      <button class="nav next glass" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} title="${L('下一张', 'Next')} (→)" aria-label="${L('下一张', 'Next')}">${icon('next')}</button>
       <div class="big-stage" data-stage="${stage}">
         <div class="stage-head" aria-hidden="true">
           <div class="stage-readme-bar">
@@ -1046,8 +1046,13 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
           <div class="stage-frame-placard"><b>${projName}</b><span>${pieceName}</span></div>
         </div>
       </div>
+      ${all.length > 0 && at >= 0 ? `<nav class="stepper glass" aria-label="${L('卡片切换', 'Card navigation')}">
+        <button class="step prev" data-act="prev" ${at <= 0 ? 'disabled' : ''} aria-label="${L('上一张', 'Previous')}">${icon('prev', 14)}</button>
+        <span class="pos">${at + 1} / ${all.length}</span>
+        <button class="step next" data-act="next" ${at < 0 || at >= all.length - 1 ? 'disabled' : ''} aria-label="${L('下一张', 'Next')}">${icon('next', 14)}</button>
+      </nav>` : ''}
       <div class="strip glass">
-        ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (← →)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
+        ${vs.length > 1 ? `<div class="vs" title="${L('版式', 'Layout')} (↑ ↓)">${vs.map((x) => { const mm = multiModel && MODEL_VARIANTS[id]?.includes(x); return `<button data-v="${x}" class="${x === v ? 'on' : ''}${mm ? ' mm' : ''}">${esc(kit.variantName(x, state.lang))}</button>`; }).join('')}</div><span class="sep"></span>` : ''}
         <div class="stages" role="group" aria-label="${L('展示舞台切换', 'Preview stage')}">${STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s.id === stage}" class="${s.id === stage ? 'on' : ''}">${esc(s.label())}</button>`).join('')}</div>
         <span class="sep"></span>
         <button class="tilt-toggle${tiltOn ? ' on' : ''}" data-act="tilt" aria-pressed="${tiltOn}" title="${L('3D 随鼠倾角与光泽检视', '3D tactile tilt & gloss')}"><i aria-hidden="true"></i><span>${L('3D 触感', '3D Tilt')}</span></button>
@@ -1132,6 +1137,40 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   document.body.classList.add('focusing');
   const resize = () => { if (art) place(art); };
   addEventListener('resize', resize);
+  const SWIPE_IGNORE = '.strip, .kits, .fmts, .stepper, .nav, .closer, button, a, input, select, textarea, [role="button"]';
+  const focusState = el as HTMLElement & { __swipeBlock?: number };
+  let swipe: { id: number; x: number; y: number; lock: 'x' | 'y' | null } | null = null;
+  const onPointerDown = (e: PointerEvent) => {
+    // A second finger transfers this gesture to the browser for pinch zoom.
+    if (e.isPrimary === false) { swipe = null; return; }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as Element | null;
+    if (!target || typeof target.closest !== 'function' || target.closest(SWIPE_IGNORE)) return;
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, lock: null };
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const ax = Math.abs(e.clientX - swipe.x), ay = Math.abs(e.clientY - swipe.y);
+    if (!swipe.lock && (ax >= 10 || ay >= 10)) swipe.lock = ay >= ax ? 'y' : 'x';
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const s = swipe; swipe = null;
+    if (s.lock === 'y') return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax >= 48 && ax > ay * 1.2) {
+      focusState.__swipeBlock = Date.now() + 350;
+      step(dx < 0 ? 1 : -1);
+    }
+  };
+  const onPointerCancel = (e: PointerEvent) => {
+    if (swipe && e.pointerId === swipe.id) swipe = null;
+  };
+  el.addEventListener?.('pointerdown', onPointerDown);
+  addEventListener('pointermove', onPointerMove);
+  addEventListener('pointerup', onPointerUp);
+  addEventListener('pointercancel', onPointerCancel);
   // 触屏在 pointerup 打开放大图后，可能把同一次轻触的 click 派发给新出现的背景或按钮。
   // 下一次按下就放行，即使浏览器没有合成 click。键盘激活的 detail 为 0。
   if (ignoreOpeningTap) el.onpointerdown = () => { ignoreOpeningTap = false; };
@@ -1141,6 +1180,7 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
       e.stopPropagation();
       return;
     }
+    if (focusState.__swipeBlock && Date.now() < focusState.__swipeBlock) return;
     const b = (e.target as HTMLElement).closest('button') as HTMLElement | null;
     if (!b) { el.querySelector('.kits')?.remove(); closeFormats(); if (e.target === el) close(); return; }
     e.stopPropagation();
@@ -1169,6 +1209,11 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
     motionObs?.disconnect(); motionObs = null;
     const artEl = el.querySelector<HTMLElement>('.big .art');
     if (artEl) releasePreview(artEl);
+    swipe = null;
+    el.removeEventListener?.('pointerdown', onPointerDown);
+    removeEventListener('pointermove', onPointerMove);
+    removeEventListener('pointerup', onPointerUp);
+    removeEventListener('pointercancel', onPointerCancel);
     removeEventListener('resize', resize);
     el.onpointerdown = null;
     open = false; el.hidden = true; el.innerHTML = ''; closeFocus = null; focusKeys = null;
@@ -1180,12 +1225,12 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   focusKeys = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const vs = kit.variants(id);
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && vs.length > 1) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { step(e.key === 'ArrowRight' ? 1 : -1); return true; }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && vs.length > 1) {
       const j = vs.indexOf((kit === state.style ? requestedVariant(k) : variantNow()) ?? '');
-      void setVariant(vs[(j + (e.key === 'ArrowRight' ? 1 : vs.length - 1)) % vs.length]);
+      void setVariant(vs[(j + (e.key === 'ArrowDown' ? 1 : vs.length - 1)) % vs.length]);
       return true;
     }
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { step(e.key === 'ArrowDown' ? 1 : -1); return true; }
     return false;
   };
 }
@@ -1705,17 +1750,28 @@ function wireTop() {
   };
   $('#gear').onclick = () => settings();
   const more = $('#tools-more');
-  if (more) more.onclick = () => toggleToolsMenu();
+  if (more) {
+    more.onclick = () => toggleToolsMenu();
+    more.onkeydown = (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      if ($('#tools-menu').hidden) toggleToolsMenu(e.key === 'ArrowUp');
+    };
+  }
   addEventListener('resize', () => { if (innerWidth > 720 && !$('#tools-menu')?.hidden) closeToolsMenu(); });
 }
 let toolsMenuOff: ((e: Event) => void) | null = null;
 function closeToolsMenu() {
   const menu = $('#tools-menu'), btn = $('#tools-more');
-  if (menu) menu.hidden = true;
+  if (menu && !menu.hidden) {
+    const restore = menu.contains(document.activeElement);
+    menu.hidden = true;
+    if (restore) btn?.focus();
+  }
   btn?.setAttribute('aria-expanded', 'false');
   if (toolsMenuOff) { document.removeEventListener('click', toolsMenuOff); toolsMenuOff = null; }
 }
-function toggleToolsMenu() {
+function toggleToolsMenu(last = false) {
   const menu = $('#tools-menu'), btn = $('#tools-more');
   if (!menu || !btn) return;
   if (!menu.hidden) return closeToolsMenu();
@@ -1728,14 +1784,33 @@ function toggleToolsMenu() {
   if (state.raw && hasModels(state.raw)) {
     const now = groupOf(state.raw);
     const name = { tool: L('按工具', 'By tool'), model: L('按模型', 'By model') };
-    sections.push(`<div class="seg tm-group" role="group" aria-label="${L('分组', 'Group by')}">${(['tool', 'model'] as const).map((g) => `<button type="button" data-tm-group="${g}" class="${g === now ? 'on' : ''}" aria-pressed="${g === now}">${name[g]}</button>`).join('')}</div>`);
+    sections.push(`<div class="seg tm-group" role="group" aria-label="${L('分组', 'Group by')}">${(['tool', 'model'] as const).map((g) => `<button type="button" data-tm-group="${g}" class="${g === now ? 'on' : ''}" role="menuitemradio" aria-checked="${g === now}">${name[g]}</button>`).join('')}</div>`);
   }
   if (!$('#booster-pack').hidden) {
     sections.push(`<button class="tm-item" data-tm="pack" role="menuitem">${L('纪念卡包', 'Card Pack')}</button>`);
   }
   if (!sections.length) { btn.setAttribute('aria-expanded', 'false'); return; }
+  menu.setAttribute('aria-labelledby', 'tools-more');
   menu.innerHTML = sections.join('<i class="tm-sep" aria-hidden="true"></i>');
   menu.hidden = false;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button'));
+  for (const item of items) item.tabIndex = -1;
+  items[last ? items.length - 1 : 0].focus();
+  menu.onkeydown = (e) => {
+    if (e.key === 'Tab') { closeToolsMenu(); return; }
+    const i = items.indexOf(e.target as HTMLButtonElement);
+    const count = items.length;
+    let next: number;
+    switch (e.key) {
+      case 'Home': next = 0; break;
+      case 'End': next = count - 1; break;
+      case 'ArrowDown': next = (i + 1) % count; break;
+      case 'ArrowUp': next = (i + count - 1) % count; break;
+      default: return;
+    }
+    e.preventDefault();
+    items[next].focus();
+  };
   menu.onclick = (e) => {
     const t = e.target as HTMLElement;
     const gb = t.closest<HTMLElement>('[data-tm-group]');

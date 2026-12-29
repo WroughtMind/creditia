@@ -78,8 +78,10 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
   const source = main.slice(main.indexOf('let toolsMenuOff'), main.indexOf('/** 换界面语言'));
   const calls = [];
   const listeners = new Map();
-  const toolsMenu = mkEl({ hidden: true });
-  const toolsMore = mkEl();
+  let active;
+  const items = Array.from({ length: 4 }, () => mkEl({ focus() { active = this; } }));
+  const toolsMenu = mkEl({ hidden: true, querySelectorAll: () => items, contains: el => items.includes(el) });
+  const toolsMore = mkEl({ focus() { active = this; } });
   const vibeOpen = mkEl({ hidden: false, click() { calls.push('vibe'); } });
   const boosterPack = mkEl({ click() { calls.push('pack'); } });
   const els = {
@@ -101,6 +103,7 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
     closeStyles: () => calls.push('closeStyles'),
     setTimeout: (fn) => { fn(); return 1; },
     document: {
+      get activeElement() { return active; },
       addEventListener(type, fn) { listeners.set(type, fn); },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
     },
@@ -114,6 +117,23 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
   assert.match(toolsMenu.innerHTML, /By tool/);
   assert.match(toolsMenu.innerHTML, /By model/);
   assert.match(toolsMenu.innerHTML, /Card Pack/);
+
+  const press = key => toolsMenu.onkeydown({ key, target: active, preventDefault() {} });
+  assert.equal(active, items[0]);
+  assert.ok(items.every(el => el.tabIndex === -1));
+  press('ArrowUp');
+  assert.equal(active, items[3]);
+  press('ArrowDown');
+  assert.equal(active, items[0]);
+  press('End');
+  assert.equal(active, items[3]);
+  press('Home');
+  assert.equal(active, items[0]);
+  press('Tab');
+  assert.equal(toolsMenu.hidden, true);
+  assert.equal(active, toolsMore);
+  ctx.toggleToolsMenu(true);
+  assert.equal(active, items[3]);
 
   // Selecting "By model" invokes pickGroup and closes popover
   toolsMenu.onclick({
