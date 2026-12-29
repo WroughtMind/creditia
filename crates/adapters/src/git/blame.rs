@@ -67,16 +67,17 @@ pub fn blame_head(
     let uses_custom_blame = config.lines().any(|k| !k.ends_with(".binary"));
     let uses_custom_binary = config.lines().any(|k| k.ends_with(".binary"));
     let overrides = text_overrides(repo, rev, &tree_files, uses_custom_binary);
-    // 缓存按「blob 路径」存：内容一样的两个文件路径不同，行哈希和 blame 也不同；
-    // 由 .gitattributes / diff 配置强制判为文本的文件单独标记，撤销属性后会重新检测内容。
+    // 缓存按「版本 + 文本判定方式 + blob 路径」存：内容一样的两个文件路径不同，行哈希和 blame 也不同；
+    // 给两种键都加 v2 前缀，使旧版 `<blob> <path>` 缓存首次升级时重新检测，
+    // 并将 .gitattributes / diff 配置强制判为文本的文件与自动检测区分开，撤销属性后会重新检测内容。
     let files: Vec<_> = tree_files
         .into_iter()
         .map(|(blob, path)| {
             let explicit_text = overrides.get(path).copied();
             let key = if explicit_text == Some(true) {
-                format!("{blob}! {path}")
+                format!("v2:text:{blob} {path}")
             } else {
-                format!("{blob} {path}")
+                format!("v2:auto:{blob} {path}")
             };
             (blob, path, explicit_text, key)
         })
@@ -1222,6 +1223,84 @@ mod tests {
             assert_eq!(wb.rels, cb.rels);
             assert_eq!(wb.lines, cb.lines);
         }
+    }
+
+    #[test]
+    fn legacy_cache_keys_recheck_forced_text_nul_file_after_removing_diff_attribute() {
+        let repo = Repo::new();
+        repo.write("keep.rs", "fn keep() {}\n");
+        repo.write("toggle.txt", b"a\0b\n");
+        repo.write(".gitattributes", "toggle.txt diff\n");
+        let rev1 = repo.save(&[]);
+        let (_, graph1) = units(&repo.0, &rev1, &[]);
+        let mut initial_cache = HashMap::new();
+
+        let first = blame_head(
+            &repo.0,
+            &rev1,
+            &graph1,
+            &[],
+            &mut initial_cache,
+            &mut |_| {},
+        );
+        assert!(first.files.iter().any(|(p, _)| p == "toggle.txt"));
+
+        // Convert the cached entries to the legacy main-branch `<blob> <path>` key format
+        // where forced-text files shared the same unprefixed key format as ordinary text files.
+        let tree1 = git(&repo.0, &["ls-tree", "-r", &rev1]);
+        let blobs1: HashMap<&str, &str> = tree_blobs(&tree1)
+            .into_iter()
+            .map(|(blob, path)| (path, blob))
+            .collect();
+        let mut legacy_cache: HashMap<String, BlameFile> = first
+            .files
+            .into_iter()
+            .map(|(path, blame)| {
+                let blob = blobs1[path.as_str()];
+                (format!("{blob} {path}"), blame)
+            })
+            .collect();
+        assert!(legacy_cache
+            .keys()
+            .any(|k| !k.starts_with("v2:") && k.ends_with(" toggle.txt")));
+
+        // Remove the forced-text attribute without modifying `toggle.txt`.
+        repo.write(".gitattributes", "\n");
+        let rev2 = repo.save(&[&rev1]);
+        let (_, graph2) = units(&repo.0, &rev2, &[]);
+
+        reset_blob_reads();
+        let warm = blame_head(&repo.0, &rev2, &graph2, &[], &mut legacy_cache, &mut |_| {});
+        // All 3 files miss the legacy cache keys on upgrade and are re-evaluated.
+        assert_eq!(blob_reads(), 3);
+        assert!(warm.cache_changed);
+        assert!(!warm.files.iter().any(|(p, _)| p == "toggle.txt"));
+        assert!(warm.files.iter().any(|(p, _)| p == "keep.rs"));
+        assert!(!legacy_cache
+            .keys()
+            .any(|k| k.split_once(' ').is_some_and(|(_, p)| p == "toggle.txt")));
+        assert!(legacy_cache.keys().all(|k| k.starts_with("v2:")));
+
+        let mut empty_cache = HashMap::new();
+        let cold = blame_head(&repo.0, &rev2, &graph2, &[], &mut empty_cache, &mut |_| {});
+        assert_eq!(
+            warm.files.iter().map(|(p, _)| p).collect::<Vec<_>>(),
+            cold.files.iter().map(|(p, _)| p).collect::<Vec<_>>()
+        );
+        for ((wp, wb), (cp, cb)) in warm.files.iter().zip(&cold.files) {
+            assert_eq!(wp, cp);
+            assert_eq!(wb.commits, cb.commits);
+            assert_eq!(wb.rels, cb.rels);
+            assert_eq!(wb.lines, cb.lines);
+        }
+
+        // Subsequent warm runs after upgrade reuse the v2 keys for cached text files
+        // (`.gitattributes` and `keep.rs`), reading only the uncached binary `toggle.txt`.
+        reset_blob_reads();
+        let warm_after_upgrade =
+            blame_head(&repo.0, &rev2, &graph2, &[], &mut legacy_cache, &mut |_| {});
+        assert_eq!(blob_reads(), 1);
+        assert!(!warm_after_upgrade.cache_changed);
     }
 
     fn tree_blobs(tree: &str) -> Vec<(&str, &str)> {
