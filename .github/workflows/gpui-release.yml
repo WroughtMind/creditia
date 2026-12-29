@@ -155,13 +155,23 @@ jobs:
           artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
           merge-multiple: true
           path: prepared
+      - name: Verify sealed assets before attesting or publishing
+        env:
+          MANIFEST_SHA256: ${{ needs.prepare.outputs.manifest_sha256 }}
+        run: |
+          node --input-type=module <<'JS'
+          import { resolve } from 'node:path';
+          import { verifyBundle } from './packaging/gpui/release.mjs';
+          const bundle = await verifyBundle(resolve('prepared'), process.env.MANIFEST_SHA256);
+          if (bundle.repository !== process.env.GITHUB_REPOSITORY) throw Error('Prepared repository mismatch');
+          JS
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        with:
+          subject-path: prepared/assets/creditia-gpui-*
       - name: Recheck the sealed bundle and create a draft prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           MANIFEST_SHA256: ${{ needs.prepare.outputs.manifest_sha256 }}
           PUBLISH_DOWNLOADS: ${{ needs.request.outputs.publish_downloads }}
         run: node packaging/gpui/release.mjs publish --root prepared --manifest-sha256 "$MANIFEST_SHA256" --publish-downloads "$PUBLISH_DOWNLOADS"
-      - name: Generate build provenance attestations
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: prepared/assets/creditia-gpui-*

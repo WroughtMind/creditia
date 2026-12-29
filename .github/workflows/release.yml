@@ -60,7 +60,7 @@ jobs:
       - run: node packaging/acceptance.mjs verify release-assets
       - name: Generate build provenance attestations
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
           subject-path: |
             release-assets/creditia-core-*
