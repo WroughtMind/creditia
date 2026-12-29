@@ -39,11 +39,8 @@ fn files() -> Vec<PathBuf> {
     out.dedup();
     out
 }
-fn absolute(path: &str) -> bool {
-    Path::new(path).is_absolute() || path.get(1..2) == Some(":")
-}
 fn actual_diff(path: &str, output: &Value) -> String {
-    if !absolute(path) || output["type"] != "diff" || output["path"] != path {
+    if !crate::harness_paths::is_absolute(path) || output["type"] != "diff" || output["path"] != path {
         return String::new();
     }
     // jsdiff headers may contain only the basename. The authenticated tool result
