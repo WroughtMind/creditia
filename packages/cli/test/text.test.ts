@@ -24,12 +24,18 @@ test('help and doc work without graphic engines or font assets', () => {
   const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
   const fixture = path.resolve(import.meta.dirname, '../../render/fixtures/catnap.json');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-text-cli-'));
-  const run = (...args: string[]) => execFileSync(process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8' });
+  const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => execFileSync(process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8', env });
   try {
-    assert.match(run('--help'), /creditia </);
-    run('doc', '--credits', fixture, '--out', 'CREDITS.md');
+    assert.match(run(['--help']), /creditia </);
+    run(['doc', '--credits', fixture, '--out', 'CREDITS.md']);
     assert.ok(readFileSync(path.join(cwd, 'CREDITS.md'), 'utf8').includes(MARK_START));
+    const card = run(['fetch', '--credits', fixture], { ...process.env, NO_COLOR: '1' });
+    assert.ok(card.includes('╭') && card.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(card), 'NO_COLOR=1 时不应包含 ANSI 转义符');
+    const compactCard = run(['fetch', '--credits', fixture, '--compact'], { ...process.env, NO_COLOR: '1' });
+    assert.ok(!compactCard.includes('╭') && compactCard.includes('Claude Code'));
+    assert.ok(!/\x1b\[/.test(compactCard), '--compact + NO_COLOR=1 不应包含 ANSI 转义符');
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -108,10 +114,15 @@ test('fetchSegs 在 --group model 下输出规范工具键，CLI 终端卡片保
   };
   const m = buildModel(raw, { group: 'model' });
   const segs = fetchSegs(m);
-  assert.equal(segs[0][0].color, 'codex');
-  const rowColors = segs.slice(2, 5).map((ln) => ln[0].color);
+  assert.equal(segs[1][1].color, 'codex');
+  const rowColors = segs.slice(4, 7).map((ln) => ln[1].color);
   assert.deepEqual(rowColors, ['codex', 'goose', 'unattributed']);
   assert.ok(segs.flat().every((s) => !s.color || !s.color.includes('/')));
+
+  const compactSegs = fetchSegs(m, 'tool', { compact: true });
+  assert.equal(compactSegs[0][0].color, 'codex');
+  assert.deepEqual(compactSegs.slice(1, 4).map((ln) => ln[0].color), ['codex', 'goose', 'unattributed']);
+  assert.ok(compactSegs.flat().every((s) => !s.color || !s.color.includes('/')));
 
   const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
   const cwd = mkdtempSync(path.join(tmpdir(), 'creditia-fetch-color-'));
