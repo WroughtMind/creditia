@@ -2,10 +2,9 @@
 //! canonical v2/sessions/**/messages.jsonl; earlier pi history rows / JSON fallback.
 //! Canonical history wins over migrated SQL history. Pi wire messages preserve
 //! actual model and paired isError results; this is not Claude/OpenCode guessing.
-use crate::{any_ts, open_ro, Activity, Health, Stats};
+use crate::{any_ts, open_ro, Activity, ActivityMap, Health, Stats};
 use creditia_core::model::{fingerprint, FileGroup, PathMap, Src, Store};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 pub fn data_dir() -> PathBuf {
     [
@@ -221,7 +220,7 @@ pub fn scan(store: &mut Store, pm: &PathMap, _st: &mut Stats) {
         .retain(|k, _| !k.starts_with(prefix) || keys.contains(k));
 }
 pub fn discover() -> Vec<Activity> {
-    let mut out: HashMap<String, Activity> = HashMap::new();
+    let mut out = ActivityMap::new();
     for root in roots() {
         let Ok(c) = open_ro(&root.join("v2/sqlite/runtime-state.sqlite")) else {
             continue;
@@ -230,18 +229,10 @@ pub fn discover() -> Vec<Activity> {
             let Some(cwd) = s["workspaceDir"].as_str().filter(|s| !s.is_empty()) else {
                 continue;
             };
-            let e = out.entry(cwd.into()).or_insert(Activity {
-                src: Src::MiniMax,
-                cwd: cwd.into(),
-                remote: None,
-                sessions: 0,
-                last: 0,
-            });
-            e.sessions += 1;
-            e.last = e.last.max(any_ts(&s["updatedAtMs"]).unwrap_or(0));
+            out.record(Src::MiniMax, cwd, any_ts(&s["updatedAtMs"]).unwrap_or(0));
         }
     }
-    out.into_values().collect()
+    out.into_vec()
 }
 pub fn doctor() -> Health {
     Health{source:"minimax-code".into(),path:data_dir().join("v2/sqlite/runtime-state.sqlite").display().to_string(),readable:roots().iter().any(|p|p.join("v2/sqlite/runtime-state.sqlite").is_file()),format:"runtime-state.sqlite + canonical messages.jsonl / legacy Pi history".into(),records:discover().iter().map(|a|a.sessions).sum(),note:creditia_core::tr!("原生 Pi 消息配对成功edit差分，保留每条回复真实模型；write无before或新建证明则排除；新文件历史优先于迁移 SQL 历史。尚未真实运行验收。", "Native Pi messages require successful edit deltas and preserve each response model; full writes without before/create proof are excluded. Canonical file history takes precedence over migrated SQL history. Runtime validation remains pending."),..Default::default()}
