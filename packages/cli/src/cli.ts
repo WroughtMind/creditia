@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
-import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
+import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, summaryProjectsSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type Stamped, type View } from '../../render/src/text.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
@@ -15,7 +15,7 @@ const HERE = import.meta.dirname;
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'no-watermark', 'watermark']);
+const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'compact', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'no-watermark', 'watermark']);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
 const pos: string[] = [];
@@ -81,7 +81,7 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   vibe           --credits FILE --out HTML|PNG|SVG|目录   八页项目回顾与三张分享海报
   pack           --credits FILE --out 目录或卡包.html   四张纪念卡与七枚透明贴纸，或离线拆包页面
   board          [--style S] [--out credits.html]       全部卡片放进一个可交互的 HTML 页面
-  fetch                                                 终端名片
+  fetch          [--compact] [--no-color]               终端名片（--compact 关闭圆角盒框）
   site           [--out 目录] [--style S]               一个小网站：首页展示全部卡片，每种风格一页（给 GitHub Pages）
   publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
                  把档案放到仓库根目录，准备公开。先做隐私检查：列出将公开的内容，在终端里逐类问；
@@ -130,7 +130,7 @@ Credits and pieces
   vibe           --credits FILE --out HTML|PNG|SVG|DIR   project replay and three share posters
   pack           --credits FILE --out DIR|pack.html     four collectible cards and seven stickers, or an offline pack page
   board          [--style S] [--out credits.html]       every piece on one interactive HTML page
-  fetch                                                 terminal card
+  fetch          [--compact] [--no-color]               terminal card (--compact omits box borders)
   site           [--out DIR] [--style S]                a small site: all pieces on the home page, one page per style (for GitHub Pages)
   publish        [--out credits.json] [--check] [--hide titles,paths,people,hours,repos] [--yes]
                  put the credits file at the repository root for publishing. Runs a privacy check first: lists what
@@ -238,11 +238,15 @@ function existingCredits(repo: string): any | null {
   const f = [flags.credits && path.resolve(flags.credits), path.join(repo, '.creditia/credits.json'), path.join(repo, 'credits.json')].find((x) => x && existsSync(x));
   return f ? JSON.parse(readFileSync(f, 'utf8')) : null;
 }
+/** 解析为已验证的提交 SHA；拒绝选项注入和非提交引用 */
+function resolveCommit(repo: string, rev: string): string {
+  return sh(repo, ['rev-parse', '--verify', '-q', '--end-of-options', `${rev}^{commit}`]);
+}
 /** 提交上的盖章和各提交新增的行数。walk 为假时 revs 就是那几个提交，否则是一个范围 */
 function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
   if (!revs.length) return [];
   const fmt = '--format=@@@%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)';
-  const out = sh(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, ...revs]);
+  const out = sh(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, '--end-of-options', ...revs]);
   const cs: Stamped[] = [];
   for (const line of out.split('\n')) {
     if (line.startsWith('@@@\0')) {
@@ -257,9 +261,10 @@ function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
 }
 /** 一个版本包含的提交范围：上一个 tag 到这个 tag；unreleased 是最后一个 tag 到 HEAD */
 function releaseRange(repo: string, tag: string): string[] {
-  const end = tag === 'unreleased' ? 'HEAD' : tag;
-  if (!sh(repo, ['rev-parse', '--verify', '-q', end])) return [];
-  const prev = sh(repo, ['describe', '--tags', '--abbrev=0', tag === 'unreleased' ? 'HEAD' : `${tag}^`]);
+  const end = resolveCommit(repo, tag === 'unreleased' ? 'HEAD' : tag);
+  if (!end) return [];
+  const prevTag = sh(repo, ['describe', '--tags', '--abbrev=0', '--end-of-options', tag === 'unreleased' ? end : `${end}^`]);
+  const prev = prevTag ? resolveCommit(repo, prevTag) : '';
   return [prev ? `${prev}..${end}` : end];
 }
 
@@ -336,8 +341,9 @@ async function main() {
       // 先找档案；档案里没有（CI 里通常没有）就读这些提交上的盖章（提交盖章 hook 记下的各工具行数）
       if (flags.commits !== undefined) {
         const repo = repoOf(), raw = existingCredits(repo);
-        const shas = flags.commits.split(/[\s,]+/).filter(Boolean);
-        const s = (raw && commitsComment(textModel(raw), shas)) || stampedComment(stampedOf(repo, shas, false), LANG());
+        const shas = flags.commits.split(/[\s,]+/).filter((x) => x && !x.startsWith('-'));
+        const resolved = shas.map((r) => resolveCommit(repo, r)).filter(Boolean);
+        const s = (raw && commitsComment(textModel(raw), shas)) || stampedComment(stampedOf(repo, resolved, false), LANG());
         if (!s) die(L('档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交', 'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit'));
         return write(flags.out, s);
       }
@@ -353,8 +359,10 @@ async function main() {
       if (flags.out) return write(flags.out, JSON.stringify(raw, null, 1) + '\n');
       if (json) return console.log(JSON.stringify({ projects: raw.projects, totals: raw.totals, contributors: raw.breakdown.map((b: any) => ({ id: b.contributor, linesAdded: b.linesAdded })) }));
       const tm = textModel(raw);
-      console.log(ansi(fetchSegs(tm, VIEW(tm))));
-      console.log('\n' + raw.projects.map((p: any) => `  ${p.name}  ${p.range?.from ?? ''} → ${p.range?.to ?? ''}  ${p.linesAdded} ${L('行', 'lines')}`).join('\n'));
+      const termOpts = { compact: on.has('compact') };
+      console.log(ansi(fetchSegs(tm, VIEW(tm), termOpts)));
+      const projSegs = summaryProjectsSegs(raw.projects ?? [], LANG(), termOpts);
+      if (projSegs.length) console.log(ansi(projSegs));
       return;
     }
     case 'badge-json': {
@@ -375,7 +383,7 @@ async function main() {
     case 'board': return boardCmd();
     case 'site': return siteCmd();
     case 'publish': return await publishCmd();
-    case 'fetch': { const { raw } = modelOf(repoOf()); const tm = textModel(raw); console.log(ansi(fetchSegs(tm, VIEW(tm)))); return; }
+    case 'fetch': { const { raw } = modelOf(repoOf()); const tm = textModel(raw); console.log(ansi(fetchSegs(tm, VIEW(tm), { compact: on.has('compact') }))); return; }
     default: die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
   }
 }
@@ -529,7 +537,8 @@ function ansi(lines: { text: string; color?: string; dim?: boolean; bold?: boole
     let pre = '';
     if (s.bold) pre += '\x1b[1m';
     if (s.dim) pre += '\x1b[2m';
-    if (s.color && BRAND[s.color]) pre += rgb(BRAND[s.color]);
+    const hex = s.color ? (BRAND[s.color] ?? BRAND[s.color.split('/')[0]]) : undefined;
+    if (hex) pre += rgb(hex);
     return pre ? `${pre}${s.text}\x1b[0m` : s.text;
   }).join('')).join('\n');
 }
