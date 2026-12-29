@@ -173,6 +173,10 @@ body.dragging .tile.placed { transition: none; }
 }
 .tile:hover::after, .tile.hover::after, .tile.menuopen::after, .tile:has(:focus-visible)::after { opacity: 1; transform: none; }
 .tile .art:focus { outline: none; }
+.tile .art:focus-visible { outline: 2px solid var(--dash); outline-offset: 4px; }
+@supports selector(:has(*)) {
+  .tile .art:focus-visible { outline: none; }
+}
 .tile:has(:focus-visible) .bar { opacity: 1; transform: none; }
 .tile .bar { position: absolute; top: -24px; right: -6px; display: flex; gap: 2px; align-items: center; padding: 3px; border-radius: var(--r-pill); opacity: 0; transform: translateY(4px); transition: opacity var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); z-index: 3; }
 .tile:hover .bar, .tile.hover .bar, .tile.menuopen .bar { opacity: 1; transform: none; }
@@ -392,8 +396,17 @@ body.focusing #export-tasks { position: fixed; right: 68px; top: 14px; visibilit
 #roam .rt .name { max-width: calc(100% - 90px); }
 body.roam #stage, body.roam #dock { display: none; }
 body.roam #top::before { opacity: 1; }
-#home { position: fixed; z-index: 20; right: 18px; bottom: 18px; height: 40px; padding: 0 16px 0 13px; border: 0; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: var(--t-body); color: var(--ink); }
+#roam-controls { position: fixed; z-index: 20; right: 18px; bottom: 18px; display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--r-pill); color: var(--ink); }
+#roam-controls:focus { outline: none; }
+#roam-controls .pan-pad { display: inline-flex; align-items: center; gap: 2px; }
+#roam-controls button { border: 0; background: transparent; border-radius: var(--r-pill); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: var(--t-body); color: var(--ink); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+#roam-controls button[data-pan] { min-width: 36px; min-height: 36px; width: 36px; height: 36px; padding: 0; color: var(--soft); }
+#roam-controls button[data-pan]:hover { background: var(--glass2); color: var(--ink); }
+#roam-controls button:focus-visible { outline: 2px solid var(--dash); outline-offset: -2px; }
+#roam-controls .sep { width: 1px; height: 18px; margin: 0 4px; background: var(--edge); flex: none; }
+#home { min-height: 36px; height: 36px; padding: 0 14px 0 11px; gap: 7px; white-space: nowrap; }
 #home:hover { background: var(--glass2); }
+@media (max-width: 600px) { #roam-controls { bottom: 68px; } }
 
 /* ── 第一次打开：挑几个项目 ── */
 #welcome { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 80px 24px 40px; overflow: auto; }
