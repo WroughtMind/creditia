@@ -1,6 +1,6 @@
 // 赛博：酸黄、青、警示红；倒角面板、HUD 角标、扫描线、错位故障。
 import { defineStyle, grain, linear, chamfer, logo, type Style } from '../style.ts';
-import { Scene, el, g, rect, line, path, circle, r, rng, hash, measure, esc } from '../svg.ts';
+import { Scene, el, g, rect, line, path, circle, r, rng, hash, measure, fitSize, esc } from '../svg.ts';
 
 const Y = '#F3E600',
   C = '#00E5F0',
@@ -130,25 +130,28 @@ export const cyber: Style = defineStyle({
     s.text(t, x + size * 0.035, y + size * 0.015, { ...opts, fill: R, opacity: 0.85 });
     const w = s.text(t, x, y, { ...opts, fill: o.fill ?? Y });
     // 故障切片：一条横带错位
+    const fs = o.maxW ? fitSize(t, DISP, size, o.maxW, 0.02) : size;
     const x0 = anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x;
+    const dx = anchor === 'middle' ? (0.02 * fs) / 2 : anchor === 'end' ? 0.02 * fs : 0;
+    const pad = Math.min(20, fs * 0.25);
     const clip = s.def(`cy-slice-${Math.round(x)}-${Math.round(y)}`, (id) =>
-      el('clipPath', { id }, rect(x0 - 20, y - size * 0.52, w + 40, size * 0.12)),
+      el('clipPath', { id }, rect(x0 - pad, y - fs * 0.52, w + pad * 2, fs * 0.12)),
     );
     s.add(
       g(
-        { clipPath: `url(#${clip})`, transform: `translate(${r(size * 0.06)} 0)` },
-        rect(x0 - 20, y - size * 0.52, w + 40, size * 0.12, { fill: BG }),
+        { clipPath: `url(#${clip})`, transform: `translate(${r(fs * 0.06)} 0)` },
+        rect(x0 - pad, y - fs * 0.52, w + pad * 2, fs * 0.12, { fill: BG }),
         el(
           'text',
           {
-            x,
+            x: x + dx,
             y,
             fontFamily: DISP.family,
             fontWeight: 700,
-            fontSize: Math.min(size, o.maxW ? size : size),
+            fontSize: fs,
             textAnchor: anchor === 'start' ? null : anchor,
             fill: INK,
-            letterSpacing: r(size * 0.02),
+            letterSpacing: r(fs * 0.02),
           },
           esc(t),
         ),

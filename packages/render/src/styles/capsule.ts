@@ -88,10 +88,11 @@ export function candyType(
   anchor: 'start' | 'end' | 'middle' = 'start',
   color = pink,
   maxW?: number,
+  tabularNums = false,
 ) {
   const font = capsuleFont(text, display);
   if (maxW) size = fitSize(text, font, size, maxW, 0, 0);
-  const opts = { font, size, anchor };
+  const opts = { font, size, anchor, tabularNums };
   // Small chart values need open counters. Full stroke, bevel and gloss are reserved for display sizes.
   if (size < 26) return s.text(text, x, y, { ...opts, fill: color === pink ? '#9D0751' : color });
   const depth = size * 0.047,
@@ -233,7 +234,7 @@ export const capsule: Style = defineStyle({
     return s.text(text, x, y, { font, anchor, size, fill: o.fill ?? ink });
   },
   num(s, text, x, y, size, anchor = 'end', o = {}) {
-    return candyType(s, text, x, y, size, anchor, o.fill ?? pink);
+    return candyType(s, text, x, y, size, anchor, o.fill ?? pink, undefined, true);
   },
   track(s, x, y, w, h) {
     const sw = Math.min(1.5, w / 4, h / 4);

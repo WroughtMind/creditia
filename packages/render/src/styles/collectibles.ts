@@ -362,6 +362,7 @@ export const keycap: Style = defineStyle({
       size,
       anchor,
       fill: keyColors.includes(fill) ? mix(fill, graphite, 0.55) : fill,
+      tabularNums: true,
     });
   },
   plate(s, b) {

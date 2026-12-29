@@ -151,17 +151,6 @@ export function logo(
   if (lg) {
     const [, , vw, vh] = lg.vb.split(/\s+/).map(Number);
     const k = size / Math.max(vw, vh);
-    if ('svg' in lg) {
-      const w = vw * k,
-        h = vh * k;
-      const suffix = `${Math.round(cx * 10)}_${Math.round(cy * 10)}`;
-      const body = lg.svg
-        .replaceAll('currentColor', fill)
-        .replace(/\bid="([^"]+)"/g, (_, id) => `id="${id}-${suffix}"`)
-        .replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${id}-${suffix})`)
-        .replace(/\bhref="#([^"]+)"/g, (_, id) => `href="#${id}-${suffix}"`);
-      return `<svg x="${r(cx - w / 2)}" y="${r(cy - h / 2)}" width="${r(w)}" height="${r(h)}" viewBox="${lg.vb}" fill="${fill}">${body}</svg>`;
-    }
     return el('path', {
       d: lg.d,
       fill,
@@ -170,7 +159,7 @@ export function logo(
     });
   }
   if (key === 'unattributed' || key === 'other' || key === 'people') return '';
-  // 贡献者（h:名字）画名字的首字母，中文名取第一个字
+  // 贡献者（h:名字）画名字的首字母，中文名取第一个字；缺标工具统一用圆角描边徽章兜底
   const nm = key.startsWith('h:') ? key.slice(2).trim() : '';
   const initials =
     (/^[⺀-鿿]/.test(nm)
@@ -183,19 +172,32 @@ export function logo(
           .join('')
           .slice(0, 2)
           .toUpperCase()) || '?';
-  const fs = size * (initials.length > 1 ? 0.5 : 0.66);
-  return el(
-    'text',
-    {
-      x: cx,
-      y: cy + fs * 0.36,
-      fontFamily: font.family,
-      fontWeight: font.weight ?? 700,
-      fontSize: fs,
-      textAnchor: 'middle',
-      fill,
-    },
-    esc(initials),
+  const sw = Math.max(1, size * 0.08);
+  const rx = Math.max(2, size * 0.22);
+  const fs = size * (initials.length > 1 ? 0.42 : 0.54);
+  void font;
+  return g(
+    {},
+    rect(cx - size / 2 + sw / 2, cy - size / 2 + sw / 2, size - sw, size - sw, {
+      rx,
+      fill: 'none',
+      stroke: fill,
+      strokeWidth: sw,
+      strokeOpacity: 0.85,
+    }),
+    el(
+      'text',
+      {
+        x: cx,
+        y: cy + fs * 0.36,
+        fontFamily: 'Inter, Noto Sans SC',
+        fontWeight: 700,
+        fontSize: fs,
+        textAnchor: 'middle',
+        fill,
+      },
+      esc(initials),
+    ),
   );
 }
 
@@ -273,7 +275,7 @@ export function defineStyle(d: StyleDef): Style {
       });
     },
     num(s, text, x, y, size, anchor = 'end', o = {}) {
-      return s.text(text, x, y, { font: st.f.num, size, fill: o.fill ?? st.c.ink, anchor });
+      return s.text(text, x, y, { font: st.f.num, size, fill: o.fill ?? st.c.ink, anchor, tabularNums: true });
     },
     bar(s, x, y, w, h, color) {
       s.add(rect(x, y, w, h, { fill: color, rx: Math.min(st.radius, h / 2, w / 2) }));

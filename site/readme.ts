@@ -131,8 +131,6 @@ const logoSvg = (key: string, x: number, y: number, size: number, fill: string) 
   const lg = LOGOS[LOGO_OF[key] ?? ''];
   if (!lg)
     return `<circle cx="${x + size / 2}" cy="${y + size / 2}" r="${size / 2 - 1}" fill="none" stroke="${fill}" stroke-dasharray="2 2"/>`;
-  if ('svg' in lg)
-    return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="${lg.vb}" fill="${fill}">${lg.svg.replaceAll('currentColor', fill)}</svg>`;
   return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="${lg.vb}"><path d="${lg.d}" fill="${fill}"${lg.rule ? ` fill-rule="${lg.rule}"` : ''}/></svg>`;
 };
 

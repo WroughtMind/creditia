@@ -222,6 +222,7 @@ export interface TextOpts {
   stroke?: string;
   strokeW?: number;
   rotate?: number;
+  tabularNums?: boolean;
   extra?: Attrs;
 }
 
@@ -317,6 +318,7 @@ export class Scene {
           fontSize: size,
           fontWeight: o.font.weight ?? 400,
           fontStyle: o.font.italic ? 'italic' : null,
+          fontVariantNumeric: o.tabularNums ? 'tabular-nums' : null,
           fill: o.fill ?? '#000',
           textAnchor: !runs && o.anchor && o.anchor !== 'start' ? o.anchor : null,
           letterSpacing: track ? r(track * size) : null,

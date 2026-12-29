@@ -170,7 +170,14 @@ export const manga: Style = defineStyle({
     });
   },
   num(s, text, x, y, size, anchor = 'end', o = {}) {
-    return s.text(text, x, y, { font: manga.f.num, size: size * 1.2, fill: o.fill ?? K, anchor, track: 0.02 });
+    return s.text(text, x, y, {
+      font: manga.f.num,
+      size: size * 1.2,
+      fill: o.fill ?? K,
+      anchor,
+      track: 0.02,
+      tabularNums: true,
+    });
   },
   bar(s, x, y, w, h, color, i) {
     if (w <= 0) return;

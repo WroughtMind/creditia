@@ -123,6 +123,7 @@ export const manuscript: Style = defineStyle({
       size: size * 0.8,
       fill: o.fill ?? TYPE,
       anchor,
+      tabularNums: true,
       extra: { filter: roughen(s, 'ms-n', 0.6, 0.9, 4) },
     });
   },

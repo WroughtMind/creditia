@@ -3,13 +3,19 @@ import type { Model } from './data.ts';
 import { fmt, pct, compact, nameOf } from './data.ts';
 import type { Seg } from './forms.ts';
 import { tzOf } from '../data.ts';
+import { cols as displayWidth } from '../text.ts';
+export { displayWidth };
 
 const clean = (s: string) => s.replace(/\s*\(#\d+\)\s*$/, '');
+function padCols(s: string, cols: number): string {
+  const gap = cols - displayWidth(s);
+  return gap > 0 ? s + ' '.repeat(gap) : s;
+}
 
 /** creditia fetch：agent 排百分比 */
 export function fetchSegs(m: Model): Seg[][] {
   const w = 12;
-  const kv = (k: string, v: string): Seg[] => [{ text: k.padEnd(8, ' '), dim: true }, { text: v }];
+  const kv = (k: string, v: string): Seg[] => [{ text: padCols(k, 8), dim: true }, { text: v }];
   const blocks = (p: number) => '■'.repeat(Math.max(1, Math.round(p / 3.5)));
   const ranked = m.rows.filter((r) => r.key !== 'human');
   return [
@@ -21,7 +27,7 @@ export function fetchSegs(m: Model): Seg[][] {
     ...(m.tokens ? [kv('Token', compact(m.tokens))] : []),
     [{ text: '' }],
     ...ranked.map((r, i) => [
-      { text: r.name.padEnd(w + (r.key === 'unattributed' ? -1 : 0), ' '), dim: r.key === 'unattributed' },
+      { text: padCols(r.name, w), dim: r.key === 'unattributed' },
       {
         text: blocks(r.pct),
         color: r.key === 'unattributed' ? undefined : r.key,
@@ -32,7 +38,7 @@ export function fetchSegs(m: Model): Seg[][] {
     ]),
     // 贡献者（别人的提交）：和上面同一个分母
     ...m.humans.map((r) => [
-      { text: r.name.padEnd(w, ' ') },
+      { text: padCols(r.name, w) },
       { text: blocks(r.pct), dim: true },
       { text: `  ${pct(r.pct)}`, dim: true },
     ]),
@@ -51,7 +57,7 @@ export function blameSegs(b: any): Seg[][] {
     inferred: '按分支名推断',
     unattributed: '没有证据',
   };
-  const kv = (k: string, v: Seg[]): Seg[] => [{ text: k.padEnd(6, ' '), dim: true }, ...v];
+  const kv = (k: string, v: Seg[]): Seg[] => [{ text: padCols(k, 6), dim: true }, ...v];
   return [
     kv('作者', [
       { text: who, color: b.harness, bold: true },

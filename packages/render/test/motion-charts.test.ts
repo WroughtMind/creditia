@@ -23,19 +23,19 @@ const materialTiles = (svg: string) =>
 
 // 16 种风格静态终帧；终端只移除纸面外的代码雨，数据几何或文字不能随动画改变。
 const chartHashes: Record<string, string> = {
-  'donut/ring': '56aa96aca8e96ea5c87c19ce100f3a238e4dd97ccc790e803e8edbe707ac0c02',
-  'donut/nested': '21274afac9f7380dc4df0f462c1a5e1b286091bcdeacac2b616d16f5157cc597',
-  'waffle/grid': '35899cd3afb71584e54108a19fd9601a2c2933ea367a70929112b7c0dc7eb8d8',
-  'waffle/blocks': 'a15c972a977ce1d4b7f7be956ae8725f6468adc878e0cc3e677884eeb7d3e21e',
-  'stream/default': 'e107c8ebab6edbc0a5210a771939073aece242a73fd9e0a67ee4cab631986408',
-  'lanes/default': '6ccbdd3105636ced12321da66e3efdd293d518fa1a6196ebf8b51ab111218fe1',
-  'clock/default': '16ecd53d2ac0f42771b6333ec131ffd525b4353e65d4807896982363801b6401',
-  'versions/default': 'c9516406cf5690596359f23bca1f6ace0e09685fa7b480d90dcacfe694f2f5e6',
-  'survival/default': 'c4c1845be764d0c1be3d999c3886d5d00a7774e09a21c1774328280f7d5f464c',
-  'mosaic/default': '6898607d0ed7c75b5371a473178e407d5c32fa9e5cc0dfe41b83e1c58ae32b13',
-  'calendar/default': '1f1d003641fbba4c34169f915dd06d797b01dd1e66b39825e2c40e4642a6276d',
-  'evidence/default': '069f90172fb2764b8d281e859f361bcf771dac0369c3b3d6ca21a4a263e07563',
-  'areas/default': 'f02b8b4773735717cf1488d9a0fc4a406f3bd7a192f4ce2a99a804863d7e7db4',
+  'donut/ring': '79026ec592f4c11a50dfa6c4d278618123859dcc027fbb65b5b269a0cfc10a56',
+  'donut/nested': 'feb65862d125ab192763162270b5292026c96ec42695da098ed5ca95b223a0cc',
+  'waffle/grid': 'f126e97ec0db431c99812ae1072497371671834e907cfa2718cdd13806f2a191',
+  'waffle/blocks': 'c3682b315141d7023745cbabe2bef1d17daa7ea7a11b303085a8eeff4cf4a99f',
+  'stream/default': '99e700f21243351946071f242a54df0ad0c9df7af04bb4804682225ebf6f810a',
+  'lanes/default': 'dee4de3eec00a0763de51dda0f42fa6f5177c165756dc834115643e84ba04590',
+  'clock/default': '1e409ebb2c0f597fa55228fa51ad4c16262480bcd5c1104b6c56def07d3a1244',
+  'versions/default': '6d073a45f0d615ae8f71ea96d386ecfb84fa0281604471be26b662729568c482',
+  'survival/default': '636ebf095cc5d1280bb45f69f16b65a21f3ec8ea39ecb6b48f8497542abc8ff6',
+  'mosaic/default': '70037f8e2a231f005f3c1256b46551c16ac7f863efced76a23d7795b26de0623',
+  'calendar/default': '94e0464e8ab49044035c1f84f10e06957793a1d4c2ac2498c773a6e661ebd4a6',
+  'evidence/default': 'ac070b48da6ffccd722eea45789332f0b7f7505c5766ec1253fa8e46c976e2ce',
+  'areas/default': 'fa87e7b3a3ff1fe5e86eba0626469b5e808e9e0658c2479900d470c06ed33b28',
 };
 
 test('全部统计图版式在全部风格中有实际展开，终帧保持原作品', () => {
