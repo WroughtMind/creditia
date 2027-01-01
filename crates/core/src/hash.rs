@@ -7,8 +7,17 @@ use std::fmt::Write;
 use std::sync::OnceLock;
 
 fn is_js_ws(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{a0}' | '\u{1680}'
-        | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+    matches!(
+        c,
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
 }
 
 struct Res {
@@ -71,7 +80,11 @@ pub fn normalize_into(line: &str, ext: &str, out: &mut String) {
         if is_js_ws(c) || c == ';' || c == ',' {
             continue;
         }
-        out.push(if c == '\'' || (js && c == '`') { '"' } else { c });
+        out.push(if c == '\'' || (js && c == '`') {
+            '"'
+        } else {
+            c
+        });
     }
 }
 
@@ -94,12 +107,18 @@ impl Murmur {
     const C2: u32 = 0x1b87_3593;
 
     fn mix(k: u32) -> u32 {
-        k.wrapping_mul(Self::C1).rotate_left(15).wrapping_mul(Self::C2)
+        k.wrapping_mul(Self::C1)
+            .rotate_left(15)
+            .wrapping_mul(Self::C2)
     }
 
     fn chunk(&mut self, k: u32) {
         self.state ^= Self::mix(k);
-        self.state = self.state.rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64);
+        self.state = self
+            .state
+            .rotate_left(13)
+            .wrapping_mul(5)
+            .wrapping_add(0xe654_6b64);
     }
 
     fn byte(&mut self, b: u8) {

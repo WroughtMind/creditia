@@ -1484,8 +1484,10 @@ mod details_refresh_tests {
     fn setup(cx: &mut TestAppContext) -> (Entity<Creditia>, &mut VisualTestContext) {
         cx.update(gpui_kit::init);
         cx.add_window_view(|window, cx| {
-            let mut prefs = Preferences::default();
-            prefs.reduced_motion = true;
+            let prefs = Preferences {
+                reduced_motion: true,
+                ..Default::default()
+            };
             // Build with `fixture = true` so `Creditia::base` does not spawn the real
             // `creditia-preferences` OS thread (which would wake GPUI's deterministic
             // `TestScheduler` from an external thread on `select()` -> `persist()`),

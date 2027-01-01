@@ -425,7 +425,14 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
                                 if let (Some(path), Some(text)) =
                                     (diff["path"].as_str(), diff["newText"].as_str())
                                 {
-                                    let key = (sid.clone(), crate::harness_paths::lexical_join(&state.cwd, path, crate::harness_paths::JoinOptions::RAW_SLASH_CWD));
+                                    let key = (
+                                        sid.clone(),
+                                        crate::harness_paths::lexical_join(
+                                            &state.cwd,
+                                            path,
+                                            crate::harness_paths::JoinOptions::RAW_SLASH_CWD,
+                                        ),
+                                    );
                                     if let Some((old, new, index)) = last_fs.remove(&key) {
                                         let before = diff.get("oldText").and_then(|v| {
                                             if v.is_null() {
@@ -540,7 +547,14 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
                 if let (Some(path), Some(text)) =
                     (req.params["path"].as_str(), r["content"].as_str())
                 {
-                    let key = (sid.clone(), crate::harness_paths::lexical_join(&state.cwd, path, crate::harness_paths::JoinOptions::RAW_SLASH_CWD));
+                    let key = (
+                        sid.clone(),
+                        crate::harness_paths::lexical_join(
+                            &state.cwd,
+                            path,
+                            crate::harness_paths::JoinOptions::RAW_SLASH_CWD,
+                        ),
+                    );
                     last_fs.remove(&key);
                     prior.insert(key, text.into());
                 }
@@ -549,7 +563,11 @@ fn parse(rows: &[Value], pm: &PathMap) -> Option<Parsed> {
                 if let (Some(path), Some(text)) =
                     (req.params["path"].as_str(), req.params["content"].as_str())
                 {
-                    let path = crate::harness_paths::lexical_join(&state.cwd, path, crate::harness_paths::JoinOptions::RAW_SLASH_CWD);
+                    let path = crate::harness_paths::lexical_join(
+                        &state.cwd,
+                        path,
+                        crate::harness_paths::JoinOptions::RAW_SLASH_CWD,
+                    );
                     let old = prior.insert((sid.clone(), path.clone()), text.into());
                     // A write response doesn't identify a new file. Unknown before
                     // content cannot be treated as empty; wait for an explicit diff.

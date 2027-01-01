@@ -61,7 +61,10 @@ pub(crate) fn mcpjam_sessions() -> Vec<PathBuf> {
 
 pub(crate) fn cwd(path: &str) -> String {
     if let Some(cached) = PATH_CACHE.with(|cache| {
-        cache.borrow().as_ref().and_then(|map| map.get(path).cloned())
+        cache
+            .borrow()
+            .as_ref()
+            .and_then(|map| map.get(path).cloned())
     }) {
         return cached;
     }
@@ -172,16 +175,37 @@ pub(crate) struct JoinOptions {
 }
 
 impl JoinOptions {
-    pub(crate) const FILE_URI: Self = Self { decode_file_uri: true, reject_empty_path: false, reject_empty_cwd: true, normalize_cwd_slashes: false };
-    pub(crate) const FILE_URI_NON_EMPTY: Self = Self { decode_file_uri: true, reject_empty_path: true, reject_empty_cwd: true, normalize_cwd_slashes: false };
-    pub(crate) const RAW_SLASH_CWD: Self = Self { decode_file_uri: false, reject_empty_path: false, reject_empty_cwd: false, normalize_cwd_slashes: true };
+    pub(crate) const FILE_URI: Self = Self {
+        decode_file_uri: true,
+        reject_empty_path: false,
+        reject_empty_cwd: true,
+        normalize_cwd_slashes: false,
+    };
+    pub(crate) const FILE_URI_NON_EMPTY: Self = Self {
+        decode_file_uri: true,
+        reject_empty_path: true,
+        reject_empty_cwd: true,
+        normalize_cwd_slashes: false,
+    };
+    pub(crate) const RAW_SLASH_CWD: Self = Self {
+        decode_file_uri: false,
+        reject_empty_path: false,
+        reject_empty_cwd: false,
+        normalize_cwd_slashes: true,
+    };
 }
 
 pub(crate) fn lexical_join(cwd: &str, path: &str, opts: JoinOptions) -> String {
-    let path = if opts.decode_file_uri { crate::file_uri_path(path) } else { path.to_string() };
+    let path = if opts.decode_file_uri {
+        crate::file_uri_path(path)
+    } else {
+        path.to_string()
+    };
     if is_absolute(&path) {
         path
-    } else if (opts.reject_empty_cwd && cwd.is_empty()) || (opts.reject_empty_path && path.is_empty()) {
+    } else if (opts.reject_empty_cwd && cwd.is_empty())
+        || (opts.reject_empty_path && path.is_empty())
+    {
         String::new()
     } else if opts.normalize_cwd_slashes {
         format!("{}/{path}", cwd.replace('\\', "/").trim_end_matches('/'))
@@ -200,8 +224,18 @@ pub(crate) enum RootOverflow {
 }
 
 pub(crate) fn normalize_lexical(path: &str, overflow: RootOverflow) -> Option<String> {
-    let (unc, rooted, drive) = (path.starts_with("//"), path.starts_with('/'), path.as_bytes().get(1) == Some(&b':'));
-    let floor = if unc { 2 } else if drive { 1 } else { 0 };
+    let (unc, rooted, drive) = (
+        path.starts_with("//"),
+        path.starts_with('/'),
+        path.as_bytes().get(1) == Some(&b':'),
+    );
+    let floor = if unc {
+        2
+    } else if drive {
+        1
+    } else {
+        0
+    };
     let mut parts = Vec::new();
     for part in path.split('/') {
         match part {
@@ -212,16 +246,26 @@ pub(crate) fn normalize_lexical(path: &str, overflow: RootOverflow) -> Option<St
                 }
             }
             ".." if overflow == RootOverflow::Reject => {
-                if parts.len() <= floor { return None; }
+                if parts.len() <= floor {
+                    return None;
+                }
                 parts.pop();
             }
-            ".." if parts.len() > floor && parts.last() != Some(&"..") => { parts.pop(); }
+            ".." if parts.len() > floor && parts.last() != Some(&"..") => {
+                parts.pop();
+            }
             ".." if !rooted && !drive => parts.push(part),
             ".." => {}
             _ => parts.push(part),
         }
     }
-    let prefix = if unc && overflow != RootOverflow::Warp { "//" } else if rooted { "/" } else { "" };
+    let prefix = if unc && overflow != RootOverflow::Warp {
+        "//"
+    } else if rooted {
+        "/"
+    } else {
+        ""
+    };
     Some(format!("{prefix}{}", parts.join("/")))
 }
 
@@ -353,13 +397,28 @@ mod tests {
 
     #[test]
     fn lexical_join_handles_file_uris_empty_inputs_and_cwd_slashes() {
-        assert_eq!(lexical_join("/repo", "file:///c%3A/work/a.rs", JoinOptions::FILE_URI), "c:/work/a.rs");
-        assert_eq!(lexical_join("/repo/", "a.rs", JoinOptions::FILE_URI), "/repo/a.rs");
+        assert_eq!(
+            lexical_join("/repo", "file:///c%3A/work/a.rs", JoinOptions::FILE_URI),
+            "c:/work/a.rs"
+        );
+        assert_eq!(
+            lexical_join("/repo/", "a.rs", JoinOptions::FILE_URI),
+            "/repo/a.rs"
+        );
         assert_eq!(lexical_join("", "a.rs", JoinOptions::FILE_URI), "");
         assert_eq!(lexical_join("/repo", "", JoinOptions::FILE_URI), "/repo/");
-        assert_eq!(lexical_join("/repo", "", JoinOptions::FILE_URI_NON_EMPTY), "");
-        assert_eq!(lexical_join("C:\\repo\\", "a.rs", JoinOptions::RAW_SLASH_CWD), "C:/repo/a.rs");
-        assert_eq!(lexical_join("", "file:///repo/a.rs", JoinOptions::RAW_SLASH_CWD), "/file:///repo/a.rs");
+        assert_eq!(
+            lexical_join("/repo", "", JoinOptions::FILE_URI_NON_EMPTY),
+            ""
+        );
+        assert_eq!(
+            lexical_join("C:\\repo\\", "a.rs", JoinOptions::RAW_SLASH_CWD),
+            "C:/repo/a.rs"
+        );
+        assert_eq!(
+            lexical_join("", "file:///repo/a.rs", JoinOptions::RAW_SLASH_CWD),
+            "/file:///repo/a.rs"
+        );
     }
 
     #[test]
@@ -367,7 +426,10 @@ mod tests {
         assert_eq!(lexical_join_normalized("", "../../a.rs"), "a.rs");
         assert_eq!(lexical_join_normalized("src", "../../a.rs"), "a.rs");
         assert_eq!(lexical_join_normalized("", "file:///../a.rs"), "file:/a.rs");
-        assert_eq!(lexical_join_normalized("", "//srv/share/a.rs"), "/srv/share/a.rs");
+        assert_eq!(
+            lexical_join_normalized("", "//srv/share/a.rs"),
+            "/srv/share/a.rs"
+        );
         assert_eq!(lexical_join_normalized("C:/repo", "../../a.rs"), "C:/a.rs");
         // The other adapters still keep their own relative and network root policies.
         assert_eq!(lexical("../../a.rs"), "../../a.rs");
@@ -376,18 +438,48 @@ mod tests {
 
     #[test]
     fn lexical_normalization_supports_clamp_and_reject_across_roots() {
-        assert_eq!(normalize_lexical("/repo/../../a.rs", RootOverflow::Clamp).as_deref(), Some("/a.rs"));
-        assert_eq!(normalize_lexical("/repo/../../a.rs", RootOverflow::Reject), None);
-        assert_eq!(normalize_lexical("C:/repo/../../a.rs", RootOverflow::Clamp).as_deref(), Some("C:/a.rs"));
-        assert_eq!(normalize_lexical("C:/repo/../../a.rs", RootOverflow::Reject), None);
-        assert_eq!(normalize_lexical("//srv/share/repo/../../a.rs", RootOverflow::Clamp).as_deref(), Some("//srv/share/a.rs"));
-        assert_eq!(normalize_lexical("//srv/share/repo/../../a.rs", RootOverflow::Reject), None);
-        assert_eq!(lexical_resolve("\\\\srv\\share\\repo", "sub/../a.rs").as_deref(), Some("//srv/share/repo/a.rs"));
+        assert_eq!(
+            normalize_lexical("/repo/../../a.rs", RootOverflow::Clamp).as_deref(),
+            Some("/a.rs")
+        );
+        assert_eq!(
+            normalize_lexical("/repo/../../a.rs", RootOverflow::Reject),
+            None
+        );
+        assert_eq!(
+            normalize_lexical("C:/repo/../../a.rs", RootOverflow::Clamp).as_deref(),
+            Some("C:/a.rs")
+        );
+        assert_eq!(
+            normalize_lexical("C:/repo/../../a.rs", RootOverflow::Reject),
+            None
+        );
+        assert_eq!(
+            normalize_lexical("//srv/share/repo/../../a.rs", RootOverflow::Clamp).as_deref(),
+            Some("//srv/share/a.rs")
+        );
+        assert_eq!(
+            normalize_lexical("//srv/share/repo/../../a.rs", RootOverflow::Reject),
+            None
+        );
+        assert_eq!(
+            lexical_resolve("\\\\srv\\share\\repo", "sub/../a.rs").as_deref(),
+            Some("//srv/share/repo/a.rs")
+        );
         assert_eq!(lexical_resolve("\\\\srv\\share\\repo", "../../a.rs"), None);
-        assert_eq!(lexical_resolve("", "file:///repo/sub/../a.rs").as_deref(), Some("/repo/a.rs"));
-        assert_eq!(lexical_join_normalized("/demo/sub", "./../a.rs"), "/demo/a.rs");
+        assert_eq!(
+            lexical_resolve("", "file:///repo/sub/../a.rs").as_deref(),
+            Some("/repo/a.rs")
+        );
+        assert_eq!(
+            lexical_join_normalized("/demo/sub", "./../a.rs"),
+            "/demo/a.rs"
+        );
         assert_eq!(lexical_join_normalized("/demo", "../../a.rs"), "/a.rs");
-        assert_eq!(lexical_join_normalized("", "file:///repo/a.rs"), "file:/repo/a.rs");
+        assert_eq!(
+            lexical_join_normalized("", "file:///repo/a.rs"),
+            "file:/repo/a.rs"
+        );
     }
 
     #[cfg(unix)]

@@ -906,7 +906,10 @@ mod tests {
         let mut g = FileGroup::default();
         parse("s", &ts, &Value::Null, &pm(), &mut g);
         assert!(g.evs.is_empty());
-        assert_eq!(crate::harness_paths::lexical_join_normalized("/demo/sub", "./../a.rs"), "/demo/a.rs");
+        assert_eq!(
+            crate::harness_paths::lexical_join_normalized("/demo/sub", "./../a.rs"),
+            "/demo/a.rs"
+        );
     }
     #[test]
     fn ambiguous_model_is_not_backfilled_from_another_turn() {

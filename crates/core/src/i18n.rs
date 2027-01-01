@@ -20,7 +20,9 @@ pub fn en() -> bool {
         1 => false,
         2 => true,
         _ => {
-            let v = std::env::var("CREDITIA_LANG").map(|l| l.trim().to_lowercase().starts_with("en")).unwrap_or(false);
+            let v = std::env::var("CREDITIA_LANG")
+                .map(|l| l.trim().to_lowercase().starts_with("en"))
+                .unwrap_or(false);
             LANG.store(if v { 2 } else { 1 }, Ordering::Relaxed);
             v
         }
@@ -29,7 +31,11 @@ pub fn en() -> bool {
 
 /// 当前语言的代码：`zh` / `en`
 pub fn code() -> &'static str {
-    if en() { "en" } else { "zh" }
+    if en() {
+        "en"
+    } else {
+        "zh"
+    }
 }
 
 /// 两种语言的同一句话，按当前语言取：`tr!("新增 {n} 条", "{n} new")`，参数写法同 `format!`

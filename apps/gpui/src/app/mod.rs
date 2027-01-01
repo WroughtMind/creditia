@@ -1555,8 +1555,8 @@ mod input_tests {
         assert_eq!(focus_wide.hints.len(), 3);
 
         // Medium viewports progressively drop secondary hints
-        let roam_mid = key_hints_for_mode(HintMode::Roam, 960., "cmd", &Language::En)
-            .expect("roam mid hints");
+        let roam_mid =
+            key_hints_for_mode(HintMode::Roam, 960., "cmd", &Language::En).expect("roam mid hints");
         assert_eq!(roam_mid.hints.len(), 2);
 
         let focus_mid = key_hints_for_mode(HintMode::Focus, 860., "cmd", &Language::En)

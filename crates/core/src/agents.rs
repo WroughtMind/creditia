@@ -83,7 +83,9 @@ fn git_catalogue() -> &'static GitCatalogue {
         let mut branch_prefixes_map: HashMap<String, &'static str> = HashMap::new();
 
         for agent in all() {
-            let Some(harness) = crate::model::Src::from_harness(&agent.harness).map(|s| s.harness()) else {
+            let Some(harness) =
+                crate::model::Src::from_harness(&agent.harness).map(|s| s.harness())
+            else {
                 continue;
             };
             if let Some(git) = &agent.git {
@@ -119,14 +121,23 @@ fn git_catalogue() -> &'static GitCatalogue {
         emails
             .entry("161369871+google-labs-jules[bot]@users.noreply.github.com".into())
             .or_insert("jules");
-        bot_logins.entry("google-labs-jules".into()).or_insert("jules");
+        bot_logins
+            .entry("google-labs-jules".into())
+            .or_insert("jules");
         trailer_aliases.entry("jules".into()).or_insert("jules");
-        trailer_aliases.entry("google-jules".into()).or_insert("jules");
+        trailer_aliases
+            .entry("google-jules".into())
+            .or_insert("jules");
         trailer_aliases.entry("aider".into()).or_insert("aider");
-        branch_prefixes_map.entry("jules/".into()).or_insert("jules");
-        branch_prefixes_map.entry("aider/".into()).or_insert("aider");
+        branch_prefixes_map
+            .entry("jules/".into())
+            .or_insert("jules");
+        branch_prefixes_map
+            .entry("aider/".into())
+            .or_insert("aider");
 
-        let mut branch_prefixes: Vec<(String, &'static str)> = branch_prefixes_map.into_iter().collect();
+        let mut branch_prefixes: Vec<(String, &'static str)> =
+            branch_prefixes_map.into_iter().collect();
         branch_prefixes.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
 
         GitCatalogue {
@@ -165,7 +176,11 @@ pub fn email_harness(email: &str) -> Option<&'static str> {
 /// Find a catalogue agent email contained in a Co-authored-by / trailer string.
 pub fn coauthor_email_harness(text: &str) -> Option<&'static str> {
     let lower = text.to_lowercase();
-    if let Some(inside) = lower.split_once('<').and_then(|(_, r)| r.split_once('>')).map(|(e, _)| e.trim()) {
+    if let Some(inside) = lower
+        .split_once('<')
+        .and_then(|(_, r)| r.split_once('>'))
+        .map(|(e, _)| e.trim())
+    {
         if let Some(h) = git_catalogue().emails.get(inside) {
             return Some(*h);
         }
@@ -301,24 +316,55 @@ mod tests {
         let mut with_git = 0usize;
         for agent in all() {
             let src = crate::model::Src::from_harness(&agent.harness);
-            assert!(src.is_some(), "agent {} has invalid harness {}", agent.id, agent.harness);
+            assert!(
+                src.is_some(),
+                "agent {} has invalid harness {}",
+                agent.id,
+                agent.harness
+            );
             if let Some(git) = &agent.git {
                 with_git += 1;
                 for email in &git.emails {
-                    assert!(email.contains('@'), "invalid email {} on {}", email, agent.id);
-                    assert_eq!(email_harness(email), Some(agent.harness.as_str()), "email {email}");
+                    assert!(
+                        email.contains('@'),
+                        "invalid email {} on {}",
+                        email,
+                        agent.id
+                    );
+                    assert_eq!(
+                        email_harness(email),
+                        Some(agent.harness.as_str()),
+                        "email {email}"
+                    );
                 }
                 for login in &git.bot_logins {
-                    assert!(!login.is_empty() && !login.ends_with("[bot]"), "invalid bot login {} on {}", login, agent.id);
-                    assert_eq!(bot_agent_harness(login), Some(agent.harness.as_str()), "bot {login}");
+                    assert!(
+                        !login.is_empty() && !login.ends_with("[bot]"),
+                        "invalid bot login {} on {}",
+                        login,
+                        agent.id
+                    );
+                    assert_eq!(
+                        bot_agent_harness(login),
+                        Some(agent.harness.as_str()),
+                        "bot {login}"
+                    );
                     assert!(is_review_bot(login), "review bot {login}");
                 }
                 for alias in &git.trailer_aliases {
                     assert!(!alias.is_empty(), "empty alias on {}", agent.id);
-                    assert!(crate::model::Src::from_harness(trailer_alias_harness(alias).unwrap()).is_some());
+                    assert!(
+                        crate::model::Src::from_harness(trailer_alias_harness(alias).unwrap())
+                            .is_some()
+                    );
                 }
                 for prefix in &git.branch_prefixes {
-                    assert!(prefix.ends_with('/'), "branch prefix {} on {} should end with /", prefix, agent.id);
+                    assert!(
+                        prefix.ends_with('/'),
+                        "branch prefix {} on {} should end with /",
+                        prefix,
+                        agent.id
+                    );
                     assert_eq!(
                         branch_prefix_harness(&format!("{prefix}topic")),
                         Some(agent.harness.as_str()),
@@ -327,7 +373,10 @@ mod tests {
                 }
             }
         }
-        assert!(with_git >= 20, "expected catalogue git metadata on known agents, got {with_git}");
+        assert!(
+            with_git >= 20,
+            "expected catalogue git metadata on known agents, got {with_git}"
+        );
         // Verify key cloud bots and review bots share the catalogue definition.
         assert_eq!(bot_agent_harness("gemini-code-assist"), Some("gemini"));
         assert_eq!(bot_agent_harness("chatgpt-codex-connector"), Some("codex"));

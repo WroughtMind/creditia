@@ -241,20 +241,26 @@ fn apply_wal(
     // authentication failure within its committed prefix still fails closed;
     // it is never treated as a reason to fall back to an earlier commit.
     let current_frames = wal[32..]
-        .as_chunks::<FRAME>().0.iter()
+        .as_chunks::<FRAME>()
+        .0
+        .iter()
         .take_while(|frame| frame[8..16] == wal[16..24])
         .count();
     let current_end = 32 + current_frames * FRAME;
     if (current_frames == 0 && wal.len() > 32)
         || wal[current_end..]
-            .as_chunks::<FRAME>().0.iter()
+            .as_chunks::<FRAME>()
+            .0
+            .iter()
             .any(|frame| frame[8..16] == wal[16..24])
     {
         return Err("SQLCipher WAL page number or salt is invalid".into());
     }
     let current = &wal[32..current_end];
     let committed = current
-        .as_chunks::<FRAME>().0.iter()
+        .as_chunks::<FRAME>()
+        .0
+        .iter()
         .enumerate()
         .rev()
         .find_map(|(index, frame)| {
@@ -342,7 +348,9 @@ mod tests {
     fn encrypt_database(plain: &[u8], key: &[u8; 32], salt: &[u8]) -> Vec<u8> {
         let mac_key = hmac_key(key, salt);
         plain
-            .as_chunks::<PAGE>().0.iter()
+            .as_chunks::<PAGE>()
+            .0
+            .iter()
             .enumerate()
             .flat_map(|(i, page)| {
                 encrypt_page(page, i as u32 + 1, key, &mac_key, salt, [i as u8 + 1; 16])
@@ -455,7 +463,9 @@ mod tests {
         let database = include_bytes!("../tests/fixtures/sqlcipher-4.5.7/reused.db");
         let wal = include_bytes!("../tests/fixtures/sqlcipher-4.5.7/reused.wal");
         let current = wal[32..]
-            .as_chunks::<FRAME>().0.iter()
+            .as_chunks::<FRAME>()
+            .0
+            .iter()
             .take_while(|frame| frame[8..16] == wal[16..24])
             .count();
         assert_eq!(current, 3);

@@ -462,13 +462,12 @@ impl Creditia {
                     )
                 });
             if let Some(stamp) = project.last_analyzed {
-                overview = overview.child(div().text_size(px(12.)).text_color(muted).child(
-                    format!(
+                overview =
+                    overview.child(div().text_size(px(12.)).text_color(muted).child(format!(
                         "{} {}",
                         self.text("上次分析", "Last analyzed"),
                         project_date(stamp, &self.preferences.language)
-                    ),
-                ));
+                    )));
             }
         }
         let analyze_disabled = self.job_busy || self.automatic_job.is_some() || !project_exists;
@@ -579,15 +578,10 @@ impl Creditia {
                     .when_some(save_tip, |button, tip| button.tooltip(tip))
                     .on_click(cx.listener(|view, _, _, cx| view.save_project_display(cx))),
             )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(muted)
-                    .child(self.text(
-                        "贡献者姓名可见性请在全局“设置 → 通用”中调整。",
-                        "To change contributor name visibility, use global Settings → General.",
-                    )),
-            );
+            .child(div().text_size(px(12.)).text_color(muted).child(self.text(
+                "贡献者姓名可见性请在全局“设置 → 通用”中调整。",
+                "To change contributor name visibility, use global Settings → General.",
+            )));
         body = body.child(display);
 
         // 3. Automation & integrations
@@ -692,13 +686,14 @@ impl Creditia {
                     );
                 }
                 if which == "release" && known {
-                    automation = automation.child(div().text_size(px(11.)).text_color(muted).child(
-                        if details["integrations"][which]["github"] == true {
-                            self.text("GitHub 发版工作流", "GitHub release workflow")
-                        } else {
-                            self.text("需要 GitHub 远端仓库", "A GitHub remote is required")
-                        },
-                    ));
+                    automation =
+                        automation.child(div().text_size(px(11.)).text_color(muted).child(
+                            if details["integrations"][which]["github"] == true {
+                                self.text("GitHub 发版工作流", "GitHub release workflow")
+                            } else {
+                                self.text("需要 GitHub 远端仓库", "A GitHub remote is required")
+                            },
+                        ));
                 }
             }
         }
@@ -724,22 +719,20 @@ impl Creditia {
                     );
             }
             if details["integrations"]["release"]["published"] == true {
-                automation = automation.child(div().text_size(px(12.)).text_color(muted).child(
-                    self.text(
+                automation =
+                    automation.child(div().text_size(px(12.)).text_color(muted).child(self.text(
                         "仓库中已有发布档案",
                         "Published archive exists in this repository",
-                    ),
-                ));
+                    )));
             }
             if details["integrations"]["release"]["installed"] == true
                 && details["integrations"]["hook"]["installed"] != true
             {
-                automation = automation.child(div().text_size(px(12.)).text_color(muted).child(
-                    self.text(
+                automation =
+                    automation.child(div().text_size(px(12.)).text_color(muted).child(self.text(
                         "提交接入可为之后的发布补充证据",
                         "Enable commit integration to retain evidence for future releases",
-                    ),
-                ));
+                    )));
             }
         }
         body = body.child(automation);
@@ -747,15 +740,14 @@ impl Creditia {
         // 4. Evidence & paths
         let mut evidence_paths = section(self.text("证据与路径", "Evidence & paths"), false);
         if let Some(details) = self.settings_data() {
-            evidence_paths = evidence_paths.child(div().text_size(px(12.)).text_color(muted).child(
-                format!(
+            evidence_paths =
+                evidence_paths.child(div().text_size(px(12.)).text_color(muted).child(format!(
                     "{} {} · {} {}",
                     self.text("证据", "Evidence"),
                     details["evidence"],
                     self.text("会话", "Sessions"),
                     details["sessions"].as_array().map(Vec::len).unwrap_or(0)
-                ),
-            ));
+                )));
             for (index, path) in details["paths"]
                 .as_array()
                 .into_iter()

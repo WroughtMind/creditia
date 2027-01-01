@@ -357,7 +357,10 @@ fn parse_recordings(rows: &[Value], pm: &PathMap, g: &mut FileGroup) {
         } else {
             key.as_str()
         };
-        let Some(path) = b.content["path"].as_str().filter(|p| crate::harness_paths::is_absolute(p)) else {
+        let Some(path) = b.content["path"]
+            .as_str()
+            .filter(|p| crate::harness_paths::is_absolute(p))
+        else {
             continue;
         };
         let text = match b.raw["kind"].as_str() {

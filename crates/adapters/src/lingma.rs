@@ -119,7 +119,9 @@ fn read(
     for row in rows {
         files.push(row.map_err(|e| e.to_string())?);
     }
-    files.retain(|f| crate::harness_paths::is_absolute_strict(&f.path) && pm.to_rel(&f.path).is_some());
+    files.retain(|f| {
+        crate::harness_paths::is_absolute_strict(&f.path) && pm.to_rel(&f.path).is_some()
+    });
     let mut contents = HashMap::new();
     let mut versions = HashMap::new();
     for f in &files {

@@ -68,22 +68,20 @@ fn commit_as(
 ) -> String {
     git(repo, &["add", "-A"]);
     let mut cmd = Command::new("git");
-    cmd.arg("-C")
-        .arg(repo)
-        .args([
-            "-c",
-            &format!("user.name={name}"),
-            "-c",
-            &format!("user.email={email}"),
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            msg,
-            "--date",
-            date,
-        ]);
+    cmd.arg("-C").arg(repo).args([
+        "-c",
+        &format!("user.name={name}"),
+        "-c",
+        &format!("user.email={email}"),
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        msg,
+        "--date",
+        date,
+    ]);
     if allow_empty {
         cmd.arg("--allow-empty");
     }
@@ -112,23 +110,74 @@ fn setup() -> TestEnv {
     git(&repo, &["config", "user.email", "me@example.com"]);
     let mut vars = HashMap::new();
     vars.insert("HOME".into(), root.display().to_string());
-    vars.insert("APPDATA".into(), root.join("AppData/Roaming").display().to_string());
-    vars.insert("CREDITIA_HOME".into(), root.join("lib").display().to_string());
-    vars.insert("CODEX_HOME".into(), root.join("codex").display().to_string());
-    vars.insert("CLAUDE_CONFIG_DIR".into(), root.join("claude").display().to_string());
-    vars.insert("CREDITIA_CURSOR_DIR".into(), root.join("cursor").display().to_string());
-    vars.insert("CREDITIA_CURSOR_STORAGE".into(), root.join("cursor-storage").display().to_string());
-    vars.insert("CREDITIA_GROK_DIR".into(), root.join("grok").display().to_string());
-    vars.insert("CREDITIA_KIMI_DIR".into(), root.join("kimi").display().to_string());
-    vars.insert("CREDITIA_GEMINI_DIR".into(), root.join("gemini").display().to_string());
-    vars.insert("CREDITIA_QWEN_DIR".into(), root.join("qwen").display().to_string());
-    vars.insert("CREDITIA_OPENCODE_DIR".into(), root.join("opencode").display().to_string());
-    vars.insert("CREDITIA_VSCODE_STORAGE".into(), root.join("vscode").display().to_string());
-    vars.insert("CREDITIA_GOOSE_DIR".into(), root.join("goose").display().to_string());
-    vars.insert("CREDITIA_CONTINUE_DIR".into(), root.join("continue").display().to_string());
-    vars.insert("CREDITIA_ZED_DIR".into(), root.join("zed").display().to_string());
-    vars.insert("CREDITIA_AMAZONQ_DIR".into(), root.join("amazon-q").display().to_string());
-    vars.insert("CREDITIA_ANTIGRAVITY_DIR".into(), root.join("agy").display().to_string());
+    vars.insert(
+        "APPDATA".into(),
+        root.join("AppData/Roaming").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_HOME".into(),
+        root.join("lib").display().to_string(),
+    );
+    vars.insert(
+        "CODEX_HOME".into(),
+        root.join("codex").display().to_string(),
+    );
+    vars.insert(
+        "CLAUDE_CONFIG_DIR".into(),
+        root.join("claude").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_CURSOR_DIR".into(),
+        root.join("cursor").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_CURSOR_STORAGE".into(),
+        root.join("cursor-storage").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_GROK_DIR".into(),
+        root.join("grok").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_KIMI_DIR".into(),
+        root.join("kimi").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_GEMINI_DIR".into(),
+        root.join("gemini").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_QWEN_DIR".into(),
+        root.join("qwen").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_OPENCODE_DIR".into(),
+        root.join("opencode").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_VSCODE_STORAGE".into(),
+        root.join("vscode").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_GOOSE_DIR".into(),
+        root.join("goose").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_CONTINUE_DIR".into(),
+        root.join("continue").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_ZED_DIR".into(),
+        root.join("zed").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_AMAZONQ_DIR".into(),
+        root.join("amazon-q").display().to_string(),
+    );
+    vars.insert(
+        "CREDITIA_ANTIGRAVITY_DIR".into(),
+        root.join("agy").display().to_string(),
+    );
     vars.insert("CREDITIA_TZ".into(), "+0000".into());
     TestEnv { root, repo, vars }
 }
@@ -143,8 +192,12 @@ fn run_cli(env: &TestEnv, args: &[&str]) -> (bool, Value) {
         .output()
         .unwrap();
     let s = String::from_utf8_lossy(&o.stdout).to_string();
-    let v: Value = serde_json::from_str(&s)
-        .unwrap_or_else(|_| panic!("non-JSON output: {s}\n{}", String::from_utf8_lossy(&o.stderr)));
+    let v: Value = serde_json::from_str(&s).unwrap_or_else(|_| {
+        panic!(
+            "non-JSON output: {s}\n{}",
+            String::from_utf8_lossy(&o.stderr)
+        )
+    });
     (o.status.code() != Some(1), v)
 }
 
@@ -226,7 +279,9 @@ fn dense_summary_matches_snapshot_and_omits_empty_buckets() {
     // Commit 3 (2026-09-10, separate week & day): binary-only commit
     fs::write(
         repo.join("assets/logo.png"),
-        [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x01, 0x02],
+        [
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x01, 0x02,
+        ],
     )
     .unwrap();
     let c3 = commit_as(
@@ -300,7 +355,11 @@ fn dense_summary_matches_snapshot_and_omits_empty_buckets() {
     ];
     fs::write(
         claude_dir.join("claude-sess-1.jsonl"),
-        claude_rows.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"),
+        claude_rows
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
     )
     .unwrap();
 
@@ -342,7 +401,11 @@ fn dense_summary_matches_snapshot_and_omits_empty_buckets() {
     ];
     fs::write(
         claude_dir.join("claude-sess-2.jsonl"),
-        opus_rows.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"),
+        opus_rows
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
     )
     .unwrap();
 
@@ -360,7 +423,9 @@ fn dense_summary_matches_snapshot_and_omits_empty_buckets() {
     let bob_id = person_id("bob@example.com");
 
     // Normalize non-deterministic generatedAt & host tzOffset before full snapshot comparison.
-    assert!(credits["generatedAt"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(credits["generatedAt"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
     credits["generatedAt"] = json!("<REDACTED>");
     credits["tzOffset"] = json!(0);
 
@@ -406,7 +471,10 @@ fn dense_summary_matches_snapshot_and_omits_empty_buckets() {
         .iter()
         .map(|a| a["id"].as_str().unwrap())
         .collect();
-    assert!(!author_ids.contains(&bob_id.as_str()), "zero-line author leaked: {author_ids:?}");
+    assert!(
+        !author_ids.contains(&bob_id.as_str()),
+        "zero-line author leaked: {author_ids:?}"
+    );
     let contributor_ids: Vec<&str> = credits["contributors"]
         .as_array()
         .unwrap()
@@ -775,7 +843,14 @@ fn many_authors_sparse_dimensions_preserve_exact_counts() {
         )
         .unwrap();
         let date = format!("@{} +0000", base_ts + (i as i64) * 86_400);
-        commit_as(&repo, &format!("feat: author {i:03}"), &name, &email, &date, false);
+        commit_as(
+            &repo,
+            &format!("feat: author {i:03}"),
+            &name,
+            &email,
+            &date,
+            false,
+        );
     }
 
     let (ok, init_out) = run_cli(&env, &["init", "--repo", &rs]);
@@ -821,7 +896,10 @@ fn many_authors_sparse_dimensions_preserve_exact_counts() {
         .sum();
     assert_eq!(timeline_sum, (n_authors * 3) as u64);
     for w in timeline {
-        assert_keys_sorted(w["byContributor"].as_object().unwrap(), "timeline[].byContributor");
+        assert_keys_sorted(
+            w["byContributor"].as_object().unwrap(),
+            "timeline[].byContributor",
+        );
     }
 
     let files = credits["files"].as_array().unwrap();
@@ -834,4 +912,3 @@ fn many_authors_sparse_dimensions_preserve_exact_counts() {
 
     fs::remove_dir_all(env.root).unwrap();
 }
-

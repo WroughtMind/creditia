@@ -43,7 +43,9 @@ pub fn gitlab_installed(repo: &Path) -> bool {
 pub fn active_gitlab_path(repo: &Path) -> PathBuf {
     if std::fs::read_to_string(gitlab_ci_path(repo)).is_ok_and(|t| t.contains(GITLAB_MARK)) {
         gitlab_ci_path(repo)
-    } else if std::fs::read_to_string(gitlab_include_path(repo)).is_ok_and(|t| t.contains(GITLAB_MARK)) {
+    } else if std::fs::read_to_string(gitlab_include_path(repo))
+        .is_ok_and(|t| t.contains(GITLAB_MARK))
+    {
         gitlab_include_path(repo)
     } else {
         gitlab_ci_path(repo)
@@ -169,7 +171,11 @@ pub fn gitlab_ci_workflow(lang: &str) -> String {
 pub fn github_set(repo: &Path, act: Option<&str>, hook_installed: bool) -> R<Value> {
     let wf = workflow_path(repo);
     let fork_wf = fork_workflow_path(repo);
-    let lang = if creditia_core::i18n::en() { "en" } else { "zh" };
+    let lang = if creditia_core::i18n::en() {
+        "en"
+    } else {
+        "zh"
+    };
     match act {
         Some("status") => {
             let on = release_installed(repo);
@@ -186,7 +192,10 @@ pub fn github_set(repo: &Path, act: Option<&str>, hook_installed: bool) -> R<Val
         Some("install") => {
             for p in [&wf, &fork_wf] {
                 let existing = std::fs::read_to_string(p).ok();
-                if existing.as_deref().is_some_and(|t| !t.contains(RELEASE_MARK)) {
+                if existing
+                    .as_deref()
+                    .is_some_and(|t| !t.contains(RELEASE_MARK))
+                {
                     return Err(tr!(
                         "{} 已存在，而且不是 creditia 写的；没有覆盖",
                         "{} already exists and wasn't written by creditia; left it alone",
@@ -252,7 +261,11 @@ pub fn github_set(repo: &Path, act: Option<&str>, hook_installed: bool) -> R<Val
 pub fn gitlab_set(repo: &Path, act: Option<&str>) -> R<Value> {
     let main_path = gitlab_ci_path(repo);
     let inc_path = gitlab_include_path(repo);
-    let lang = if creditia_core::i18n::en() { "en" } else { "zh" };
+    let lang = if creditia_core::i18n::en() {
+        "en"
+    } else {
+        "zh"
+    };
     match act {
         Some("status") => {
             let on = gitlab_installed(repo);
@@ -266,18 +279,19 @@ pub fn gitlab_set(repo: &Path, act: Option<&str>) -> R<Value> {
             }))
         }
         Some("install") => {
-            let (target, included) = if std::fs::read_to_string(&main_path).is_ok_and(|t| !t.contains(GITLAB_MARK)) {
-                if std::fs::read_to_string(&inc_path).is_ok_and(|t| !t.contains(GITLAB_MARK)) {
-                    return Err(tr!(
-                        "{} 已存在，而且不是 creditia 写的；没有覆盖",
-                        "{} already exists and wasn't written by creditia; left it alone",
-                        inc_path.display()
-                    ));
-                }
-                (inc_path.clone(), true)
-            } else {
-                (main_path.clone(), false)
-            };
+            let (target, included) =
+                if std::fs::read_to_string(&main_path).is_ok_and(|t| !t.contains(GITLAB_MARK)) {
+                    if std::fs::read_to_string(&inc_path).is_ok_and(|t| !t.contains(GITLAB_MARK)) {
+                        return Err(tr!(
+                            "{} 已存在，而且不是 creditia 写的；没有覆盖",
+                            "{} already exists and wasn't written by creditia; left it alone",
+                            inc_path.display()
+                        ));
+                    }
+                    (inc_path.clone(), true)
+                } else {
+                    (main_path.clone(), false)
+                };
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
@@ -441,14 +455,22 @@ fn format_parts(by: &BTreeMap<String, f64>, total: f64, en: bool) -> String {
     if total <= 0.0 {
         return "—".to_string();
     }
-    let mut items: Vec<(String, f64)> = by.iter().filter(|(_, &v)| v > 0.0).map(|(k, &v)| (k.clone(), v)).collect();
+    let mut items: Vec<(String, f64)> = by
+        .iter()
+        .filter(|(_, &v)| v > 0.0)
+        .map(|(k, &v)| (k.clone(), v))
+        .collect();
     items.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let ai_sum: f64 = items.iter().map(|(_, v)| *v).sum();
     let rest = (total - ai_sum).max(0.0);
     if rest > 0.0 {
         items.push((if en { "Unattributed" } else { "未确认" }.to_string(), rest));
     }
-    items.into_iter().map(|(k, v)| format!("{k} {}", pct0((v / total) * 100.0))).collect::<Vec<_>>().join(" · ")
+    items
+        .into_iter()
+        .map(|(k, v)| format!("{k} {}", pct0((v / total) * 100.0)))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 fn render_local_markdown(cs: &[StampedCommit], en: bool, group: &str) -> String {
@@ -470,25 +492,46 @@ fn render_local_markdown(cs: &[StampedCommit], en: bool, group: &str) -> String 
     // Commit breakdown
     if !cs.is_empty() {
         let summary = if en {
-            format!("Commit breakdown ({} {})", cs.len(), if cs.len() == 1 { "commit" } else { "commits" })
+            format!(
+                "Commit breakdown ({} {})",
+                cs.len(),
+                if cs.len() == 1 { "commit" } else { "commits" }
+            )
         } else {
             format!("提交明细（{} 个提交）", cs.len())
         };
         out.push("<details>".into());
         out.push(format!("<summary>{summary}</summary>"));
         out.push(String::new());
-        out.push(if en { "| Commit | Subject | Attribution | Added |" } else { "| 提交 | 主题 | 归因 | 新增行 |" }.into());
+        out.push(
+            if en {
+                "| Commit | Subject | Attribution | Added |"
+            } else {
+                "| 提交 | 主题 | 归因 | 新增行 |"
+            }
+            .into(),
+        );
         out.push("|---|---|---|---:|".into());
         for c in cs.iter().take(MAX_TABLE_ROWS) {
             let (by, ct) = commit_shares(c, group);
             let fby: BTreeMap<String, f64> = by.into_iter().map(|(k, v)| (k, v as f64)).collect();
             let short: String = c.sha.chars().take(7).collect();
-            out.push(format!("| `{}` | {} | {} | +{} |", short, sanitize_cell(&c.subject, 72), format_parts(&fby, ct as f64, en), c.added));
+            out.push(format!(
+                "| `{}` | {} | {} | +{} |",
+                short,
+                sanitize_cell(&c.subject, 72),
+                format_parts(&fby, ct as f64, en),
+                c.added
+            ));
         }
         if cs.len() > MAX_TABLE_ROWS {
             let extra = cs.len() - MAX_TABLE_ROWS;
             out.push(String::new());
-            out.push(if en { format!("_and {extra} more commits_") } else { format!("_另有 {extra} 个提交未展开_") });
+            out.push(if en {
+                format!("_and {extra} more commits_")
+            } else {
+                format!("_另有 {extra} 个提交未展开_")
+            });
         }
         out.push(String::new());
         out.push("</details>".into());
@@ -501,12 +544,15 @@ fn render_local_markdown(cs: &[StampedCommit], en: bool, group: &str) -> String 
         let ai_sum: usize = by.values().sum();
         let denom = ct.max(c.added);
         for (path, added) in &c.files {
-            let entry = files.entry(path.clone()).or_insert_with(|| (0, BTreeMap::new()));
+            let entry = files
+                .entry(path.clone())
+                .or_insert_with(|| (0, BTreeMap::new()));
             entry.0 += *added;
             if *added > 0 && denom > 0 && ai_sum > 0 {
                 let scale = (ai_sum as f64 / denom as f64).min(1.0);
                 for (k, n) in &by {
-                    *entry.1.entry(k.clone()).or_insert(0.0) += (*n as f64 / ai_sum as f64) * scale * (*added as f64);
+                    *entry.1.entry(k.clone()).or_insert(0.0) +=
+                        (*n as f64 / ai_sum as f64) * scale * (*added as f64);
                 }
             }
         }
@@ -515,7 +561,11 @@ fn render_local_markdown(cs: &[StampedCommit], en: bool, group: &str) -> String 
         let mut sorted: Vec<_> = files.into_iter().collect();
         sorted.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then_with(|| a.0.cmp(&b.0)));
         let summary = if en {
-            format!("File breakdown ({} {})", sorted.len(), if sorted.len() == 1 { "file" } else { "files" })
+            format!(
+                "File breakdown ({} {})",
+                sorted.len(),
+                if sorted.len() == 1 { "file" } else { "files" }
+            )
         } else {
             format!("文件明细（{} 个文件）", sorted.len())
         };
@@ -523,15 +573,31 @@ fn render_local_markdown(cs: &[StampedCommit], en: bool, group: &str) -> String 
         out.push("<details>".into());
         out.push(format!("<summary>{summary}</summary>"));
         out.push(String::new());
-        out.push(if en { "| File | Attribution | Added |" } else { "| 文件 | 归因 | 新增行 |" }.into());
+        out.push(
+            if en {
+                "| File | Attribution | Added |"
+            } else {
+                "| 文件 | 归因 | 新增行 |"
+            }
+            .into(),
+        );
         out.push("|---|---|---:|".into());
         for (path, (added, by)) in sorted.iter().take(MAX_TABLE_ROWS) {
-            out.push(format!("| `{}` | {} | +{} |", sanitize_cell(path, 96), format_parts(by, *added as f64, en), added));
+            out.push(format!(
+                "| `{}` | {} | +{} |",
+                sanitize_cell(path, 96),
+                format_parts(by, *added as f64, en),
+                added
+            ));
         }
         if sorted.len() > MAX_TABLE_ROWS {
             let extra = sorted.len() - MAX_TABLE_ROWS;
             out.push(String::new());
-            out.push(if en { format!("_and {extra} more files_") } else { format!("_另有 {extra} 个文件未展开_") });
+            out.push(if en {
+                format!("_and {extra} more files_")
+            } else {
+                format!("_另有 {extra} 个文件未展开_")
+            });
         }
         out.push(String::new());
         out.push("</details>".into());
@@ -551,7 +617,9 @@ fn default_base(repo: &Path, head: &str) -> String {
     let head_sha = ad::git::git(repo, &["rev-parse", head]).trim().to_string();
     for cand in ["origin/main", "main", "origin/master", "master"] {
         if ad::git::git_ok(repo, &["rev-parse", "--verify", "-q", cand]) {
-            let mb = ad::git::git(repo, &["merge-base", cand, head]).trim().to_string();
+            let mb = ad::git::git(repo, &["merge-base", cand, head])
+                .trim()
+                .to_string();
             if !mb.is_empty() && mb != head_sha {
                 return cand.to_string();
             }
@@ -567,10 +635,18 @@ fn default_base(repo: &Path, head: &str) -> String {
 
 fn cmd_ci_local(repo: &Path, a: &Args) -> R<(Value, Vec<String>)> {
     let head = a.flags.get("head").map(String::as_str).unwrap_or("HEAD");
-    let base = a.flags.get("base").cloned().unwrap_or_else(|| default_base(repo, head));
+    let base = a
+        .flags
+        .get("base")
+        .cloned()
+        .unwrap_or_else(|| default_base(repo, head));
     let group = a.flags.get("group").map(String::as_str).unwrap_or("auto");
     let en = creditia_core::i18n::en();
-    let range = if base.is_empty() { head.to_string() } else { format!("{base}..{head}") };
+    let range = if base.is_empty() {
+        head.to_string()
+    } else {
+        format!("{base}..{head}")
+    };
     let mut cs = read_stamped_commits(repo, &range);
     if cs.is_empty() && !base.is_empty() {
         cs = read_stamped_commits(repo, head);
@@ -587,11 +663,17 @@ fn cmd_ci_local(repo: &Path, a: &Args) -> R<(Value, Vec<String>)> {
         }
     }
     let summary = if md.is_empty() {
-        tr!("在范围 {range} 中没有找到提交盖章。", "No commit stamps found in {range}.")
+        tr!(
+            "在范围 {range} 中没有找到提交盖章。",
+            "No commit stamps found in {range}."
+        )
     } else {
         md.clone()
     };
-    Ok((json!({ "base": base, "head": head, "commits": cs.len(), "markdown": md, "summary": summary }), vec![]))
+    Ok((
+        json!({ "base": base, "head": head, "commits": cs.len(), "markdown": md, "summary": summary }),
+        vec![],
+    ))
 }
 
 pub fn cmd_ci(a: &Args, hook_installed: bool) -> R<(Value, Vec<String>)> {
@@ -629,14 +711,26 @@ mod tests {
 
     #[test]
     fn detects_github_and_gitlab_remotes() {
-        assert_eq!(detect_forges_from_remotes("origin\tgit@github.com:org/repo.git (fetch)"), (true, false));
-        assert_eq!(detect_forges_from_remotes("origin\thttps://gitlab.com/org/repo.git (fetch)"), (false, true));
-        assert_eq!(detect_forges_from_remotes("origin\tgit@gitlab.internal.corp:team/app.git (fetch)"), (false, true));
+        assert_eq!(
+            detect_forges_from_remotes("origin\tgit@github.com:org/repo.git (fetch)"),
+            (true, false)
+        );
+        assert_eq!(
+            detect_forges_from_remotes("origin\thttps://gitlab.com/org/repo.git (fetch)"),
+            (false, true)
+        );
+        assert_eq!(
+            detect_forges_from_remotes("origin\tgit@gitlab.internal.corp:team/app.git (fetch)"),
+            (false, true)
+        );
         assert_eq!(
             detect_forges_from_remotes("origin\thttps://github.com/a/b.git (fetch)\nmirror\thttps://gitlab.com/a/b.git (push)"),
             (true, true)
         );
-        assert_eq!(detect_forges_from_remotes("origin\thttps://example.com/a/b.git (fetch)"), (false, false));
+        assert_eq!(
+            detect_forges_from_remotes("origin\thttps://example.com/a/b.git (fetch)"),
+            (false, false)
+        );
     }
 
     #[test]

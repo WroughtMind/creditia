@@ -40,7 +40,10 @@ fn files() -> Vec<PathBuf> {
     out
 }
 fn actual_diff(path: &str, output: &Value) -> String {
-    if !crate::harness_paths::is_absolute(path) || output["type"] != "diff" || output["path"] != path {
+    if !crate::harness_paths::is_absolute(path)
+        || output["type"] != "diff"
+        || output["path"] != path
+    {
         return String::new();
     }
     // jsdiff headers may contain only the basename. The authenticated tool result

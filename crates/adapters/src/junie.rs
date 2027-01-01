@@ -112,7 +112,9 @@ fn parse(text: &str, summary: &Value) -> Parsed {
                     };
                     // A non-text previous body cannot safely be interpreted as
                     // an empty text file. A null previous body means creation.
-                    let Some(previous) = c.get("beforeContent") else { continue; };
+                    let Some(previous) = c.get("beforeContent") else {
+                        continue;
+                    };
                     let before = if previous.is_null() {
                         ""
                     } else if c["beforeContent"]["kind"] == "TextFileContent" {
@@ -127,7 +129,11 @@ fn parse(text: &str, summary: &Value) -> Parsed {
                     else {
                         continue;
                     };
-                    let path = crate::harness_paths::lexical_join(&p.cwd, path, crate::harness_paths::JoinOptions::FILE_URI);
+                    let path = crate::harness_paths::lexical_join(
+                        &p.cwd,
+                        path,
+                        crate::harness_paths::JoinOptions::FILE_URI,
+                    );
                     if path.is_empty()
                         || !seen.insert((
                             e["stepId"].as_str().unwrap_or("").to_string(),
@@ -291,7 +297,11 @@ mod tests {
         assert!(parse(&v.to_string(), &json!({"projectDir":"/repo"}))
             .edits
             .is_empty());
-        let missing=event(json!({"kind":"FileChangesBlockUpdatedEvent","stepId":"missing","status":"COMPLETED","changes":[{"afterContent":{"kind":"TextFileContent","text":"human context\nnew line"},"afterRelativePath":"x.rs"}]}));
-        assert!(parse(&missing.to_string(),&json!({"projectDir":"/repo"})).edits.is_empty());
+        let missing = event(
+            json!({"kind":"FileChangesBlockUpdatedEvent","stepId":"missing","status":"COMPLETED","changes":[{"afterContent":{"kind":"TextFileContent","text":"human context\nnew line"},"afterRelativePath":"x.rs"}]}),
+        );
+        assert!(parse(&missing.to_string(), &json!({"projectDir":"/repo"}))
+            .edits
+            .is_empty());
     }
 }

@@ -631,10 +631,7 @@ impl Creditia {
             &self.preferences.language,
         )?;
         let p = Palette::of(cx);
-        let shortcuts_tip = format!(
-            "{} (?)",
-            self.text("键盘快捷键", "Keyboard shortcuts")
-        );
+        let shortcuts_tip = format!("{} (?)", self.text("键盘快捷键", "Keyboard shortcuts"));
         let mut pill = div()
             .id("key-hints")
             .relative()
@@ -677,26 +674,27 @@ impl Creditia {
                     .child(div().text_color(p.soft).child(hint.label)),
             );
         }
-        pill = pill.child(
-            Button::new("shortcut-hints-trigger")
-                .ghost()
-                .w(px(26.))
-                .h(px(26.))
-                .p_0()
-                .rounded_full()
-                .text_color(p.soft)
-                .accessibility_label(shortcuts_tip.clone())
-                .tooltip(shortcuts_tip)
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child("?"),
-                )
-                .on_click(cx.listener(|view, _, window, cx| {
-                    view.open_panel(Panel::Shortcuts, window, cx)
-                })),
-        );
+        pill =
+            pill.child(
+                Button::new("shortcut-hints-trigger")
+                    .ghost()
+                    .w(px(26.))
+                    .h(px(26.))
+                    .p_0()
+                    .rounded_full()
+                    .text_color(p.soft)
+                    .accessibility_label(shortcuts_tip.clone())
+                    .tooltip(shortcuts_tip)
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("?"),
+                    )
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.open_panel(Panel::Shortcuts, window, cx)
+                    })),
+            );
         Some(pill.into_any_element())
     }
 }
@@ -777,7 +775,10 @@ pub(super) fn key_hints_for_mode(
                 label: language.text("聚焦", "Focus"),
             },
             KeyHint {
-                key: format_shortcut_key(if modifier == "cmd" { "cmd-k" } else { "ctrl-k" }, modifier),
+                key: format_shortcut_key(
+                    if modifier == "cmd" { "cmd-k" } else { "ctrl-k" },
+                    modifier,
+                ),
                 label: language.text("项目", "Projects"),
             },
         ],
@@ -795,7 +796,10 @@ pub(super) fn key_hints_for_mode(
                 label: language.text("重置", "Reset"),
             },
             KeyHint {
-                key: format_shortcut_key(if modifier == "cmd" { "cmd-1" } else { "ctrl-1" }, modifier),
+                key: format_shortcut_key(
+                    if modifier == "cmd" { "cmd-1" } else { "ctrl-1" },
+                    modifier,
+                ),
                 label: language.text("展墙", "Wall"),
             },
         ],
@@ -1117,42 +1121,72 @@ pub(super) const SHORTCUT_CATALOG: &[ShortcutEntry] = &[
         section: ShortcutSection::View,
         zh: "展墙视图",
         en: "Wall view",
-        bindings: &[ShortcutBinding::dual("cmd-1", "ctrl-1", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-1",
+            "ctrl-1",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, Wall, ctx),
     },
     ShortcutEntry {
         section: ShortcutSection::View,
         zh: "漫游视图",
         en: "Roam view",
-        bindings: &[ShortcutBinding::dual("cmd-2", "ctrl-2", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-2",
+            "ctrl-2",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, Roam, ctx),
     },
     ShortcutEntry {
         section: ShortcutSection::View,
         zh: "上一种风格",
         en: "Previous style",
-        bindings: &[ShortcutBinding::dual("cmd-[", "ctrl-[", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-[",
+            "ctrl-[",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, PreviousStyle, ctx),
     },
     ShortcutEntry {
         section: ShortcutSection::View,
         zh: "下一种风格",
         en: "Next style",
-        bindings: &[ShortcutBinding::dual("cmd-]", "ctrl-]", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-]",
+            "ctrl-]",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, NextStyle, ctx),
     },
     ShortcutEntry {
         section: ShortcutSection::View,
         zh: "放大",
         en: "Zoom in",
-        bindings: &[ShortcutBinding::dual("cmd-=", "ctrl-=", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-=",
+            "ctrl-=",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, ZoomIn, ctx),
     },
     ShortcutEntry {
         section: ShortcutSection::View,
         zh: "缩小",
         en: "Zoom out",
-        bindings: &[ShortcutBinding::dual("cmd--", "ctrl--", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd--",
+            "ctrl--",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, ZoomOut, ctx),
     },
     ShortcutEntry {
@@ -1195,21 +1229,36 @@ pub(super) const SHORTCUT_CATALOG: &[ShortcutEntry] = &[
         section: ShortcutSection::Project,
         zh: "切换项目",
         en: "Switch project",
-        bindings: &[ShortcutBinding::dual("cmd-k", "ctrl-k", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-k",
+            "ctrl-k",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, SwitchProject, ctx),
     },
     ShortcutEntry {
         section: ShortcutSection::Project,
         zh: "添加文件夹",
         en: "Add folder",
-        bindings: &[ShortcutBinding::dual("cmd-o", "ctrl-o", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-o",
+            "ctrl-o",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, OpenProject, ctx),
     },
     ShortcutEntry {
         section: ShortcutSection::Project,
         zh: "重新分析",
         en: "Re-analyze",
-        bindings: &[ShortcutBinding::dual("cmd-r", "ctrl-r", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-r",
+            "ctrl-r",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, Analyze, ctx),
     },
     ShortcutEntry {
@@ -1228,7 +1277,12 @@ pub(super) const SHORTCUT_CATALOG: &[ShortcutEntry] = &[
         section: ShortcutSection::Project,
         zh: "项目设置",
         en: "Project settings",
-        bindings: &[ShortcutBinding::dual("cmd-i", "ctrl-i", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-i",
+            "ctrl-i",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, ProjectSettings, ctx),
     },
     ShortcutEntry {
@@ -1269,7 +1323,12 @@ pub(super) const SHORTCUT_CATALOG: &[ShortcutEntry] = &[
         section: ShortcutSection::Window,
         zh: "设置",
         en: "Settings",
-        bindings: &[ShortcutBinding::dual("cmd-,", "ctrl-,", Some("Creditia"), true)],
+        bindings: &[ShortcutBinding::dual(
+            "cmd-,",
+            "ctrl-,",
+            Some("Creditia"),
+            true,
+        )],
         bind: |key, ctx| KeyBinding::new(key, Settings, ctx),
     },
     ShortcutEntry {

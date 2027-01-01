@@ -48,15 +48,40 @@ struct Sim {
 }
 
 fn git_in(repo: &Path, args: &[&str]) -> String {
-    let o = Command::new("git").arg("-C").arg(repo).args(["-c", "user.name=Me", "-c", &format!("user.email={ME}"), "-c", "commit.gpgsign=false", "-c", "core.quotepath=false"]).args(args).output().unwrap();
-    assert!(o.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&o.stderr));
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "user.name=Me",
+            "-c",
+            &format!("user.email={ME}"),
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.quotepath=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {:?}: {}",
+        args,
+        String::from_utf8_lossy(&o.stderr)
+    );
     String::from_utf8_lossy(&o.stdout).to_string()
 }
 
 fn iso(t: i64) -> String {
     let (y, m, d) = creditia_core::util::civil_from_days(t.div_euclid(DAY));
     let s = t.rem_euclid(DAY);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z", s / 3600, s / 60 % 60, s % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
+        s / 3600,
+        s / 60 % 60,
+        s % 60
+    )
 }
 
 fn harness(who: &str) -> &str {
@@ -69,7 +94,11 @@ fn diff(old: &[String], new: &[String]) -> Vec<(char, usize, usize)> {
     let mut dp = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            dp[i][j] = if old[i] == new[j] { dp[i + 1][j + 1] + 1 } else { dp[i + 1][j].max(dp[i][j + 1]) };
+            dp[i][j] = if old[i] == new[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
         }
     }
     let (mut i, mut j, mut out) = (0, 0, vec![]);
@@ -92,7 +121,12 @@ fn diff(old: &[String], new: &[String]) -> Vec<(char, usize, usize)> {
 /// 统一 diff 的 hunk（3 行上下文），Claude 的 structuredPatch 和 Codex 的 unified_diff 都用它
 fn hunks(old: &[String], new: &[String]) -> Vec<(usize, usize, usize, usize, Vec<String>)> {
     let d = diff(old, new);
-    let changed: Vec<usize> = d.iter().enumerate().filter(|(_, x)| x.0 != ' ').map(|(i, _)| i).collect();
+    let changed: Vec<usize> = d
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| x.0 != ' ')
+        .map(|(i, _)| i)
+        .collect();
     let mut out = vec![];
     let mut k = 0;
     while k < changed.len() {
@@ -105,9 +139,20 @@ fn hunks(old: &[String], new: &[String]) -> Vec<(usize, usize, usize, usize, Vec
         let e = (e + 3).min(d.len() - 1);
         k += 1;
         let seg = &d[s..=e];
-        let lines: Vec<String> = seg.iter().map(|&(c, i, j)| format!("{c}{}", if c == '-' { &old[i] } else { &new[j] })).collect();
-        let os = seg.iter().find(|x| x.0 != '+').map(|x| x.1 + 1).unwrap_or(seg[0].1);
-        let ns = seg.iter().find(|x| x.0 != '-').map(|x| x.2 + 1).unwrap_or(seg[0].2);
+        let lines: Vec<String> = seg
+            .iter()
+            .map(|&(c, i, j)| format!("{c}{}", if c == '-' { &old[i] } else { &new[j] }))
+            .collect();
+        let os = seg
+            .iter()
+            .find(|x| x.0 != '+')
+            .map(|x| x.1 + 1)
+            .unwrap_or(seg[0].1);
+        let ns = seg
+            .iter()
+            .find(|x| x.0 != '-')
+            .map(|x| x.2 + 1)
+            .unwrap_or(seg[0].2);
         let ol = seg.iter().filter(|x| x.0 != '+').count();
         let nl = seg.iter().filter(|x| x.0 != '-').count();
         out.push((os, ol, ns, nl, lines));
@@ -140,7 +185,24 @@ impl Sim {
         ] {
             vars.insert(k.to_string(), root.join(v).display().to_string());
         }
-        Sim { root, repo, vars, t: 1_780_000_000, rng: 0x9e37_79b9_7f4a_7c15, scenario: "", files: BTreeMap::new(), claude: vec![], claude_n: 0, codex: vec![], cursor: vec![], aider: String::new(), copilot: vec![], snaps: HashMap::new(), lost: false, old_claude: false }
+        Sim {
+            root,
+            repo,
+            vars,
+            t: 1_780_000_000,
+            rng: 0x9e37_79b9_7f4a_7c15,
+            scenario: "",
+            files: BTreeMap::new(),
+            claude: vec![],
+            claude_n: 0,
+            codex: vec![],
+            cursor: vec![],
+            aider: String::new(),
+            copilot: vec![],
+            snaps: HashMap::new(),
+            lost: false,
+            old_claude: false,
+        }
     }
 
     fn rand(&mut self, n: usize) -> usize {
@@ -152,9 +214,19 @@ impl Sim {
 
     /// 生成 n 行像样的代码。约 1/8 是 `}`、空行这种短行，少量是各处都会出现的常见行
     fn gen(&mut self, path: &str, n: usize) -> Vec<String> {
-        const W: [&str; 24] = ["user", "token", "cache", "frame", "query", "index", "score", "batch", "layer", "route", "store", "event", "chunk", "label", "shard", "queue", "patch", "probe", "range", "trace", "model", "scene", "graph", "blob"];
-        const V: [&str; 12] = ["load", "parse", "merge", "split", "render", "flush", "build", "fetch", "apply", "check", "sort", "pack"];
-        const ZH: [&str; 16] = ["配置", "缓存", "索引", "用户", "渲染", "导出", "日志", "模型", "分支", "提交", "样式", "作品", "数据", "路径", "版本", "时间"];
+        const W: [&str; 24] = [
+            "user", "token", "cache", "frame", "query", "index", "score", "batch", "layer",
+            "route", "store", "event", "chunk", "label", "shard", "queue", "patch", "probe",
+            "range", "trace", "model", "scene", "graph", "blob",
+        ];
+        const V: [&str; 12] = [
+            "load", "parse", "merge", "split", "render", "flush", "build", "fetch", "apply",
+            "check", "sort", "pack",
+        ];
+        const ZH: [&str; 16] = [
+            "配置", "缓存", "索引", "用户", "渲染", "导出", "日志", "模型", "分支", "提交", "样式",
+            "作品", "数据", "路径", "版本", "时间",
+        ];
         let ext = path.rsplit('.').next().unwrap_or("");
         let mut out = vec![];
         for _ in 0..n {
@@ -162,7 +234,13 @@ impl Sim {
             let (a, b, c) = (W[self.rand(24)], W[self.rand(24)], V[self.rand(12)]);
             let k = self.rand(1000);
             let line = if ext == "md" {
-                format!("- {}{}的{}：先{}再处理第 {k} 项", ZH[self.rand(16)], ZH[self.rand(16)], ZH[self.rand(16)], ZH[self.rand(16)])
+                format!(
+                    "- {}{}的{}：先{}再处理第 {k} 项",
+                    ZH[self.rand(16)],
+                    ZH[self.rand(16)],
+                    ZH[self.rand(16)],
+                    ZH[self.rand(16)]
+                )
             } else if r < 8 {
                 "}".into()
             } else if r < 12 {
@@ -180,9 +258,15 @@ impl Sim {
                 }
             } else if r < 30 {
                 match ext {
-                    "rs" => format!("    let {a}_{b} = {c}_{a}(&{b}_list, {k}, {a}_opts, &mut {b}_state);"),
-                    "py" => format!("    {a}_{b} = {c}_{a}({b}_list, {k}, opts={a}_opts, state={b}_state)"),
-                    _ => format!("  const {a}{k} = {c}{b}({a}List, {k}, {b}Options, {{ strict: true }});"),
+                    "rs" => format!(
+                        "    let {a}_{b} = {c}_{a}(&{b}_list, {k}, {a}_opts, &mut {b}_state);"
+                    ),
+                    "py" => format!(
+                        "    {a}_{b} = {c}_{a}({b}_list, {k}, opts={a}_opts, state={b}_state)"
+                    ),
+                    _ => format!(
+                        "  const {a}{k} = {c}{b}({a}List, {k}, {b}Options, {{ strict: true }});"
+                    ),
                 }
             } else {
                 match ext {
@@ -197,14 +281,23 @@ impl Sim {
     }
 
     fn texts(&self, path: &str) -> Vec<String> {
-        self.files.get(path).map(|v| v.iter().map(|l| l.text.clone()).collect()).unwrap_or_default()
+        self.files
+            .get(path)
+            .map(|v| v.iter().map(|l| l.text.clone()).collect())
+            .unwrap_or_default()
     }
 
     fn write_disk(&self, path: &str) {
         let p = self.repo.join(path);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         match self.files.get(path) {
-            Some(v) => fs::write(&p, v.iter().map(|l| format!("{}\n", l.text)).collect::<String>()).unwrap(),
+            Some(v) => fs::write(
+                &p,
+                v.iter()
+                    .map(|l| format!("{}\n", l.text))
+                    .collect::<String>(),
+            )
+            .unwrap(),
             None => {
                 let _ = fs::remove_file(&p);
             }
@@ -222,7 +315,10 @@ impl Sim {
         for (c, i, j) in diff(&old, &new) {
             match c {
                 ' ' => next.push(prev[i].clone()),
-                '+' => next.push(L { text: new[j].clone(), who }),
+                '+' => next.push(L {
+                    text: new[j].clone(),
+                    who,
+                }),
                 _ => {}
             }
         }
@@ -251,11 +347,23 @@ impl Sim {
                     let last = d.iter().rposition(|x| x.0 != ' ').unwrap_or(0);
                     let (s, e) = (first.saturating_sub(2), (last + 2).min(d.len() - 1));
                     let seg = &d[s..=e];
-                    let os: Vec<&str> = seg.iter().filter(|x| x.0 != '+').map(|x| old[x.1].as_str()).collect();
-                    let ns: Vec<&str> = seg.iter().filter(|x| x.0 != '-').map(|x| new[x.2].as_str()).collect();
+                    let os: Vec<&str> = seg
+                        .iter()
+                        .filter(|x| x.0 != '+')
+                        .map(|x| old[x.1].as_str())
+                        .collect();
+                    let ns: Vec<&str> = seg
+                        .iter()
+                        .filter(|x| x.0 != '-')
+                        .map(|x| new[x.2].as_str())
+                        .collect();
                     let patch: Vec<Value> = hk.iter().map(|(os, ol, ns, nl, ls)| json!({ "oldStart": os, "oldLines": ol, "newStart": ns, "newLines": nl, "lines": ls })).collect();
                     let r = json!({ "filePath": abs, "oldString": os.join("\n"), "newString": ns.join("\n"), "originalFile": old.join("\n") + "\n", "structuredPatch": patch, "userModified": false, "replaceAll": false });
-                    ("Edit", json!({ "file_path": abs, "old_string": os.join("\n"), "new_string": ns.join("\n") }), r)
+                    (
+                        "Edit",
+                        json!({ "file_path": abs, "old_string": os.join("\n"), "new_string": ns.join("\n") }),
+                        r,
+                    )
                 };
                 self.claude.push(json!({ "type": "assistant", "cwd": cwd, "sessionId": "s1", "timestamp": iso(self.t), "message": { "id": format!("msg_{}", self.claude_n), "model": model, "usage": { "input_tokens": 10, "output_tokens": 10 }, "content": [{ "type": "tool_use", "id": id, "name": name, "input": input }] } }));
                 let mut u = json!({ "type": "user", "cwd": cwd, "sessionId": "s1", "timestamp": iso(self.t + 1), "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": "ok" }] } });
@@ -267,7 +375,12 @@ impl Sim {
             "codex" => {
                 self.codex.push(json!({ "timestamp": iso(self.t - 1), "type": "turn_context", "payload": { "model": model, "cwd": self.repo.display().to_string() } }));
                 let change = if existed {
-                    let body: String = hk.iter().map(|(os, ol, ns, nl, ls)| format!("@@ -{os},{ol} +{ns},{nl} @@\n{}\n", ls.join("\n"))).collect();
+                    let body: String = hk
+                        .iter()
+                        .map(|(os, ol, ns, nl, ls)| {
+                            format!("@@ -{os},{ol} +{ns},{nl} @@\n{}\n", ls.join("\n"))
+                        })
+                        .collect();
                     json!({ "type": "update", "unified_diff": body, "move_path": null })
                 } else {
                     json!({ "type": "add", "content": new.join("\n") + "\n" })
@@ -277,7 +390,12 @@ impl Sim {
             "cursor" => {
                 for (c, _, j) in diff(&old, &new) {
                     if c == '+' {
-                        self.cursor.push((path.to_string(), new[j].clone(), self.t, model.to_string()));
+                        self.cursor.push((
+                            path.to_string(),
+                            new[j].clone(),
+                            self.t,
+                            model.to_string(),
+                        ));
                     }
                 }
             }
@@ -290,15 +408,38 @@ impl Sim {
                     let first = d.iter().position(|x| x.0 != ' ').unwrap_or(0);
                     let last = d.iter().rposition(|x| x.0 != ' ').unwrap_or(0);
                     let seg = &d[first.saturating_sub(2)..=(last + 2).min(d.len() - 1)];
-                    (seg.iter().filter(|x| x.0 != '+').map(|x| old[x.1].as_str()).collect::<Vec<_>>().join("\n"), seg.iter().filter(|x| x.0 != '-').map(|x| new[x.2].as_str()).collect::<Vec<_>>().join("\n"))
+                    (
+                        seg.iter()
+                            .filter(|x| x.0 != '+')
+                            .map(|x| old[x.1].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        seg.iter()
+                            .filter(|x| x.0 != '-')
+                            .map(|x| new[x.2].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    )
                 };
                 if h == "aider" {
                     let (y, mo, dd) = creditia_core::util::civil_from_days(self.t.div_euclid(DAY));
                     let sec = self.t.rem_euclid(DAY);
-                    let local = format!("{y:04}-{mo:02}-{dd:02} {:02}:{:02}:{:02}", sec / 3600, sec / 60 % 60, sec % 60);
+                    let local = format!(
+                        "{y:04}-{mo:02}-{dd:02} {:02}:{:02}:{:02}",
+                        sec / 3600,
+                        sec / 60 % 60,
+                        sec % 60
+                    );
                     self.aider.push_str(&format!("\n# aider chat started at {local}\n\n> Main model: {model} with diff edit format  \n\n#### change {path}  \n\n{path}\n```\n<<<<<<< SEARCH\n{os}\n=======\n{ns}\n>>>>>>> REPLACE\n```\n\n> Applied edit to {path}  \n"));
                 } else {
-                    let (name, args) = if existed { ("replace_string_in_file", json!({ "filePath": abs, "oldString": os, "newString": ns })) } else { ("create_file", json!({ "filePath": abs, "content": ns })) };
+                    let (name, args) = if existed {
+                        (
+                            "replace_string_in_file",
+                            json!({ "filePath": abs, "oldString": os, "newString": ns }),
+                        )
+                    } else {
+                        ("create_file", json!({ "filePath": abs, "content": ns }))
+                    };
                     self.copilot_request(model, name, args, false);
                 }
             }
@@ -308,7 +449,11 @@ impl Sim {
 
     fn copilot_request(&mut self, model: &str, name: &str, args: Value, failed: bool) {
         let id = format!("call_{}", self.copilot.len());
-        let results = if failed { json!({ id.clone(): { "content": [{ "value": "ERROR while calling tool: The user cancelled the edit" }] } }) } else { json!({}) };
+        let results = if failed {
+            json!({ id.clone(): { "content": [{ "value": "ERROR while calling tool: The user cancelled the edit" }] } })
+        } else {
+            json!({})
+        };
         self.copilot.push(json!({ "timestamp": self.t * 1000, "modelId": format!("copilot/{model}"), "result": { "metadata": { "toolCallRounds": [{ "toolCalls": [{ "id": id, "name": name, "arguments": args.to_string() }] }], "toolCallResults": results } } }));
     }
 
@@ -317,9 +462,17 @@ impl Sim {
         self.t += 120;
         let v = self.gen(path, n);
         let abs = self.repo.join(path).display().to_string();
-        self.copilot_request(model, "create_file", json!({ "filePath": abs, "content": v.join("\n") }), true);
+        self.copilot_request(
+            model,
+            "create_file",
+            json!({ "filePath": abs, "content": v.join("\n") }),
+            true,
+        );
         self.t += 300;
-        self.files.insert(path.to_string(), v.into_iter().map(|text| L { text, who: "me" }).collect());
+        self.files.insert(
+            path.to_string(),
+            v.into_iter().map(|text| L { text, who: "me" }).collect(),
+        );
         self.write_disk(path);
     }
 
@@ -336,10 +489,17 @@ impl Sim {
         self.t += 120;
         let old = self.texts(path);
         let cmd = match how {
-            "heredoc" => format!("mkdir -p $(dirname {path}) && cat > {path} <<'EOF'\n{}\nEOF", new.join("\n")),
+            "heredoc" => format!(
+                "mkdir -p $(dirname {path}) && cat > {path} <<'EOF'\n{}\nEOF",
+                new.join("\n")
+            ),
             "python" => {
                 // 只把改动的部分写进脚本：旧的那几行换成新的那几行
-                let added: Vec<&str> = new.iter().filter(|l| !old.contains(l)).map(|s| s.as_str()).collect();
+                let added: Vec<&str> = new
+                    .iter()
+                    .filter(|l| !old.contains(l))
+                    .map(|s| s.as_str())
+                    .collect();
                 format!("python3 - <<'PY'\np = '{path}'\ns = open(p).read()\ns = s.replace(\"__ANCHOR__\", \"\"\"\n{}\n\"\"\")\nopen(p, 'w').write(s)\nPY", added.join("\n"))
             }
             "gen" => format!("node scripts/gen.mjs > {path}"),
@@ -351,7 +511,10 @@ impl Sim {
             for (c, i, j) in diff(&old, &new) {
                 match c {
                     ' ' => next.push(prev[i].clone()),
-                    '+' => next.push(L { text: new[j].clone(), who }),
+                    '+' => next.push(L {
+                        text: new[j].clone(),
+                        who,
+                    }),
                     _ => {}
                 }
             }
@@ -383,7 +546,10 @@ impl Sim {
     fn generated(&mut self, agent: &'static str, path: &str, n: usize) {
         self.t += 120;
         let v = self.gen(path, n);
-        self.files.insert(path.to_string(), v.into_iter().map(|text| L { text, who: "gen" }).collect());
+        self.files.insert(
+            path.to_string(),
+            v.into_iter().map(|text| L { text, who: "gen" }).collect(),
+        );
         self.write_disk(path);
         self.agent_shell(agent, path, vec![], "gen");
     }
@@ -396,7 +562,11 @@ impl Sim {
     /// 人在 at 处插入 n 行（没有任何日志）
     fn human_edit(&mut self, path: &str, at: usize, n: usize) {
         self.t += 300;
-        let add: Vec<L> = self.gen(path, n).into_iter().map(|text| L { text, who: "me" }).collect();
+        let add: Vec<L> = self
+            .gen(path, n)
+            .into_iter()
+            .map(|text| L { text, who: "me" })
+            .collect();
         let v = self.files.entry(path.to_string()).or_default();
         let at = at.min(v.len());
         v.splice(at..at, add);
@@ -428,11 +598,20 @@ impl Sim {
                 let open = l.text.find('(').unwrap();
                 let close = l.text.rfind(')').unwrap();
                 let indent = " ".repeat(l.text.len() - l.text.trim_start().len());
-                out.push(L { text: l.text[..=open].to_string(), who: l.who });
+                out.push(L {
+                    text: l.text[..=open].to_string(),
+                    who: l.who,
+                });
                 for a in l.text[open + 1..close].split(", ") {
-                    out.push(L { text: format!("{indent}    {a},"), who: l.who });
+                    out.push(L {
+                        text: format!("{indent}    {a},"),
+                        who: l.who,
+                    });
                 }
-                out.push(L { text: format!("{indent}{}", &l.text[close..]), who: l.who });
+                out.push(L {
+                    text: format!("{indent}{}", &l.text[close..]),
+                    who: l.who,
+                });
             } else {
                 out.push(l);
             }
@@ -450,7 +629,10 @@ impl Sim {
         while i < v.len() {
             let long = |l: &L| l.text.trim().len() > 3;
             if i + 1 < v.len() && long(&v[i]) && long(&v[i + 1]) {
-                out.push(L { text: format!("{} {}", v[i].text.trim_end(), v[i + 1].text.trim()), who: v[i].who });
+                out.push(L {
+                    text: format!("{} {}", v[i].text.trim_end(), v[i + 1].text.trim()),
+                    who: v[i].who,
+                });
                 i += 2;
             } else {
                 out.push(v[i].clone());
@@ -468,13 +650,30 @@ impl Sim {
         let o = Command::new("git")
             .arg("-C")
             .arg(&self.repo)
-            .args(["-c", "user.name=X", "-c", &format!("user.email={email}"), "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", msg, "--date", &date])
+            .args([
+                "-c",
+                "user.name=X",
+                "-c",
+                &format!("user.email={email}"),
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                msg,
+                "--date",
+                &date,
+            ])
             .env("GIT_COMMITTER_DATE", &date)
             .output()
             .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        let h = git_in(&self.repo, &["rev-parse", "HEAD"]).trim().to_string();
-        self.snaps.insert(h.clone(), (self.scenario, self.files.clone()));
+        let h = git_in(&self.repo, &["rev-parse", "HEAD"])
+            .trim()
+            .to_string();
+        self.snaps
+            .insert(h.clone(), (self.scenario, self.files.clone()));
         h
     }
 
@@ -486,15 +685,31 @@ impl Sim {
         let o = Command::new("git")
             .arg("-C")
             .arg(&self.repo)
-            .args(["-c", "user.name=X", "-c", &format!("user.email={author}"), "-c", "commit.gpgsign=false", "commit", "-q", "-m", msg, "--date", &date])
+            .args([
+                "-c",
+                "user.name=X",
+                "-c",
+                &format!("user.email={author}"),
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                msg,
+                "--date",
+                &date,
+            ])
             .env("GIT_COMMITTER_DATE", &date)
             .env("GIT_COMMITTER_NAME", "GitHub")
             .env("GIT_COMMITTER_EMAIL", "noreply@github.com")
             .output()
             .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        let h = git_in(&self.repo, &["rev-parse", "HEAD"]).trim().to_string();
-        self.snaps.insert(h.clone(), (self.scenario, self.files.clone()));
+        let h = git_in(&self.repo, &["rev-parse", "HEAD"])
+            .trim()
+            .to_string();
+        self.snaps
+            .insert(h.clone(), (self.scenario, self.files.clone()));
         h
     }
 
@@ -512,20 +727,47 @@ impl Sim {
     fn flush_logs(&self) {
         fs::write(self.repo.join(".aider.chat.history.md"), &self.aider).unwrap();
         fs::write(self.repo.join(".git/info/exclude"), ".aider*\n").unwrap();
-        let config_dir = if cfg!(target_os = "macos") { "Library/Application Support" } else if cfg!(target_os = "windows") { "AppData/Roaming" } else { ".config" };
-        let ws = self.root.join(config_dir).join("Code/User/workspaceStorage/bench");
+        let config_dir = if cfg!(target_os = "macos") {
+            "Library/Application Support"
+        } else if cfg!(target_os = "windows") {
+            "AppData/Roaming"
+        } else {
+            ".config"
+        };
+        let ws = self
+            .root
+            .join(config_dir)
+            .join("Code/User/workspaceStorage/bench");
         fs::create_dir_all(ws.join("chatSessions")).unwrap();
-        fs::write(ws.join("workspace.json"), json!({ "folder": format!("file://{}", self.repo.display()) }).to_string()).unwrap();
+        fs::write(
+            ws.join("workspace.json"),
+            json!({ "folder": format!("file://{}", self.repo.display()) }).to_string(),
+        )
+        .unwrap();
         fs::write(ws.join("chatSessions/b1.json"), json!({ "version": 3, "sessionId": "b1", "creationDate": 1_780_000_000_000i64, "requests": self.copilot }).to_string()).unwrap();
 
         let dir = self.root.join("claude/projects/-work-bench-app");
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("s1.jsonl"), self.claude.iter().map(|v| v.to_string() + "\n").collect::<String>()).unwrap();
+        fs::write(
+            dir.join("s1.jsonl"),
+            self.claude
+                .iter()
+                .map(|v| v.to_string() + "\n")
+                .collect::<String>(),
+        )
+        .unwrap();
 
         let base = self.root.join("codex");
         fs::create_dir_all(base.join("sessions/2026/01/01")).unwrap();
         let rollout = base.join("sessions/2026/01/01/rollout-2026-01-01T00-00-00-t1.jsonl");
-        fs::write(&rollout, self.codex.iter().map(|v| v.to_string() + "\n").collect::<String>()).unwrap();
+        fs::write(
+            &rollout,
+            self.codex
+                .iter()
+                .map(|v| v.to_string() + "\n")
+                .collect::<String>(),
+        )
+        .unwrap();
         let conn = rusqlite::Connection::open(base.join("state_5.sqlite")).unwrap();
         conn.execute_batch("create table if not exists threads(id text primary key, rollout_path text not null, created_at integer not null, updated_at integer not null, source text not null default '', model_provider text not null default '', cwd text not null, title text not null default '', sandbox_policy text not null default '', approval_mode text not null default '', tokens_used integer not null default 0, has_user_event integer not null default 0, archived integer not null default 0, archived_at integer, git_sha text, git_branch text, git_origin_url text, model text);").unwrap();
         conn.execute("insert or replace into threads(id,rollout_path,created_at,updated_at,cwd,tokens_used,git_branch,model) values('t1',?1,?2,?3,?4,1000,'main','gpt-a')", rusqlite::params![rollout.display().to_string(), 1_780_000_000i64, self.t, self.repo.display().to_string()]).unwrap();
@@ -547,15 +789,35 @@ impl Sim {
     }
 
     fn run(&self, args: &[&str]) -> Value {
-        let o = Command::new(env!("CARGO_BIN_EXE_creditia-core")).args(args).arg("--json").env_clear().envs(&self.vars).env("PATH", std::env::var("PATH").unwrap()).env("CREDITIA_DUMP_LINES", self.root.join("dump.json")).output().unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_creditia-core"))
+            .args(args)
+            .arg("--json")
+            .env_clear()
+            .envs(&self.vars)
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("CREDITIA_DUMP_LINES", self.root.join("dump.json"))
+            .output()
+            .unwrap();
         let s = String::from_utf8_lossy(&o.stdout).to_string();
-        serde_json::from_str(&s).unwrap_or_else(|_| panic!("非 JSON 输出：{s}\n{}", String::from_utf8_lossy(&o.stderr)))
+        serde_json::from_str(&s)
+            .unwrap_or_else(|_| panic!("非 JSON 输出：{s}\n{}", String::from_utf8_lossy(&o.stderr)))
     }
 }
 
 /// 一次提交里每个文件新增行对应的新文件行号（与 creditia 读提交的参数一致）
 fn added_lines(repo: &Path, hash: &str) -> HashMap<String, Vec<usize>> {
-    let out = git_in(repo, &["show", "--format=", "-M", "--unified=0", "--no-color", "--no-ext-diff", hash]);
+    let out = git_in(
+        repo,
+        &[
+            "show",
+            "--format=",
+            "-M",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            hash,
+        ],
+    );
     let mut m: HashMap<String, Vec<usize>> = HashMap::new();
     let (mut cur, mut ln) = (String::new(), 0usize);
     for l in out.lines() {
@@ -598,7 +860,9 @@ impl Tally {
             Some((h, m)) => format!("a:{h}/{}", normalize_model(m)),
             None => format!("a:{truth}"),
         };
-        let ph = pred.strip_prefix("a:").map(|p| p.split('/').next().unwrap());
+        let ph = pred
+            .strip_prefix("a:")
+            .map(|p| p.split('/').next().unwrap());
         if pred == want {
             self.exact += 1;
         } else if ph == Some(harness(truth)) {
@@ -621,13 +885,23 @@ impl Tally {
         self.as_human += o.as_human;
     }
     fn json(&self) -> Value {
-        let p = |a: usize, b: usize| if b == 0 { Value::Null } else { json!((a as f64 / b as f64 * 1000.0).round() / 10.0) };
+        let p = |a: usize, b: usize| {
+            if b == 0 {
+                Value::Null
+            } else {
+                json!((a as f64 / b as f64 * 1000.0).round() / 10.0)
+            }
+        };
         json!({ "aiLines": self.ai, "toolCorrect": p(self.exact + self.tool_only, self.ai), "modelCorrect": p(self.exact, self.ai), "wrongTool": p(self.wrong_tool, self.ai), "missed": p(self.missed, self.ai), "humanLines": self.human, "falseClaims": p(self.claimed, self.human), "aiToPeople": p(self.as_human, self.ai) })
     }
 }
 
 fn pct(a: usize, b: usize) -> String {
-    if b == 0 { "    -".into() } else { format!("{:5.1}", a as f64 / b as f64 * 100.0) }
+    if b == 0 {
+        "    -".into()
+    } else {
+        format!("{:5.1}", a as f64 / b as f64 * 100.0)
+    }
 }
 
 #[test]
@@ -695,7 +969,14 @@ fn accuracy_bench() {
     s.commit("claude st");
     s.files.entry("src/st.rs".into()).or_default();
     {
-        let add: Vec<L> = s.gen("src/st.rs", 40).into_iter().map(|text| L { text, who: "kimi/k3" }).collect();
+        let add: Vec<L> = s
+            .gen("src/st.rs", 40)
+            .into_iter()
+            .map(|text| L {
+                text,
+                who: "kimi/k3",
+            })
+            .collect();
         s.files.get_mut("src/st.rs").unwrap().extend(add);
         s.write_disk("src/st.rs");
     }
@@ -704,14 +985,28 @@ fn accuracy_bench() {
     s.scene("08 云端分支");
     git_in(&s.repo, &["checkout", "-q", "-b", "codex/cloud-task"]);
     {
-        let add: Vec<L> = s.gen("src/cloud.rs", 60).into_iter().map(|text| L { text, who: "codex" }).collect();
+        let add: Vec<L> = s
+            .gen("src/cloud.rs", 60)
+            .into_iter()
+            .map(|text| L { text, who: "codex" })
+            .collect();
         s.files.insert("src/cloud.rs".into(), add);
         s.write_disk("src/cloud.rs");
     }
     s.commit("cloud task");
     git_in(&s.repo, &["checkout", "-q", "main"]);
     s.t += 60;
-    git_in(&s.repo, &["merge", "-q", "--no-ff", "codex/cloud-task", "-m", "Merge pull request #12 from me/codex/cloud-task\n\ncloud task"]);
+    git_in(
+        &s.repo,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "codex/cloud-task",
+            "-m",
+            "Merge pull request #12 from me/codex/cloud-task\n\ncloud task",
+        ],
+    );
 
     s.scene("09 同一工具两个模型");
     s.agent_new(OPUS, "web/two.ts", 40);
@@ -763,7 +1058,14 @@ fn accuracy_bench() {
     s.commit("codex st2");
     s.agent_edit(OPUS, "src/st2.rs", 5, 0, 3);
     {
-        let add: Vec<L> = s.gen("src/st2.rs", 40).into_iter().map(|text| L { text, who: "kimi/k3" }).collect();
+        let add: Vec<L> = s
+            .gen("src/st2.rs", 40)
+            .into_iter()
+            .map(|text| L {
+                text,
+                who: "kimi/k3",
+            })
+            .collect();
         s.files.get_mut("src/st2.rs").unwrap().extend(add);
         s.write_disk("src/st2.rs");
     }
@@ -833,13 +1135,26 @@ fn accuracy_bench() {
     // 在云端写、在 GitHub 网页上 squash 合并：本机没有日志，提交作者是 GitHub 账号的邮箱、提交者是 GitHub。
     // 保留真实原分支供缓存回放。正文配额本身无法证明哪些行在 squash 后存活。
     s.scene("24 GitHub 网页 squash 合并");
-    git_in(&s.repo, &["remote", "add", "origin", "https://github.com/example/bench.git"]);
+    git_in(
+        &s.repo,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example/bench.git",
+        ],
+    );
     git_in(&s.repo, &["checkout", "-qb", "cloud-work"]);
     s.t += 300;
-    let v: Vec<L> = s.gen("src/web.rs", 30).into_iter().map(|text| L { text, who: GPT }).collect();
+    let v: Vec<L> = s
+        .gen("src/web.rs", 30)
+        .into_iter()
+        .map(|text| L { text, who: GPT })
+        .collect();
     s.files.insert("src/web.rs".into(), v);
     s.write_disk("src/web.rs");
-    let original = s.commit("cloud original\n\nCreditia-Harness: codex\nCreditia-Lines: codex/gpt-a 30 / 30");
+    let original =
+        s.commit("cloud original\n\nCreditia-Harness: codex\nCreditia-Lines: codex/gpt-a 30 / 30");
     // Original commits are not part of main's expected contribution totals.
     s.snaps.remove(&original);
     git_in(&s.repo, &["checkout", "-q", "main"]);
@@ -854,26 +1169,47 @@ fn accuracy_bench() {
     s.run(&["init", "--repo", &rs]);
     // The cache fixture represents already-validated PR metadata; API association
     // checks are tested separately. Derive every line from real Git provenance.
-    let (commits,_) = creditia_adapters::git::read_commits(&s.repo,&squash,Some(&format!("{squash}^..{squash}")));
-    let history = creditia_adapters::squash::local_history(&s.repo,&commits[0],&original).unwrap();
+    let (commits, _) = creditia_adapters::git::read_commits(
+        &s.repo,
+        &squash,
+        Some(&format!("{squash}^..{squash}")),
+    );
+    let history =
+        creditia_adapters::squash::local_history(&s.repo, &commits[0], &original).unwrap();
     let mut snapshot = serde_json::to_value(history).unwrap();
-    snapshot["repository"] = "example/bench".into(); snapshot["number"] = 7.into();
-    let (root,_) = creditia_adapters::git::identity(&s.repo);
-    let dir=s.root.join("lib/cache").join(&root[..12]).join("squash-v1/example/bench");
+    snapshot["repository"] = "example/bench".into();
+    snapshot["number"] = 7.into();
+    let (root, _) = creditia_adapters::git::identity(&s.repo);
+    let dir = s
+        .root
+        .join("lib/cache")
+        .join(&root[..12])
+        .join("squash-v1/example/bench");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join(format!("{squash}.json")),serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    fs::write(
+        dir.join(format!("{squash}.json")),
+        serde_json::to_vec(&snapshot).unwrap(),
+    )
+    .unwrap();
     let v = s.run(&["analyze", "--repo", &rs]);
     assert!(v["commits"].as_u64().unwrap() > 10, "{v}");
-    let dump: Value = serde_json::from_str(&fs::read_to_string(s.root.join("dump.json")).unwrap()).unwrap();
+    let dump: Value =
+        serde_json::from_str(&fs::read_to_string(s.root.join("dump.json")).unwrap()).unwrap();
 
     // ---- 历史：每个提交新增的每一行
     let mut by_scene: BTreeMap<&str, Tally> = BTreeMap::new();
     let mut share_t: BTreeMap<String, usize> = BTreeMap::new();
     let mut share_p: BTreeMap<String, usize> = BTreeMap::new();
-    let bucket = |id: &str| id.strip_prefix("a:").map(|a| a.split('/').next().unwrap().to_string()).unwrap_or_else(|| "未确认".to_string());
+    let bucket = |id: &str| {
+        id.strip_prefix("a:")
+            .map(|a| a.split('/').next().unwrap().to_string())
+            .unwrap_or_else(|| "未确认".to_string())
+    };
     for c in dump["history"].as_array().unwrap() {
         let h = c["commit"].as_str().unwrap();
-        let Some((scene, snap)) = s.snaps.get(h) else { continue };
+        let Some((scene, snap)) = s.snaps.get(h) else {
+            continue;
+        };
         let added = added_lines(&s.repo, h);
         for f in c["files"].as_array().unwrap() {
             let rel = f["rel"].as_str().unwrap();
@@ -886,11 +1222,26 @@ fn accuracy_bench() {
                     continue;
                 }
                 let p = p.as_str().unwrap();
-                if std::env::var_os("CREDITIA_BENCH_VERBOSE").is_some() && (l.who == "me" || l.who == "gen") == p.starts_with("a:") || (l.who != "me" && l.who != "gen" && !p.starts_with(&format!("a:{}", harness(l.who)))) {
-                    println!("  ✗ {scene} {rel}:{ln} 真实 {} 算出 {p}  {}", l.who, l.text.trim());
+                if std::env::var_os("CREDITIA_BENCH_VERBOSE").is_some()
+                    && (l.who == "me" || l.who == "gen") == p.starts_with("a:")
+                    || (l.who != "me"
+                        && l.who != "gen"
+                        && !p.starts_with(&format!("a:{}", harness(l.who))))
+                {
+                    println!(
+                        "  ✗ {scene} {rel}:{ln} 真实 {} 算出 {p}  {}",
+                        l.who,
+                        l.text.trim()
+                    );
                 }
                 by_scene.entry(scene).or_default().add(l.who, p);
-                *share_t.entry(if l.who == "me" || l.who == "gen" { "未确认".into() } else { harness(l.who).to_string() }).or_default() += 1;
+                *share_t
+                    .entry(if l.who == "me" || l.who == "gen" {
+                        "未确认".into()
+                    } else {
+                        harness(l.who).to_string()
+                    })
+                    .or_default() += 1;
                 *share_p.entry(bucket(p)).or_default() += 1;
             }
         }
@@ -899,7 +1250,9 @@ fn accuracy_bench() {
     let mut surv = Tally::default();
     for f in dump["survival"].as_array().unwrap() {
         let path = f["path"].as_str().unwrap();
-        let Some(lines) = s.files.get(path) else { continue };
+        let Some(lines) = s.files.get(path) else {
+            continue;
+        };
         for (l, p) in lines.iter().zip(f["who"].as_array().unwrap()) {
             if !l.text.trim().is_empty() {
                 surv.add(l.who, p.as_str().unwrap());
@@ -911,10 +1264,43 @@ fn accuracy_bench() {
     println!("\n场景                         AI行  工具对%  模型对%  错给别的AI%  漏掉%   非AI行  误认%  AI算给人%");
     for (k, t) in &by_scene {
         all.merge(t);
-        println!("{:<26} {:>6} {}  {}  {}       {}  {:>6}  {}  {}", k, t.ai, pct(t.exact + t.tool_only, t.ai), pct(t.exact, t.ai), pct(t.wrong_tool, t.ai), pct(t.missed, t.ai), t.human, pct(t.claimed, t.human), pct(t.as_human, t.ai));
+        println!(
+            "{:<26} {:>6} {}  {}  {}       {}  {:>6}  {}  {}",
+            k,
+            t.ai,
+            pct(t.exact + t.tool_only, t.ai),
+            pct(t.exact, t.ai),
+            pct(t.wrong_tool, t.ai),
+            pct(t.missed, t.ai),
+            t.human,
+            pct(t.claimed, t.human),
+            pct(t.as_human, t.ai)
+        );
     }
-    println!("{:<26} {:>6} {}  {}  {}       {}  {:>6}  {}  {}", "历史合计", all.ai, pct(all.exact + all.tool_only, all.ai), pct(all.exact, all.ai), pct(all.wrong_tool, all.ai), pct(all.missed, all.ai), all.human, pct(all.claimed, all.human), pct(all.as_human, all.ai));
-    println!("{:<26} {:>6} {}  {}  {}       {}  {:>6}  {}  {}", "当前代码（存活）", surv.ai, pct(surv.exact + surv.tool_only, surv.ai), pct(surv.exact, surv.ai), pct(surv.wrong_tool, surv.ai), pct(surv.missed, surv.ai), surv.human, pct(surv.claimed, surv.human), pct(surv.as_human, surv.ai));
+    println!(
+        "{:<26} {:>6} {}  {}  {}       {}  {:>6}  {}  {}",
+        "历史合计",
+        all.ai,
+        pct(all.exact + all.tool_only, all.ai),
+        pct(all.exact, all.ai),
+        pct(all.wrong_tool, all.ai),
+        pct(all.missed, all.ai),
+        all.human,
+        pct(all.claimed, all.human),
+        pct(all.as_human, all.ai)
+    );
+    println!(
+        "{:<26} {:>6} {}  {}  {}       {}  {:>6}  {}  {}",
+        "当前代码（存活）",
+        surv.ai,
+        pct(surv.exact + surv.tool_only, surv.ai),
+        pct(surv.exact, surv.ai),
+        pct(surv.wrong_tool, surv.ai),
+        pct(surv.missed, surv.ai),
+        surv.human,
+        pct(surv.claimed, surv.human),
+        pct(surv.as_human, surv.ai)
+    );
     let tot: usize = share_t.values().sum();
     println!("\n份额（历史，非空行）  真实    算出");
     let mut keys: Vec<&String> = share_t.keys().chain(share_p.keys()).collect();
@@ -938,16 +1324,45 @@ fn accuracy_bench() {
     }
     let _ = fs::remove_dir_all(&s.root);
     // 底线（日志丢失这个场景本来就找不回来，已经算在里面）
-    assert!(all.claimed * 100 <= all.human, "人写的行被算给 AI：{}/{}", all.claimed, all.human);
-    assert!(all.wrong_tool * 100 <= all.ai, "错给别的 AI：{}/{}", all.wrong_tool, all.ai);
-    assert!((all.exact + all.tool_only) * 100 >= all.ai * 95, "工具对的比例：{}/{}", all.exact + all.tool_only, all.ai);
-    assert!(l1 / 2.0 <= 0.04, "份额总偏差 {:.1} 个百分点", l1 / 2.0 * 100.0);
+    assert!(
+        all.claimed * 100 <= all.human,
+        "人写的行被算给 AI：{}/{}",
+        all.claimed,
+        all.human
+    );
+    assert!(
+        all.wrong_tool * 100 <= all.ai,
+        "错给别的 AI：{}/{}",
+        all.wrong_tool,
+        all.ai
+    );
+    assert!(
+        (all.exact + all.tool_only) * 100 >= all.ai * 95,
+        "工具对的比例：{}/{}",
+        all.exact + all.tool_only,
+        all.ai
+    );
+    assert!(
+        l1 / 2.0 <= 0.04,
+        "份额总偏差 {:.1} 个百分点",
+        l1 / 2.0 * 100.0
+    );
     // 在 agent 里提交的手写不能被章整个算给 agent
     let t = &by_scene["22 在 agent 里提交的手写"];
     assert_eq!(t.claimed, 0, "22：人写的行被算给 AI");
-    assert!((t.exact + t.tool_only) * 100 >= t.ai * 95, "22：AI 行 {}/{}", t.exact + t.tool_only, t.ai);
+    assert!(
+        (t.exact + t.tool_only) * 100 >= t.ai * 95,
+        "22：AI 行 {}/{}",
+        t.exact + t.tool_only,
+        t.ai
+    );
     // AI 写的行一行都不能算给人（网页合并的作者、找不到记录的行）
     assert_eq!(all.as_human, 0, "AI 写的行被算给了人");
     let t = &by_scene["24 GitHub 网页 squash 合并"];
-    assert!((t.exact + t.tool_only) * 100 >= t.ai * 95, "24：AI 行 {}/{}", t.exact + t.tool_only, t.ai);
+    assert!(
+        (t.exact + t.tool_only) * 100 >= t.ai * 95,
+        "24：AI 行 {}/{}",
+        t.exact + t.tool_only,
+        t.ai
+    );
 }

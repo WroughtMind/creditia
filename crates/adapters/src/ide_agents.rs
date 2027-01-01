@@ -202,7 +202,16 @@ fn parse_costrict(v: &Value, id: &str) -> Parsed {
                 _ => None,
             };
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                p.edits.push((crate::harness_paths::lexical_join(&p.cwd, &path, crate::harness_paths::JoinOptions::FILE_URI), text, model.clone(), ts));
+                p.edits.push((
+                    crate::harness_paths::lexical_join(
+                        &p.cwd,
+                        &path,
+                        crate::harness_paths::JoinOptions::FILE_URI,
+                    ),
+                    text,
+                    model.clone(),
+                    ts,
+                ));
             }
         }
     }
@@ -296,7 +305,16 @@ fn parse_q(v: &Value) -> Vec<Parsed> {
                             _ => None,
                         };
                         if let Some(text) = text.filter(|t| !t.is_empty()) {
-                            p.edits.push((crate::harness_paths::lexical_join("", &path, crate::harness_paths::JoinOptions::FILE_URI), text, String::new(), ts));
+                            p.edits.push((
+                                crate::harness_paths::lexical_join(
+                                    "",
+                                    &path,
+                                    crate::harness_paths::JoinOptions::FILE_URI,
+                                ),
+                                text,
+                                String::new(),
+                                ts,
+                            ));
                         }
                     }
                 }

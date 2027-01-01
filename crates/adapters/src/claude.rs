@@ -17,51 +17,82 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         let mut sessions = 0;
         let files = histories::files();
         let keys: HashSet<_> = files.iter().map(|(key, _)| key.as_str()).collect();
-        store.groups.retain(|key, _| !key.starts_with("claude:") || keys.contains(key.as_str()));
+        store
+            .groups
+            .retain(|key, _| !key.starts_with("claude:") || keys.contains(key.as_str()));
         for (gk, p) in files {
             let fp = fingerprint(&p);
             if store.groups.get(&gk).map(|g| g.fp == fp).unwrap_or(false) {
                 sessions += store.groups[&gk].sessions.len();
                 continue;
             }
-            let mut g = FileGroup { fp, ..Default::default() };
+            let mut g = FileGroup {
+                fp,
+                ..Default::default()
+            };
             let text = match std::fs::read_to_string(&p) {
                 Ok(text) => text,
                 Err(e) => {
                     store.groups.remove(&gk);
-                    st.warnings.push(format!("claude-code {}: {e}", p.display()));
+                    st.warnings
+                        .push(format!("claude-code {}: {e}", p.display()));
                     continue;
                 }
             };
             // Host work/project may be a symlink whose spelling contains no repo
             // marker. Resolve each recorded cwd before testing project ownership.
-            let session = gk.strip_prefix("claude:native-v3:").expect("native Claude identity");
+            let session = gk
+                .strip_prefix("claude:native-v3:")
+                .expect("native Claude identity");
             parse(&text, pm, session, &mut g);
             sessions += g.sessions.len();
             store.groups.insert(gk, g);
         }
-        st.notes.push(creditia_core::tr!("claude-code: 项目相关会话 {sessions} 个（按 cwd 识别）", "claude-code: {sessions} sessions for this project (by cwd)"));
+        st.notes.push(creditia_core::tr!(
+            "claude-code: 项目相关会话 {sessions} 个（按 cwd 识别）",
+            "claude-code: {sessions} sessions for this project (by cwd)"
+        ));
     });
 }
 
 /// Older libraries used the parent ID for both main and subagent transcripts.
 /// Only completely read transcripts may claim matching old evidence.
 pub fn legacy_sessions(store: &Store) -> Vec<(String, String)> {
-    let mut aliases: Vec<_> = store.groups.iter()
+    let mut aliases: Vec<_> = store
+        .groups
+        .iter()
         .filter(|(key, _)| key.starts_with("claude:native-v3:"))
         .flat_map(|(_, g)| &g.reconciled_sessions)
         .filter(|(src, _)| *src == Src::Claude)
-        .map(|(_, id)| (id.rsplit_once(":agent-").map_or(id.as_str(), |(parent, _)| parent).to_string(), id.clone()))
+        .map(|(_, id)| {
+            (
+                id.rsplit_once(":agent-")
+                    .map_or(id.as_str(), |(parent, _)| parent)
+                    .to_string(),
+                id.clone(),
+            )
+        })
         .collect();
-    aliases.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| (a.0 != a.1).cmp(&(b.0 != b.1))).then_with(|| a.1.cmp(&b.1)));
+    aliases.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| (a.0 != a.1).cmp(&(b.0 != b.1)))
+            .then_with(|| a.1.cmp(&b.1))
+    });
     aliases.dedup();
     aliases
 }
 
 fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     enum PendingKind {
-        Bash { cmd: String, raw_cwd: String },
-        Edit { raw_path: String, raw_cwd: String, text: String },
+        Bash {
+            cmd: String,
+            raw_cwd: String,
+        },
+        Edit {
+            raw_path: String,
+            raw_cwd: String,
+            text: String,
+        },
     }
     struct PendingTool {
         id: String,
@@ -71,8 +102,10 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     }
     let mut in_project = false;
     let mut checked_cwds: HashSet<String> = HashSet::new();
-    let (sid, mut start, mut end, mut prompts, mut tokens) = (session.to_string(), i64::MAX, 0i64, 0i64, 0i64);
-    let (mut input_tok, mut output_tok, mut cache_read_tok, mut cache_write_tok) = (0i64, 0i64, 0i64, 0i64);
+    let (sid, mut start, mut end, mut prompts, mut tokens) =
+        (session.to_string(), i64::MAX, 0i64, 0i64, 0i64);
+    let (mut input_tok, mut output_tok, mut cache_read_tok, mut cache_write_tok) =
+        (0i64, 0i64, 0i64, 0i64);
     let mut has_split = false;
     let mut complete = true;
     let mut models: HashMap<String, usize> = HashMap::new();
@@ -86,8 +119,13 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
     let mut completed: HashSet<String> = HashSet::new();
     let mut patched: HashMap<String, String> = HashMap::new();
     for line in text.lines() {
-        if line.trim().is_empty() { continue; }
-        let Ok(o) = serde_json::from_str::<Value>(line) else { complete = false; continue };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(o) = serde_json::from_str::<Value>(line) else {
+            complete = false;
+            continue;
+        };
         if !in_project {
             if let Some(cwd) = o["cwd"].as_str() {
                 if !checked_cwds.contains(cwd) {
@@ -98,7 +136,9 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                 }
             }
         }
-        let Some(ts) = o["timestamp"].as_str().and_then(parse_iso) else { continue };
+        let Some(ts) = o["timestamp"].as_str().and_then(parse_iso) else {
+            continue;
+        };
         start = start.min(ts);
         end = end.max(ts);
         let m = &o["message"];
@@ -107,7 +147,9 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                 if b["type"] != "tool_result" {
                     continue;
                 }
-                let Some(id) = b["tool_use_id"].as_str() else { continue };
+                let Some(id) = b["tool_use_id"].as_str() else {
+                    continue;
+                };
                 if b["is_error"] == true {
                     failed.insert(id.to_string());
                     continue;
@@ -119,14 +161,20 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                         patched.insert(id.to_string(), c.to_string());
                     }
                 } else if r["structuredPatch"].is_array() {
-                    patched.insert(id.to_string(), crate::added_from_patch(&r["structuredPatch"]));
+                    patched.insert(
+                        id.to_string(),
+                        crate::added_from_patch(&r["structuredPatch"]),
+                    );
                 }
             }
         }
         if o["type"] == "user" && o["isMeta"] != true {
             let human = match &m["content"] {
                 Value::String(_) => true,
-                Value::Array(a) => a.iter().any(|b| b["type"] == "text") && !a.iter().any(|b| b["type"] == "tool_result"),
+                Value::Array(a) => {
+                    a.iter().any(|b| b["type"] == "text")
+                        && !a.iter().any(|b| b["type"] == "tool_result")
+                }
                 _ => false,
             };
             if human {
@@ -153,7 +201,12 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                 if inp.is_some() || out.is_some() || cw.is_some() || cr.is_some() {
                     has_split = true;
                 }
-                let (inp, out, cw, cr) = (inp.unwrap_or(0), out.unwrap_or(0), cw.unwrap_or(0), cr.unwrap_or(0));
+                let (inp, out, cw, cr) = (
+                    inp.unwrap_or(0),
+                    out.unwrap_or(0),
+                    cw.unwrap_or(0),
+                    cr.unwrap_or(0),
+                );
                 input_tok += inp;
                 output_tok += out;
                 cache_write_tok += cw;
@@ -174,7 +227,10 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                         id: b["id"].as_str().unwrap_or("").to_string(),
                         model: model.to_string(),
                         ts,
-                        kind: PendingKind::Bash { cmd: cmd.to_string(), raw_cwd },
+                        kind: PendingKind::Bash {
+                            cmd: cmd.to_string(),
+                            raw_cwd,
+                        },
                     });
                 }
                 continue;
@@ -183,15 +239,32 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
             // Tool input is used only after a matching successful result.
             let text = match b["name"].as_str() {
                 Some("Write") => inp["content"].as_str().unwrap_or("").to_string(),
-                Some("Edit") => crate::added_lines(inp["old_string"].as_str().unwrap_or(""), inp["new_string"].as_str().unwrap_or("")),
-                Some("MultiEdit") => inp["edits"].as_array().into_iter().flatten().map(|ed| crate::added_lines(ed["old_string"].as_str().unwrap_or(""), ed["new_string"].as_str().unwrap_or(""))).collect(),
+                Some("Edit") => crate::added_lines(
+                    inp["old_string"].as_str().unwrap_or(""),
+                    inp["new_string"].as_str().unwrap_or(""),
+                ),
+                Some("MultiEdit") => inp["edits"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|ed| {
+                        crate::added_lines(
+                            ed["old_string"].as_str().unwrap_or(""),
+                            ed["new_string"].as_str().unwrap_or(""),
+                        )
+                    })
+                    .collect(),
                 _ => continue,
             };
             pending.push(PendingTool {
                 id: b["id"].as_str().unwrap_or("").to_string(),
                 model: model.to_string(),
                 ts,
-                kind: PendingKind::Edit { raw_path, raw_cwd, text },
+                kind: PendingKind::Edit {
+                    raw_path,
+                    raw_cwd,
+                    text,
+                },
             });
         }
     }
@@ -211,20 +284,48 @@ fn parse(text: &str, pm: &PathMap, session: &str, g: &mut FileGroup) {
                 PendingKind::Bash { cmd, raw_cwd } => {
                     let cwd = crate::harness_paths::cwd(&raw_cwd);
                     for rel in crate::shell_targets(&cmd, &cwd, pm) {
-                        crate::push_rel(&mut g.evs, &rel, &cmd, Src::Claude, &item.model, &sid, item.ts);
+                        crate::push_rel(
+                            &mut g.evs,
+                            &rel,
+                            &cmd,
+                            Src::Claude,
+                            &item.model,
+                            &sid,
+                            item.ts,
+                        );
                     }
                 }
-                PendingKind::Edit { raw_path, raw_cwd, text } => {
+                PendingKind::Edit {
+                    raw_path,
+                    raw_cwd,
+                    text,
+                } => {
                     let path = crate::harness_paths::target(&raw_path, &raw_cwd);
                     let text = patched.get(&item.id).unwrap_or(&text);
-                    crate::push_text(&mut g.evs, pm, &path, text, Src::Claude, &item.model, &sid, item.ts);
+                    crate::push_text(
+                        &mut g.evs,
+                        pm,
+                        &path,
+                        text,
+                        Src::Claude,
+                        &item.model,
+                        &sid,
+                        item.ts,
+                    );
                 }
             }
         }
     }
-    let model = models.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m).unwrap_or_default();
+    let model = models
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(m, _)| m)
+        .unwrap_or_default();
     if start <= end {
-        let provider = providers.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p);
+        let provider = providers
+            .into_iter()
+            .max_by_key(|(_, n)| *n)
+            .map(|(p, _)| p);
         g.sessions.push(Session {
             src: Src::Claude,
             id: sid,
@@ -274,7 +375,9 @@ fn head_info(p: &Path) -> Option<(String, i64)> {
         if i > 40 && cwd.is_some() {
             break;
         }
-        let Ok(o) = serde_json::from_str::<Value>(&l) else { continue };
+        let Ok(o) = serde_json::from_str::<Value>(&l) else {
+            continue;
+        };
         if cwd.is_none() {
             cwd = o["cwd"].as_str().map(crate::harness_paths::cwd);
         }
@@ -282,7 +385,12 @@ fn head_info(p: &Path) -> Option<(String, i64)> {
             last = last.max(t);
         }
     }
-    let mt = std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(last);
+    let mt = std::fs::metadata(p)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(last);
     cwd.map(|c| (c, mt.max(last)))
 }
 
@@ -293,7 +401,9 @@ pub fn discover() -> Vec<Activity> {
             if p.to_string_lossy().contains("claude-mem-observer") {
                 continue;
             }
-            let Some((cwd, last)) = head_info(&p) else { continue };
+            let Some((cwd, last)) = head_info(&p) else {
+                continue;
+            };
             m.record(Src::Claude, cwd, last);
         }
         m.into_vec()
@@ -303,7 +413,14 @@ pub fn discover() -> Vec<Activity> {
 pub fn doctor() -> Health {
     let base = source_dir(Src::Claude).join("projects");
     let files = session_files();
-    let mut h = Health { source: "claude-code".into(), path: base.display().to_string(), format: "projects/*/*.jsonl; MCPJam local home/.claude/projects".into(), readable: histories::roots().iter().any(|p| p.is_dir()), records: files.len() as u64, ..Default::default() };
+    let mut h = Health {
+        source: "claude-code".into(),
+        path: base.display().to_string(),
+        format: "projects/*/*.jsonl; MCPJam local home/.claude/projects".into(),
+        readable: histories::roots().iter().any(|p| p.is_dir()),
+        records: files.len() as u64,
+        ..Default::default()
+    };
     let (mut lo, mut hi) = (i64::MAX, 0);
     for p in files.iter().take(400) {
         if let Some((_, t)) = head_info(p) {
@@ -315,7 +432,10 @@ pub fn doctor() -> Health {
         h.earliest = Some(date_local(lo));
         h.latest = Some(date_local(hi));
     }
-    h.note = creditia_core::tr!("逐条记录含 cwd、model、Edit/Write 内容", "each record has cwd, model and Edit/Write content");
+    h.note = creditia_core::tr!(
+        "逐条记录含 cwd、model、Edit/Write 内容",
+        "each record has cwd, model and Edit/Write content"
+    );
     h
 }
 

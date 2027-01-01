@@ -752,4 +752,3 @@ fn head_does_not_evaluate_flag_like_branch_in_config() {
     .unwrap();
     assert_eq!(service::head(project.id.clone()).unwrap(), actual_head);
 }
-

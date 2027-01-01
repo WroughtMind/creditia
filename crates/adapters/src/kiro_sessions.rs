@@ -222,8 +222,16 @@ fn parse(meta: &Value, messages: Vec<Value>, dir: &Path) -> Result<Parsed, Strin
                 if s(args, "path").is_empty() {
                     continue;
                 }
-                let cwd = if p.roots.len() == 1 { p.roots[0].as_str() } else { "" };
-                let path = crate::harness_paths::lexical_join(cwd, s(args, "path"), crate::harness_paths::JoinOptions::FILE_URI);
+                let cwd = if p.roots.len() == 1 {
+                    p.roots[0].as_str()
+                } else {
+                    ""
+                };
+                let path = crate::harness_paths::lexical_join(
+                    cwd,
+                    s(args, "path"),
+                    crate::harness_paths::JoinOptions::FILE_URI,
+                );
                 if path.is_empty() {
                     continue;
                 }

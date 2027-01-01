@@ -142,7 +142,11 @@ fn parse(c: &Value, map: &Value) -> Option<Parsed> {
                 .as_str()
                 .or(args["path"].as_str())
                 .unwrap_or("");
-            let path = crate::harness_paths::lexical_join(&p.cwd, path, crate::harness_paths::JoinOptions::FILE_URI_NON_EMPTY);
+            let path = crate::harness_paths::lexical_join(
+                &p.cwd,
+                path,
+                crate::harness_paths::JoinOptions::FILE_URI_NON_EMPTY,
+            );
             if path.is_empty() {
                 continue;
             }

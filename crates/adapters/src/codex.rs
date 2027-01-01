@@ -740,21 +740,11 @@ mod tests {
         write_rollout_file(&hop0_path, &hop0, false);
 
         let hop1_path = codex_home.join("sessions/rollout-2026-10-26T12-00-01-hop1.jsonl.zst");
-        let hop1 = paginated_segment(
-            "paged-1",
-            &repo,
-            Some(base_ref("hop0", &hop0)),
-            &body[1..3],
-        );
+        let hop1 = paginated_segment("paged-1", &repo, Some(base_ref("hop0", &hop0)), &body[1..3]);
         write_rollout_file(&hop1_path, &hop1, true);
 
         let leaf_path = codex_home.join("sessions/rollout-2026-10-26T12-00-02-paged-1.jsonl");
-        let leaf = paginated_segment(
-            "paged-1",
-            &repo,
-            Some(base_ref("hop1", &hop1)),
-            &body[3..],
-        );
+        let leaf = paginated_segment("paged-1", &repo, Some(base_ref("hop1", &hop1)), &body[3..]);
         write_rollout_file(&leaf_path, &leaf, false);
 
         let db = init_threads_db(&codex_home);

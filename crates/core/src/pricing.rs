@@ -180,7 +180,9 @@ pub fn lookup(model: &str) -> Option<ModelPricing> {
         "mistral-large" => return Some(ModelPricing::new(2.0, 6.0, 0.50, 2.0)),
 
         // Zhipu GLM / MiniMax
-        "glm-4.5" | "glm-4.6" | "glm-4.7" => return Some(ModelPricing::new(0.60, 2.20, 0.11, 0.60)),
+        "glm-4.5" | "glm-4.6" | "glm-4.7" => {
+            return Some(ModelPricing::new(0.60, 2.20, 0.11, 0.60))
+        }
         "minimax-m2" | "minimax-m2.5" => return Some(ModelPricing::new(0.30, 1.20, 0.03, 0.30)),
 
         _ => {}
@@ -356,10 +358,22 @@ mod tests {
 
     #[test]
     fn unlisted_variants_do_not_inherit_another_models_price() {
-        for name in ["gpt-50", "gpt-5-custom-local", "deepseek-private", "claude-opus-unlisted"] {
-            assert_eq!(estimate_session(&base_session(name, 1_000_000)).cost_usd, None, "{name}");
+        for name in [
+            "gpt-50",
+            "gpt-5-custom-local",
+            "deepseek-private",
+            "claude-opus-unlisted",
+        ] {
+            assert_eq!(
+                estimate_session(&base_session(name, 1_000_000)).cost_usd,
+                None,
+                "{name}"
+            );
         }
-        assert_eq!(lookup("gemini-2.5-pro-preview-05-06"), lookup("gemini-2.5-pro"));
+        assert_eq!(
+            lookup("gemini-2.5-pro-preview-05-06"),
+            lookup("gemini-2.5-pro")
+        );
         assert!(lookup("gemini-2.5-pro").is_some());
     }
 }

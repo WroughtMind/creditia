@@ -313,14 +313,24 @@ fn proposed_after(before: &str, call: &Value) -> Option<String> {
 }
 fn parse(rows: &[Value], pm: &PathMap, g: &mut FileGroup) {
     let c = collect(rows);
-    let mut rebuilt: Vec<_> = c.calls.iter()
-        .filter(|(_, observations)| observations.iter().any(|(_, call)| {
-            matches!(call["toolName"].as_str(), Some("Write" | "Edit" | "MultiEdit"))
-                && call["args"]["file_path"].as_str().or_else(|| call["args"]["path"].as_str())
+    let mut rebuilt: Vec<_> = c
+        .calls
+        .iter()
+        .filter(|(_, observations)| {
+            observations.iter().any(|(_, call)| {
+                matches!(
+                    call["toolName"].as_str(),
+                    Some("Write" | "Edit" | "MultiEdit")
+                ) && call["args"]["file_path"]
+                    .as_str()
+                    .or_else(|| call["args"]["path"].as_str())
                     .is_some_and(|path| pm.to_rel(path).is_some())
-        }))
+            })
+        })
         .map(|((project, _), _)| (Src::Bolt, project.clone()))
-        .collect::<HashSet<_>>().into_iter().collect();
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
     rebuilt.sort_by(|a, b| a.1.cmp(&b.1));
     g.reconciled_sessions = rebuilt;
     let mut used = HashSet::new();

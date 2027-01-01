@@ -221,12 +221,8 @@ jobs:
         run: |
           cargo build --manifest-path apps/gpui/Cargo.toml --release --locked --target '${{ matrix.target }}' 2>&1 | tee "$RUNNER_TEMP/gpui-build.log"
           cargo build -p creditia-cli --release --locked --target '${{ matrix.target }}' 2>&1 | tee "$RUNNER_TEMP/core-build.log"
-      - name: Record formatting changes for review
-        if: always()
-        run: |
-          cargo fmt --manifest-path apps/gpui/Cargo.toml
-          git diff -- apps/gpui/src apps/gpui/tests > "$RUNNER_TEMP/gpui-rustfmt.patch"
-          git checkout -- apps/gpui/src apps/gpui/tests
+      - name: Check GPUI Rust formatting
+        run: cargo fmt --manifest-path apps/gpui/Cargo.toml -- --check
       - name: Run native state, worker and export contracts
         id: native-unit
         continue-on-error: true
