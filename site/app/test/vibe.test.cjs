@@ -128,6 +128,8 @@ test('Card Pack scopes Space to sealed stage/#pack/#rip and keeps #collection-ti
         dataset:{},
         style:{setProperty(){},removeProperty(){}},
         classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),contains:c=>classes.has(c)},
+        querySelector:()=>null,
+        querySelectorAll:()=>[],
         addEventListener(){},
         append(){},
         focus(){ this.focused=true; document.activeElement=this; },
@@ -135,7 +137,8 @@ test('Card Pack scopes Space to sealed stage/#pack/#rip and keeps #collection-ti
         getBoundingClientRect:()=>({left:0,top:0,width:200,height:40}),
       };
     };
-    const ids=['pack-data','sealed','collection','inspector','pack','tear','notice','edition-name','foil-art','back','print-tilt','rip','collection-title','print','print-name','print-size','peeler','close','fan','dies'];
+    const studioHtml=fs.readFileSync(path.join(__dirname,'../src/pack/studio.html'),'utf8');
+    const ids=Array.from(studioHtml.matchAll(/\sid="([^"]+)"/g),m=>m[1]);
     const elements=Object.fromEntries(ids.map(id=>[id,makeEl(id)]));
     elements['pack-data'].textContent=JSON.stringify({lang:'en',project:'Demo',foil:'',cards:[],stickers:[]});
     elements.pack.parentElement=makeEl('foil-wrap');
@@ -147,6 +150,7 @@ test('Card Pack scopes Space to sealed stage/#pack/#rip and keeps #collection-ti
       documentElement,
       activeElement:body,
       getElementById:id=>elements[id]||null,
+      addEventListener(){},
       querySelectorAll:()=>[],
       createElement:tag=>makeEl(tag),
     };

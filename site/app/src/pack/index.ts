@@ -38,9 +38,21 @@ async function open() {
   if (!raw) throw new Error(lang === 'zh' ? '找不到这份档案' : 'Project archive is unavailable');
   const model = buildModel(raw, { lang, named: params.get('named') !== 'false', group: params.get('group') === 'model' ? 'model' : 'tool' });
   const pack = collectorPack(model, kit.style);
-  for (const item of [...pack.cards, ...pack.stickers]) {
+  const portableSvg = async (item: { svg: string; w: number; h: number; name: string }) => {
     const portable = await kit.preview({ svg: item.svg, w: item.w, h: item.h, title: item.name, bg: 'transparent', hits: [] });
-    item.svg = await portable.text();
+    return portable.text();
+  };
+  for (const item of [...pack.cards, ...pack.stickers]) {
+    if (item.id === 'passport' && pack.passport?.pages.length) continue;
+    item.svg = await portableSvg(item);
+  }
+  if (pack.vinyl) {
+    pack.vinyl.discSvg = await portableSvg({ svg: pack.vinyl.discSvg, w: pack.vinyl.w, h: pack.vinyl.h, name: pack.vinyl.project });
+  }
+  if (pack.passport?.pages.length) {
+    for (const page of pack.passport.pages) page.svg = await portableSvg(page);
+    const coverCard = pack.cards.find(c => c.id === 'passport');
+    if (coverCard) coverCard.svg = pack.passport.pages[0]!.svg;
   }
   const frame = document.createElement('iframe');
   frame.title = document.title = pack.project + (lang === 'zh' ? ' · 纪念卡包' : ' · Card Pack');
