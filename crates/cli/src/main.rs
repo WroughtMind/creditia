@@ -6,6 +6,7 @@ mod schedule;
 mod agents;
 mod ci;
 
+use clap::{error::ErrorKind, Parser, Subcommand, ValueEnum};
 use creditia_adapters as ad;
 use creditia_core::config::{Config, Director, Integrations};
 use creditia_core::model::Src;
@@ -18,63 +19,394 @@ use std::path::{Path, PathBuf};
 
 type R<T> = Result<T, String>;
 
-struct Args {
-    cmd: String,
-    pos: Vec<String>,
-    flags: HashMap<String, String>,
-    switches: Vec<String>,
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum LangArg {
+    Zh,
+    En,
 }
 
-fn parse_args() -> Args {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
-    let mut a = Args { cmd: raw.first().cloned().unwrap_or_default(), pos: vec![], flags: HashMap::new(), switches: vec![] };
+impl LangArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Zh => "zh",
+            Self::En => "en",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum LevelArg {
+    Strict,
+    Standard,
+    Loose,
+}
+
+impl LevelArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Strict => "strict",
+            Self::Standard => "standard",
+            Self::Loose => "loose",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TierArg {
+    Tier1,
+    Tier2,
+}
+
+impl From<TierArg> for creditia_core::agents::AgentTier {
+    fn from(t: TierArg) -> Self {
+        match t {
+            TierArg::Tier1 => Self::Tier1,
+            TierArg::Tier2 => Self::Tier2,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ToggleAction {
+    Install,
+    Uninstall,
+    Status,
+}
+
+impl ToggleAction {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Install => "install",
+            Self::Uninstall => "uninstall",
+            Self::Status => "status",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum EvidenceAction {
+    Export,
+    Import,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum GroupArg {
+    Auto,
+    Tool,
+    Model,
+}
+
+impl GroupArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Tool => "tool",
+            Self::Model => "model",
+        }
+    }
+}
+
+#[derive(Parser, Debug)]
+#[command(name = "creditia-core")]
+pub struct Cli {
+    /// Output language (zh or en)
+    #[arg(long, global = true, value_enum, ignore_case = true)]
+    pub lang: Option<LangArg>,
+    /// Output structured JSON
+    #[arg(long, global = true)]
+    pub json: bool,
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Commands {
+    /// List projects on this machine with agent activity
+    Discover {
+        #[arg(long)]
+        all: bool,
+    },
+    /// Write .creditia/config.json in the repository
+    Init {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Analyze and write .creditia/credits.json
+    Analyze {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        fresh: bool,
+        #[arg(long)]
+        github: bool,
+        #[arg(long, value_enum)]
+        level: Option<LevelArg>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Incremental update (same as analyze)
+    Update {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        fresh: bool,
+        #[arg(long)]
+        github: bool,
+        #[arg(long, value_enum)]
+        level: Option<LevelArg>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Only collect evidence into the library
+    Collect {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Check every data source
+    Doctor {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+    },
+    /// Agent catalogue, history scope and skill installation
+    Agents {
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long, value_enum)]
+        tier: Option<TierArg>,
+    },
+    /// Run with an explicit agent identity
+    Run {
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long)]
+        harness: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(last = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// Opt-in transparent capture of completed ACP edits
+    Capture {
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long)]
+        harness: Option<String>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(last = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// Which tool and model wrote this line
+    Blame {
+        target: String,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long, value_enum)]
+        level: Option<LevelArg>,
+        #[arg(long)]
+        no_color: bool,
+    },
+    /// Live AI attribution for uncommitted (or staged) changes and active agent
+    Status {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        staged: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long, value_enum)]
+        level: Option<LevelArg>,
+    },
+    /// Unified diff with inline AI annotations
+    Diff {
+        rev: Option<String>,
+        #[arg(long)]
+        staged: bool,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long, value_enum)]
+        level: Option<LevelArg>,
+    },
+    /// Stamp the next commit
+    Stamp {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        harness: Option<String>,
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        share: Option<String>,
+    },
+    /// Commit stamps hook (install|uninstall|status)
+    Hook {
+        #[arg(value_enum)]
+        action: ToggleAction,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+    },
+    /// Unified CI attribution (github|gitlab install|uninstall|status|run | local)
+    Ci {
+        target: String,
+        action: Option<String>,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        base: Option<String>,
+        #[arg(long)]
+        head: Option<String>,
+        #[arg(long, value_enum, ignore_case = true)]
+        group: Option<GroupArg>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Release credits workflow (install|uninstall|status)
+    Release {
+        #[arg(value_enum)]
+        action: ToggleAction,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+    },
+    /// Status of hook and release integrations
+    Integrations {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+    },
+    /// Append Creditia-* trailers to a commit message file
+    #[command(name = "hook-trailers")]
+    HookTrailers {
+        msgfile: PathBuf,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+    },
+    /// Merge evidence between machines (export|import)
+    Evidence {
+        #[arg(value_enum)]
+        action: EvidenceAction,
+        file: Option<PathBuf>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Hourly scheduled collection (install|uninstall|status)
+    Schedule {
+        #[arg(value_enum)]
+        action: Option<ToggleAction>,
+    },
+    /// Projects in the library
+    Projects,
+    /// Latest credits of every project in the library
+    #[command(name = "all-credits")]
+    AllCredits,
+    /// Every path recorded for this project
+    Paths {
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Link a path to this project
+    Link {
+        path: String,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Remove a linked path
+    Unlink {
+        path: String,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Which agent this is running in
+    Whoami,
+}
+
+fn resolve_repo(repo: Option<&Path>) -> R<PathBuf> {
+    let p = repo
+        .map(PathBuf::from)
+        .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    let p = p
+        .canonicalize()
+        .map_err(|_| tr!("目录不存在：{}", "no such folder: {}", p.display()))?;
+    if !ad::git::git_ok(&p, &["rev-parse", "--git-dir"]) {
+        return Err(tr!("不是 git 仓库：{}", "not a git repository: {}", p.display()));
+    }
+    // worktree 映射回主仓库
+    Ok(ad::git::main_worktree(&p).unwrap_or(p))
+}
+
+/// 当前工作树根目录（status / diff 应在当前工作树运行，而非映射回主仓库）
+fn resolve_worktree(repo: Option<&Path>) -> R<PathBuf> {
+    let p = repo
+        .map(PathBuf::from)
+        .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    let p = p
+        .canonicalize()
+        .map_err(|_| tr!("目录不存在：{}", "no such folder: {}", p.display()))?;
+    if !ad::git::git_ok(&p, &["rev-parse", "--git-dir"]) {
+        return Err(tr!("不是 git 仓库：{}", "not a git repository: {}", p.display()));
+    }
+    let top = ad::git::git(&p, &["rev-parse", "--show-toplevel"]).trim().to_string();
+    if top.is_empty() { Ok(p) } else { Ok(PathBuf::from(top)) }
+}
+
+/// 提前扫描 `--` 之前的 `--lang` / `--json` 以及是否存在子命令，用于帮助输出和解析错误格式化
+fn sniff_raw(raw: &[String]) -> (Option<&'static str>, bool, bool) {
+    let mut lang: Option<&'static str> = None;
+    let mut json = false;
+    let mut has_subcmd = false;
     let mut i = 1;
     while i < raw.len() {
-        let x = &raw[i];
+        let x = raw[i].as_str();
         if x == "--" {
-            a.pos.extend_from_slice(&raw[i + 1..]);
             break;
         }
-        if let Some(k) = x.strip_prefix("--") {
-            if let Some((k, v)) = k.split_once('=') {
-                a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color" | "staged") {
-                a.flags.insert(k.into(), raw[i + 1].clone());
+        if x == "--json" {
+            json = true;
+        } else if x == "--lang" {
+            if let Some(v) = raw.get(i + 1) {
+                if v.eq_ignore_ascii_case("en") {
+                    lang = Some("en");
+                } else if v.eq_ignore_ascii_case("zh") {
+                    lang = Some("zh");
+                }
                 i += 1;
-            } else {
-                a.switches.push(k.into());
             }
-        } else {
-            a.pos.push(x.clone());
+        } else if let Some(v) = x.strip_prefix("--lang=") {
+            if v.eq_ignore_ascii_case("en") {
+                lang = Some("en");
+            } else if v.eq_ignore_ascii_case("zh") {
+                lang = Some("zh");
+            }
+        } else if !x.starts_with('-') && x != "help" {
+            has_subcmd = true;
         }
         i += 1;
     }
-    a
-}
-
-impl Args {
-    fn on(&self, k: &str) -> bool {
-        self.switches.iter().any(|s| s == k)
-    }
-    fn repo(&self) -> R<PathBuf> {
-        let p = self.flags.get("repo").map(PathBuf::from).unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
-        let p = p.canonicalize().map_err(|_| tr!("目录不存在：{}", "no such folder: {}", p.display()))?;
-        if !ad::git::git_ok(&p, &["rev-parse", "--git-dir"]) {
-            return Err(tr!("不是 git 仓库：{}", "not a git repository: {}", p.display()));
-        }
-        // worktree 映射回主仓库
-        Ok(ad::git::main_worktree(&p).unwrap_or(p))
-    }
-    /// 当前工作树根目录（status / diff 应在当前工作树运行，而非映射回主仓库）
-    fn worktree(&self) -> R<PathBuf> {
-        let p = self.flags.get("repo").map(PathBuf::from).unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
-        let p = p.canonicalize().map_err(|_| tr!("目录不存在：{}", "no such folder: {}", p.display()))?;
-        if !ad::git::git_ok(&p, &["rev-parse", "--git-dir"]) {
-            return Err(tr!("不是 git 仓库：{}", "not a git repository: {}", p.display()));
-        }
-        let top = ad::git::git(&p, &["rev-parse", "--show-toplevel"]).trim().to_string();
-        if top.is_empty() { Ok(p) } else { Ok(PathBuf::from(top)) }
-    }
+    (lang, json, has_subcmd)
 }
 
 const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
@@ -160,55 +492,108 @@ fn usage() -> &'static str {
 }
 
 fn main() {
-    let a = parse_args();
-    if let Some(l) = a.flags.get("lang") {
-        creditia_core::i18n::set(l);
+    let raw: Vec<String> = std::env::args().collect();
+    let cli = match Cli::try_parse_from(&raw) {
+        Ok(cli) => cli,
+        Err(e) => {
+            let (lang, json, has_subcmd) = sniff_raw(&raw);
+            if let Some(l) = lang {
+                creditia_core::i18n::set(l);
+            }
+            match e.kind() {
+                ErrorKind::DisplayHelp => {
+                    if !has_subcmd {
+                        println!("{}", usage());
+                    } else {
+                        print!("{e}");
+                    }
+                    std::process::exit(0);
+                }
+                ErrorKind::DisplayVersion => {
+                    print!("{e}");
+                    std::process::exit(0);
+                }
+                _ => {
+                    let msg = e.render().to_string();
+                    let msg = msg.trim();
+                    if json {
+                        println!("{}", json!({ "error": msg }));
+                    } else {
+                        eprintln!("{}{msg}", tr!("错误：", "error: "));
+                    }
+                    std::process::exit(1);
+                }
+            }
+        }
+    };
+    if let Some(l) = cli.lang {
+        creditia_core::i18n::set(l.as_str());
     }
-    if a.cmd == "run" {
-        match agents::run(&a) {
+    let Some(command) = cli.command else {
+        println!("{}", usage());
+        return;
+    };
+    if let Commands::Run { agent, harness, model, command } = command {
+        match agents::run(agent.as_deref(), harness.as_deref(), model.as_deref(), &command) {
             Ok(code) => std::process::exit(code),
             Err(e) => { eprintln!("creditia run: {e}"); std::process::exit(1); }
         }
     }
-    if a.cmd == "capture" {
-        let result = agents::source(&a)
-            .and_then(|src| ad::acp::capture(src, &a.pos, a.flags.get("out").map(Path::new)));
+    if let Commands::Capture { agent, harness, out, command } = command {
+        let result = agents::source(agent.as_deref(), harness.as_deref())
+            .and_then(|src| ad::acp::capture(src, &command, out.as_deref()));
         match result {
             Ok(code) => std::process::exit(code),
             Err(e) => { eprintln!("creditia capture: {e}"); std::process::exit(1); }
         }
     }
-    let json = a.on("json");
+    let json = cli.json;
+    let blame_color = matches!(&command, Commands::Blame { no_color, .. } if use_color(*no_color, json));
     creditia_core::progress::init();
     refresh_shim(false);
-    let r: R<(Value, Vec<String>)> = match a.cmd.as_str() {
-        "discover" => cmd_discover(&a),
-        "init" => cmd_init(&a),
-        "analyze" | "update" => cmd_analyze(&a),
-        "collect" => cmd_collect(&a),
-        "doctor" => cmd_doctor(&a),
-        "agents" => agents::list(&a),
-        "blame" => cmd_blame(&a),
-        "status" => cmd_status(&a),
-        "diff" => cmd_diff(&a),
-        "stamp" => cmd_stamp(&a),
-        "hook" => cmd_hook(&a),
-        "ci" => ci::cmd_ci(&a, a.repo().ok().is_some_and(|r| hook_installed(&r))),
-        "release" => cmd_release(&a),
-        "integrations" => cmd_integrations(&a),
-        "hook-trailers" => cmd_hook_trailers(&a),
-        "evidence" => cmd_evidence(&a),
-        "schedule" => schedule::cmd(a.pos.first().map(String::as_str)).map(|v| (v, vec![])),
-        "projects" => cmd_projects(&a),
-        "all-credits" => cmd_all_credits(&a),
-        "paths" => cmd_paths(&a),
-        "link" | "unlink" => cmd_link(&a),
-        "whoami" => cmd_whoami(&a),
-        "" | "help" | "-h" | "--help" => {
-            println!("{}", usage());
-            return;
+    let r: R<(Value, Vec<String>)> = match command {
+        Commands::Discover { all } => cmd_discover(all),
+        Commands::Init { repo, force } => cmd_init(repo.as_deref(), force),
+        Commands::Analyze { repo, fresh, github, level, out, config }
+        | Commands::Update { repo, fresh, github, level, out, config } => {
+            cmd_analyze(repo.as_deref(), fresh, github, level, out, config)
         }
-        other => Err(tr!("未知命令：{other}\n\n{}", "unknown command: {other}\n\n{}", usage())),
+        Commands::Collect { repo, all, config } => cmd_collect(repo.as_deref(), all, config.as_deref()),
+        Commands::Doctor { .. } => cmd_doctor(),
+        Commands::Agents { agent, tier } => agents::list(agent.as_deref(), tier.map(Into::into)),
+        Commands::Blame { target, repo, config, level, .. } => cmd_blame(&target, repo.as_deref(), config, level),
+        Commands::Status { repo, staged, config, level } => cmd_status(repo.as_deref(), staged, config.as_deref(), level),
+        Commands::Diff { rev, staged, repo, config, level } => cmd_diff(rev.as_deref(), staged, repo.as_deref(), config.as_deref(), level),
+        Commands::Stamp { repo, harness, agent, model, share } => {
+            cmd_stamp(repo.as_deref(), harness.as_deref(), agent.as_deref(), model.as_deref(), share.as_deref())
+        }
+        Commands::Hook { action, repo } => cmd_hook(repo.as_deref(), action),
+        Commands::Ci { target, action, repo, base, head, group, out } => {
+            resolve_repo(repo.as_deref()).and_then(|repo_path| {
+                let hook_on = hook_installed(&repo_path);
+                let opts = ci::CiLocalOpts {
+                    base: base.as_deref(),
+                    head: head.as_deref(),
+                    group: group.map(GroupArg::as_str),
+                    out: out.as_deref(),
+                };
+                ci::cmd_ci(&repo_path, &target, action.as_deref(), &opts, hook_on)
+            })
+        }
+        Commands::Release { action, repo } => cmd_release(repo.as_deref(), action),
+        Commands::Integrations { repo } => cmd_integrations(repo.as_deref()),
+        Commands::HookTrailers { msgfile, repo } => cmd_hook_trailers(&msgfile, repo.as_deref()),
+        Commands::Evidence { action, file, out, repo, config } => {
+            cmd_evidence(action, file.as_deref(), out, repo.as_deref(), config.as_deref())
+        }
+        Commands::Schedule { action } => schedule::cmd(action.map(ToggleAction::as_str)).map(|v| (v, vec![])),
+        Commands::Projects => cmd_projects(),
+        Commands::AllCredits => cmd_all_credits(),
+        Commands::Paths { repo, config } => cmd_paths(repo.as_deref(), config.as_deref()),
+        Commands::Link { path, repo, config } => cmd_link(&path, false, repo.as_deref(), config.as_deref()),
+        Commands::Unlink { path, repo, config } => cmd_link(&path, true, repo.as_deref(), config.as_deref()),
+        Commands::Whoami => cmd_whoami(),
+        Commands::Run { .. } | Commands::Capture { .. } => unreachable!(),
     };
     creditia_core::progress::done();
     match r {
@@ -219,7 +604,7 @@ fn main() {
                     v["warnings"] = json!(warnings);
                 }
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
-            } else if a.cmd == "blame" && use_color(&a) && v["line"].as_u64().is_some() {
+            } else if blame_color && v["line"].as_u64().is_some() {
                 let rel = v["file"].as_str().unwrap_or("");
                 let line = v["line"].as_u64().unwrap_or(1) as usize;
                 println!("{}", format_blame(rel, line, &v, true));
@@ -252,7 +637,7 @@ fn main() {
 
 // ───────────────────────── discover ─────────────────────────
 
-fn cmd_discover(a: &Args) -> R<(Value, Vec<String>)> {
+fn cmd_discover(show_all: bool) -> R<(Value, Vec<String>)> {
     let acts = ad::discover_all();
     // 把 cwd 归到 git 仓库：存在的目录用根提交；不存在的用远程地址或目录名
     #[derive(Default)]
@@ -310,7 +695,6 @@ fn cmd_discover(a: &Args) -> R<(Value, Vec<String>)> {
     }
     merged.sort_by_key(|p| std::cmp::Reverse(p.last));
     // 已经不存在、又只有零星活动的临时目录默认不列（--all 列出）
-    let show_all = a.on("all");
     merged.retain(|p| show_all || p.exists || p.tools.values().sum::<u64>() >= 3);
     let status = |p: &P| if p.exists { p.path.clone() } else if PathBuf::from(&p.path).is_dir() { tr!("{}  (不是 git 仓库)", "{}  (not a git repository)", p.path) } else { tr!("{}  (目录已不存在)", "{}  (folder no longer exists)", p.path) };
     let list: Vec<Value> = merged
@@ -519,11 +903,11 @@ pub(crate) fn detect_excludes_with_root(repo: &Path, remotes: &[String], root: &
     out
 }
 
-fn cmd_init(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
+fn cmd_init(repo: Option<&Path>, force: bool) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo)?;
     let path = repo.join(".creditia/config.json");
     // 只有接入开关、显示设置的半份配置（App 里先拨过开关）不算已初始化，那两段原样带过去
-    if Config::load(&path).is_ok() && !a.on("force") {
+    if Config::load(&path).is_ok() && !force {
         return Err(tr!("{} 已存在；加 --force 覆盖", "{} already exists; add --force to overwrite", path.display()));
     }
     let old: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -560,10 +944,28 @@ fn format_usd(v: f64) -> String {
     }
 }
 
-fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
-    let invoked = a.flags.get("repo").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).and_then(|p| p.canonicalize().ok());
-    let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), blame: None, config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked };
+fn cmd_analyze(
+    repo_arg: Option<&Path>,
+    fresh: bool,
+    github: bool,
+    level: Option<LevelArg>,
+    out: Option<PathBuf>,
+    config: Option<PathBuf>,
+) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
+    let invoked = repo_arg
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .and_then(|p| p.canonicalize().ok());
+    let opts = analyze::Opts {
+        fresh,
+        github,
+        out,
+        blame: None,
+        config,
+        level: level.map(|l| l.as_str().to_string()),
+        invoked,
+    };
     let r = analyze::run(&repo, &opts)?;
     let mut roi_parts = vec![];
     if let Some(usd) = r.cost_usd {
@@ -615,15 +1017,17 @@ fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── collect ─────────────────────────
 
-fn cmd_collect(a: &Args) -> R<(Value, Vec<String>)> {
+fn cmd_collect(repo_arg: Option<&Path>, all: bool, cfgp: Option<&Path>) -> R<(Value, Vec<String>)> {
     let mut lib = Library::open()?;
-    let repos: Vec<PathBuf> = if a.on("all") { lib.projects()?.into_iter().map(|p| PathBuf::from(p.path)).filter(|p| p.is_dir()).collect() } else { vec![a.repo()?] };
+    let repos: Vec<PathBuf> = if all {
+        lib.projects()?.into_iter().map(|p| PathBuf::from(p.path)).filter(|p| p.is_dir()).collect()
+    } else {
+        vec![resolve_repo(repo_arg)?]
+    };
     let mut out = vec![];
     let mut warnings = vec![];
-    let cfgp = a.flags.get("config").map(PathBuf::from);
-    let all = a.on("all");
     for repo in repos {
-        match analyze::collect(&repo, &mut lib, cfgp.as_deref()) {
+        match analyze::collect(&repo, &mut lib, cfgp) {
             Ok((n, w, pid)) => {
                 warnings.extend(w);
                 out.push(json!({ "repo": repo, "project": pid, "newEvidence": n }));
@@ -645,7 +1049,7 @@ fn cmd_collect(a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── doctor ─────────────────────────
 
-fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
+fn cmd_doctor() -> R<(Value, Vec<String>)> {
     let hs = ad::doctor_all();
     let git_ok = std::process::Command::new("git").arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
     let gh_ok = std::process::Command::new("gh").args(["auth", "status"]).output().map(|o| o.status.success()).unwrap_or(false);
@@ -699,9 +1103,9 @@ fn parse_blame_target(q: &str) -> (String, Option<usize>) {
     (q.to_string(), None)
 }
 
-fn use_color(a: &Args) -> bool {
-    !a.on("no-color")
-        && !a.on("json")
+fn use_color(no_color: bool, json: bool) -> bool {
+    !no_color
+        && !json
         && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
         && std::io::stdout().is_terminal()
 }
@@ -787,9 +1191,8 @@ fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
     format!("{header}\n{l_author}{who_styled}{model_styled}\n{l_commit}{commit}{date_styled}\n{unit_line}{l_evidence}{evidence}")
 }
 
-fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
-    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>[:<行号>]", "usage: creditia-core blame <path>[:<line>]"))?;
+fn cmd_blame(q: &str, repo_arg: Option<&Path>, config: Option<PathBuf>, level: Option<LevelArg>) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
     let (file, line) = parse_blame_target(q);
     // 路径允许是绝对路径或相对 cwd 的路径，统一成仓库内相对路径
     let abs = PathBuf::from(&file);
@@ -800,7 +1203,7 @@ fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
         cwd.join(&file).canonicalize().ok().and_then(|p| p.strip_prefix(&repo).ok().map(|p| p.display().to_string())).unwrap_or(file.clone())
     };
     let rel = rel.replace('\\', "/");
-    let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
+    let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config, level: level.map(|l| l.as_str().to_string()), invoked: None };
     let r = analyze::run(&repo, &opts)?;
     let b = r.blame.ok_or_else(|| match line {
         Some(ln) => tr!("没找到 {rel}:{ln}", "not found: {rel}:{ln}"),
@@ -838,14 +1241,18 @@ fn format_agent_tag(harness: &str, model: Option<&str>) -> String {
     }
 }
 
-fn cmd_status(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.worktree()?;
-    let staged = a.on("staged");
+fn cmd_status(
+    repo_arg: Option<&Path>,
+    staged: bool,
+    config: Option<&Path>,
+    level: Option<LevelArg>,
+) -> R<(Value, Vec<String>)> {
+    let repo = resolve_worktree(repo_arg)?;
     let target = if staged { ad::git::DiffTarget::Staged } else { ad::git::DiffTarget::WorkingTree };
     let opts = analyze::DiffOpts {
         target,
-        config: a.flags.get("config").map(Path::new),
-        level: a.flags.get("level").map(String::as_str),
+        config,
+        level: level.map(LevelArg::as_str),
     };
     let res = analyze::diff_attribution(&repo, &opts)?;
     let env: HashMap<String, String> = std::env::vars().collect();
@@ -963,10 +1370,14 @@ fn parse_hunk_header(line: &str) -> (u32, u32, u32, u32) {
     (old.0, old.1, new.0, new.1)
 }
 
-fn cmd_diff(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.worktree()?;
-    let staged = a.on("staged");
-    let rev = a.pos.first().map(String::as_str);
+fn cmd_diff(
+    rev: Option<&str>,
+    staged: bool,
+    repo_arg: Option<&Path>,
+    config: Option<&Path>,
+    level: Option<LevelArg>,
+) -> R<(Value, Vec<String>)> {
+    let repo = resolve_worktree(repo_arg)?;
     if staged && rev.is_some() {
         return Err(tr!("--staged 不能与版本参数同时使用", "--staged cannot be combined with a revision"));
     }
@@ -979,8 +1390,8 @@ fn cmd_diff(a: &Args) -> R<(Value, Vec<String>)> {
     };
     let opts = analyze::DiffOpts {
         target,
-        config: a.flags.get("config").map(Path::new),
-        level: a.flags.get("level").map(String::as_str),
+        config,
+        level: level.map(LevelArg::as_str),
     };
     let res = analyze::diff_attribution(&repo, &opts)?;
     let raw = ad::git::raw_diff(&repo, target, 3)?;
@@ -1212,16 +1623,27 @@ fn git_dir(repo: &Path) -> R<PathBuf> {
     Ok(if p.is_absolute() { p } else { repo.join(p) })
 }
 
-fn cmd_stamp(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.flags.get("repo").map(PathBuf::from).unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
-    let raw = a.flags.get("harness").map(|s| s.trim().to_lowercase());
-    let harness = if a.flags.contains_key("agent") { agents::source(a)?.harness().to_string() }
-        else { let raw = raw.ok_or_else(|| tr!("需要 --harness 或 --agent", "--harness or --agent is required"))?;
-            creditia_core::agents::canonical_harness(&raw).unwrap_or(&raw).to_string() };
-    if harness.is_empty() || harness.contains(['\n', '\r']) || a.flags.get("model").is_some_and(|m| m.contains(['\n', '\r'])) {
+fn cmd_stamp(
+    repo_arg: Option<&Path>,
+    harness_arg: Option<&str>,
+    agent_arg: Option<&str>,
+    model: Option<&str>,
+    share: Option<&str>,
+) -> R<(Value, Vec<String>)> {
+    let repo = repo_arg
+        .map(PathBuf::from)
+        .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    let raw = harness_arg.map(|s| s.trim().to_lowercase());
+    let harness = if agent_arg.is_some() {
+        agents::source(agent_arg, harness_arg)?.harness().to_string()
+    } else {
+        let raw = raw.ok_or_else(|| tr!("需要 --harness 或 --agent", "--harness or --agent is required"))?;
+        creditia_core::agents::canonical_harness(&raw).unwrap_or(&raw).to_string()
+    };
+    if harness.is_empty() || harness.contains(['\n', '\r']) || model.is_some_and(|m| m.contains(['\n', '\r'])) {
         return Err("agent and model must be single-line values".into());
     }
-    let v = json!({ "harness": harness, "model": a.flags.get("model"), "share": a.flags.get("share") });
+    let v = json!({ "harness": harness, "model": model, "share": share });
     let p = git_dir(&repo)?.join("creditia-stamp.json");
     std::fs::write(&p, v.to_string()).map_err(|e| e.to_string())?;
     Ok((json!({ "stamp": v, "path": p, "summary": tr!("下一次提交将盖章：{}", "the next commit will be stamped: {}", v) }), vec![]))
@@ -1291,9 +1713,9 @@ fn hook_installed(repo: &Path) -> bool {
     hook_path(repo).ok().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| t.contains(HOOK_MARK))
 }
 
-fn cmd_hook(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
-    let r = hook_set(&repo, a.pos.first().map(String::as_str))?;
+fn cmd_hook(repo_arg: Option<&Path>, action: ToggleAction) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
+    let r = hook_set(&repo, Some(action.as_str()))?;
     Ok((r, vec![]))
 }
 
@@ -1352,9 +1774,9 @@ fn release_installed(repo: &Path) -> bool {
     ci::release_installed(repo)
 }
 
-fn cmd_release(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
-    Ok((release_set(&repo, a.pos.first().map(String::as_str))?, vec![]))
+fn cmd_release(repo_arg: Option<&Path>, action: ToggleAction) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
+    Ok((release_set(&repo, Some(action.as_str()))?, vec![]))
 }
 
 fn release_set(repo: &Path, act: Option<&str>) -> R<Value> {
@@ -1365,8 +1787,8 @@ fn release_set(repo: &Path, act: Option<&str>) -> R<Value> {
 }
 
 /// 接入现状（App 的开关读这个）：同时检测 GitHub 与 GitLab 远程仓库
-fn cmd_integrations(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
+fn cmd_integrations(repo_arg: Option<&Path>) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
     let d = Integrations::of(&repo);
     if hook_installed(&repo) {
         upgrade_hook(&repo);
@@ -1508,9 +1930,10 @@ pub fn detect_agent(env: &HashMap<String, String>) -> Option<(String, Option<Str
     None
 }
 
-fn cmd_hook_trailers(a: &Args) -> R<(Value, Vec<String>)> {
-    let msgfile = a.pos.first().ok_or_else(|| tr!("需要提交信息文件路径", "the commit message file path is required"))?;
-    let repo = a.flags.get("repo").map(PathBuf::from).unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+fn cmd_hook_trailers(msgfile: &Path, repo_arg: Option<&Path>) -> R<(Value, Vec<String>)> {
+    let repo = repo_arg
+        .map(PathBuf::from)
+        .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
     let stamp_path = git_dir(&repo)?.join("creditia-stamp.json");
     let (harness, model, share) = if let Ok(s) = std::fs::read_to_string(&stamp_path) {
         let _ = std::fs::remove_file(&stamp_path);
@@ -1609,24 +2032,33 @@ fn split_comments(msg: &str) -> (String, String) {
 
 // ───────────────────────── evidence：多台电脑合并 ─────────────────────────
 
-fn cmd_evidence(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
+fn cmd_evidence(
+    action: EvidenceAction,
+    file: Option<&Path>,
+    out_arg: Option<PathBuf>,
+    repo_arg: Option<&Path>,
+    config: Option<&Path>,
+) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
     let meta = analyze::RepoMeta::new(&repo);
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
+    let cfg = analyze::load_config(&repo, config, &meta);
     let mut lib = Library::open()?;
     let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
-    match a.pos.first().map(String::as_str) {
-        Some("export") => {
+    match action {
+        EvidenceAction::Export => {
+            if file.is_some() {
+                return Err(tr!("用法：creditia-core evidence export [--out F]", "usage: creditia-core evidence export [--out F]"));
+            }
             let (evs, sessions) = lib.load_evidence(&proj.id)?;
             let v = json!({ "creditia": "evidence", "version": 1, "project": proj.id, "name": proj.name, "rootCommit": proj.root_commit, "evidence": evs, "sessions": sessions });
-            let out = a.flags.get("out").map(PathBuf::from).unwrap_or_else(|| {
+            let out = out_arg.unwrap_or_else(|| {
                 PathBuf::from(format!("creditia-evidence-{}.json", creditia_store::safe_project_id(&proj.id)))
             });
             std::fs::write(&out, serde_json::to_string(&v).unwrap()).map_err(|e| e.to_string())?;
             Ok((json!({ "path": out, "evidence": evs.len(), "sessions": sessions.len(), "summary": tr!("已导出 {} 条证据、{} 个会话到 {}（只含路径、行哈希和元数据）", "exported {} pieces of evidence and {} sessions to {} (paths, line hashes and metadata only)", evs.len(), sessions.len(), out.display()) }), vec![]))
         }
-        Some("import") => {
-            let file = a.pos.get(1).ok_or_else(|| tr!("用法：creditia-core evidence import <文件>", "usage: creditia-core evidence import <file>"))?;
+        EvidenceAction::Import => {
+            let file = file.ok_or_else(|| tr!("用法：creditia-core evidence import <文件>", "usage: creditia-core evidence import <file>"))?;
             let v: Value = serde_json::from_str(&std::fs::read_to_string(file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             if v["creditia"] != "evidence" {
                 return Err(tr!("不是 creditia 的证据文件", "not a creditia evidence file"));
@@ -1642,13 +2074,12 @@ fn cmd_evidence(a: &Args) -> R<(Value, Vec<String>)> {
             let n = lib.save_evidence(&proj.id, &store)?;
             Ok((json!({ "imported": n, "summary": tr!("合并了 {n} 条新证据；下次 analyze 会用上", "merged {n} new pieces of evidence; the next analyze will use them") }), vec![]))
         }
-        _ => Err(tr!("用法：creditia-core evidence export [--out F] | import <文件>", "usage: creditia-core evidence export [--out F] | import <file>")),
     }
 }
 
 // ───────────────────────── projects ─────────────────────────
 
-fn cmd_projects(_a: &Args) -> R<(Value, Vec<String>)> {
+fn cmd_projects() -> R<(Value, Vec<String>)> {
     let lib = Library::open()?;
     let ps = lib.projects()?;
     let list: Vec<Value> = ps
@@ -1660,7 +2091,7 @@ fn cmd_projects(_a: &Args) -> R<(Value, Vec<String>)> {
 }
 
 /// 作品库里每个项目最新的档案（仓库里的 .creditia/credits.json，读不到用作品库里的快照）：跨项目汇总用
-fn cmd_all_credits(_a: &Args) -> R<(Value, Vec<String>)> {
+fn cmd_all_credits() -> R<(Value, Vec<String>)> {
     let lib = Library::open()?;
     let mut list = vec![];
     for p in lib.projects()? {
@@ -1679,10 +2110,10 @@ fn cmd_all_credits(_a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── 路径：一个项目在多处 ─────────────────────────
 
-fn cmd_paths(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
+fn cmd_paths(repo_arg: Option<&Path>, config: Option<&Path>) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
     let meta = analyze::RepoMeta::new(&repo);
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
+    let cfg = analyze::load_config(&repo, config, &meta);
     let lib = Library::open()?;
     let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     let mut list: Vec<Value> = lib.paths(&proj.id)?.into_iter().map(|(p, k)| json!({ "path": p, "kind": k, "exists": Path::new(&p).is_dir() })).collect();
@@ -1693,23 +2124,22 @@ fn cmd_paths(a: &Args) -> R<(Value, Vec<String>)> {
     Ok((json!({ "project": proj.id, "paths": list, "summary": if summary.is_empty() { tr!("还没有登记过路径；先 analyze", "no paths recorded yet; run analyze first") } else { summary } }), vec![]))
 }
 
-fn cmd_link(a: &Args) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
-    let target = a.pos.first().ok_or_else(|| tr!("用法：creditia-core link <路径>", "usage: creditia-core link <path>"))?;
+fn cmd_link(target: &str, unlink: bool, repo_arg: Option<&Path>, config: Option<&Path>) -> R<(Value, Vec<String>)> {
+    let repo = resolve_repo(repo_arg)?;
     let meta = analyze::RepoMeta::new(&repo);
-    let cfg = analyze::load_config(&repo, a.flags.get("config").map(Path::new), &meta);
+    let cfg = analyze::load_config(&repo, config, &meta);
     let lib = Library::open()?;
     let proj = analyze::project_of(&repo, &cfg, Some(&lib), &meta);
     lib.upsert_project(&proj)?;
     let path = |s: &str| PathBuf::from(s).canonicalize().unwrap_or_else(|_| PathBuf::from(s.trim_end_matches('/')));
     let automatic = meta.worktrees().iter().chain(cfg.paths.iter()).any(|p| path(p) == path(target));
     if automatic {
-        if a.cmd == "unlink" {
+        if unlink {
             return Err(tr!("{target} 由 Git 工作树或项目配置自动关联；请在来源处移除后再分析", "{target} is linked by Git worktrees or project configuration; remove it at its source before analyzing again"));
         }
         return Ok((json!({ "linked": target, "project": proj.id, "summary": tr!("{target} 已自动关联，无需重复关联", "{target} is already linked automatically") }), vec![]));
     }
-    if a.cmd == "unlink" {
+    if unlink {
         let n = lib.remove_path(&proj.id, target)?;
         return Ok((json!({ "removed": n, "summary": if n > 0 { tr!("已取消关联 {target}", "unlinked {target}") } else { tr!("{target} 本来就没有关联", "{target} was not linked") } }), vec![]));
     }
@@ -1725,7 +2155,7 @@ fn cmd_link(a: &Args) -> R<(Value, Vec<String>)> {
     Ok((json!({ "linked": target, "project": proj.id, "summary": tr!("已把 {target} 关联到 {}；下次 analyze 起，日志里这个路径下的改动也算本项目", "linked {target} to {}; from the next analyze, changes under this path in the logs count for this project", proj.name) }), vec![]))
 }
 
-fn cmd_whoami(_a: &Args) -> R<(Value, Vec<String>)> {
+fn cmd_whoami() -> R<(Value, Vec<String>)> {
     let env: HashMap<String, String> = std::env::vars().collect();
     match detect_agent(&env) {
         Some((h, m)) => Ok((json!({ "agent": h, "model": m, "summary": format!("{h}{}", m.as_deref().map(|m| format!(" · {m}")).unwrap_or_default()) }), vec![])),
@@ -1776,6 +2206,12 @@ mod hook_tests {
         assert_eq!(super::lines_value(&[("codex/gpt-5".into(), 3)], 12), "codex/gpt-5 3 / 12");
         assert_eq!(creditia_adapters::git::parse_lines_stamp("/ 12"), Some((vec![], 12)));
         assert_eq!(creditia_adapters::git::parse_lines_stamp("claude-code/claude-opus-5-5 30, codex 4 / 120"), Some((vec![("claude-code/claude-opus-5-5".into(), 30), ("codex".into(), 4)], 120)));
+    }
+
+    #[test]
+    fn clap_cli_schema_is_valid() {
+        use clap::CommandFactory;
+        super::Cli::command().debug_assert();
     }
 
     #[test]

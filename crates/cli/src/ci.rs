@@ -1,4 +1,4 @@
-use crate::{Args, R};
+use crate::R;
 use creditia_adapters as ad;
 use creditia_core::config::Integrations;
 use creditia_core::tr;
@@ -565,10 +565,17 @@ fn default_base(repo: &Path, head: &str) -> String {
         .to_string()
 }
 
-fn cmd_ci_local(repo: &Path, a: &Args) -> R<(Value, Vec<String>)> {
-    let head = a.flags.get("head").map(String::as_str).unwrap_or("HEAD");
-    let base = a.flags.get("base").cloned().unwrap_or_else(|| default_base(repo, head));
-    let group = a.flags.get("group").map(String::as_str).unwrap_or("auto");
+pub struct CiLocalOpts<'a> {
+    pub base: Option<&'a str>,
+    pub head: Option<&'a str>,
+    pub group: Option<&'a str>,
+    pub out: Option<&'a Path>,
+}
+
+fn cmd_ci_local(repo: &Path, opts: &CiLocalOpts<'_>) -> R<(Value, Vec<String>)> {
+    let head = opts.head.unwrap_or("HEAD");
+    let base = opts.base.map(str::to_string).unwrap_or_else(|| default_base(repo, head));
+    let group = opts.group.unwrap_or("auto");
     let en = creditia_core::i18n::en();
     let range = if base.is_empty() { head.to_string() } else { format!("{base}..{head}") };
     let mut cs = read_stamped_commits(repo, &range);
@@ -576,9 +583,9 @@ fn cmd_ci_local(repo: &Path, a: &Args) -> R<(Value, Vec<String>)> {
         cs = read_stamped_commits(repo, head);
     }
     let md = render_local_markdown(&cs, en, group);
-    if let Some(out) = a.flags.get("out") {
+    if let Some(out) = opts.out {
         if !md.is_empty() {
-            if let Some(parent) = Path::new(out).parent() {
+            if let Some(parent) = out.parent() {
                 if !parent.as_os_str().is_empty() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
@@ -594,23 +601,26 @@ fn cmd_ci_local(repo: &Path, a: &Args) -> R<(Value, Vec<String>)> {
     Ok((json!({ "base": base, "head": head, "commits": cs.len(), "markdown": md, "summary": summary }), vec![]))
 }
 
-pub fn cmd_ci(a: &Args, hook_installed: bool) -> R<(Value, Vec<String>)> {
-    let repo = a.repo()?;
-    let target = a.pos.first().map(String::as_str).unwrap_or("");
-    let action = a.pos.get(1).map(String::as_str);
+pub fn cmd_ci(
+    repo: &Path,
+    target: &str,
+    action: Option<&str>,
+    opts: &CiLocalOpts<'_>,
+    hook_installed: bool,
+) -> R<(Value, Vec<String>)> {
     match target {
-        "local" => cmd_ci_local(&repo, a),
+        "local" => cmd_ci_local(repo, opts),
         "github" => match action {
-            Some("install") | Some("uninstall") | Some("status") => Ok((github_set(&repo, action, hook_installed)?, vec![])),
-            Some("run") => cmd_ci_local(&repo, a),
+            Some("install") | Some("uninstall") | Some("status") => Ok((github_set(repo, action, hook_installed)?, vec![])),
+            Some("run") => cmd_ci_local(repo, opts),
             _ => Err(tr!(
                 "用法：creditia ci github install|uninstall|status|run",
                 "usage: creditia ci github install|uninstall|status|run"
             )),
         },
         "gitlab" => match action {
-            Some("install") | Some("uninstall") | Some("status") => Ok((gitlab_set(&repo, action)?, vec![])),
-            Some("run") => cmd_ci_local(&repo, a),
+            Some("install") | Some("uninstall") | Some("status") => Ok((gitlab_set(repo, action)?, vec![])),
+            Some("run") => cmd_ci_local(repo, opts),
             _ => Err(tr!(
                 "用法：creditia ci gitlab install|uninstall|status|run",
                 "usage: creditia ci gitlab install|uninstall|status|run"

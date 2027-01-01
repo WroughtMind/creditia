@@ -9,6 +9,7 @@ name = "creditia-core"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 creditia-core = { path = "../core" }
 creditia-adapters = { path = "../adapters" }
 creditia-store = { path = "../store" }
