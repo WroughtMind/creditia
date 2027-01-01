@@ -23,17 +23,36 @@ struct Args {
     pos: Vec<String>,
     flags: HashMap<String, String>,
     switches: Vec<String>,
+    ranges: Vec<String>,
 }
 
 fn parse_args() -> Args {
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    let mut a = Args { cmd: raw.first().cloned().unwrap_or_default(), pos: vec![], flags: HashMap::new(), switches: vec![] };
+    parse_args_from(&raw)
+}
+
+fn parse_args_from(raw: &[String]) -> Args {
+    let mut a = Args { cmd: raw.first().cloned().unwrap_or_default(), pos: vec![], flags: HashMap::new(), switches: vec![], ranges: vec![] };
     let mut i = 1;
     while i < raw.len() {
         let x = &raw[i];
         if x == "--" {
             a.pos.extend_from_slice(&raw[i + 1..]);
             break;
+        }
+        if a.cmd == "blame" && (x == "-L" || x.starts_with("-L")) {
+            if x == "-L" {
+                if i + 1 < raw.len() && !raw[i + 1].starts_with("--") {
+                    a.ranges.push(raw[i + 1].clone());
+                    i += 1;
+                } else {
+                    a.ranges.push(String::new());
+                }
+            } else if let Some(v) = x.strip_prefix("-L") {
+                a.ranges.push(v.strip_prefix('=').unwrap_or(v).to_string());
+            }
+            i += 1;
+            continue;
         }
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
@@ -90,7 +109,7 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   doctor                           检查各数据源
   capture   --agent ID [--out F] -- <ACP agent 命令> [参数]
                                    在 ACP 客户端中透明采集成功编辑（按需开启）
-  blame     <路径>[:<行号>] [--repo P]  这一行或整个文件是谁写的
+  blame     <路径>[:<行号>|<起>-<止>] [-L <起>,<止>] [--rev R] [--repo P]  按文件或行范围查看每一行是谁写的
   status    [--repo P] [--staged] [--level strict|standard|loose]
                                    查看未提交（或已暂存）变更的实时 AI 行级归因与活跃 agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
@@ -129,7 +148,7 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   doctor                           check every data source
   capture   --agent ID [--out F] -- <ACP agent command> [args]
                                    opt-in transparent capture of completed ACP edits
-  blame     <path>[:<line>] [--repo P]  which tool and model wrote this line or file
+  blame     <path>[:<line>|<start>-<end>] [-L <start>,<end>] [--rev R] [--repo P]  blame a file or line range
   status    [--repo P] [--staged] [--level strict|standard|loose]
                                    live AI line-level attribution for uncommitted (or staged) changes and active agent
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
@@ -219,9 +238,9 @@ fn main() {
                     v["warnings"] = json!(warnings);
                 }
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
-            } else if a.cmd == "blame" && use_color(&a) && v["line"].as_u64().is_some() {
+            } else if a.cmd == "blame" && use_color(&a) && v["line"].is_u64() {
                 let rel = v["file"].as_str().unwrap_or("");
-                let line = v["line"].as_u64().unwrap_or(1) as usize;
+                let line = v["line"].as_u64().unwrap() as usize;
                 println!("{}", format_blame(rel, line, &v, true));
                 for w in &warnings {
                     eprintln!("{}{w}", tr!("警告：", "warning: "));
@@ -563,7 +582,7 @@ fn format_usd(v: f64) -> String {
 fn cmd_analyze(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
     let invoked = a.flags.get("repo").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).and_then(|p| p.canonicalize().ok());
-    let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), blame: None, config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked };
+    let opts = analyze::Opts { fresh: a.on("fresh"), github: a.on("github"), out: a.flags.get("out").map(PathBuf::from), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked };
     let r = analyze::run(&repo, &opts)?;
     let mut roi_parts = vec![];
     if let Some(usd) = r.cost_usd {
@@ -686,17 +705,171 @@ fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
 
 // ───────────────────────── blame ─────────────────────────
 
-fn parse_blame_target(q: &str) -> (String, Option<usize>) {
-    if let Some((f, l)) = q.rsplit_once(':') {
-        if !f.is_empty() {
-            if let Ok(line) = l.parse::<usize>() {
-                if line > 0 {
-                    return (f.to_string(), Some(line));
-                }
+#[derive(Debug, PartialEq, Eq)]
+struct ParsedBlameTarget {
+    file: String,
+    ranges: Vec<analyze::BlameLineRange>,
+    legacy_single_line: Option<usize>,
+}
+
+fn parse_pos_line(raw: &str, context: &str) -> R<usize> {
+    let n: usize = raw.parse().map_err(|_| {
+        tr!("无效行号：{context}", "invalid line number: {context}")
+    })?;
+    if n == 0 {
+        return Err(tr!(
+            "行号必须大于 0：{context}",
+            "line number must be greater than 0: {context}"
+        ));
+    }
+    Ok(n)
+}
+
+fn parse_l_range(spec: &str) -> R<analyze::BlameLineRange> {
+    if spec.is_empty() {
+        return Err(tr!(
+            "-L 需要 <起>,<止> 范围参数",
+            "-L requires a <start>,<end> range argument"
+        ));
+    }
+    let Some((start_s, end_s)) = spec.split_once(',') else {
+        return Err(tr!(
+            "无效的 -L 范围：{spec}（期望 <起>,<止> 或 <起>,）",
+            "invalid -L range: {spec} (expected <start>,<end> or <start>,)"
+        ));
+    };
+    let start = parse_pos_line(start_s, spec)?;
+    if end_s.is_empty() {
+        return Ok(analyze::BlameLineRange { start, end: None });
+    }
+    let end = parse_pos_line(end_s, spec)?;
+    if start > end {
+        return Err(tr!(
+            "行范围倒置：{spec}",
+            "inverted line range: {spec}"
+        ));
+    }
+    Ok(analyze::BlameLineRange { start, end: Some(end) })
+}
+
+fn split_target_colon(q: &str) -> Option<(&str, &str)> {
+    let (left, right) = q.rsplit_once(':')?;
+    // Ignore Windows drive letters like C:\path or C:/path.
+    if left.len() == 1
+        && left.bytes().all(|b| b.is_ascii_alphabetic())
+        && right.starts_with(['\\', '/'])
+    {
+        return None;
+    }
+    Some((left, right))
+}
+
+fn parse_blame_target(q: &str, l_flags: &[String]) -> R<ParsedBlameTarget> {
+    if let Some((file, suffix)) = split_target_colon(q) {
+        if file.is_empty() {
+            return Err(tr!("缺少文件路径：{q}", "missing file path: {q}"));
+        }
+        if !l_flags.is_empty() {
+            return Err(tr!(
+                "不能同时使用 <路径>:<行号/范围> 与 -L 参数",
+                "cannot combine <path>:<line|range> with -L"
+            ));
+        }
+        if let Some((start_s, end_s)) = suffix.split_once('-') {
+            let start = parse_pos_line(start_s, suffix)?;
+            let end = parse_pos_line(end_s, suffix)?;
+            if start > end {
+                return Err(tr!(
+                    "行范围倒置：{suffix}",
+                    "inverted line range: {suffix}"
+                ));
+            }
+            return Ok(ParsedBlameTarget {
+                file: file.to_string(),
+                ranges: vec![analyze::BlameLineRange { start, end: Some(end) }],
+                legacy_single_line: None,
+            });
+        }
+        let line = parse_pos_line(suffix, suffix)?;
+        return Ok(ParsedBlameTarget {
+            file: file.to_string(),
+            ranges: vec![analyze::BlameLineRange { start: line, end: Some(line) }],
+            legacy_single_line: Some(line),
+        });
+    }
+
+    if q.is_empty() {
+        return Err(tr!("缺少文件路径", "missing file path"));
+    }
+    let mut ranges = Vec::with_capacity(l_flags.len());
+    for spec in l_flags {
+        ranges.push(parse_l_range(spec)?);
+    }
+    Ok(ParsedBlameTarget {
+        file: q.to_string(),
+        ranges,
+        legacy_single_line: None,
+    })
+}
+
+fn display_width(s: &str) -> usize {
+    s.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum()
+}
+
+fn pad_right(s: &str, width: usize) -> String {
+    let w = display_width(s);
+    if w >= width {
+        s.to_string()
+    } else {
+        format!("{s}{}", " ".repeat(width - w))
+    }
+}
+
+fn evidence_label(lv: creditia_core::model::Level) -> &'static str {
+    match lv {
+        creditia_core::model::Level::Verified => "verified",
+        creditia_core::model::Level::Manual => "manual",
+        creditia_core::model::Level::Declared => "declared",
+        creditia_core::model::Level::Inferred => "inferred",
+        creditia_core::model::Level::Unattributed => "unattributed",
+    }
+}
+
+fn blame_author_label(line: &analyze::BlameLineInfo, hide_names: bool, include_model: bool) -> String {
+    if let Some(h) = &line.harness {
+        if include_model {
+            if let Some(m) = &line.model {
+                return format!("{h}/{m}");
             }
         }
+        return h.clone();
     }
-    (q.to_string(), None)
+    if line.kind == "human" {
+        if hide_names {
+            return tr!("其他贡献者", "other contributors");
+        }
+        return line.name.clone().unwrap_or_else(|| line.contributor.clone());
+    }
+    tr!("未确认", "unattributed")
+}
+
+fn blame_line_json(l: &analyze::BlameLineInfo) -> Value {
+    json!({
+        "line": l.line,
+        "commit": l.commit,
+        "contributor": l.contributor,
+        "harness": l.harness,
+        "model": l.model,
+        "name": l.name,
+        "evidence": l.evidence,
+        "date": l.date,
+        "subject": l.subject,
+        "unit": l.unit,
+        "unitTitle": l.unit_title,
+        "session": l.session,
+        "sessionTime": l.session_time,
+        "text": l.text,
+    })
 }
 
 fn use_color(a: &Args) -> bool {
@@ -751,6 +924,13 @@ fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
         .as_str()
         .map(String::from)
         .or_else(|| b["name"].as_str().map(String::from))
+        .or_else(|| {
+            if b["contributor"].as_str().is_some_and(|c| c.starts_with("human:")) {
+                Some(tr!("其他贡献者", "other contributors"))
+            } else {
+                None
+            }
+        })
         .unwrap_or_else(|| tr!("未确认", "unattributed"));
     let model = b["model"].as_str().map(|m| format!("  {m}")).unwrap_or_default();
     let commit = b["commit"].as_str().unwrap_or("");
@@ -760,10 +940,18 @@ fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
     let evidence = b["evidence"].as_str().unwrap_or("");
 
     if !colored {
+        let unit_line = unit
+            .map(|u| {
+                if unit_title.is_empty() {
+                    tr!("项    {u}\n", "item        {u}\n")
+                } else {
+                    tr!("项    {u}  {unit_title}\n", "item        {u}  {unit_title}\n")
+                }
+            })
+            .unwrap_or_default();
         return tr!(
-            "{rel}:{line}\n作者  {who}{model}\n提交  {commit} {date}\n{}证据  {evidence}",
-            "{rel}:{line}\nwritten by  {who}{model}\ncommit      {commit} {date}\n{}evidence    {evidence}",
-            unit.map(|u| tr!("项    {u}  {unit_title}\n", "item        {u}  {unit_title}\n")).unwrap_or_default()
+            "{rel}:{line}\n作者  {who}{model}\n提交  {commit} {date}\n{unit_line}证据  {evidence}",
+            "{rel}:{line}\nwritten by  {who}{model}\ncommit      {commit} {date}\n{unit_line}evidence    {evidence}"
         );
     }
 
@@ -782,51 +970,144 @@ fn format_blame(rel: &str, line: usize, b: &Value, colored: bool) -> String {
         (dim("作者  "), dim("提交  "), dim("项    "), dim("证据  "))
     };
     let unit_line = unit
-        .map(|u| format!("{l_item}{u}  {unit_title}\n"))
+        .map(|u| {
+            if unit_title.is_empty() {
+                format!("{l_item}{u}\n")
+            } else {
+                format!("{l_item}{u}  {unit_title}\n")
+            }
+        })
         .unwrap_or_default();
     format!("{header}\n{l_author}{who_styled}{model_styled}\n{l_commit}{commit}{date_styled}\n{unit_line}{l_evidence}{evidence}")
 }
 
 fn cmd_blame(a: &Args) -> R<(Value, Vec<String>)> {
     let repo = a.repo()?;
-    let q = a.pos.first().ok_or_else(|| tr!("用法：creditia-core blame <路径>[:<行号>]", "usage: creditia-core blame <path>[:<line>]"))?;
-    let (file, line) = parse_blame_target(q);
-    // 路径允许是绝对路径或相对 cwd 的路径，统一成仓库内相对路径
-    let abs = PathBuf::from(&file);
+    let q = a.pos.first().ok_or_else(|| {
+        tr!(
+            "用法：creditia-core blame <路径>[:<行号>|<起>-<止>] [-L <起>,<止>] [--rev R] [--repo P]",
+            "usage: creditia-core blame <path>[:<line>|<start>-<end>] [-L <start>,<end>] [--rev R] [--repo P]"
+        )
+    })?;
+    let parsed = parse_blame_target(q, &a.ranges)?;
+    // 路径允许是绝对路径或相对 cwd / 仓库的路径，统一成仓库内相对路径（使用 `/`）
+    let abs = PathBuf::from(&parsed.file);
     let rel = if abs.is_absolute() {
-        abs.canonicalize().unwrap_or(abs).strip_prefix(&repo).map(|p| p.display().to_string()).unwrap_or(file.clone())
+        abs.canonicalize()
+            .unwrap_or(abs)
+            .strip_prefix(&repo)
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| parsed.file.clone())
     } else {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        cwd.join(&file).canonicalize().ok().and_then(|p| p.strip_prefix(&repo).ok().map(|p| p.display().to_string())).unwrap_or(file.clone())
+        cwd.join(&parsed.file)
+            .canonicalize()
+            .ok()
+            .and_then(|p| p.strip_prefix(&repo).ok().map(|p| p.display().to_string()))
+            .or_else(|| {
+                if a.flags.contains_key("repo") {
+                    None
+                } else {
+                    cwd.canonicalize()
+                        .ok()
+                        .and_then(|c| c.strip_prefix(&repo).ok().map(|sub| sub.join(&parsed.file).display().to_string()))
+                }
+            })
+            .unwrap_or_else(|| parsed.file.clone())
     };
     let rel = rel.replace('\\', "/");
-    let opts = analyze::Opts { fresh: false, github: false, out: None, blame: Some((rel.clone(), line)), config: a.flags.get("config").map(PathBuf::from), level: a.flags.get("level").cloned(), invoked: None };
-    let r = analyze::run(&repo, &opts)?;
-    let b = r.blame.ok_or_else(|| match line {
-        Some(ln) => tr!("没找到 {rel}:{ln}", "not found: {rel}:{ln}"),
-        None => tr!("没找到 {rel}", "not found: {rel}"),
-    })?;
-    let summary = match line {
-        Some(ln) => format_blame(&rel, ln, &b, false),
-        None => {
-            let lines = b["lines"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-            let mut out = Vec::with_capacity(lines.len() + 1);
-            out.push(format!("{rel} ({})", b["head"].as_str().map(|h| &h[..10.min(h.len())]).unwrap_or("")));
-            for entry in lines {
-                let ln = entry["line"].as_u64().unwrap_or(0);
-                let who = entry["harness"].as_str().map(|h| h.to_string()).or(entry["name"].as_str().map(String::from)).unwrap_or_else(|| tr!("未确认", "unattributed"));
-                let model = entry["model"].as_str().map(|m| format!(" {m}")).unwrap_or_default();
-                let ev = entry["evidence"].as_str().unwrap_or("");
-                let commit = entry["commit"].as_str().unwrap_or("");
-                let date = entry["date"].as_str().unwrap_or("");
-                out.push(format!("{ln:>5}  {who}{model}  [{ev}]  {commit}  {date}"));
-            }
-            out.join("\n")
-        }
+    let rel = rel.strip_prefix("./").unwrap_or(&rel).to_string();
+
+    let rev = a.flags.get("rev").cloned().unwrap_or_else(|| "HEAD".into());
+    let opts = analyze::BlameOpts {
+        file: rel.clone(),
+        ranges: parsed.ranges,
+        rev,
+        config: a.flags.get("config").map(PathBuf::from),
+        level: a.flags.get("level").cloned(),
     };
-    let mut v = b;
-    v["summary"] = json!(summary);
-    Ok((v, r.warnings))
+    let report = analyze::blame(&repo, &opts)?;
+
+    if let Some(line) = parsed.legacy_single_line {
+        let b = report
+            .lines
+            .first()
+            .ok_or_else(|| tr!("没找到 {rel}:{line}", "not found: {rel}:{line}"))?;
+        let mut v = json!({
+            "file": report.file,
+            "line": b.line,
+            "rev": report.rev,
+            "contributor": b.contributor,
+            "harness": b.harness,
+            "model": b.model,
+            "name": b.name,
+            "evidence": b.evidence,
+            "commit": b.commit,
+            "date": b.date,
+            "subject": b.subject,
+            "unit": b.unit,
+            "unitTitle": b.unit_title,
+            "session": b.session,
+            "sessionTime": b.session_time,
+            "tzOffset": report.tz_offset,
+            "text": b.text,
+        });
+        let summary = format_blame(&rel, line, &v, false);
+        v["summary"] = json!(summary);
+        return Ok((v, report.warnings));
+    }
+
+    // 整文件或行范围输出：按列对齐（提交、贡献者/工具与模型、证据等级、日期、行号、源码）
+    let authors: Vec<String> = report
+        .lines
+        .iter()
+        .map(|l| blame_author_label(l, report.hide_names, true))
+        .collect();
+    let author_w = authors.iter().map(|s| display_width(s)).max().unwrap_or(0);
+    let ev_w = report
+        .lines
+        .iter()
+        .map(|l| evidence_label(l.evidence).len())
+        .max()
+        .unwrap_or(0);
+    let line_w = report
+        .lines
+        .iter()
+        .map(|l| l.line.to_string().len())
+        .max()
+        .unwrap_or(1);
+    let mut rows = Vec::with_capacity(report.lines.len());
+    for (l, author) in report.lines.iter().zip(&authors) {
+        let ev = evidence_label(l.evidence);
+        let date = l.date.as_deref().unwrap_or("----------");
+        rows.push(format!(
+            "{} ({}  {:<ev_w$}  {}  {:>line_w$}) {}",
+            l.commit,
+            pad_right(author, author_w),
+            ev,
+            date,
+            l.line,
+            l.text
+        ));
+    }
+    let summary = rows.join("\n");
+    let ranges_json: Vec<Value> = report
+        .ranges
+        .iter()
+        .map(|&(start, end)| json!({ "start": start, "end": end }))
+        .collect();
+    let lines_json: Vec<Value> = report.lines.iter().map(blame_line_json).collect();
+    let v = json!({
+        "file": report.file,
+        "head": report.rev,
+        "rev": report.rev,
+        "ranges": ranges_json,
+        "totalLines": report.total_lines,
+        "tzOffset": report.tz_offset,
+        "lines": lines_json,
+        "summary": summary,
+    });
+    Ok((v, report.warnings))
 }
 
 // ───────────────────────── status / diff ─────────────────────────
@@ -1786,12 +2067,93 @@ mod hook_tests {
     }
 
     #[test]
-    fn blame_target_parses_line_and_whole_file() {
-        assert_eq!(super::parse_blame_target("src/main.rs:42"), ("src/main.rs".into(), Some(42)));
-        assert_eq!(super::parse_blame_target("src/main.rs"), ("src/main.rs".into(), None));
-        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs"), (r"C:\repo\src\main.rs".into(), None));
-        assert_eq!(super::parse_blame_target(r"C:\repo\src\main.rs:12"), (r"C:\repo\src\main.rs".into(), Some(12)));
-        assert_eq!(super::parse_blame_target("src/main.rs:0"), ("src/main.rs:0".into(), None));
+    fn blame_args_and_target_parsing() {
+        use super::analyze::BlameLineRange;
+        use super::{parse_args_from, parse_blame_target, ParsedBlameTarget};
+
+        let raw: Vec<String> = [
+            "blame", "-L", "1,5", "-L10,12", "-L=20,", "src/main.rs", "--rev", "HEAD~1", "--json",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let a = parse_args_from(&raw);
+        assert_eq!(a.cmd, "blame");
+        assert_eq!(a.pos, vec!["src/main.rs"]);
+        assert_eq!(a.ranges, vec!["1,5", "10,12", "20,"]);
+        assert_eq!(a.flags.get("rev").map(String::as_str), Some("HEAD~1"));
+        assert!(a.on("json"));
+
+        // Full file default
+        assert_eq!(
+            parse_blame_target("src/main.rs", &[]).unwrap(),
+            ParsedBlameTarget {
+                file: "src/main.rs".into(),
+                ranges: vec![],
+                legacy_single_line: None,
+            }
+        );
+
+        // Windows drive paths
+        assert_eq!(
+            parse_blame_target(r"C:\repo\src\main.rs", &[]).unwrap(),
+            ParsedBlameTarget {
+                file: r"C:\repo\src\main.rs".into(),
+                ranges: vec![],
+                legacy_single_line: None,
+            }
+        );
+        assert_eq!(
+            parse_blame_target(r"C:\repo\src\main.rs:12", &[]).unwrap(),
+            ParsedBlameTarget {
+                file: r"C:\repo\src\main.rs".into(),
+                ranges: vec![BlameLineRange { start: 12, end: Some(12) }],
+                legacy_single_line: Some(12),
+            }
+        );
+
+        // Legacy single line
+        assert_eq!(
+            parse_blame_target("src/main.rs:12", &[]).unwrap(),
+            ParsedBlameTarget {
+                file: "src/main.rs".into(),
+                ranges: vec![BlameLineRange { start: 12, end: Some(12) }],
+                legacy_single_line: Some(12),
+            }
+        );
+
+        // Colon range
+        assert_eq!(
+            parse_blame_target("src/main.rs:40-85", &[]).unwrap(),
+            ParsedBlameTarget {
+                file: "src/main.rs".into(),
+                ranges: vec![BlameLineRange { start: 40, end: Some(85) }],
+                legacy_single_line: None,
+            }
+        );
+
+        // Multiple -L ranges including single line and open-ended
+        assert_eq!(
+            parse_blame_target("src/main.rs", &a.ranges).unwrap(),
+            ParsedBlameTarget {
+                file: "src/main.rs".into(),
+                ranges: vec![
+                    BlameLineRange { start: 1, end: Some(5) },
+                    BlameLineRange { start: 10, end: Some(12) },
+                    BlameLineRange { start: 20, end: None },
+                ],
+                legacy_single_line: None,
+            }
+        );
+
+        // Invalid inputs
+        assert!(parse_blame_target("src/main.rs:abc", &[]).is_err());
+        assert!(parse_blame_target("src/main.rs:0", &[]).is_err());
+        assert!(parse_blame_target("src/main.rs:10-5", &[]).is_err());
+        assert!(parse_blame_target("src/main.rs", &["10,5".into()]).is_err());
+        assert!(parse_blame_target("src/main.rs", &["abc,5".into()]).is_err());
+        assert!(parse_blame_target("src/main.rs", &["".into()]).is_err());
+        assert!(parse_blame_target("src/main.rs:5", &["1,3".into()]).is_err());
     }
 
     #[test]

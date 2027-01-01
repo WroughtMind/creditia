@@ -53,7 +53,7 @@ creditia export --list                        # 全部卡片、版式、风格�
 creditia hook install                         # 以后每次提交自动盖章：写入 Git 提交，无需依赖本地日志
 creditia release install                      # 跟着发版：Release 说明、PR 评论里写上署名
 creditia schedule install                     # 每小时把各项目的新记录收进作品库：工具清理旧日志以后证据还在
-creditia blame src/core/analyze.ts:12         # 这一行是哪个工具、哪个模型写的
+creditia blame src/core/analyze.ts            # 查看整文件或行范围归因（也支持 :12、:10-40、-L 10,40、--rev）
 creditia doc --by contributor                 # 团队仓库：按贡献者看，每位提交者的提交里各工具占多少
 ```
 
