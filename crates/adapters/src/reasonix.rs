@@ -1,6 +1,6 @@
 //! Reasonix flat transcripts, append/replace event logs, and schema-2 message DAGs.
 use crate::{native_history as n, trace_import as imp, Activity, Health, Stats};
-use creditia_core::model::{FileGroup, PathMap, Src, Store};
+use creditia_core::model::{FileGroup, PathMap, SessionRole, Src, Store};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -81,9 +81,9 @@ fn order_time(v: &Value) -> (i64, u32) {
     };
     (crate::any_ts(v).unwrap_or(0), nanos)
 }
-fn replay(rows: &[Value]) -> Result<Vec<Value>, String> {
+fn replay(rows: &[Value]) -> Result<(Vec<Value>, u32), String> {
     if rows.iter().all(|r| r["role"].is_string()) {
-        return Ok(rows.to_vec());
+        return Ok((rows.to_vec(), 0));
     }
     if rows.first().and_then(|r| r["schema_version"].as_u64()) == Some(2) {
         let mut nodes: HashMap<String, (String, Value)> = HashMap::new();
@@ -91,6 +91,7 @@ fn replay(rows: &[Value]) -> Result<Vec<Value>, String> {
         let mut selected = String::new();
         let mut patches = HashMap::new();
         let mut redactions = HashMap::new();
+        let mut compactions = 0u32;
         for (i, r) in rows.iter().enumerate() {
             if r["schema_version"] != 2 {
                 return Err("unsupported mixed Reasonix DAG version".into());
@@ -150,8 +151,9 @@ fn replay(rows: &[Value]) -> Result<Vec<Value>, String> {
                 }
                 "select" => selected = h.into(),
                 "retire" => heads.entry(h.into()).or_default().retired = true,
+                "compaction" => compactions += 1,
                 "system" | "log" | "writer" | "rename" | "turn_begin" | "turn_end"
-                | "compaction" | "checkpoint" => {}
+                | "checkpoint" => {}
                 other => return Err(format!("unsupported Reasonix DAG event: {other}")),
             }
         }
@@ -182,7 +184,7 @@ fn replay(rows: &[Value]) -> Result<Vec<Value>, String> {
             id = parent;
         }
         out.reverse();
-        return Ok(out);
+        return Ok((out, compactions));
     }
     let mut out = vec![];
     for r in rows {
@@ -201,9 +203,15 @@ fn replay(rows: &[Value]) -> Result<Vec<Value>, String> {
             _ => return Err("unknown Reasonix event".into()),
         }
     }
-    Ok(out)
+    Ok((out, 0))
 }
-fn parse(rows: &[Value], metadata: &Value, id: &str, pm: &PathMap) -> FileGroup {
+fn parse(
+    rows: &[Value],
+    metadata: &Value,
+    id: &str,
+    pm: &PathMap,
+    compactions: u32,
+) -> FileGroup {
     let mut g = FileGroup::default();
     let mut calls = HashMap::new();
     let mut seen = HashSet::new();
@@ -284,6 +292,13 @@ fn parse(rows: &[Value], metadata: &Value, id: &str, pm: &PathMap) -> FileGroup 
         imp::push_scoped(&mut g, pm, cwd, path, &added, Src::Reasonix, model, id, ts);
     }
     n::session(&mut g, pm, Src::Reasonix, id, cwd, start, end, prompts, 0);
+    if let Some(sess) = g.sessions.last_mut().filter(|s| s.id == id) {
+        sess.compactions = (compactions > 0).then_some(compactions as i64);
+        if let Some(parent) = metadata["parent_id"].as_str().filter(|s| !s.is_empty()) {
+            sess.parent_session = Some(parent.to_string());
+            sess.role = Some(SessionRole::Fork);
+        }
+    }
     g
 }
 fn read(path: &Path, pm: &PathMap) -> Result<FileGroup, String> {
@@ -293,7 +308,7 @@ fn read(path: &Path, pm: &PathMap) -> Result<FileGroup, String> {
     } else {
         path
     };
-    let rows = replay(&n::jsonl(source)?)?;
+    let (rows, compactions) = replay(&n::jsonl(source)?)?;
     let metadata = meta(path);
     if metadata["superseded"] == true {
         return Ok(FileGroup {
@@ -312,6 +327,7 @@ fn read(path: &Path, pm: &PathMap) -> Result<FileGroup, String> {
         &metadata,
         path.file_stem().and_then(|s| s.to_str()).unwrap_or(""),
         pm,
+        compactions,
     ))
 }
 pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
@@ -348,9 +364,9 @@ mod tests {
             json!({"role":"tool","tool_call_id":"c","content":"edited /demo/src/main.rs\nActual replacement receipt after write:\n@@ replacement 1 of 1 (1 occurrence(s)) @@\n-old\n+fn actual() {}\n"}),
         ];
         let m = json!({"workspace":"/demo"});
-        assert_eq!(parse(&rows, &m, "s", &n::project()).evs.len(), 1);
+        assert_eq!(parse(&rows, &m, "s", &n::project(), 0).evs.len(), 1);
         rows[1]["tool_failure"] = json!({"reason":"error"});
-        assert!(parse(&rows, &m, "s", &n::project()).evs.is_empty());
+        assert!(parse(&rows, &m, "s", &n::project(), 0).evs.is_empty());
     }
     #[test]
     fn dag_rewind_redaction_and_unknown_version() {
@@ -359,13 +375,33 @@ mod tests {
             json!({"schema_version":2,"type":"message","id":"b","parent":"a","msgs":[{"role":"tool"}]}),
             json!({"schema_version":2,"type":"redact","targets":{"a":[{"role":"user"}]}}),
             json!({"schema_version":2,"type":"rewind","to":"a"}),
+            json!({"schema_version":2,"type":"compaction"}),
         ];
-        assert_eq!(replay(&rows).unwrap(), vec![json!({"role":"user"})]);
+        assert_eq!(replay(&rows).unwrap(), (vec![json!({"role":"user"})], 1));
         assert!(replay(&[json!({"schema_version":99})]).is_err());
         let rows = vec![
             json!({"schema_version":2,"type":"message","id":"a","head":"newer","at":"2026-10-23T01:00:00.100Z","msgs":[{"role":"user","content":"newer"}]}),
             json!({"schema_version":2,"type":"message","id":"b","head":"older","at":"2026-10-23T01:00:00.050Z","msgs":[{"role":"user","content":"older"}]}),
         ];
-        assert_eq!(replay(&rows).unwrap()[0]["content"], "newer");
+        assert_eq!(replay(&rows).unwrap().0[0]["content"], "newer");
+    }
+    #[test]
+    fn fork_parent_and_compactions_preserved_without_fake_tokens() {
+        let rows = vec![
+            json!({"schema_version":2,"type":"message","id":"a","msgs":[{"role":"user","createdAt":"2026-10-23T02:00:00Z"}]}),
+            json!({"schema_version":2,"type":"compaction"}),
+            json!({"schema_version":2,"type":"compaction"}),
+        ];
+        let (replayed, compactions) = replay(&rows).unwrap();
+        assert_eq!(compactions, 2);
+        let meta = json!({"workspace":"/demo","created_at":"2026-10-23T01:00:00Z","parent_id":"parent-1"});
+        let g = parse(&replayed, &meta, "child-1", &n::project(), compactions);
+        assert_eq!(g.sessions.len(), 1);
+        let s = &g.sessions[0];
+        assert_eq!(s.parent_session.as_deref(), Some("parent-1"));
+        assert_eq!(s.role, Some(SessionRole::Fork));
+        assert_eq!(s.compactions, Some(2));
+        assert_eq!(s.tokens, 0);
+        assert!(s.token_breakdown.is_none());
     }
 }

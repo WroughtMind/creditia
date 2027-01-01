@@ -7,7 +7,7 @@
 //! 模型取线程的 model（provider + model）；线程里没有逐条时间，证据时间取线程的创建时间。
 
 use crate::{added_lines, open_ro, Activity, ActivityMap, Health, Stats};
-use creditia_core::model::{FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::{date_local, parse_iso};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -209,30 +209,18 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             }
         }
         let u = &v["cumulative_token_usage"];
-        let inp = u["input_tokens"].as_i64();
-        let out = u["output_tokens"].as_i64();
-        let cw = u["cache_creation_input_tokens"].as_i64();
-        let cr = u["cache_read_input_tokens"].as_i64();
-        let has_split = inp.is_some() || out.is_some() || cw.is_some() || cr.is_some();
-        let (inp, out, cw, cr) = (inp.unwrap_or(0), out.unwrap_or(0), cw.unwrap_or(0), cr.unwrap_or(0));
-        let tokens = inp + out + cw + cr;
-        g.sessions.push(Session {
-            src: Src::Zed,
-            id: r.id.clone(),
-            model,
-            start,
-            end: r.updated.max(start),
-            tokens,
-            input_tokens: has_split.then_some(inp),
-            output_tokens: has_split.then_some(out),
-            cache_read_tokens: has_split.then_some(cr),
-            cache_write_tokens: has_split.then_some(cw),
-            branch: None,
-            prompts: p.prompts,
-            reviewer: false,
-            has_content: true,
-            provider,
-        });
+        let breakdown = TokenBreakdown {
+            input: u["input_tokens"].as_i64().unwrap_or(0),
+            output: u["output_tokens"].as_i64().unwrap_or(0),
+            cache_read: u["cache_read_input_tokens"].as_i64().unwrap_or(0),
+            cache_write: u["cache_creation_input_tokens"].as_i64().unwrap_or(0),
+            reasoning: 0,
+            tool: 0,
+        };
+        let tokens = breakdown.total();
+        let mut sess = Session::basic(Src::Zed, r.id.clone(), model, start, r.updated.max(start), tokens, None, p.prompts, false, true, provider);
+        sess.token_breakdown = breakdown.into_option();
+        g.sessions.push(sess);
         n += 1;
         store.groups.insert(gk, g);
     }

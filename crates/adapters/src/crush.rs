@@ -7,7 +7,7 @@
 //! 模型取写入之前最近一条 assistant 消息的 `model`，渠道取 `provider`；token 是会话的 prompt_tokens + completion_tokens。
 
 use crate::{added_lines, open_ro, Activity, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, SessionRole, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -49,9 +49,8 @@ struct Sess {
     created: i64,
     updated: i64,
     tokens: i64,
-    input_tokens: i64,
-    output_tokens: i64,
-    has_split: bool,
+    breakdown: TokenBreakdown,
+    cost_usd: Option<f64>,
     prompts: i64,
     /// assistant 消息：(时间, 模型, 渠道)，按时间排
     turns: Vec<(i64, String, String)>,
@@ -63,21 +62,25 @@ type Version = (String, String, i64, String, i64);
 fn sessions(c: &rusqlite::Connection) -> Vec<Sess> {
     let mut by: HashMap<String, Sess> = HashMap::new();
     let mut order: Vec<String> = vec![];
-    if let Ok(mut q) = c.prepare("SELECT id, parent_session_id, created_at, updated_at, prompt_tokens, completion_tokens FROM sessions") {
+    let sess_sql = if has_column(c, "sessions", "cost") {
+        "SELECT id, parent_session_id, created_at, updated_at, prompt_tokens, completion_tokens, cost FROM sessions"
+    } else {
+        "SELECT id, parent_session_id, created_at, updated_at, prompt_tokens, completion_tokens, NULL FROM sessions"
+    };
+    if let Ok(mut q) = c.prepare(sess_sql) {
         let rows = q.query_map([], |r| {
-            let inp = r.get::<_, Option<i64>>(4)?;
-            let out = r.get::<_, Option<i64>>(5)?;
-            let has_split = inp.is_some() || out.is_some();
-            let (inp, out) = (inp.unwrap_or(0), out.unwrap_or(0));
+            let input = r.get::<_, Option<i64>>(4)?.unwrap_or(0);
+            let output = r.get::<_, Option<i64>>(5)?.unwrap_or(0);
+            let breakdown = TokenBreakdown { input, output, ..Default::default() };
+            let cost_usd = r.get::<_, Option<f64>>(6)?.filter(|&v| v > 0.0);
             Ok(Sess {
                 id: r.get(0)?,
                 parent: r.get::<_, Option<String>>(1)?.filter(|s| !s.is_empty()),
                 created: secs(r.get::<_, Option<i64>>(2)?.unwrap_or(0)),
                 updated: secs(r.get::<_, Option<i64>>(3)?.unwrap_or(0)),
-                tokens: inp + out,
-                input_tokens: inp,
-                output_tokens: out,
-                has_split,
+                tokens: breakdown.total(),
+                breakdown,
+                cost_usd,
                 ..Default::default()
             })
         });
@@ -196,46 +199,21 @@ pub fn scan(store: &mut Store, pm: &PathMap, roots: &[String], st: &mut Stats) {
                 }
             }
         }
-        // 子会话（agent 工具派出去的）没写文件就并进父会话：只加 token
-        let mut extra: HashMap<String, (i64, i64, i64, bool)> = HashMap::new();
         for s in &ss {
-            if let Some(p) = &s.parent {
-                if !with_ev.contains(&s.id) && idx.contains_key(p.as_str()) {
-                    let e = extra.entry(p.clone()).or_default();
-                    e.0 += s.tokens;
-                    e.1 += s.input_tokens;
-                    e.2 += s.output_tokens;
-                    e.3 |= s.has_split;
-                }
-            }
-        }
-        for s in &ss {
-            if s.turns.is_empty() || (s.parent.as_ref().is_some_and(|p| idx.contains_key(p.as_str())) && !with_ev.contains(&s.id)) {
+            if s.turns.is_empty() && !with_ev.contains(&s.id) {
                 continue;
             }
             let model = top(s.turns.iter().map(|t| t.1.as_str()));
             let provider = Some(top(s.turns.iter().map(|t| t.2.as_str()))).filter(|p| !p.is_empty());
             let end = s.updated.max(s.turns.last().map(|t| t.0).unwrap_or(0));
-            let ex = extra.get(&s.id).copied().unwrap_or_default();
-            let tokens = s.tokens + ex.0;
-            let has_split = s.has_split || ex.3;
-            g.sessions.push(Session {
-                src: Src::Crush,
-                id: s.id.clone(),
-                model,
-                start: s.created,
-                end,
-                tokens,
-                input_tokens: has_split.then_some(s.input_tokens + ex.1),
-                output_tokens: has_split.then_some(s.output_tokens + ex.2),
-                cache_read_tokens: None,
-                cache_write_tokens: None,
-                branch: None,
-                prompts: s.prompts,
-                reviewer: false,
-                has_content: true,
-                provider,
-            });
+            let mut sess = Session::basic(Src::Crush, s.id.clone(), model, s.created, end, s.tokens, None, s.prompts, false, true, provider);
+            sess.token_breakdown = s.breakdown.into_option();
+            sess.cost_usd = s.cost_usd;
+            if let Some(p) = &s.parent {
+                sess.parent_session = Some(p.clone());
+                sess.role = Some(SessionRole::Subagent);
+            }
+            g.sessions.push(sess);
         }
         n += g.sessions.len();
         store.groups.insert(gk, g);
@@ -306,7 +284,7 @@ mod tests {
             "CREATE TABLE sessions (id TEXT PRIMARY KEY, parent_session_id TEXT, title TEXT, message_count INTEGER, prompt_tokens INTEGER, completion_tokens INTEGER, cost REAL, updated_at INTEGER, created_at INTEGER);
              CREATE TABLE messages (id TEXT PRIMARY KEY, session_id TEXT, role TEXT, parts TEXT, model TEXT, created_at INTEGER, updated_at INTEGER, finished_at INTEGER, provider TEXT);
              CREATE TABLE files (id TEXT PRIMARY KEY, session_id TEXT, path TEXT, content TEXT, version INTEGER, created_at INTEGER, updated_at INTEGER);
-             INSERT INTO sessions VALUES ('s1', NULL, 't', 4, 1000, 200, 0, 300, 100), ('sub', 's1', 't', 2, 50, 5, 0, 150, 120);
+             INSERT INTO sessions VALUES ('s1', NULL, 't', 4, 1000, 200, 0.42, 300, 100), ('sub', 's1', 't', 2, 50, 5, 0.03, 150, 120);
              INSERT INTO messages VALUES
                ('m1', 's1', 'user', '[{\"type\":\"text\",\"data\":{\"text\":\"add it\"}}]', '', 100, 100, 100, ''),
                ('m2', 's1', 'assistant', '[]', 'claude-sonnet-4-5', 105, 105, 106, 'anthropic'),
@@ -326,6 +304,12 @@ mod tests {
         // hidden 的续写不算一次提问
         assert_eq!(s1.prompts, 1);
         assert_eq!(s1.turns.len(), 2);
+        assert_eq!(s1.breakdown, TokenBreakdown { input: 1000, output: 200, ..Default::default() });
+        assert_eq!(s1.cost_usd, Some(0.42));
+        let sub = ss.iter().find(|s| s.id == "sub").unwrap();
+        assert_eq!(sub.parent.as_deref(), Some("s1"));
+        assert_eq!(sub.breakdown, TokenBreakdown { input: 50, output: 5, ..Default::default() });
+        assert_eq!(sub.cost_usd, Some(0.03));
         let vs = versions(&c);
         let refs: Vec<&Version> = vs.iter().collect();
         let w = written(&refs);

@@ -11,7 +11,7 @@
 //! Kilo Code 的命令行是 OpenCode 的分支：`~/.local/share/kilo/kilo.db`，同样的表，记为 Kilo Code。
 
 use crate::{any_ts, apply_patch_files, new_text, open_ro, path_arg, source_dir, Activity, ActivityMap, Health, Stats};
-use creditia_core::model::{fingerprint, Ev, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, Ev, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -71,11 +71,8 @@ fn dbs() -> Vec<(PathBuf, Src)> {
 struct Acc {
     evs: Vec<Ev>,
     tokens: i64,
-    input_tokens: i64,
-    output_tokens: i64,
-    cache_read_tokens: i64,
-    cache_write_tokens: i64,
-    has_split: bool,
+    breakdown: TokenBreakdown,
+    cost_usd: f64,
     prompts: i64,
     end: i64,
     models: HashMap<String, usize>,
@@ -139,38 +136,28 @@ impl Acc {
             }
         }
     }
-    fn session(self, src: Src, id: &str, start: i64, end: i64, v2_tokens: Option<(i64, i64, i64, i64)>) -> FileGroup {
+    fn session(self, src: Src, id: &str, start: i64, end: i64, db_breakdown: Option<TokenBreakdown>) -> FileGroup {
         let top = |m: HashMap<String, usize>| m.into_iter().max_by_key(|(k, n)| (*n, std::cmp::Reverse(k.clone()))).map(|(k, _)| k);
         let model = top(self.models).unwrap_or_default();
         let provider = top(self.providers);
-        let (tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens) = match v2_tokens {
-            Some((inp, out, cr, cw)) if inp + out + cr + cw > 0 => (inp + out + cr + cw, Some(inp), Some(out), Some(cr), Some(cw)),
-            _ if self.has_split => (self.tokens, Some(self.input_tokens), Some(self.output_tokens), Some(self.cache_read_tokens), Some(self.cache_write_tokens)),
-            _ => (self.tokens, None, None, None, None),
-        };
-        let s = Session { src, id: id.to_string(), model, start, end: end.max(self.end), tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, branch: None, prompts: self.prompts, reviewer: false, has_content: true, provider };
+        let breakdown = db_breakdown.filter(|b| !b.is_empty()).unwrap_or(self.breakdown);
+        let tokens = if !breakdown.is_empty() { breakdown.total() } else { self.tokens };
+        let mut s = Session::basic(src, id.to_string(), model, start, end.max(self.end), tokens, None, self.prompts, false, true, provider);
+        s.token_breakdown = breakdown.into_option();
+        s.cost_usd = (self.cost_usd > 0.0).then_some(self.cost_usd);
         FileGroup { evs: self.evs, sessions: vec![s], ..Default::default() }
     }
 }
 
-fn v1_tokens(acc: &mut Acc, t: &Value) {
-    let inp = t["input"].as_i64();
-    let out = t["output"].as_i64();
-    let reas = t["reasoning"].as_i64();
-    let cr = t["cache"]["read"].as_i64();
-    let cw = t["cache"]["write"].as_i64();
-    if inp.is_some() || out.is_some() || reas.is_some() || cr.is_some() || cw.is_some() {
-        acc.has_split = true;
+fn v1_tokens(t: &Value) -> TokenBreakdown {
+    TokenBreakdown {
+        input: t["input"].as_i64().unwrap_or(0),
+        output: t["output"].as_i64().unwrap_or(0),
+        cache_read: t["cache"]["read"].as_i64().unwrap_or(0),
+        cache_write: t["cache"]["write"].as_i64().unwrap_or(0),
+        reasoning: t["reasoning"].as_i64().unwrap_or(0),
+        tool: 0,
     }
-    let inp = inp.unwrap_or(0);
-    let out = out.unwrap_or(0) + reas.unwrap_or(0);
-    let cr = cr.unwrap_or(0);
-    let cw = cw.unwrap_or(0);
-    acc.input_tokens += inp;
-    acc.output_tokens += out;
-    acc.cache_read_tokens += cr;
-    acc.cache_write_tokens += cw;
-    acc.tokens += inp + out + cr + cw;
 }
 
 /// v1 的一条消息（JSON 文件或 message.data）：返回模型，顺便记 token、提问
@@ -183,7 +170,12 @@ fn v1_message(acc: &mut Acc, m: &Value, fallback_ts: i64) -> (String, i64) {
     }
     let model = m["modelID"].as_str().unwrap_or("").to_string();
     acc.assistant(&model, m["providerID"].as_str().unwrap_or(""));
-    v1_tokens(acc, &m["tokens"]);
+    let tb = v1_tokens(&m["tokens"]);
+    acc.breakdown.add(&tb);
+    acc.tokens += tb.total();
+    if let Some(c) = m["cost"].as_f64().filter(|&v| v > 0.0) {
+        acc.cost_usd += c;
+    }
     (model, ts)
 }
 
@@ -255,22 +247,23 @@ fn has_table(c: &rusqlite::Connection, t: &str) -> bool {
     c.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", [t], |_| Ok(())).is_ok()
 }
 
-type SplitTokens = (i64, i64, i64, i64);
-type DbSession = (String, String, i64, i64, Option<SplitTokens>, bool);
-
-/// 库里的会话：(id, 目录, 创建, 更新, 分项 token, 是否 v2)。v2 表里有的就不再算 v1 的
-fn db_sessions(c: &rusqlite::Connection) -> Vec<DbSession> {
+/// 库里的会话：(id, 目录, 创建, 更新, token 分桶, 是否 v2)。v2 表里有的就不再算 v1 的
+fn db_sessions(c: &rusqlite::Connection) -> Vec<(String, String, i64, i64, TokenBreakdown, bool)> {
     let mut out = vec![];
     let mut ids = HashSet::new();
     if has_table(c, "session_v2") && has_table(c, "session_message") {
         let sql = "SELECT s.id, s.directory, s.time_created, s.time_updated, s.tokens_input, s.tokens_output, s.tokens_reasoning, s.tokens_cache_read, s.tokens_cache_write FROM session_v2 s WHERE EXISTS (SELECT 1 FROM session_message m WHERE m.session_id = s.id)";
         if let Ok(mut q) = c.prepare(sql) {
             for r in q.query_map([], |r| {
-                let inp = r.get::<_, Option<i64>>(4)?.unwrap_or(0);
-                let out_t = r.get::<_, Option<i64>>(5)?.unwrap_or(0) + r.get::<_, Option<i64>>(6)?.unwrap_or(0);
-                let cr = r.get::<_, Option<i64>>(7)?.unwrap_or(0);
-                let cw = r.get::<_, Option<i64>>(8)?.unwrap_or(0);
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, Some((inp, out_t, cr, cw)), true))
+                let tb = TokenBreakdown {
+                    input: r.get::<_, Option<i64>>(4)?.unwrap_or(0),
+                    output: r.get::<_, Option<i64>>(5)?.unwrap_or(0),
+                    reasoning: r.get::<_, Option<i64>>(6)?.unwrap_or(0),
+                    cache_read: r.get::<_, Option<i64>>(7)?.unwrap_or(0),
+                    cache_write: r.get::<_, Option<i64>>(8)?.unwrap_or(0),
+                    tool: 0,
+                };
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, tb, true))
             }).into_iter().flatten().flatten() {
                 ids.insert(r.0.clone());
                 out.push(r);
@@ -279,7 +272,7 @@ fn db_sessions(c: &rusqlite::Connection) -> Vec<DbSession> {
     }
     if has_table(c, "session") && has_table(c, "message") {
         if let Ok(mut q) = c.prepare("SELECT id, directory, time_created, time_updated FROM session") {
-            for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, None, false))).into_iter().flatten().flatten() {
+            for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, TokenBreakdown::default(), false))).into_iter().flatten().flatten() {
                 if !ids.contains(&r.0) {
                     out.push(r);
                 }
@@ -362,7 +355,7 @@ fn scan_dbs(store: &mut Store, pm: &PathMap, st: &mut Stats, seen: &mut HashSet<
             let b = fingerprint(&PathBuf::from(format!("{}-wal", db.display())));
             (a.0.max(b.0), a.1 + b.1)
         };
-        for (sid, dir, created, updated, tokens, v2) in db_sessions(&c) {
+        for (sid, dir, created, updated, db_tb, v2) in db_sessions(&c) {
             let src = engine_source(src, &sid, tabnine);
             if !pm.in_project(&dir) || seen.contains(&(src, sid.clone())) {
                 continue;
@@ -379,7 +372,7 @@ fn scan_dbs(store: &mut Store, pm: &PathMap, st: &mut Stats, seen: &mut HashSet<
             } else {
                 v1_db(&mut acc, &c, pm, src, &sid, &dir, created);
             }
-            let mut g = acc.session(src, &sid, created, updated, tokens);
+            let mut g = acc.session(src, &sid, created, updated, Some(db_tb));
             g.fp = fp;
             store.groups.insert(gk, g);
         }

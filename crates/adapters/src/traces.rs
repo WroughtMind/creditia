@@ -129,12 +129,13 @@ fn parse_mini(path: &Path, v: &Value, pm: &PathMap, g: &mut FileGroup) {
         prompts,
         !g.evs.is_empty(),
     );
-    session.tokens = v["info"]["model_stats"]["tokens_sent"]
-        .as_i64()
-        .unwrap_or(0)
-        + v["info"]["model_stats"]["tokens_received"]
-            .as_i64()
-            .unwrap_or(0);
+    let tb = creditia_core::model::TokenBreakdown {
+        input: v["info"]["model_stats"]["tokens_sent"].as_i64().unwrap_or(0),
+        output: v["info"]["model_stats"]["tokens_received"].as_i64().unwrap_or(0),
+        ..Default::default()
+    };
+    session.tokens = tb.total();
+    session.token_breakdown = tb.into_option();
     g.sessions.push(session);
 }
 
@@ -159,12 +160,13 @@ fn parse_swe(path: &Path, v: &Value, pm: &PathMap, g: &mut FileGroup) {
         }
     }
     let mut s = imp::session(Src::SweAgent, id, &model, 0, 0, 1, !g.evs.is_empty());
-    s.tokens = v["info"]["model_stats"]["tokens_sent"]
-        .as_i64()
-        .unwrap_or(0)
-        + v["info"]["model_stats"]["tokens_received"]
-            .as_i64()
-            .unwrap_or(0);
+    let tb = creditia_core::model::TokenBreakdown {
+        input: v["info"]["model_stats"]["tokens_sent"].as_i64().unwrap_or(0),
+        output: v["info"]["model_stats"]["tokens_received"].as_i64().unwrap_or(0),
+        ..Default::default()
+    };
+    s.tokens = tb.total();
+    s.token_breakdown = tb.into_option();
     g.sessions.push(s);
 }
 

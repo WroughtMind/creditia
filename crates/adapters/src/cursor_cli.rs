@@ -181,23 +181,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         if g.evs.is_empty() {
             continue;
         }
-        g.sessions.push(Session {
-            src: Src::Cursor,
-            id: p.id,
-            model: String::new(),
-            start: p.start,
-            end: p.start,
-            tokens: 0,
-            input_tokens: None,
-            output_tokens: None,
-            cache_read_tokens: None,
-            cache_write_tokens: None,
-            branch: None,
-            prompts: p.prompts,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        });
+        g.sessions.push(Session::basic(
+            Src::Cursor,
+            p.id,
+            String::new(),
+            p.start,
+            p.start,
+            0,
+            None,
+            p.prompts,
+            false,
+            true,
+            None,
+        ));
         store.groups.insert(key, g);
         count += 1;
     }

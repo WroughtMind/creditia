@@ -191,9 +191,17 @@ pub fn lookup(model: &str) -> Option<ModelPricing> {
     None
 }
 
-/// Estimate USD cost for a single session using split tokens when available,
+/// Estimate USD cost for a single session: prefer tool-reported `cost_usd`
+/// when present, otherwise use split `token_breakdown` with catalog rates,
 /// falling back to the model's blended rate when only aggregate `tokens` exists.
 pub fn estimate_session(s: &Session) -> CostEstimate {
+    if let Some(reported) = s.cost_usd.filter(|c| c.is_finite() && *c > 0.0) {
+        return CostEstimate {
+            cost_usd: Some(round_usd(reported)),
+            cost_source: CostSource::Catalog,
+        };
+    }
+
     let Some(p) = lookup(&s.model) else {
         return CostEstimate {
             cost_usd: None,
@@ -201,16 +209,11 @@ pub fn estimate_session(s: &Session) -> CostEstimate {
         };
     };
 
-    let has_split = s.input_tokens.is_some()
-        || s.output_tokens.is_some()
-        || s.cache_read_tokens.is_some()
-        || s.cache_write_tokens.is_some();
-
-    if has_split {
-        let input = s.input_tokens.unwrap_or(0).max(0) as f64;
-        let output = s.output_tokens.unwrap_or(0).max(0) as f64;
-        let cache_read = s.cache_read_tokens.unwrap_or(0).max(0) as f64;
-        let cache_write = s.cache_write_tokens.unwrap_or(0).max(0) as f64;
+    if let Some(tb) = s.token_breakdown.filter(|b| !b.is_empty()) {
+        let input = tb.input.max(0) as f64;
+        let output = (tb.output + tb.reasoning + tb.tool).max(0) as f64;
+        let cache_read = tb.cache_read.max(0) as f64;
+        let cache_write = tb.cache_write.max(0) as f64;
         let usd = (input * p.input_per_million
             + output * p.output_per_million
             + cache_read * p.cache_read_per_million
@@ -283,38 +286,47 @@ impl CostAccumulator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Src;
+    use crate::model::{Src, TokenBreakdown};
 
     fn base_session(model: &str, tokens: i64) -> Session {
-        Session {
-            src: Src::Claude,
-            id: "s1".into(),
-            model: model.into(),
-            start: 100,
-            end: 200,
+        Session::basic(
+            Src::Claude,
+            "s1".into(),
+            model.into(),
+            100,
+            200,
             tokens,
-            input_tokens: None,
-            output_tokens: None,
-            cache_read_tokens: None,
-            cache_write_tokens: None,
-            branch: None,
-            prompts: 1,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        }
+            None,
+            1,
+            false,
+            true,
+            None,
+        )
     }
 
     #[test]
     fn split_token_pricing_uses_catalog_rates() {
         let mut s = base_session("us.anthropic.claude-sonnet-4-5-20250929-v1:0", 1_600_000);
-        s.input_tokens = Some(100_000); // $0.30
-        s.output_tokens = Some(100_000); // $1.50
-        s.cache_read_tokens = Some(1_000_000); // $0.30
-        s.cache_write_tokens = Some(400_000); // $1.50
+        s.token_breakdown = Some(TokenBreakdown {
+            input: 100_000,       // $0.30
+            output: 100_000,      // $1.50
+            cache_read: 1_000_000, // $0.30
+            cache_write: 400_000, // $1.50
+            reasoning: 0,
+            tool: 0,
+        });
         let est = estimate_session(&s);
         assert_eq!(est.cost_source, CostSource::Catalog);
         assert_eq!(est.cost_usd, Some(3.6));
+    }
+
+    #[test]
+    fn tool_reported_cost_takes_precedence() {
+        let mut s = base_session("", 2445);
+        s.cost_usd = Some(0.05);
+        let est = estimate_session(&s);
+        assert_eq!(est.cost_source, CostSource::Catalog);
+        assert_eq!(est.cost_usd, Some(0.05));
     }
 
     #[test]

@@ -1172,6 +1172,34 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let (mut total_in, mut total_out, mut total_cr, mut total_cw) = (0i64, 0i64, 0i64, 0i64);
     let mut has_total_split = false;
 
+    let breakdown_json = |b: &creditia_core::model::TokenBreakdown| -> Value {
+        let mut m = serde_json::Map::new();
+        if b.input > 0 {
+            m.insert("input".into(), json!(b.input));
+        }
+        if b.output > 0 {
+            m.insert("output".into(), json!(b.output));
+        }
+        if b.cache_read > 0 {
+            m.insert("cacheRead".into(), json!(b.cache_read));
+        }
+        if b.cache_write > 0 {
+            m.insert("cacheWrite".into(), json!(b.cache_write));
+        }
+        if b.reasoning > 0 {
+            m.insert("reasoning".into(), json!(b.reasoning));
+        }
+        if b.tool > 0 {
+            m.insert("tool".into(), json!(b.tool));
+        }
+        Value::Object(m)
+    };
+    let parent_ids: HashSet<&str> = sessions
+        .iter()
+        .filter_map(|s| s.parent_session.as_deref())
+        .filter(|id| !id.is_empty())
+        .collect();
+
     let sess_json: Vec<Value> = {
         let mut v: Vec<&Session> = sessions.iter().collect();
         v.sort_by_key(|s| s.start);
@@ -1183,20 +1211,6 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
                 let cs = contrib_sessions.entry(id.clone()).or_default();
                 cs.tokens += s.tokens;
                 cs.cost.add(est);
-                let split = s.input_tokens.is_some() || s.output_tokens.is_some() || s.cache_read_tokens.is_some() || s.cache_write_tokens.is_some();
-                if split {
-                    has_total_split = true;
-                    cs.has_split = true;
-                    let (i, o, cr, cw) = (s.input_tokens.unwrap_or(0), s.output_tokens.unwrap_or(0), s.cache_read_tokens.unwrap_or(0), s.cache_write_tokens.unwrap_or(0));
-                    total_in += i;
-                    total_out += o;
-                    total_cr += cr;
-                    total_cw += cw;
-                    cs.input_tokens += i;
-                    cs.output_tokens += o;
-                    cs.cache_read_tokens += cr;
-                    cs.cache_write_tokens += cw;
-                }
                 let mut sv = json!({
                     "contributor": id,
                     "start": s.start,
@@ -1207,12 +1221,71 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
                     "costUsd": est.cost_usd,
                     "costSource": est.cost_source,
                 });
-                if let Some(x) = s.input_tokens { sv["inputTokens"] = json!(x); }
-                if let Some(x) = s.output_tokens { sv["outputTokens"] = json!(x); }
-                if let Some(x) = s.cache_read_tokens { sv["cacheReadTokens"] = json!(x); }
-                if let Some(x) = s.cache_write_tokens { sv["cacheWriteTokens"] = json!(x); }
+                let map = sv.as_object_mut().unwrap();
+                if !s.id.is_empty()
+                    && (s.parent_session.is_some()
+                        || s.role.is_some()
+                        || parent_ids.contains(s.id.as_str()))
+                {
+                    map.insert("id".into(), json!(s.id));
+                }
+                if let Some(tb) = s.token_breakdown.filter(|b| !b.is_empty()) {
+                    has_total_split = true;
+                    cs.has_split = true;
+                    let (i, o, cr, cw) = (tb.input, tb.output + tb.reasoning + tb.tool, tb.cache_read, tb.cache_write);
+                    total_in += i;
+                    total_out += o;
+                    total_cr += cr;
+                    total_cw += cw;
+                    cs.input_tokens += i;
+                    cs.output_tokens += o;
+                    cs.cache_read_tokens += cr;
+                    cs.cache_write_tokens += cw;
+                    if i > 0 { map.insert("inputTokens".into(), json!(i)); }
+                    if o > 0 { map.insert("outputTokens".into(), json!(o)); }
+                    if cr > 0 { map.insert("cacheReadTokens".into(), json!(cr)); }
+                    if cw > 0 { map.insert("cacheWriteTokens".into(), json!(cw)); }
+                    if tb.total() == s.tokens {
+                        map.insert("tokenBreakdown".into(), breakdown_json(&tb));
+                    }
+                }
+                let q = creditia_core::model::extract_model_qualifiers(&s.model);
+                if let Some(eff) = s
+                    .reasoning_effort
+                    .as_deref()
+                    .or(q.reasoning_effort.as_deref())
+                {
+                    map.insert("reasoningEffort".into(), json!(eff));
+                }
+                if let Some(th) = s.thinking.or(q.thinking.then_some(true)) {
+                    map.insert("thinking".into(), json!(th));
+                }
+                if let Some(cw) = s.context_window.as_deref().or(q.context_window.as_deref()) {
+                    map.insert("contextWindow".into(), json!(cw));
+                }
+                if let Some(parent) = s.parent_session.as_deref().filter(|p| !p.is_empty()) {
+                    map.insert("parentSession".into(), json!(parent));
+                }
+                if let Some(role) = s.role {
+                    map.insert("role".into(), json!(role.as_str()));
+                }
+                if let Some(c) = s.compactions.filter(|&c| c > 0) {
+                    map.insert("compactions".into(), json!(c));
+                }
+                if !s.mcp_servers.is_empty() {
+                    let mut clean: Vec<String> = s
+                        .mcp_servers
+                        .iter()
+                        .filter_map(|name| creditia_core::model::sanitize_mcp_server_name(name))
+                        .collect();
+                    clean.sort();
+                    clean.dedup();
+                    if !clean.is_empty() {
+                        map.insert("mcpServers".into(), json!(clean));
+                    }
+                }
                 if let Some(w) = written_by_session.get(&(s.src, s.id.clone())) {
-                    sv["linesWritten"] = json!(w.len());
+                    map.insert("linesWritten".into(), json!(w.len()));
                 }
                 sv
             })
@@ -1312,6 +1385,29 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
     let human_overrides = lines_written.saturating_sub(ai_lines_added) + ai_lines_added.saturating_sub(ai_lines_surviving);
     let total_est = total_cost.finish();
     let tokens: i64 = sessions.iter().map(|s| s.tokens).sum();
+    let mut total_breakdown = creditia_core::model::TokenBreakdown::default();
+    let mut total_compactions: i64 = 0;
+    let mut total_subagents: usize = 0;
+    for s in &sessions {
+        if let Some(tb) = s
+            .token_breakdown
+            .as_ref()
+            .filter(|b| !b.is_empty() && b.total() == s.tokens)
+        {
+            total_breakdown.input += tb.input;
+            total_breakdown.output += tb.output;
+            total_breakdown.cache_read += tb.cache_read;
+            total_breakdown.cache_write += tb.cache_write;
+            total_breakdown.reasoning += tb.reasoning;
+            total_breakdown.tool += tb.tool;
+        }
+        if let Some(c) = s.compactions.filter(|&c| c > 0) {
+            total_compactions += c;
+        }
+        if s.role == Some(creditia_core::model::SessionRole::Subagent) {
+            total_subagents += 1;
+        }
+    }
     let days: HashSet<String> = cc.commits.iter().map(|c| date_at(c.author_ts, forced_tz.unwrap_or(c.tz))).collect();
     let first = cc.commits.iter().map(|c| c.author_ts).min().unwrap_or(0);
     let last = cc.commits.iter().map(|c| c.author_ts).max().unwrap_or(0);
@@ -1349,6 +1445,18 @@ pub fn run(repo: &Path, opts: &Opts) -> Result<Report, String> {
         totals_json["outputTokens"] = json!(total_out);
         totals_json["cacheReadTokens"] = json!(total_cr);
         totals_json["cacheWriteTokens"] = json!(total_cw);
+    }
+    {
+        let tm = totals_json.as_object_mut().unwrap();
+        if !total_breakdown.is_empty() {
+            tm.insert("tokenBreakdown".into(), breakdown_json(&total_breakdown));
+        }
+        if total_compactions > 0 {
+            tm.insert("compactions".into(), json!(total_compactions));
+        }
+        if total_subagents > 0 {
+            tm.insert("subagents".into(), json!(total_subagents));
+        }
     }
     let credits = json!({
         "$schema": "https://creditia.dev/schema/v0.json",

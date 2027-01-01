@@ -2,7 +2,7 @@
 //! SQL, MessageAdapter and Write's completed receipt were recovered from the
 //! official JetBrains package. See docs/adapters/SUPPORT_AGENT8.md for the pinned evidence.
 use crate::{native_history as n, trace_import as imp, Activity, Health, Stats};
-use creditia_core::model::{FileGroup, PathMap, Src, Store};
+use creditia_core::model::{FileGroup, PathMap, SessionRole, Src, Store};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::{
@@ -38,6 +38,7 @@ fn workspace(path: &Path) -> String {
 }
 struct Session {
     id: String,
+    parent_session: Option<String>,
     cwd: String,
     start: i64,
     end: i64,
@@ -91,6 +92,7 @@ fn read(path: &Path) -> Result<Vec<Session>, String> {
             .unwrap_or_else(|| workspace(path));
         sessions.push(Session {
             id,
+            parent_session: None,
             cwd,
             start: start / 1000,
             end: end / 1000,
@@ -124,6 +126,7 @@ fn read(path: &Path) -> Result<Vec<Session>, String> {
             }
             children.push(Session {
                 id: format!("{}:subagent:{call}", parent.id),
+                parent_session: Some(parent.id.clone()),
                 cwd: parent.cwd.clone(),
                 start: start / 1000,
                 end: end / 1000,
@@ -234,6 +237,12 @@ fn group(
                 s.messages.iter().filter(|r| r["role"] == "user").count() as i64,
                 before,
             );
+            if s.parent_session.is_some() {
+                if let Some(sess) = g.sessions.last_mut().filter(|sess| sess.id == s.id) {
+                    sess.parent_session = s.parent_session.clone();
+                    sess.role = Some(SessionRole::Subagent);
+                }
+            }
         } else {
             g.reconciled_sessions.push((Src::Firebender, s.id.clone()));
         }
@@ -306,6 +315,7 @@ mod tests {
         let result = json!({"role":"tool","name":"write","tool_call_id":"c","content":format!("Wrote contents to /demo/src/main.rs{REMINDER}")});
         let mut s = Session {
             id: "s".into(),
+            parent_session: None,
             cwd: "/demo".into(),
             start: 1,
             end: 2,

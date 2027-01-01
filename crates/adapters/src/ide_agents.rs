@@ -95,27 +95,23 @@ impl Parsed {
             .map(|e| e.2.as_str())
             .filter(|m| !m.is_empty())
             .collect();
-        g.sessions.push(Session {
+        g.sessions.push(Session::basic(
             src,
-            id: self.id.clone(),
-            model: if models.len() == 1 {
+            self.id.clone(),
+            if models.len() == 1 {
                 models.into_iter().next().unwrap_or("").into()
             } else {
                 String::new()
             },
-            start: self.start,
-            end: self.end,
-            tokens: 0,
-            input_tokens: None,
-            output_tokens: None,
-            cache_read_tokens: None,
-            cache_write_tokens: None,
-            branch: None,
-            prompts: self.prompts,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        });
+            self.start,
+            self.end,
+            0,
+            None,
+            self.prompts,
+            false,
+            true,
+            None,
+        ));
         g
     }
 }

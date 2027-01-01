@@ -8,7 +8,7 @@
 //! Only matching successful results produce evidence; unknown models stay unknown.
 
 use crate::{added_lines, any_ts, Activity, ActivityMap, Health, Stats};
-use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store};
+use creditia_core::model::{fingerprint, FileGroup, PathMap, Session, Src, Store, TokenBreakdown};
 use creditia_core::util::date_local;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -123,11 +123,7 @@ struct Parsed {
     end: i64,
     prompts: i64,
     tokens: i64,
-    input_tokens: i64,
-    output_tokens: i64,
-    cache_read_tokens: i64,
-    cache_write_tokens: i64,
-    has_split: bool,
+    breakdown: TokenBreakdown,
     models: HashMap<String, usize>,
     edits: Vec<(String, String, String, i64)>,
 }
@@ -345,34 +341,28 @@ fn parse_lines(text: &str, format: Format) -> Parsed {
             p.model(model);
         }
         if role == "assistant" {
-            let u = &msg["usage"];
-            let inp = u["input_tokens"].as_i64();
-            let out = u["output_tokens"].as_i64();
-            let cr = u["cache_read_input_tokens"].as_i64();
-            let cw = u["cache_creation_input_tokens"].as_i64();
-            if inp.is_some() || out.is_some() || cr.is_some() || cw.is_some() {
-                p.has_split = true;
-            }
-            let (inp, out, cr, cw) = (inp.unwrap_or(0), out.unwrap_or(0), cr.unwrap_or(0), cw.unwrap_or(0));
-            p.input_tokens += inp;
-            p.output_tokens += out;
-            p.cache_read_tokens += cr;
-            p.cache_write_tokens += cw;
+            let inp = msg["usage"]["input_tokens"].as_i64().unwrap_or(0);
+            let out = msg["usage"]["output_tokens"].as_i64().unwrap_or(0);
+            let cr = msg["usage"]["cache_read_input_tokens"]
+                .as_i64()
+                .unwrap_or(0);
+            let cw = msg["usage"]["cache_creation_input_tokens"]
+                .as_i64()
+                .unwrap_or(0);
+            p.breakdown.input += inp;
+            p.breakdown.output += out;
+            p.breakdown.cache_read += cr;
+            p.breakdown.cache_write += cw;
             p.tokens += inp + out + cr + cw;
             if format == Format::Cline {
-                let m = &r["metrics"];
-                let inp = m["inputTokens"].as_i64();
-                let out = m["outputTokens"].as_i64();
-                let cr = m["cacheReadTokens"].as_i64();
-                let cw = m["cacheWriteTokens"].as_i64();
-                if inp.is_some() || out.is_some() || cr.is_some() || cw.is_some() {
-                    p.has_split = true;
-                }
-                let (inp, out, cr, cw) = (inp.unwrap_or(0), out.unwrap_or(0), cr.unwrap_or(0), cw.unwrap_or(0));
-                p.input_tokens += inp;
-                p.output_tokens += out;
-                p.cache_read_tokens += cr;
-                p.cache_write_tokens += cw;
+                let inp = r["metrics"]["inputTokens"].as_i64().unwrap_or(0);
+                let out = r["metrics"]["outputTokens"].as_i64().unwrap_or(0);
+                let cr = r["metrics"]["cacheReadTokens"].as_i64().unwrap_or(0);
+                let cw = r["metrics"]["cacheWriteTokens"].as_i64().unwrap_or(0);
+                p.breakdown.input += inp;
+                p.breakdown.output += out;
+                p.breakdown.cache_read += cr;
+                p.breakdown.cache_write += cw;
                 p.tokens += inp + out + cr + cw;
             }
             for b in msg["content"]
@@ -578,23 +568,23 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             for (path, text, model, ts) in &p.edits {
                 crate::push_text(&mut g.evs, pm, path, text, s.src, model, &p.id, *ts);
             }
-            g.sessions.push(Session {
-                src: s.src,
-                id: p.id.clone(),
-                model: p.top_model(),
-                start: p.start,
-                end: p.end,
-                tokens: p.tokens,
-                input_tokens: p.has_split.then_some(p.input_tokens),
-                output_tokens: p.has_split.then_some(p.output_tokens),
-                cache_read_tokens: p.has_split.then_some(p.cache_read_tokens),
-                cache_write_tokens: p.has_split.then_some(p.cache_write_tokens),
-                branch: p.branch,
-                prompts: p.prompts,
-                reviewer: false,
-                has_content: true,
-                provider: None,
-            });
+            let mut sess = Session::basic(
+                s.src,
+                p.id.clone(),
+                p.top_model(),
+                p.start,
+                p.end,
+                p.tokens,
+                p.branch,
+                p.prompts,
+                false,
+                true,
+                None,
+            );
+            if !p.breakdown.is_empty() && p.breakdown.total() == p.tokens {
+                sess.token_breakdown = Some(p.breakdown);
+            }
+            g.sessions.push(sess);
             store.groups.insert(key, g);
             count += 1;
         }
@@ -722,23 +712,23 @@ fn scan_cline(store: &mut Store, pm: &PathMap, st: &mut Stats) {
         for (path, text, model, ts) in &p.edits {
             crate::push_text(&mut g.evs, pm, path, text, Src::Cline, model, &s.id, *ts);
         }
-        g.sessions.push(Session {
-            src: Src::Cline,
-            id: s.id.clone(),
-            model: p.top_model(),
-            start: if p.start > 0 { p.start } else { s.start },
-            end: p.end.max(s.end),
-            tokens: p.tokens,
-            input_tokens: p.has_split.then_some(p.input_tokens),
-            output_tokens: p.has_split.then_some(p.output_tokens),
-            cache_read_tokens: p.has_split.then_some(p.cache_read_tokens),
-            cache_write_tokens: p.has_split.then_some(p.cache_write_tokens),
-            branch: None,
-            prompts: p.prompts,
-            reviewer: false,
-            has_content: true,
-            provider: None,
-        });
+        let mut sess = Session::basic(
+            Src::Cline,
+            s.id.clone(),
+            p.top_model(),
+            if p.start > 0 { p.start } else { s.start },
+            p.end.max(s.end),
+            p.tokens,
+            None,
+            p.prompts,
+            false,
+            true,
+            None,
+        );
+        if !p.breakdown.is_empty() && p.breakdown.total() == p.tokens {
+            sess.token_breakdown = Some(p.breakdown);
+        }
+        g.sessions.push(sess);
         store
             .groups
             .insert(format!("cline-cli:{}:{}", s.file.display(), s.id), g);
