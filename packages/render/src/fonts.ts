@@ -99,10 +99,15 @@ export function referencedFonts(svg: string): FontFace[] {
     const tag = match[0];
     if (tag.startsWith('</')) { if (stack.length > 1) stack.pop(); continue; }
     const parent = stack.at(-1)!;
-    const family = /\bfont-family="([^"]+)"/.exec(tag)?.[1] ?? parent.family;
-    const weight = Number(/\bfont-weight="(\d+)"/.exec(tag)?.[1] ?? parent.weight);
-    const mode = /\bfont-style="([^"]+)"/.exec(tag)?.[1];
-    const italic = mode ? mode === 'italic' : parent.italic;
+    const attr = (name: string) => {
+      const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+      return m ? (m[1] ?? m[2]) : undefined;
+    };
+    const family = attr('font-family') || parent.family;
+    const rawWeight = attr('font-weight');
+    const weight = rawWeight === undefined ? parent.weight : rawWeight === 'bold' ? 700 : Number(rawWeight) || parent.weight;
+    const mode = attr('font-style');
+    const italic = mode ? mode === 'italic' || mode === 'oblique' : parent.italic;
     if (match[1] === 'text' || match[1] === 'tspan') {
       let found = false;
       for (const name of familiesIn((family ?? '').replaceAll('&quot;', '"').replaceAll('&apos;', "'"))) {
@@ -119,12 +124,29 @@ export function referencedFonts(svg: string): FontFace[] {
   return [...refs.values()];
 }
 
+const decodeEntities = (s: string) => s.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, entity: string) => {
+  if (entity.startsWith('#')) return String.fromCodePoint(parseInt(entity.slice(entity[1].toLowerCase() === 'x' ? 2 : 1), entity[1].toLowerCase() === 'x' ? 16 : 10));
+  return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[entity.toLowerCase()];
+});
+
+// Printable ASCII, Latin-1 Supplement, whitespace, and symbols verified present in Inter or JetBrains Mono.
+const LATIN_FALLBACK_SAFE = /^[\t\n\r\u0020-\u007e\u00a0-\u00ff\u2013\u2014\u2022\u2026\u2153\u2248\u2500\u2588\u2591\u276f]*$/;
+
+function needsCjkFallback(svg: string): boolean {
+  for (const match of svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)) {
+    const text = decodeEntities(match[1].replace(/<[^>]+>/g, ''));
+    if (!LATIN_FALLBACK_SAFE.test(text)) return true;
+  }
+  return false;
+}
+
 /** Face order used by native usvg glyph fallback and portable text shaping. */
 export function nativeFonts(svg: string): FontFace[] {
   const referenced = referencedFonts(svg);
   if (!referenced.length) return [];
   const wanted = new Set(referenced.map(face => `${face.pkg}/${face.dir}`));
+  const cjkFallback = needsCjkFallback(svg);
   return FONTS.filter(face => wanted.has(`${face.pkg}/${face.dir}`)
     || face.family === 'Inter' || face.family === 'JetBrains Mono'
-    || face.family === 'Noto Sans SC' && face.weight === 400);
+    || cjkFallback && face.family === 'Noto Sans SC' && face.weight === 400);
 }
