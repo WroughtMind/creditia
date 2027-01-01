@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { art, buildModel, raster, styleById } from '../src/index.ts';
+import { art, buildModel, raster, STYLES, styleById } from '../src/index.ts';
 import { CLASSIC_BOARD, V2_BOARD } from '../src/boards.ts';
 import { BRIDGED, bridgeArt } from '../src/classic/bridge.ts';
 import { themeById } from '../src/classic/themes.ts';
 import { pieceName, pieceQ } from '../src/classic/catalog.ts';
 import { facesOf, familiesIn } from '../src/fonts.ts';
-import { individualStickers, resolvePersona } from '../src/pieces/collectibles.ts';
+import { individualStickers, resolvePersona, resolveRarity } from '../src/pieces/collectibles.ts';
 import { collectibleMedia } from '../src/pieces/collectible-media.ts';
-import { PACK_PIECES } from '../src/pack.ts';
+import { collectorPack, PACK_PIECES } from '../src/pack.ts';
 
 const read = (file: string) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
 const archives = [read('../../../credits.json'), read('../fixtures/catnap.json')];
@@ -124,5 +124,118 @@ test('both wall catalogs, classic names and piece motions reach the same resting
     assert.notDeepEqual(pixels(0), pixels(.45));
     assert.notDeepEqual(pixels(.45), pixels(1));
     assert.deepEqual(pixels(1), pixels());
+  }
+});
+
+test('resolveRarity and tcg reflect archive metrics across R, SR, SSR, and UR without NaN', () => {
+  const st = styleById('holo')!;
+  const days = (n: number) => Array.from({ length: n }, (_, i) => ({
+    date: `2026-01-${String((i % 28) + 1).padStart(2, '0')}`,
+    by: { 'a:claude/sonnet': 10 },
+  }));
+  const agents = (pairs: [string, string][]) => pairs.map(([harness, model]) => ({
+    kind: 'agent', harness, model, id: `a:${harness}/${model}`,
+  }));
+
+  const empty = buildModel({}, { lang: 'en' });
+  assert.equal(resolveRarity(empty).tier, 'R');
+  assert.ok(Number.isFinite(resolveRarity(empty).score));
+  const emptyCard = art('tcg', empty, st)!;
+  assert.match(ink(emptyCard.svg), /STAGE · R/);
+  assert.doesNotMatch(ink(emptyCard.svg), /STAGE · SSR|NaN/);
+
+  const medium = buildModel({
+    project: { name: 'Medium Repo' },
+    totals: { linesAdded: 4_500, linesSurviving: 3_000, commits: 45, sessions: 12 },
+    contributors: agents([['claude', 'sonnet'], ['codex', 'gpt']]),
+    daily: days(12),
+  }, { lang: 'en' });
+  assert.equal(resolveRarity(medium).tier, 'SR');
+  const srCard = art('tcg', medium, st)!;
+  assert.match(ink(srCard.svg), /STAGE · SR/);
+  assert.match(ink(srCard.svg), /SR · FOIL EDITION/);
+
+  const high = buildModel(archives[0], { lang: 'zh' });
+  assert.equal(resolveRarity(high).tier, 'SSR');
+  const ssrCard = art('tcg', high, st)!;
+  assert.match(ink(ssrCard.svg), /纪念卡 · SSR/);
+  assert.match(ink(ssrCard.svg), /SSR · 纪念闪卡/);
+
+  const ultra = buildModel(archives[1], { lang: 'en' });
+  assert.equal(resolveRarity(ultra).tier, 'UR');
+  const urCard = art('tcg', ultra, st)!;
+  assert.match(ink(urCard.svg), /STAGE · UR/);
+  assert.match(ink(urCard.svg), /UR · PRISM FOIL/);
+});
+
+test('vinyl hit targets are localized in zh and fall back to sleeveSub in anonymous mode', () => {
+  const st = styleById('capsule')!;
+  const zhNamed = buildModel(archives[1], { lang: 'zh' });
+  const zhArt = art('vinyl', zhNamed, st)!;
+  assert.ok(zhArt.hits.length > 0);
+  for (const hit of zhArt.hits) {
+    assert.doesNotMatch(hit.t, /Producer \/ Director/);
+    assert.ok(hit.d.every(line => typeof line === 'string' && line.length > 0));
+  }
+
+  const zhAnon = buildModel({ project: { name: 'Anon LP' }, totals: { commits: 18 }, daily: [{ date: '2026-02-01', by: { 'a:codex/gpt': 12 } }] }, { lang: 'zh', named: false });
+  const anonArt = art('vinyl', zhAnon, st)!;
+  const topHit = anonArt.hits[0];
+  assert.doesNotMatch(topHit.t, /Producer \/ Director/);
+  assert.match(topHit.d[0], /18 次提交/);
+
+  const enAnon = buildModel({ project: { name: 'Anon LP' }, totals: { commits: 18 }, daily: [{ date: '2026-02-01', by: { 'a:codex/gpt': 12 } }] }, { lang: 'en', named: false });
+  assert.match(art('vinyl', enAnon, st)!.hits[0].d[0], /18 COMMITS/);
+});
+
+test('all collectibles and individualStickers adopt active Style palettes and registered typography', () => {
+  const m = buildModel(archives[1], { lang: 'en' });
+  const styles = ['capsule', 'cyber', 'minimal', 'baroque', 'terminal', 'holo', 'keycap'].map(id => styleById(id)!);
+  const fontsOf = (svg: string) => new Set([...svg.matchAll(/font-family="([^"]+)"/g)].map(match => match[1]));
+
+  for (const id of PACK_PIECES) {
+    const svgs = styles.map(st => ({ st, art: art(id, m, st)! }));
+    for (const { st, art: a } of svgs) {
+      assert.doesNotMatch(a.svg, /\b(?:NaN|undefined|Infinity)\b/i, `${id}/${st.id}`);
+      for (const fam of fontsOf(a.svg)) {
+        assert.ok(familiesIn(fam).every(f => facesOf(f).length), `${id}/${st.id}: ${fam}`);
+      }
+      const px = raster.rgba(a.svg, a.w / 4);
+      assert.deepEqual([px.w, px.h], [a.w / 4, a.h / 4]);
+    }
+    const capsuleArt = svgs[0].art, cyberArt = svgs[1].art, baroqueArt = svgs[3].art;
+    assert.notEqual(capsuleArt.svg, cyberArt.svg);
+    assert.notDeepEqual([...fontsOf(capsuleArt.svg)], [...fontsOf(cyberArt.svg)]);
+    assert.notDeepEqual([...fontsOf(capsuleArt.svg)], [...fontsOf(baroqueArt.svg)]);
+  }
+
+  // individualStickers defaults to capsule for single-arg callers and switches when passed a Style
+  const norm = (svg: string) => svg.replace(/\bc[0-9a-z]+-/g, 's-');
+  const defaultDies = individualStickers(m);
+  const capsuleDies = individualStickers(m, styleById('capsule')!);
+  const cyberDies = individualStickers(m, styleById('cyber')!);
+  const packCyber = collectorPack(m, styleById('cyber')!);
+  assert.deepEqual(defaultDies.map(d => ({ ...d, svg: norm(d.svg) })), capsuleDies.map(d => ({ ...d, svg: norm(d.svg) })));
+  assert.deepEqual(packCyber.stickers.map(d => ({ ...d, svg: norm(d.svg) })), cyberDies.map(d => ({ ...d, svg: norm(d.svg) })));
+  for (let i = 0; i < defaultDies.length; i++) {
+    assert.notEqual(capsuleDies[i].svg, cyberDies[i].svg);
+    assert.notDeepEqual([...fontsOf(capsuleDies[i].svg)], [...fontsOf(cyberDies[i].svg)]);
+    for (const fam of fontsOf(cyberDies[i].svg)) {
+      assert.ok(familiesIn(fam).every(f => facesOf(f).length), `sticker/${cyberDies[i].id}: ${fam}`);
+    }
+    const { w, h, data } = raster.rgba(cyberDies[i].svg, cyberDies[i].w / 2);
+    assert.equal(data[3], 0, 'transparent corner preserved');
+    assert.equal(data[4 * ((h >> 1) * w + (w >> 1)) + 3], 255, 'opaque sticker center preserved');
+  }
+
+  // Every registered Style renders all four collectibles with valid registered fonts
+  for (const st of STYLES) {
+    for (const id of PACK_PIECES) {
+      const a = art(id, m, st)!;
+      assert.doesNotMatch(a.svg, /\b(?:NaN|undefined|Infinity)\b/i, `${id}/${st.id}`);
+      for (const fam of fontsOf(a.svg)) {
+        assert.ok(familiesIn(fam).every(f => facesOf(f).length), `${id}/${st.id}: ${fam}`);
+      }
+    }
   }
 });

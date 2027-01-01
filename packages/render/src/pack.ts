@@ -14,7 +14,7 @@ export function collectorPack(m: Model, style: Style) {
     const { w, h, svg } = art(id, m, style)!;
     return { id, name: m.lang === 'en' ? PIECES[id].en : PIECES[id].name, w, h, svg };
   });
-  return { project: m.project, lang: m.lang, foil: collectibleMedia.holo_core_art, cards, stickers: individualStickers(m) };
+  return { project: m.project, lang: m.lang, foil: collectibleMedia.holo_core_art, cards, stickers: individualStickers(m, style) };
 }
 export type CollectorPack = ReturnType<typeof collectorPack>;
 
