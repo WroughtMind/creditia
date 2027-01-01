@@ -11,7 +11,11 @@ test('buildModel with group=model preserves exact tools rows across options and 
       for (const separateAuthors of [false, true]) {
         const byTool = buildModel(fixture, { lang, named, separateAuthors, group: 'tool' });
         const byModel = buildModel(fixture, { lang, named, separateAuthors, group: 'model' });
-        assert.deepEqual(byModel.tools, byTool.rows, `mismatch for lang=${lang} named=${named} separateAuthors=${separateAuthors}`);
+        assert.deepEqual(
+          byModel.tools,
+          byTool.rows,
+          `mismatch for lang=${lang} named=${named} separateAuthors=${separateAuthors}`,
+        );
       }
     }
   }

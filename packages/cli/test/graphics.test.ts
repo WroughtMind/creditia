@@ -46,7 +46,11 @@ test('artsOf produces identical SVGs for classic and v2 looks across group modes
     const v2Ids = ['share', 'tier', 'roll', 'receipt'];
     const v2Arts = await artsOf(v2Ids, fixture, v2Look, { lang: 'en', named: true, group });
     const v2Model = V2.buildModel(fixture, { sign: '', lang: 'en', named: true, group });
-    const expectedV2 = v2Ids.map((id) => V2.art(id, v2Model, v2Look.s, {})).filter((a) => a !== null);
+    const expectedV2 = [];
+    for (const id of v2Ids) {
+      const a = V2.art(id, v2Model, v2Look.s, {});
+      if (a) expectedV2.push(a);
+    }
     assert.deepEqual(
       v2Arts.map((a) => normalizeSvgIds(a.svg)),
       expectedV2.map((a) => normalizeSvgIds(a.svg)),

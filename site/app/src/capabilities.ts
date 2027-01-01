@@ -52,6 +52,7 @@ export function resolveCapabilities(options: {
 }): Capabilities {
   if (options.demo) return { ...WEB_CAPABILITIES };
   const params = new URLSearchParams(options.search ?? '');
-  const desktop = Boolean(options.dev) && (Boolean(options.simulateDesktop) || params.has('desktop') || params.has('fresh'));
+  const desktop =
+    Boolean(options.dev) && (Boolean(options.simulateDesktop) || params.has('desktop') || params.has('fresh'));
   return desktop ? { ...DESKTOP_SIM_CAPABILITIES } : { ...WEB_CAPABILITIES };
 }

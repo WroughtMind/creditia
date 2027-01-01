@@ -28,17 +28,30 @@ function makeFakeElement(id = '', { hidden = false, focusable = [] } = {}) {
     classList: {
       toggle(name, force) {
         if (force === undefined) {
-          if (classes.has(name)) { classes.delete(name); return false; }
-          classes.add(name); return true;
+          if (classes.has(name)) {
+            classes.delete(name);
+            return false;
+          }
+          classes.add(name);
+          return true;
         }
-        if (force) classes.add(name); else classes.delete(name);
+        if (force) classes.add(name);
+        else classes.delete(name);
         return !!force;
       },
-      contains(name) { return classes.has(name); },
+      contains(name) {
+        return classes.has(name);
+      },
     },
-    setAttribute(k, v) { attrs.set(k, String(v)); },
-    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-    removeAttribute(k) { attrs.delete(k); },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
@@ -50,10 +63,18 @@ function makeFakeElement(id = '', { hidden = false, focusable = [] } = {}) {
       if (sel === '[hidden]') return el.hidden ? el : null;
       return null;
     },
-    querySelectorAll() { return focusable; },
-    querySelector(sel) { return el._children?.[sel] ?? null; },
-    focus() { el._doc.activeElement = el; },
-    animate() { return { finished: Promise.resolve(), cancel() {} }; },
+    querySelectorAll() {
+      return focusable;
+    },
+    querySelector(sel) {
+      return el._children?.[sel] ?? null;
+    },
+    focus() {
+      el._doc.activeElement = el;
+    },
+    animate() {
+      return { finished: Promise.resolve(), cancel() {} };
+    },
   };
   return el;
 }
@@ -104,7 +125,13 @@ function loadTooltipAndModalRuntime() {
 
   const fireKeydown = (key, { shiftKey = false } = {}) => {
     let prevented = false;
-    const ev = { key, shiftKey, preventDefault() { prevented = true; } };
+    const ev = {
+      key,
+      shiftKey,
+      preventDefault() {
+        prevented = true;
+      },
+    };
     for (const fn of keyListeners) fn(ev);
     return prevented;
   };
@@ -179,8 +206,16 @@ test('makeTip tracks hover and focus triggers separately so cross-trigger focus+
 
   assert.equal(tip.open, false, 'tooltip must close once both hovered and focused triggers have left');
   assert.equal(panel.hidden, true, 'tooltip panel must be hidden');
-  assert.equal(cursorBtn.getAttribute('aria-describedby'), null, 'Cursor icon must not retain aria-describedby="agtip"');
-  assert.equal(claudeBtn.getAttribute('aria-describedby'), null, 'Claude Code icon must not retain aria-describedby="agtip"');
+  assert.equal(
+    cursorBtn.getAttribute('aria-describedby'),
+    null,
+    'Cursor icon must not retain aria-describedby="agtip"',
+  );
+  assert.equal(
+    claudeBtn.getAttribute('aria-describedby'),
+    null,
+    'Claude Code icon must not retain aria-describedby="agtip"',
+  );
 
   // 4. Same-trigger focus + hover leave keeps tooltip open until blur
   tip.focusTrigger(claudeBtn);

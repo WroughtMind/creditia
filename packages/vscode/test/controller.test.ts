@@ -217,8 +217,22 @@ test('BlameController cancels stale CLI requests on rapid tab switch and handles
     },
   };
 
-  const ed1: EditorLike = { uri: 'file:///repo/a.ts', scheme: 'file', fsPath: '/repo/a.ts', lineCount: 10, activeLine: 0, isDirty: false };
-  const ed2: EditorLike = { uri: 'file:///repo/b.ts', scheme: 'file', fsPath: '/repo/b.ts', lineCount: 10, activeLine: 0, isDirty: false };
+  const ed1: EditorLike = {
+    uri: 'file:///repo/a.ts',
+    scheme: 'file',
+    fsPath: '/repo/a.ts',
+    lineCount: 10,
+    activeLine: 0,
+    isDirty: false,
+  };
+  const ed2: EditorLike = {
+    uri: 'file:///repo/b.ts',
+    scheme: 'file',
+    fsPath: '/repo/b.ts',
+    lineCount: 10,
+    activeLine: 0,
+    isDirty: false,
+  };
 
   const controller = new BlameController(mock.adapter, deps);
   mock.setActiveEditor(ed1);

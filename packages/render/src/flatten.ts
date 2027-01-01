@@ -1,6 +1,9 @@
 function stockHash(s: string): number {
   let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
   return h >>> 0;
 }
 
@@ -13,7 +16,8 @@ function portableImages(svg: string): string {
   }
   const copies = new Map<string, number>();
   for (const [image] of svg.matchAll(/<image\b[^>]*\/>/g)) {
-    if (image.includes('data:image/png;base64,') && !image.includes(' id="')) copies.set(image, (copies.get(image) ?? 0) + 1);
+    if (image.includes('data:image/png;base64,') && !image.includes(' id="'))
+      copies.set(image, (copies.get(image) ?? 0) + 1);
   }
   const defs: string[] = [];
   for (const [image, count] of copies) {
@@ -46,9 +50,13 @@ function sanitizeAncestorTag(tag: string): string {
     .replace(/\b(fill|stroke)="url\(#[^)]*\)"/g, '$1="none"');
 }
 
-function collectTextAncestors(svg: string): { rootOpen: string; styles: string; ancestorsByOffset: Map<number, { name: string; open: string }[]> } {
+function collectTextAncestors(svg: string): {
+  rootOpen: string;
+  styles: string;
+  ancestorsByOffset: Map<number, { name: string; open: string }[]>;
+} {
   let rootOpen = '<svg xmlns="http://www.w3.org/2000/svg">';
-  const styles = [...svg.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/g)].map(m => m[0]).join('');
+  const styles = [...svg.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/g)].map((m) => m[0]).join('');
   const ancestors: { name: string; open: string }[] = [];
   const ancestorsByOffset = new Map<number, { name: string; open: string }[]>();
   let seenRoot = false;
@@ -84,8 +92,13 @@ export function flattenSvg(svg: string, flatten: (svg: string) => string): strin
   if (!svg.includes('<text') || !svg.includes('url(#')) {
     return portableImages(flatten(svg));
   }
-  const defs = [...svg.matchAll(/<defs\b[^>]*>([\s\S]*?)<\/defs>/g)].map(m => m[1]).join('');
-  const gradients = new Map([...defs.matchAll(/<(linearGradient|radialGradient)\b[^>]*\bid="([^"]+)"[^>]*>[\s\S]*?<\/\1>/g)].map(m => [m[2], m[0]]));
+  const defs = [...svg.matchAll(/<defs\b[^>]*>([\s\S]*?)<\/defs>/g)].map((m) => m[1]).join('');
+  const gradients = new Map(
+    [...defs.matchAll(/<(linearGradient|radialGradient)\b[^>]*\bid="([^"]+)"[^>]*>[\s\S]*?<\/\1>/g)].map((m) => [
+      m[2],
+      m[0],
+    ]),
+  );
   if (!gradients.size) {
     return portableImages(flatten(svg));
   }
@@ -112,16 +125,20 @@ export function flattenSvg(svg: string, flatten: (svg: string) => string): strin
   const updated = svg.replace(/<text\b[^>]*>[\s\S]*?<\/text>/g, (text, offset: number) => {
     let result = text;
     const ancestors = ancestorsByOffset.get(offset) ?? [];
-    const ancestorOpen = ancestors.map(a => a.open).join('');
-    const ancestorClose = [...ancestors].reverse().map(a => `</${a.name}>`).join('');
+    const ancestorOpen = ancestors.map((a) => a.open).join('');
+    const ancestorClose = [...ancestors]
+      .reverse()
+      .map((a) => `</${a.name}>`)
+      .join('');
 
     for (const match of [...text.matchAll(/\b(fill|stroke)="url\(#([^)]*)\)"/g)]) {
-      const [attribute, paint, id] = match, original = gradients.get(id);
+      const [attribute, paint, id] = match,
+        original = gradients.get(id);
       if (!original || /gradientUnits="userSpaceOnUse"/.test(original)) continue;
       // Only this paint is present, so the resolved anonymous resource has one
       // unambiguous owner even when the scene has many gradient-filled titles.
       const isolatedText = text
-        .replace(/\b(fill|stroke)="[^"]*"/g, (_a, key) => key === paint ? attribute : `${key}="none"`)
+        .replace(/\b(fill|stroke)="[^"]*"/g, (_a, key) => (key === paint ? attribute : `${key}="none"`))
         .replace(/\s+(?:filter|clip-path|mask)="[^"]*"/g, '');
       // Keep only the real viewport, referenced gradient defs, and ancestor
       // styles/transforms, stripping unrelated images and sibling elements.
@@ -137,7 +154,9 @@ export function flattenSvg(svg: string, flatten: (svg: string) => string): strin
           continue;
         }
         let allocated: string;
-        do { allocated = `outlined-text-paint-${serial++}`; } while (svg.includes(`id="${allocated}"`));
+        do {
+          allocated = `outlined-text-paint-${serial++}`;
+        } while (svg.includes(`id="${allocated}"`));
         additions.push(resolved[0][0].replace('id=""', `id="${allocated}"`));
         resolvedCache.set(isolatedSvg, allocated);
         name = allocated;
@@ -147,5 +166,9 @@ export function flattenSvg(svg: string, flatten: (svg: string) => string): strin
     }
     return result;
   });
-  return portableImages(additions.length ? flatten(updated.replace(/(<svg\b[^>]*>)/, `$1<defs>${additions.join('')}</defs>`)) : flatten(svg));
+  return portableImages(
+    additions.length
+      ? flatten(updated.replace(/(<svg\b[^>]*>)/, `$1<defs>${additions.join('')}</defs>`))
+      : flatten(svg),
+  );
 }

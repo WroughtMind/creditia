@@ -12,8 +12,10 @@ const raw = JSON.parse(readFileSync(new URL('../fixtures/catnap.json', import.me
 const m = buildModel(raw);
 // Scene id 每次生成不同，不能把 id 差异误当作动画。
 const normalized = (svg: string) => svg.replace(/\bc[0-9a-z]+-/g, 'scene-');
-const percentages = (svg: string) => [...svg.matchAll(/<text\b[^>]*>(.*?)<\/text>/gs)]
-  .map((m) => m[1].replace(/<[^>]*>/g, '')).filter((text) => text.includes('%'));
+const percentages = (svg: string) =>
+  [...svg.matchAll(/<text\b[^>]*>(.*?)<\/text>/gs)]
+    .map((m) => m[1].replace(/<[^>]*>/g, ''))
+    .filter((text) => text.includes('%'));
 
 // 修改前保存的静态作品指纹：涵盖材质钩子、特殊版式与稳定的数据几何。
 const staticHashes: Record<string, string> = {
@@ -44,12 +46,23 @@ test('作品动作保持修改前的静态终帧', () => {
 });
 
 test('百分比在动画中一直是真值，分组总数与模型值不相互矛盾', () => {
-  for (const [id, variants] of [['tier', ['rows', 'hud', 'split', 'grouped']], ['roll', ['card']], ['asterisk', ['']], ['people', ['']]] as const) {
-    for (const variant of variants) for (const st of [STYLES[0], STYLES.find((s) => s.id === 'terminal')!]) {
-      const expected = percentages(art(id, m, st, { variant: variant || undefined, t: 1 })!.svg);
-      assert.ok(expected.length);
-      for (const t of [0, 0.17, 0.5, 0.83]) assert.deepEqual(percentages(art(id, m, st, { variant: variant || undefined, t })!.svg), expected, `${id}/${variant}/${st.id}/${t}`);
-    }
+  for (const [id, variants] of [
+    ['tier', ['rows', 'hud', 'split', 'grouped']],
+    ['roll', ['card']],
+    ['asterisk', ['']],
+    ['people', ['']],
+  ] as const) {
+    for (const variant of variants)
+      for (const st of [STYLES[0], STYLES.find((s) => s.id === 'terminal')!]) {
+        const expected = percentages(art(id, m, st, { variant: variant || undefined, t: 1 })!.svg);
+        assert.ok(expected.length);
+        for (const t of [0, 0.17, 0.5, 0.83])
+          assert.deepEqual(
+            percentages(art(id, m, st, { variant: variant || undefined, t })!.svg),
+            expected,
+            `${id}/${variant}/${st.id}/${t}`,
+          );
+      }
   }
 });
 
@@ -76,7 +89,8 @@ test('动画分组裁剪命中区域，终帧不会增加容器或裁剪定义',
   const moved = new Scene(100, 100);
   move(moved, 0.5, 20, 10, () => moved.hit(10, 10, 20, 20, { t: 'moving' }));
   assert.deepEqual(moved.hits[0], { x: 20, y: 15, w: 20, h: 20, t: 'moving' });
-  const full = new Scene(100, 100), plain = new Scene(100, 100);
+  const full = new Scene(100, 100),
+    plain = new Scene(100, 100);
   reveal(full, 1, { x: 0, y: 0, w: 100, h: 100 }, 'up', () => full.add(rect(5, 5, 20, 20)));
   plain.add(rect(5, 5, 20, 20));
   assert.equal(full.toString(), plain.toString());
@@ -93,22 +107,34 @@ test('特殊材质的中间帧可被实际 SVG 栅格器绘制', () => {
 });
 
 test('星号各材质保持完整瓣形，显示的贡献比例始终不变', () => {
-  const scene = (style: string, t: number) => art('asterisk', m,
-    ['cinema', 'playbill'].includes(style) ? bridgeStyle(THEMES.find((s) => s.id === style)!) : STYLES.find((s) => s.id === style)!, { t })!.svg;
-  const cyber = scene('cyber', 0.24), cutout = scene('cutout', 0.24);
+  const scene = (style: string, t: number) =>
+    art(
+      'asterisk',
+      m,
+      ['cinema', 'playbill'].includes(style)
+        ? bridgeStyle(THEMES.find((s) => s.id === style)!)
+        : STYLES.find((s) => s.id === style)!,
+      { t },
+    )!.svg;
+  const cyber = scene('cyber', 0.24),
+    cutout = scene('cutout', 0.24);
   // 墨色变化不能靠矩形裁切花瓣，任意中间帧仍应有完整圆头。
-  for (const style of ['ink', 'woodblock']) for (const t of [0.12, 0.38, 0.72]) {
-    assert.doesNotMatch(scene(style, t), /<clipPath|clip-path=/, `${style}/${t}`);
-  }
+  for (const style of ['ink', 'woodblock'])
+    for (const t of [0.12, 0.38, 0.72]) {
+      assert.doesNotMatch(scene(style, t), /<clipPath|clip-path=/, `${style}/${t}`);
+    }
   assert.match(cyber, /stroke-dasharray="[\d.]+" stroke-dashoffset="[\d.]+"/);
   assert.ok(!cyber.includes('pathLength') && !cyber.includes('path-length'));
   assert.match(cutout, /<g transform="translate\([^)]*\) rotate\(/);
   assert.ok(!cutout.includes('petal-ink-'));
   // 临时描线和纸片变换复用最终瓣形；样例五瓣每瓣都有 26 个 M/L 顶点。
-  const petals = (svg: string) => [...svg.matchAll(/<path\b[^>]*d="([^"]+)"/g)]
-    .map((match) => match[1]).filter((d) => (d.match(/[ML]/g) ?? []).length === 26 && d.endsWith('Z'));
+  const petals = (svg: string) =>
+    [...svg.matchAll(/<path\b[^>]*d="([^"]+)"/g)]
+      .map((match) => match[1])
+      .filter((d) => (d.match(/[ML]/g) ?? []).length === 26 && d.endsWith('Z'));
   for (const style of ['ink', 'woodblock', 'cyber', 'cutout', 'grimoire', 'meadow', 'cinema', 'playbill']) {
-    const final = scene(style, 1), finalPetals = new Set(petals(final));
+    const final = scene(style, 1),
+      finalPetals = new Set(petals(final));
     assert.equal(finalPetals.size, 5, style);
     for (const t of [0.12, 0.38, 0.72]) {
       const middle = scene(style, t);

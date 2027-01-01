@@ -89,7 +89,11 @@ function errorReason(error: unknown, lang: 'zh' | 'en'): string {
   if (/^Archive exceeds/i.test(firstLine)) {
     return lang === 'zh' ? '档案文件过大，超出 8 MiB 限制' : 'Archive file exceeds the 8 MiB limit';
   }
-  if (error instanceof SyntaxError || /^Invalid credits archive/i.test(firstLine) || /json|unexpected token|unexpected end/i.test(firstLine)) {
+  if (
+    error instanceof SyntaxError ||
+    /^Invalid credits archive/i.test(firstLine) ||
+    /json|unexpected token|unexpected end/i.test(firstLine)
+  ) {
     return lang === 'zh' ? '档案格式无效，无法解析 JSON 数据' : 'Invalid archive format; could not parse JSON';
   }
   if (/^(Font|Missing packaged font|Missing display font)/i.test(firstLine)) {
@@ -99,9 +103,13 @@ function errorReason(error: unknown, lang: 'zh' | 'en'): string {
     return lang === 'zh' ? '排版引擎加载失败，请稍后重试' : 'Failed to load layout engine; please try again';
   }
   if (/failed to fetch|networkerror|load failed/i.test(firstLine)) {
-    return lang === 'zh' ? '网络请求失败，请检查连接后重试' : 'Network request failed; check your connection and try again';
+    return lang === 'zh'
+      ? '网络请求失败，请检查连接后重试'
+      : 'Network request failed; check your connection and try again';
   }
-  return lang === 'zh' ? '加载或渲染作品时发生错误，请重试' : 'An error occurred while loading or rendering the artwork';
+  return lang === 'zh'
+    ? '加载或渲染作品时发生错误，请重试'
+    : 'An error occurred while loading or rendering the artwork';
 }
 
 const styleName = (value: string | null) => {
@@ -110,10 +118,29 @@ const styleName = (value: string | null) => {
 };
 
 /** The same immutable archive and optional context accepted by the shared renderer. */
-export interface ArtworkSource { raw: unknown; projects?: unknown[]; person?: string; blame?: unknown }
+export interface ArtworkSource {
+  raw: unknown;
+  projects?: unknown[];
+  person?: string;
+  blame?: unknown;
+}
 
 class CreditiaCard extends HTMLElement {
-  static observedAttributes = ['src', 'piece', 'form', 'style', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
+  static observedAttributes = [
+    'src',
+    'piece',
+    'form',
+    'style',
+    'theme',
+    'renderer',
+    'variant',
+    'lang',
+    'group',
+    'named',
+    'sign',
+    'transparent',
+    'animated',
+  ];
   private raw: unknown;
   private source: ArtworkSource | null = null;
   private generation = 0;
@@ -131,56 +158,81 @@ class CreditiaCard extends HTMLElement {
   private artRoot: HTMLDivElement | null = null;
   private control: HTMLButtonElement | null = null;
   private statusRegion: HTMLElement | null = null;
-  private activity = () => { this.lastTick = 0; this.schedule(); };
+  private activity = () => {
+    this.lastTick = 0;
+    this.schedule();
+  };
   private reduced = () => {
     this.lastTick = 0;
-    this.stop(); this.index = -1;
+    this.stop();
+    this.index = -1;
     if (this.media.matches) {
       if (this.animation?.frames.length) this.show(this.animation.frames.at(-1)!);
       this.updateControl();
     } else if (this.animation?.timeline.durationMs === 0 && this.hasAttribute('animated')) {
       void this.paint();
-    } else { this.updateControl(); this.schedule(); }
+    } else {
+      this.updateControl();
+      this.schedule();
+    }
   };
   connectedCallback() {
     this.ensureStyles();
     this.ensureStatusRegion();
-    this.observer = new IntersectionObserver(entries => {
-      this.visible = entries[0]?.isIntersecting ?? false; this.activity();
+    this.observer = new IntersectionObserver((entries) => {
+      this.visible = entries[0]?.isIntersecting ?? false;
+      this.activity();
     });
     this.observer.observe(this);
     document.addEventListener('visibilitychange', this.activity);
     this.media.addEventListener('change', this.reduced);
-    if (this.source) void this.paint(); else void this.load();
+    if (this.source) void this.paint();
+    else void this.load();
   }
   disconnectedCallback() {
-    this.generation++; this.loading?.abort(); this.stop(); this.off?.();
-    this.observer?.disconnect(); this.observer = null;
+    this.generation++;
+    this.loading?.abort();
+    this.stop();
+    this.off?.();
+    this.observer?.disconnect();
+    this.observer = null;
     document.removeEventListener('visibilitychange', this.activity);
     this.media.removeEventListener('change', this.reduced);
   }
   attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (!this.isConnected || previous === next) return;
     if (name === 'style' && styleName(previous) === styleName(next)) return;
-    if (name === 'src') void this.load(); else void this.paint();
+    if (name === 'src') void this.load();
+    else void this.paint();
   }
-  private language(): 'zh' | 'en' { return this.getAttribute('lang') === 'en' ? 'en' : 'zh'; }
-  private pieceId() { return this.getAttribute('piece') || this.getAttribute('form') || 'tier'; }
-  private aspectRatio() { return PIECE_ASPECT_RATIOS[this.pieceId()] ?? DEFAULT_ASPECT_RATIO; }
+  private language(): 'zh' | 'en' {
+    return this.getAttribute('lang') === 'en' ? 'en' : 'zh';
+  }
+  private pieceId() {
+    return this.getAttribute('piece') || this.getAttribute('form') || 'tier';
+  }
+  private aspectRatio() {
+    return PIECE_ASPECT_RATIOS[this.pieceId()] ?? DEFAULT_ASPECT_RATIO;
+  }
   private ensureStyles() {
     const doc = this.ownerDocument;
     if (doc.getElementById('creditia-interact')) return;
-    const css = doc.createElement('style'); css.id = 'creditia-interact';
+    const css = doc.createElement('style');
+    css.id = 'creditia-interact';
     css.textContent = INTERACT_CSS + '\n' + SR_ONLY_CSS + CARD_CSS;
     (doc.head ?? doc.documentElement).appendChild(css);
   }
   private ensureStatusRegion(): HTMLElement {
-    if (!this.statusRegion) this.statusRegion = createStatusRegion(this.ownerDocument, { className: 'ct-status sr-only' });
+    if (!this.statusRegion)
+      this.statusRegion = createStatusRegion(this.ownerDocument, { className: 'ct-status sr-only' });
     if (this.statusRegion.parentNode !== this) this.appendChild(this.statusRegion);
     return this.statusRegion;
   }
   private clearContent() {
-    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+    this.off?.();
+    this.off = null;
+    this.artRoot = null;
+    this.control = null;
     for (const node of [...this.childNodes]) {
       if (node !== this.statusRegion) node.remove();
     }
@@ -189,7 +241,12 @@ class CreditiaCard extends HTMLElement {
     this.ensureStyles();
     const status = this.ensureStatusRegion();
     const existing = this.firstElementChild;
-    if (existing instanceof HTMLDivElement && existing.classList.contains('ct-skeleton') && this.childElementCount === 2 && existing.nextElementSibling === status) {
+    if (
+      existing instanceof HTMLDivElement &&
+      existing.classList.contains('ct-skeleton') &&
+      this.childElementCount === 2 &&
+      existing.nextElementSibling === status
+    ) {
       existing.style.setProperty('--ct-aspect-ratio', this.aspectRatio());
       return;
     }
@@ -220,7 +277,10 @@ class CreditiaCard extends HTMLElement {
       retry.type = 'button';
       retry.className = 'ct-retry';
       retry.textContent = this.language() === 'zh' ? '重试' : 'Retry';
-      retry.onclick = () => { if (this.source) void this.paint(); else void this.load(); };
+      retry.onclick = () => {
+        if (this.source) void this.paint();
+        else void this.load();
+      };
       box.appendChild(retry);
     }
     this.insertBefore(box, status);
@@ -231,14 +291,22 @@ class CreditiaCard extends HTMLElement {
     let source: ArtworkSource | null = null;
     if (value !== null) {
       const encoded = JSON.stringify(value);
-      if (!encoded || new TextEncoder().encode(encoded).byteLength > 32 * 1024 * 1024) throw new Error('Artwork source exceeds 32 MiB');
+      if (!encoded || new TextEncoder().encode(encoded).byteLength > 32 * 1024 * 1024)
+        throw new Error('Artwork source exceeds 32 MiB');
       source = JSON.parse(encoded);
-      if (!source?.raw || typeof source.raw !== 'object' || Array.isArray(source.raw)) throw new Error('Invalid credits archive');
+      if (!source?.raw || typeof source.raw !== 'object' || Array.isArray(source.raw))
+        throw new Error('Invalid credits archive');
       if (source.projects !== undefined && !Array.isArray(source.projects)) throw new Error('Invalid project archives');
     }
-    this.generation++; this.loading?.abort(); this.stop();
-    this.source = source; this.raw = source?.raw;
-    if (this.isConnected) { if (source) void this.paint(); else void this.load(); }
+    this.generation++;
+    this.loading?.abort();
+    this.stop();
+    this.source = source;
+    this.raw = source?.raw;
+    if (this.isConnected) {
+      if (source) void this.paint();
+      else void this.load();
+    }
   }
   private selection() {
     const explicitStyle = styleName(this.getAttribute('style')) || this.getAttribute('theme') || undefined;
@@ -247,23 +315,30 @@ class CreditiaCard extends HTMLElement {
     const resolved = resolveStyle(explicitStyle, rendererHint);
     const group = this.getAttribute('group');
     return {
-      raw: this.raw, ...(this.source?.projects ? { projects: this.source.projects } : {}),
+      raw: this.raw,
+      ...(this.source?.projects ? { projects: this.source.projects } : {}),
       ...(this.source?.person ? { person: this.source.person } : {}),
       ...(this.source?.blame ? { blame: this.source.blame } : {}),
       style: resolved?.id ?? explicitStyle ?? DEFAULT_STYLE,
       ...(resolved ? { renderer: resolved.renderer } : explicitRenderer ? { renderer: explicitRenderer } : {}),
       piece: this.pieceId(),
       ...(this.getAttribute('variant') ? { variant: this.getAttribute('variant') } : {}),
-      lang: this.language(), group: group === 'tool' || group === 'model' ? group : 'auto',
+      lang: this.language(),
+      group: group === 'tool' || group === 'model' ? group : 'auto',
       transparent: this.hasAttribute('transparent') && this.getAttribute('transparent') !== 'false',
-      named: this.hasAttribute('named') && this.getAttribute('named') !== 'false', sign: this.getAttribute('sign') || '',
+      named: this.hasAttribute('named') && this.getAttribute('named') !== 'false',
+      sign: this.getAttribute('sign') || '',
     };
   }
   private async load() {
     const version = ++this.generation;
-    this.loading?.abort(); this.stop(); this.raw = null; this.source = null;
+    this.loading?.abort();
+    this.stop();
+    this.raw = null;
+    this.source = null;
     this.ensureStatusRegion().textContent = '';
-    const abort = this.loading = new AbortController();
+    const abort = new AbortController();
+    this.loading = abort;
     this.setAttribute('aria-busy', 'true');
     this.showSkeleton();
     try {
@@ -274,15 +349,21 @@ class CreditiaCard extends HTMLElement {
       const raw = JSON.parse(new TextDecoder().decode(bytes));
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid credits archive');
       if (version !== this.generation || !this.isConnected) return;
-      this.raw = raw; await this.paint();
-    } catch (error) { if (version === this.generation && !abort.signal.aborted) this.fail(error); }
+      this.raw = raw;
+      await this.paint();
+    } catch (error) {
+      if (version === this.generation && !abort.signal.aborted) this.fail(error);
+    }
   }
   private async paint() {
     if (!this.raw || !this.isConnected) return;
     const version = ++this.generation;
     const status = this.ensureStatusRegion();
     status.textContent = '';
-    this.stop(); this.animation = null; this.elapsed = 0; this.index = -1;
+    this.stop();
+    this.animation = null;
+    this.elapsed = 0;
+    this.index = -1;
     this.setAttribute('aria-busy', 'true');
     this.showSkeleton();
     const request = this.selection();
@@ -298,61 +379,103 @@ class CreditiaCard extends HTMLElement {
           false,
         );
         this.setAttribute('aria-busy', 'false');
-        this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: null } })); return;
+        this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: null } }));
+        return;
       }
       this.ensureStyles();
       this.clearContent();
-      this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
-      this.artRoot.style.width = '100%'; this.insertBefore(this.artRoot, status);
-      this.control = null; this.show(result.displayArt ?? result.art); this.setAttribute('aria-busy', 'false');
+      this.artRoot = document.createElement('div');
+      this.artRoot.className = 'ct-art';
+      this.artRoot.style.width = '100%';
+      this.insertBefore(this.artRoot, status);
+      this.control = null;
+      this.show(result.displayArt ?? result.art);
+      this.setAttribute('aria-busy', 'false');
       this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: result.art } }));
       if (this.hasAttribute('animated')) {
         try {
-          const sequence = await renderWeb({ ...request, op: 'frames', frameCount: 48, reducedMotion: this.media.matches });
+          const sequence = await renderWeb({
+            ...request,
+            op: 'frames',
+            frameCount: 48,
+            reducedMotion: this.media.matches,
+          });
           if (version !== this.generation || !this.isConnected) return;
-          this.animation = {...sequence,frames:sequence.displayFrames ?? sequence.frames}; this.paused = false;
-          this.control = document.createElement('button'); this.control.className = 'ct-play'; this.control.type = 'button';
-          this.control.onclick = () => this.paused ? this.play() : this.pause();
-          this.insertBefore(this.control, status); this.updateControl(); this.schedule();
-          this.dispatchEvent(new CustomEvent('creditia-animation-ready', { detail: {
-            timeline: sequence.timeline, frameCount: sequence.frames.length } }));
-        } catch (error) { this.dispatchEvent(new CustomEvent('creditia-animation-error', { detail: error })); }
+          this.animation = { ...sequence, frames: sequence.displayFrames ?? sequence.frames };
+          this.paused = false;
+          this.control = document.createElement('button');
+          this.control.className = 'ct-play';
+          this.control.type = 'button';
+          this.control.onclick = () => (this.paused ? this.play() : this.pause());
+          this.insertBefore(this.control, status);
+          this.updateControl();
+          this.schedule();
+          this.dispatchEvent(
+            new CustomEvent('creditia-animation-ready', {
+              detail: {
+                timeline: sequence.timeline,
+                frameCount: sequence.frames.length,
+              },
+            }),
+          );
+        } catch (error) {
+          this.dispatchEvent(new CustomEvent('creditia-animation-error', { detail: error }));
+        }
       }
-    } catch (error) { if (version === this.generation) this.fail(error); }
+    } catch (error) {
+      if (version === this.generation) this.fail(error);
+    }
   }
   private show(art: Art) {
     if (!this.artRoot) return;
-    this.off?.(); this.artRoot.style.maxWidth = `${art.w}px`; this.artRoot.innerHTML = art.svg;
-    this.artRoot.setAttribute('role', 'img'); this.artRoot.setAttribute('aria-label', art.title);
+    this.off?.();
+    this.artRoot.style.maxWidth = `${art.w}px`;
+    this.artRoot.innerHTML = art.svg;
+    this.artRoot.setAttribute('role', 'img');
+    this.artRoot.setAttribute('aria-label', art.title);
     this.off = mountHits(this.artRoot, art.hits, art.w, art.h);
   }
   private fail(error: unknown) {
     const lang = this.language();
     this.setAttribute('aria-busy', 'false');
-    this.showState(
-      'error',
-      a11yLabels(lang).loadError,
-      errorReason(error, lang),
-      true,
-    );
+    this.showState('error', a11yLabels(lang).loadError, errorReason(error, lang), true);
     this.dispatchEvent(new CustomEvent('creditia-error', { detail: error }));
   }
   private isEnded() {
     return !!this.animation && !this.animation.timeline.loop && timeAt(this.elapsed, this.animation.timeline) >= 1;
   }
-  private stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.lastTick = 0; }
+  private stop() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.lastTick = 0;
+  }
   private schedule() {
     if (this.raf || !this.animation || this.paused || !this.visible || document.hidden || !this.isConnected) return;
-    if (this.media.matches) { this.reduced(); return; }
-    this.raf = requestAnimationFrame(now => {
+    if (this.media.matches) {
+      this.reduced();
+      return;
+    }
+    this.raf = requestAnimationFrame((now) => {
       this.raf = 0;
-      if (this.media.matches) { this.reduced(); return; }
-      if (!this.animation || this.paused || !this.visible || document.hidden) { this.lastTick = 0; return; }
+      if (this.media.matches) {
+        this.reduced();
+        return;
+      }
+      if (!this.animation || this.paused || !this.visible || document.hidden) {
+        this.lastTick = 0;
+        return;
+      }
       if (this.lastTick) this.elapsed += Math.max(0, now - this.lastTick);
-      this.lastTick = now; const time = timeAt(this.elapsed, this.animation.timeline); let index = 0;
+      this.lastTick = now;
+      const time = timeAt(this.elapsed, this.animation.timeline);
+      let index = 0;
       for (let i = 0; i < this.animation.times.length; i++) if (this.animation.times[i] <= time) index = i;
-      if (index !== this.index && this.animation.frames[index]) { this.index = index; this.show(this.animation.frames[index]); }
-      if (!this.animation.timeline.loop && time >= 1) this.pause(); else this.schedule();
+      if (index !== this.index && this.animation.frames[index]) {
+        this.index = index;
+        this.show(this.animation.frames[index]);
+      }
+      if (!this.animation.timeline.loop && time >= 1) this.pause();
+      else this.schedule();
     });
   }
   private updateControl() {
@@ -362,14 +485,32 @@ class CreditiaCard extends HTMLElement {
     const lang = this.language();
     const labels = a11yLabels(lang);
     this.control.textContent = this.paused
-      ? (this.isEnded() ? (lang === 'zh' ? '重播' : 'Replay') : labels.play)
+      ? this.isEnded()
+        ? lang === 'zh'
+          ? '重播'
+          : 'Replay'
+        : labels.play
       : labels.pause;
   }
   play() {
-    if (this.isEnded()) { this.elapsed = 0; this.index = -1; }
-    this.paused = false; this.lastTick = 0; this.updateControl(); this.schedule();
+    if (this.isEnded()) {
+      this.elapsed = 0;
+      this.index = -1;
+    }
+    this.paused = false;
+    this.lastTick = 0;
+    this.updateControl();
+    this.schedule();
   }
-  pause() { this.paused = true; this.stop(); this.updateControl(); }
-  replay() { this.elapsed = 0; this.index = -1; this.play(); }
+  pause() {
+    this.paused = true;
+    this.stop();
+    this.updateControl();
+  }
+  replay() {
+    this.elapsed = 0;
+    this.index = -1;
+    this.play();
+  }
 }
 if (!customElements.get('creditia-card')) customElements.define('creditia-card', CreditiaCard);

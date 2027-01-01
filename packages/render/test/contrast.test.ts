@@ -25,12 +25,7 @@ function parseColor(value: string): RGBA {
 
 function composite(fg: RGBA, bg: RGBA): RGBA {
   const a = fg[3];
-  return [
-    fg[0] * a + bg[0] * (1 - a),
-    fg[1] * a + bg[1] * (1 - a),
-    fg[2] * a + bg[2] * (1 - a),
-    1,
-  ];
+  return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a), 1];
 }
 
 function relLum([r, g, b]: RGBA): number {
@@ -63,9 +58,15 @@ test('lumOf() expands 3-digit hex and computes WCAG 2.2 linearized relative lumi
 
 test('exported HTML .replay and footer meet WCAG 2.2 AA (>= 4.5:1) on light, dark, and mid-gray backgrounds', () => {
   const raster: Raster = {
-    png() { throw new Error('unexpected PNG'); },
-    rgba() { throw new Error('unexpected RGBA'); },
-    flat(svg) { return svg; },
+    png() {
+      throw new Error('unexpected PNG');
+    },
+    rgba() {
+      throw new Error('unexpected RGBA');
+    },
+    flat(svg) {
+      return svg;
+    },
   };
   const exporter = makeExporter(raster);
   const art: Art = {
@@ -86,19 +87,13 @@ test('exported HTML .replay and footer meet WCAG 2.2 AA (>= 4.5:1) on light, dar
     const replayBg = composite(parseColor(replayMatch[1]), bgColor);
     const replayFg = parseColor(replayMatch[2]);
     const replayRatio = contrastRatio(replayFg, replayBg);
-    assert.ok(
-      replayRatio >= 4.5,
-      `.replay contrast on ${bg} was ${replayRatio.toFixed(2)}:1 (expected >= 4.5:1)`,
-    );
+    assert.ok(replayRatio >= 4.5, `.replay contrast on ${bg} was ${replayRatio.toFixed(2)}:1 (expected >= 4.5:1)`);
 
     const footerMatch = /footer\{[^}]*color:([^;]+)/.exec(html);
     assert.ok(footerMatch, `expected footer styles for bg=${bg}`);
     const footerFg = parseColor(footerMatch[1]);
     const footerRatio = contrastRatio(footerFg, bgColor);
-    assert.ok(
-      footerRatio >= 4.5,
-      `footer contrast on ${bg} was ${footerRatio.toFixed(2)}:1 (expected >= 4.5:1)`,
-    );
+    assert.ok(footerRatio >= 4.5, `footer contrast on ${bg} was ${footerRatio.toFixed(2)}:1 (expected >= 4.5:1)`);
   }
 
   // Spot-check exact recalibrated tokens for canonical light (#FFF) and dark (#111) exports

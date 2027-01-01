@@ -198,9 +198,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
-  const toggleCmd = vscode.commands.registerCommand('creditia.toggleAttribution', () =>
-    controller.toggleAttribution(),
-  );
+  const toggleCmd = vscode.commands.registerCommand('creditia.toggleAttribution', () => controller.toggleAttribution());
   const refreshCmd = vscode.commands.registerCommand('creditia.refreshAttribution', () =>
     controller.refreshActiveEditor(true),
   );

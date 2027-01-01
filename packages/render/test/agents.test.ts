@@ -21,7 +21,12 @@ test('every catalogue entry reaches both renderers under its canonical tool iden
   for (const agent of catalogue.agents) {
     assert.ok(agent.tier === 'tier1' || agent.tier === 'tier2', agent.id);
     const key = agent.harness;
-    const raw = { project: { name: 'Agent rendering fixture' }, contributors: [{ id: `a:${key}`, kind: 'agent', harness: key, roles: ['author'] }], breakdown: [{ contributor: `a:${key}`, linesAdded: 20, linesSurviving: 20 }], totals: { linesAdded: 20, linesSurviving: 20 } };
+    const raw = {
+      project: { name: 'Agent rendering fixture' },
+      contributors: [{ id: `a:${key}`, kind: 'agent', harness: key, roles: ['author'] }],
+      breakdown: [{ contributor: `a:${key}`, linesAdded: 20, linesSurviving: 20 }],
+      totals: { linesAdded: 20, linesSurviving: 20 },
+    };
     const modern = buildModel(raw, { group: 'tool' });
     const old = classic.buildModel(raw, { director: false, lang: 'zh', group: 'tool' });
     assert.equal(modern.rows[0].name, TOOL_NAMES[key], agent.id);
@@ -34,10 +39,16 @@ test('every catalogue entry reaches both renderers under its canonical tool iden
     // Credits must include authors even when no sourced logo is available.
     for (const variant of ['classic', 'opening', 'production', 'slate', 'crew']) {
       const output = classic.FORMS.roll.render(old, classic.themeById('cinema')!, { lang: 'zh', variant });
+      assert.ok(output, `${agent.id}/${variant} rendered`);
       assert.ok(JSON.stringify(output.tree).includes(TOOL_NAMES[key]), `${agent.id}/${variant} omitted its author`);
     }
     if (!LOGO_OF[key]) {
-      const initials = TOOL_NAMES[key].split(/[\s-]+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+      const initials = TOOL_NAMES[key]
+        .split(/[\s-]+/)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
       assert.ok(JSON.stringify(mark(key, classic.themeById('minimal-light')!, 24)).includes(initials), agent.id);
     }
   }
@@ -67,11 +78,17 @@ test('catalog brand logo coverage matches schema with explicit 4-agent allowlist
     if (modernLogo && classicLogo && LOGOS[modernLogo]) {
       assert.equal(modernLogo, classicLogo, `${agent.id}: modern vs classic logo mismatch`);
       assert.ok(logoSvg(agent.harness), `${agent.id}: classic logoSvg missing`);
-      assert.ok(!logo(agent.harness, 12, 12, 24, '#252525').includes('<text'), `${agent.id}: modern logo fell back to initials`);
+      assert.ok(
+        !logo(agent.harness, 12, 12, 24, '#252525').includes('<text'),
+        `${agent.id}: modern logo fell back to initials`,
+      );
       resolved++;
     } else {
       missing.push(agent.id);
-      assert.ok(logo(agent.harness, 12, 12, 24, '#252525').includes('<text'), `${agent.id}: expected initials fallback`);
+      assert.ok(
+        logo(agent.harness, 12, 12, 24, '#252525').includes('<text'),
+        `${agent.id}: expected initials fallback`,
+      );
     }
   }
 
@@ -96,7 +113,10 @@ test('all shared agent marks rasterize cleanly in light and dark themes (modern 
 
   for (const id of syncedIds) {
     // 1. Direct modern logo() rasterization in light & dark ink
-    for (const [bg, fill] of [['#FFFFFF', '#252525'], ['#111111', '#E6E6E3']] as const) {
+    for (const [bg, fill] of [
+      ['#FFFFFF', '#252525'],
+      ['#111111', '#E6E6E3'],
+    ] as const) {
       const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" fill="${bg}"/>${logo(id, 24, 24, 32, fill)}</svg>`;
       const rgba = classic.raster.rgba(doc, 48);
       const bgR = parseInt(bg.slice(1, 3), 16);
@@ -132,7 +152,7 @@ test('all shared agent marks rasterize cleanly in light and dark themes (modern 
 test('generated logo paths preserve the coordinates and arc flags of the source SVGs', () => {
   for (const [id, mark] of Object.entries(LOGOS)) {
     const svg = readFileSync(new URL('../assets/logos/' + id + '.svg', import.meta.url), 'utf8');
-    const paths = [...svg.matchAll(/<path\b[^>]*\sd="([^"]+)"/g)].map(m => m[1].trim());
+    const paths = [...svg.matchAll(/<path\b[^>]*\sd="([^"]+)"/g)].map((m) => m[1].trim());
     assert.equal(mark.d, paths.join(' ').replace(/\s+/g, ' '), id);
   }
 });

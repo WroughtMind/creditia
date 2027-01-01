@@ -25,7 +25,9 @@ function validateChecksums(raw, expectedVersion, sourcePath, strict) {
     throw new Error(`Invalid core checksums manifest (${sourcePath}): expected JSON object`);
   }
   if (raw.version !== expectedVersion) {
-    throw new Error(`Core checksums version mismatch (${sourcePath}): expected ${expectedVersion}, got ${String(raw.version)}`);
+    throw new Error(
+      `Core checksums version mismatch (${sourcePath}): expected ${expectedVersion}, got ${String(raw.version)}`,
+    );
   }
   if (!raw.targets || typeof raw.targets !== 'object' || Array.isArray(raw.targets)) {
     throw new Error(`Invalid core checksums manifest (${sourcePath}): expected targets object`);
@@ -38,7 +40,7 @@ function validateChecksums(raw, expectedVersion, sourcePath, strict) {
     normalized[target] = digest.toLowerCase();
   }
   if (strict) {
-    const missing = requiredTargets.filter(target => !normalized[target]);
+    const missing = requiredTargets.filter((target) => !normalized[target]);
     if (missing.length > 0) {
       throw new Error(`Incomplete core checksums manifest (${sourcePath}): missing targets: ${missing.join(', ')}`);
     }
@@ -59,8 +61,12 @@ const staging = await fs.mkdtemp(path.join(cli, '.dist-'));
 try {
   // Bundle the used weights of the largest font families from the renderer's
   // pinned npm install. Remaining families resolve as regular dependencies.
-  await copyRuntimeFonts(render, path.join(staging, 'fonts'), pkg => !manifest.dependencies[`@expo-google-fonts/${pkg}`]);
-  await fs.writeFile(path.join(staging, 'vibe.html'), await buildReplayShell(entry => esbuildPlayer(build, entry)));
+  await copyRuntimeFonts(
+    render,
+    path.join(staging, 'fonts'),
+    (pkg) => !manifest.dependencies[`@expo-google-fonts/${pkg}`],
+  );
+  await fs.writeFile(path.join(staging, 'vibe.html'), await buildReplayShell((entry) => esbuildPlayer(build, entry)));
   const pack = path.join(staging, 'pack');
   await fs.mkdir(pack);
   for (const name of ['studio.html', 'studio.css', 'studio.js']) {

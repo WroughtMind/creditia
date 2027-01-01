@@ -27,12 +27,7 @@ function parseColor(value) {
 
 function composite(fg, bg) {
   const a = fg[3];
-  return [
-    fg[0] * a + bg[0] * (1 - a),
-    fg[1] * a + bg[1] * (1 - a),
-    fg[2] * a + bg[2] * (1 - a),
-    1,
-  ];
+  return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a), 1];
 }
 
 function relLum([r, g, b]) {
@@ -89,7 +84,10 @@ test('web app styles (site/app/src/style.css) meet WCAG 2.2 AA in light and dark
   assertContrast('app dark --edge on --glass2', edgeD, glass2D, 3.0);
 
   const swLight = /\.sw button,\s*#sheet \.switch\s*\{[^}]*background:\s*([^;]+);/.exec(css)?.[1];
-  const swDark = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\.sw button,\s*#sheet \.switch\s*\{\s*background:\s*([^;]+);/.exec(css)?.[1];
+  const swDark =
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\.sw button,\s*#sheet \.switch\s*\{\s*background:\s*([^;]+);/.exec(
+      css,
+    )?.[1];
   assert.ok(swLight && swDark, 'expected light and dark off-state switch backgrounds');
   assertContrast('app light off switch vs --bg', swLight, bgL, 3.0);
   assertContrast('app light off switch vs #FFF thumb', swLight, '#FFFFFF', 3.0);
@@ -97,7 +95,10 @@ test('web app styles (site/app/src/style.css) meet WCAG 2.2 AA in light and dark
   assertContrast('app dark off switch vs #FFF thumb', swDark, '#FFFFFF', 3.0);
 
   const goneLight = /\.menu \.item\.gone b,\s*\.menu \.item\.gone > span\s*\{\s*color:\s*([^;]+);/.exec(css)?.[1];
-  const goneDark = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\.menu \.item\.gone b,\s*\.menu \.item\.gone > span\s*\{\s*color:\s*([^;]+);/.exec(css)?.[1];
+  const goneDark =
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\.menu \.item\.gone b,\s*\.menu \.item\.gone > span\s*\{\s*color:\s*([^;]+);/.exec(
+      css,
+    )?.[1];
   assert.ok(goneLight && goneDark, 'expected explicit solid colors for .menu .item.gone');
   assertContrast('app light .item.gone on --bg', goneLight, bgL, 4.5);
   assertContrast('app dark .item.gone on --bg', goneDark, bgD, 4.5);
@@ -107,7 +108,10 @@ test('web app styles (site/app/src/style.css) meet WCAG 2.2 AA in light and dark
 test('landing page (site/index.html) tokens and AGC accents meet WCAG 2.2 AA', () => {
   const html = read('site/index.html');
   const lightRoot = /:root\s*\{([^}]+)\}/.exec(html)?.[1];
-  const darkMediaRoot = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([^}]+)\}/.exec(html)?.[1];
+  const darkMediaRoot =
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([^}]+)\}/.exec(
+      html,
+    )?.[1];
   const darkAttrRoot = /:root\[data-theme="dark"\]\s*\{([^}]+)\}/.exec(html)?.[1];
   assert.ok(lightRoot && darkMediaRoot && darkAttrRoot, 'expected light and dark landing :root blocks');
 
@@ -116,7 +120,10 @@ test('landing page (site/index.html) tokens and AGC accents meet WCAG 2.2 AA', (
   const termL = parseColor(extractVar(lightRoot, '--term'));
   assertContrast('site light --faint on --bg', extractVar(lightRoot, '--faint'), bgL, 4.5);
 
-  for (const [label, block] of [['media dark', darkMediaRoot], ['attr dark', darkAttrRoot]]) {
+  for (const [label, block] of [
+    ['media dark', darkMediaRoot],
+    ['attr dark', darkAttrRoot],
+  ]) {
     const cardD = parseColor(extractVar(block, '--card'));
     assertContrast(`site ${label} --faint on --card`, extractVar(block, '--faint'), cardD, 4.5);
   }
@@ -177,7 +184,11 @@ test('Card Pack styles (site/app/src/pack/studio.css) meet WCAG 2.2 AA', () => {
   const countColor = /\.pack-count\{[^}]*color:(#[0-9a-f]{3,6})/i.exec(css)?.[1];
   assert.ok(brandColor && bandColor && countColor, 'expected foil text colors');
 
-  for (const [name, fg] of [['.pack-brand', brandColor], ['.pack-band', bandColor], ['.pack-count', countColor]]) {
+  for (const [name, fg] of [
+    ['.pack-brand', brandColor],
+    ['.pack-band', bandColor],
+    ['.pack-count', countColor],
+  ]) {
     for (const stop of stops) {
       assertContrast(`Card Pack ${name} (${fg}) on --chrome stop ${stop}`, fg, stop, 4.5);
     }

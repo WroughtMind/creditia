@@ -15,7 +15,12 @@
     "test": "node --test test/*.test.ts",
     "metrics": "python3 tools/metrics.py",
     "logos": "node tools/logos.mjs",
-    "mark": "node tools/mark.ts"
+    "mark": "node tools/mark.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.6.0"
   },
   "dependencies": {
     "@expo-google-fonts/anton": "^0.4.2",

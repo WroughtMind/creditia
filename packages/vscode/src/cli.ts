@@ -118,7 +118,9 @@ export async function resolveGitContext(
   filePath: string,
   signal?: AbortSignal,
   timeoutMs = 5000,
-): Promise<{ ok: true; ctx: GitFileContext } | { ok: false; kind: 'not_git_repo' | 'cancelled' | 'error'; message: string }> {
+): Promise<
+  { ok: true; ctx: GitFileContext } | { ok: false; kind: 'not_git_repo' | 'cancelled' | 'error'; message: string }
+> {
   const dir = path.dirname(filePath);
 
   const topRes = await runProcess('git', ['-C', dir, 'rev-parse', '--show-toplevel'], dir, timeoutMs, signal);

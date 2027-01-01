@@ -5,12 +5,11 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 function loadTilt() {
-  const source = fs.readFileSync(require.resolve('../src/tactile-tilt.ts'), 'utf8')
-    .replace(/^export /gm, '');
+  const source = fs.readFileSync(require.resolve('../src/tactile-tilt.ts'), 'utf8').replace(/^export /gm, '');
   const ctx = vm.createContext({});
   vm.runInContext(
-    ts.transpile(source, { target: ts.ScriptTarget.ES2022 })
-      + '\nglobalThis.tiltVars = tiltVars; globalThis.attachTactileTilt = attachTactileTilt;',
+    ts.transpile(source, { target: ts.ScriptTarget.ES2022 }) +
+      '\nglobalThis.tiltVars = tiltVars; globalThis.attachTactileTilt = attachTactileTilt;',
     ctx,
   );
   return ctx;
@@ -41,7 +40,12 @@ test('tiltVars clamps coordinates and computes matching CSS custom properties', 
   assert.equal(center['--y'], '50.00%');
   assert.equal(center['--glint'], '0.55');
 
-  const clamped = tiltVars(999, -50, { left: 100, top: 200, width: 400, height: 200 }, { maxX: 10, maxY: 12, glint: '0.6' });
+  const clamped = tiltVars(
+    999,
+    -50,
+    { left: 100, top: 200, width: 400, height: 200 },
+    { maxX: 10, maxY: 12, glint: '0.6' },
+  );
   assert.equal(clamped['--rx'], '5.00deg');
   assert.equal(clamped['--ry'], '6.00deg');
   assert.equal(clamped['--x'], '100.00%');
@@ -56,8 +60,12 @@ test('attachTactileTilt resets on pointerleave, touch input, inactive predicate,
   let reducedListener = null;
   const reducedMotion = {
     matches: false,
-    addEventListener: (_t, fn) => { reducedListener = fn; },
-    removeEventListener: () => { reducedListener = null; },
+    addEventListener: (_t, fn) => {
+      reducedListener = fn;
+    },
+    removeEventListener: () => {
+      reducedListener = null;
+    },
   };
   const ctrl = attachTactileTilt(el, { isActive: () => active, reducedMotion });
 
@@ -92,14 +100,22 @@ test('attachTactileTilt resets on pointerleave, touch input, inactive predicate,
 test('switching Focus context stages updates stage attribute without re-invoking drawArt and pauses tilt in README modes', async () => {
   const main = fs.readFileSync(require.resolve('../src/main.ts'), 'utf8');
   const from = main.indexOf('function openFocus(');
-  const code = ts.transpile(main.slice(from, main.indexOf('// ───────────────────────── 漫游', from)), { target: ts.ScriptTarget.ES2022 });
+  const code = ts.transpile(main.slice(from, main.indexOf('// ───────────────────────── 漫游', from)), {
+    target: ts.ScriptTarget.ES2022,
+  });
   const attrs = new Map();
   const classes = new Set();
   let drawCalls = 0;
   const kit = {
-    id: 'minimal-light', variants: () => ['original'], current: () => 'original',
-    pieceName: () => 'Share', variantName: (x) => x, name: () => 'Minimal',
-    preview: async () => ({ blob: true }), animated: () => false, dot: '',
+    id: 'minimal-light',
+    variants: () => ['original'],
+    current: () => 'original',
+    pieceName: () => 'Share',
+    variantName: (x) => x,
+    name: () => 'Minimal',
+    preview: async () => ({ blob: true }),
+    animated: () => false,
+    dot: '',
   };
   const big = {
     style: {},
@@ -136,18 +152,51 @@ test('switching Focus context stages updates stage attribute without re-invoking
     $: () => focus,
     curVariant: () => 'original',
     changeVariant: async () => {},
-    document: { activeElement: null, querySelectorAll: () => [{ dataset: { k: 'share#' } }], querySelector: () => null, body: { classList: { add() {}, remove() {} } } },
+    document: {
+      activeElement: null,
+      querySelectorAll: () => [{ dataset: { k: 'share#' } }],
+      querySelector: () => null,
+      body: { classList: { add() {}, remove() {} } },
+    },
     HTMLElement: class {},
     isDialogOpen: (d) => !!d?.open,
-    openModalDialog: (d, o) => { d.open = true; d.hidden = false; d._onClose = o?.onClose; },
-    closeModalDialog: (d) => { d.open = false; d.hidden = true; d._onClose?.(); },
+    openModalDialog: (d, o) => {
+      d.open = true;
+      d.hidden = false;
+      d._onClose = o?.onClose;
+    },
+    closeModalDialog: (d) => {
+      d.open = false;
+      d.hidden = true;
+      d._onClose?.();
+    },
     withPreservedFocus: (_c, fn) => fn(),
-    detachModalOverlays() {}, syncModalOverlays() {},
-    resolveGroup: () => 'tool', MODEL_VARIANTS: {}, closeBtn: () => '', esc: (x) => x, L: (zh) => zh,
-    icon: () => '', innerHeight: 900, mountPreview() {}, releasePreview() {}, mountRoamHits() {},
-    drawArt: async () => { drawCalls++; return { svg: '<svg/>', w: 1200, h: 630, title: 'share', hits: [] }; },
-    kitById: () => kit, closeFormats() {}, addEventListener() {}, removeEventListener() {},
-    toggleFormats() {}, doExport() {}, toast() {}, errText: String, closeFocus: null, focusKeys: null,
+    detachModalOverlays() {},
+    syncModalOverlays() {},
+    resolveGroup: () => 'tool',
+    MODEL_VARIANTS: {},
+    closeBtn: () => '',
+    esc: (x) => x,
+    L: (zh) => zh,
+    icon: () => '',
+    innerHeight: 900,
+    mountPreview() {},
+    releasePreview() {},
+    mountRoamHits() {},
+    drawArt: async () => {
+      drawCalls++;
+      return { svg: '<svg/>', w: 1200, h: 630, title: 'share', hits: [] };
+    },
+    kitById: () => kit,
+    closeFormats() {},
+    addEventListener() {},
+    removeEventListener() {},
+    toggleFormats() {},
+    doExport() {},
+    toast() {},
+    errText: String,
+    closeFocus: null,
+    focusKeys: null,
   });
   vm.runInContext(code, ctx);
   ctx.openFocus('share', 'share#');
@@ -156,10 +205,11 @@ test('switching Focus context stages updates stage attribute without re-invoking
   assert.equal(attrs.get('data-stage'), 'bare');
   assert.equal(classes.has('tilt-on'), true);
 
-  const click = (dataset) => focus.onclick({
-    target: { closest: () => ({ dataset, closest: () => null, parentElement: {} }) },
-    stopPropagation() {},
-  });
+  const click = (dataset) =>
+    focus.onclick({
+      target: { closest: () => ({ dataset, closest: () => null, parentElement: {} }) },
+      stopPropagation() {},
+    });
 
   for (const stage of ['readme-light', 'readme-dark', 'social', 'frame', 'bare']) {
     click({ stage });

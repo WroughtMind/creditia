@@ -28,22 +28,45 @@ function makeElement(initialAttrs = {}) {
     classList: {
       toggle(name, force) {
         if (force === undefined) {
-          if (classes.has(name)) { classes.delete(name); return false; }
-          classes.add(name); return true;
+          if (classes.has(name)) {
+            classes.delete(name);
+            return false;
+          }
+          classes.add(name);
+          return true;
         }
-        if (force) classes.add(name); else classes.delete(name);
+        if (force) classes.add(name);
+        else classes.delete(name);
         return !!force;
       },
-      contains(name) { return classes.has(name); },
+      contains(name) {
+        return classes.has(name);
+      },
     },
-    setAttribute(k, v) { attrs.set(k, String(v)); },
-    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-    removeAttribute(k) { attrs.delete(k); },
-    hasAttribute(k) { return attrs.has(k); },
-    cloneNode() { return makeElement(Object.fromEntries(attrs)); },
-    querySelector() { return null; },
-    querySelectorAll() { return []; },
-    getBoundingClientRect() { return { left: 0, top: 0, width: 400, height: 60 }; },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
+    hasAttribute(k) {
+      return attrs.has(k);
+    },
+    cloneNode() {
+      return makeElement(Object.fromEntries(attrs));
+    },
+    querySelector() {
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: 400, height: 60 };
+    },
     append() {},
     remove() {},
   };
@@ -53,7 +76,13 @@ function makeElement(initialAttrs = {}) {
 test('settings General tab renders BCP 47 lang attributes on both language radio buttons', async () => {
   for (const currentLang of ['zh', 'en']) {
     const sec = { innerHTML: '', isConnected: true, onclick: null, querySelectorAll: () => [] };
-    const sheet = { open: false, hidden: true, innerHTML: '', onclick: null, querySelector: (sel) => sel === '.sec' ? sec : null };
+    const sheet = {
+      open: false,
+      hidden: true,
+      innerHTML: '',
+      onclick: null,
+      querySelector: (sel) => (sel === '.sec' ? sec : null),
+    };
     const ctx = vm.createContext({
       $: () => sheet,
       closeMenu() {},
@@ -63,11 +92,14 @@ test('settings General tab renders BCP 47 lang attributes on both language radio
       cleanupSheet() {},
       closeSheet() {},
       isDialogOpen: (d) => !!d?.open,
-      openModalDialog: (d) => { d.open = true; d.hidden = false; },
+      openModalDialog: (d) => {
+        d.open = true;
+        d.hidden = false;
+      },
       withPreservedFocus: (_c, fn) => fn(),
       detachModalOverlays() {},
       syncModalOverlays() {},
-      L: (zh, en) => currentLang === 'zh' ? zh : en,
+      L: (zh, en) => (currentLang === 'zh' ? zh : en),
       esc: String,
       icon: () => '',
       LOGOS: {},
@@ -113,7 +145,7 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
   const document = {
     documentElement: { lang: 'zh' },
     title: '',
-    querySelector: (sel) => sel === '.title h1' ? heroTitle : null,
+    querySelector: (sel) => (sel === '.title h1' ? heroTitle : null),
     querySelectorAll: () => [],
     createElement: () => makeElement(),
   };
@@ -136,7 +168,10 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
     USE: { cur: 0 },
     zoomSetup() {},
     table() {},
-    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    setTimeout: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
   });
 
   vm.runInContext(heroSrc + '\n' + applySrc, ctx);

@@ -1,4 +1,5 @@
-const BLOCKED_ARROW_SELECTOR = '.reel,.day-strip,input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+const BLOCKED_ARROW_SELECTOR =
+  '.reel,.day-strip,input,textarea,select,[contenteditable]:not([contenteditable="false"])';
 
 function toElement(target: EventTarget | null | undefined): Element | null {
   if (!target || typeof target !== 'object') return null;
@@ -9,7 +10,8 @@ function toElement(target: EventTarget | null | undefined): Element | null {
 
 function isHorizontallyScrollable(el: Element | null): boolean {
   const doc = el?.ownerDocument;
-  const getStyle = doc?.defaultView?.getComputedStyle ?? (typeof getComputedStyle === 'function' ? getComputedStyle : null);
+  const getStyle =
+    doc?.defaultView?.getComputedStyle ?? (typeof getComputedStyle === 'function' ? getComputedStyle : null);
   for (let cur: Element | null = el; cur; cur = cur.parentElement) {
     if (doc && (cur === doc.body || cur === doc.documentElement)) break;
     if (cur.scrollWidth > cur.clientWidth + 1) {

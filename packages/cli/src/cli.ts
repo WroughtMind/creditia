@@ -5,9 +5,34 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { buildModel, type Model } from '../../render/src/classic/data.ts';
 import { buildModel as buildTextModel } from '../../render/src/data.ts';
-import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, summaryProjectsSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type View } from '../../render/src/text.ts';
+import {
+  creditsBlock,
+  mergeCreditsMd,
+  releaseNotes,
+  prComment,
+  commitsComment,
+  mergeMarked,
+  fetchSegs,
+  summaryProjectsSegs,
+  stampedComment,
+  shieldsBadge,
+  badgeShares,
+  stampedBadgeShares,
+  type View,
+} from '../../render/src/text.ts';
 import { stampedOf } from './stamps.ts';
-import { installGithubCi, uninstallGithubCi, statusGithubCi, runGithubCi, installGitlabCi, uninstallGitlabCi, statusGitlabCi, runGitlabCi, runLocalCi, type CiResult } from './ci.ts';
+import {
+  installGithubCi,
+  uninstallGithubCi,
+  statusGithubCi,
+  runGithubCi,
+  installGitlabCi,
+  uninstallGitlabCi,
+  statusGitlabCi,
+  runGitlabCi,
+  runLocalCi,
+  type CiResult,
+} from './ci.ts';
 import { BRAND } from '../../render/src/agent-brands.ts';
 import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { CoreDownloadError, downloadVerifiedCore, resolveReleaseBaseUrl, verifiedCachedCore } from './core.ts';
@@ -18,7 +43,24 @@ const HERE = import.meta.dirname;
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'compact', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'staged']);
+const SWITCHES = new Set([
+  'json',
+  'fresh',
+  'force',
+  'github',
+  'all',
+  'yes',
+  'list',
+  'no-color',
+  'compact',
+  'refresh',
+  'check',
+  'all-projects',
+  'no-names',
+  'transparent',
+  'reduced-motion',
+  'staged',
+]);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
 const pos: string[] = [];
@@ -26,7 +68,10 @@ const flags: Record<string, string> = {};
 const on = new Set<string>();
 for (let i = 1; i < argv.length; i++) {
   const x = argv[i];
-  if (x === '--') { pos.push(...argv.slice(i + 1)); break; }
+  if (x === '--') {
+    pos.push(...argv.slice(i + 1));
+    break;
+  }
   if (x.startsWith('--')) {
     const k = x.slice(2);
     const eq = k.indexOf('=');
@@ -37,14 +82,24 @@ for (let i = 1; i < argv.length; i++) {
 }
 const json = on.has('json');
 /** 文案语言：--lang，其次环境变量 CREDITIA_LANG，默认中文。也传给核心 */
-const LANG = (): 'zh' | 'en' => ((flags.lang ?? process.env.CREDITIA_LANG ?? 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh');
+const LANG = (): 'zh' | 'en' =>
+  (flags.lang ?? process.env.CREDITIA_LANG ?? 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh';
 const L = (zh: string, en: string) => (LANG() === 'en' ? en : zh);
 /** 分组方式：--group tool|model，默认按工具（模型列在工具下面）；auto 和 tool 一样 */
-const GROUP = (): 'auto' | 'tool' | 'model' => { const g = (flags.group ?? 'auto').toLowerCase(); return g === 'tool' || g === 'model' ? g : 'auto'; };
+const GROUP = (): 'auto' | 'tool' | 'model' => {
+  const g = (flags.group ?? 'auto').toLowerCase();
+  return g === 'tool' || g === 'model' ? g : 'auto';
+};
 /** 按工具（默认）还是按贡献者看：--by tool|contributor。按贡献者要档案里有提交者明细，旧档案提示重新分析，不拿别的数据凑 */
 const VIEW = (m: { authors: unknown[] }): View => {
   if (!(flags.by ?? 'tool').toLowerCase().startsWith('contrib')) return 'tool';
-  if (!m.authors.length) die(L('档案里没有按贡献者的明细：重新分析一次（creditia analyze）再看', 'the credits have no per-contributor details: run creditia analyze again'));
+  if (!m.authors.length)
+    die(
+      L(
+        '档案里没有按贡献者的明细：重新分析一次（creditia analyze）再看',
+        'the credits have no per-contributor details: run creditia analyze again',
+      ),
+    );
   return 'contributor';
 };
 
@@ -157,16 +212,26 @@ const USAGE = () => L(USAGE_ZH, USAGE_EN);
 // ───────────────────────── 核心二进制 ─────────────────────────
 const VERSION: string = JSON.parse(readFileSync(path.join(HERE, '../package.json'), 'utf8')).version;
 const TARGETS: Record<string, string> = {
-  'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'linux-x64': 'x86_64-unknown-linux-gnu',
-  'linux-arm64': 'aarch64-unknown-linux-gnu', 'win32-x64': 'x86_64-pc-windows-msvc',
+  'darwin-arm64': 'aarch64-apple-darwin',
+  'darwin-x64': 'x86_64-apple-darwin',
+  'linux-x64': 'x86_64-unknown-linux-gnu',
+  'linux-arm64': 'aarch64-unknown-linux-gnu',
+  'win32-x64': 'x86_64-pc-windows-msvc',
 };
 const exeName = process.platform === 'win32' ? 'creditia-core.exe' : 'creditia-core';
 /** 下载后的核心放在这里，按版本分开 */
-const cachedCore = () => path.join(process.env.CREDITIA_HOME ?? path.join(process.env.HOME ?? process.env.USERPROFILE ?? '.', '.creditia'), 'bin', VERSION, exeName);
+const cachedCore = () =>
+  path.join(
+    process.env.CREDITIA_HOME ?? path.join(process.env.HOME ?? process.env.USERPROFILE ?? '.', '.creditia'),
+    'bin',
+    VERSION,
+    exeName,
+  );
 
 function corePath(): string | null {
   if (process.env.CREDITIA_CORE) return process.env.CREDITIA_CORE;
-  for (const p of [path.join(ROOT, 'target/release', exeName), path.join(ROOT, 'target/debug', exeName)]) if (existsSync(p)) return p;
+  for (const p of [path.join(ROOT, 'target/release', exeName), path.join(ROOT, 'target/debug', exeName)])
+    if (existsSync(p)) return p;
   const target = TARGETS[`${process.platform}-${process.arch}`];
   const cached = cachedCore();
   if (existsSync(cached)) {
@@ -179,11 +244,18 @@ function corePath(): string | null {
 }
 /** 第一次用分析功能时，从 GitHub Releases 下载对应平台的核心并校验固定 SHA-256（只下一次） */
 async function ensureCore(): Promise<string> {
-  if (!PASS.has(cmd) && !LOCAL.has(cmd)) die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
+  if (!PASS.has(cmd) && !LOCAL.has(cmd))
+    die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
   const found = corePath();
   if (found) return found;
   const target = TARGETS[`${process.platform}-${process.arch}`];
-  if (!target) die(L(`这个平台（${process.platform}-${process.arch}）没有预编译的核心；请从源码 cargo build --release，再设置 CREDITIA_CORE`, `no prebuilt core for this platform (${process.platform}-${process.arch}); build it with cargo build --release and set CREDITIA_CORE`));
+  if (!target)
+    die(
+      L(
+        `这个平台（${process.platform}-${process.arch}）没有预编译的核心；请从源码 cargo build --release，再设置 CREDITIA_CORE`,
+        `no prebuilt core for this platform (${process.platform}-${process.arch}); build it with cargo build --release and set CREDITIA_CORE`,
+      ),
+    );
   const out = cachedCore();
   const manifestPath = path.join(HERE, '../core-checksums.json');
   let url = '';
@@ -203,35 +275,45 @@ async function ensureCore(): Promise<string> {
   } catch (err: any) {
     if (err instanceof CoreDownloadError) {
       if (err.code === 'invalid-url') {
-        die(L(
-          `下载地址协议不安全（仅允许 https://，本地测试仅允许 http://localhost 或 http://127.0.0.1）：${err.details.url ?? url}`,
-          `insecure download URL protocol (only https:// is allowed; http:// is permitted only for localhost or 127.0.0.1): ${err.details.url ?? url}`,
-        ));
+        die(
+          L(
+            `下载地址协议不安全（仅允许 https://，本地测试仅允许 http://localhost 或 http://127.0.0.1）：${err.details.url ?? url}`,
+            `insecure download URL protocol (only https:// is allowed; http:// is permitted only for localhost or 127.0.0.1): ${err.details.url ?? url}`,
+          ),
+        );
       }
       if (err.code === 'checksum-missing') {
-        die(L(
-          `当前版本（v${VERSION}）缺少目标平台 ${target} 的固定 SHA-256 校验和，已拒绝下载；请重新安装正式发布包，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
-          `missing pinned SHA-256 checksum for v${VERSION} (${target}), refusing to download; reinstall a release package, or build from source with cargo build --release and set CREDITIA_CORE`,
-        ));
+        die(
+          L(
+            `当前版本（v${VERSION}）缺少目标平台 ${target} 的固定 SHA-256 校验和，已拒绝下载；请重新安装正式发布包，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
+            `missing pinned SHA-256 checksum for v${VERSION} (${target}), refusing to download; reinstall a release package, or build from source with cargo build --release and set CREDITIA_CORE`,
+          ),
+        );
       }
       if (err.code === 'checksum-mismatch') {
-        die(L(
-          `分析核心 SHA-256 校验失败（${url}）：期望 ${err.details.expected}，实际 ${err.details.actual}；已中止安装。请稍后重试，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
-          `SHA-256 checksum mismatch for ${url}: expected ${err.details.expected}, got ${err.details.actual}; installation aborted. Retry later, or build from source with cargo build --release and set CREDITIA_CORE`,
-        ));
+        die(
+          L(
+            `分析核心 SHA-256 校验失败（${url}）：期望 ${err.details.expected}，实际 ${err.details.actual}；已中止安装。请稍后重试，或从源码 cargo build --release 并设置 CREDITIA_CORE`,
+            `SHA-256 checksum mismatch for ${url}: expected ${err.details.expected}, got ${err.details.actual}; installation aborted. Retry later, or build from source with cargo build --release and set CREDITIA_CORE`,
+          ),
+        );
       }
       if (err.code === 'download-failed') {
         const status = err.details.status ? `（${err.details.status}）` : '';
         const statusEn = err.details.status ? ` (${err.details.status})` : '';
-        die(L(
-          `下载失败${status}：${url}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
-          `download failed${statusEn}: ${url}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
-        ));
+        die(
+          L(
+            `下载失败${status}：${url}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
+            `download failed${statusEn}: ${url}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
+          ),
+        );
       }
-      die(L(
-        `校验或安装分析核心失败：${err.message}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
-        `failed to verify or install analysis core: ${err.message}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
-      ));
+      die(
+        L(
+          `校验或安装分析核心失败：${err.message}\n可以从源码 cargo build --release，再设置 CREDITIA_CORE`,
+          `failed to verify or install analysis core: ${err.message}\nYou can build it with cargo build --release and set CREDITIA_CORE`,
+        ),
+      );
     }
     throw err;
   }
@@ -240,8 +322,18 @@ let coreBin: string | null = null;
 function core(args: string[], inherit = true): { code: number; out: string } {
   const bin = coreBin ?? corePath();
   if (!bin) die(L('找不到分析核心 creditia-core', "can't find the analysis core creditia-core"));
-  const r = spawnSync(bin, args, { stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env: { ...process.env, CREDITIA_LANG: LANG() } });
-  if (r.error) die(L(`运行 creditia-core 失败：${(r.error as any).message}`, `creditia-core failed to run: ${(r.error as any).message}`));
+  const r = spawnSync(bin, args, {
+    stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'inherit'],
+    encoding: 'utf8',
+    env: { ...process.env, CREDITIA_LANG: LANG() },
+  });
+  if (r.error)
+    die(
+      L(
+        `运行 creditia-core 失败：${(r.error as any).message}`,
+        `creditia-core failed to run: ${(r.error as any).message}`,
+      ),
+    );
   return { code: r.status ?? 1, out: r.stdout ?? '' };
 }
 const EXIT_NO_CREDITS = 2;
@@ -289,14 +381,28 @@ function loadCredits(repo: string, refresh = false): any {
 function allProjects(): any {
   const r = core(['all-credits', '--json'], false);
   let v: any = null;
-  try { v = JSON.parse(r.out); } catch { /* 下面报错 */ }
+  try {
+    v = JSON.parse(r.out);
+  } catch {
+    /* 下面报错 */
+  }
   const parts = (v?.projects ?? []).map((p: any) => ({ name: p.name, raw: p.credits }));
-  if (!parts.length) die(L('本地项目库中暂无已分析的项目；请先在项目目录运行 creditia analyze', 'no analyzed projects in the library yet; run creditia analyze in a project first'));
+  if (!parts.length)
+    die(
+      L(
+        '本地项目库中暂无已分析的项目；请先在项目目录运行 creditia analyze',
+        'no analyzed projects in the library yet; run creditia analyze in a project first',
+      ),
+    );
   return mergeCredits(parts, LANG());
 }
 /** 现成的档案，没有就是 null（不现场分析）：CI 里写 PR 评论、Release 说明用，没有档案时改读提交盖章 */
 function existingCredits(repo: string): any | null {
-  const f = [flags.credits && path.resolve(flags.credits), path.join(repo, '.creditia/credits.json'), path.join(repo, 'credits.json')].find((x) => x && existsSync(x));
+  const f = [
+    flags.credits && path.resolve(flags.credits),
+    path.join(repo, '.creditia/credits.json'),
+    path.join(repo, 'credits.json'),
+  ].find((x) => x && existsSync(x));
   return f ? JSON.parse(readFileSync(f, 'utf8')) : null;
 }
 /** 解析为已验证的提交 SHA；拒绝选项注入和非提交引用 */
@@ -307,16 +413,24 @@ function resolveCommit(repo: string, rev: string): string {
 function releaseRange(repo: string, tag: string): string[] {
   const end = resolveCommit(repo, tag === 'unreleased' ? 'HEAD' : tag);
   if (!end) return [];
-  const prevTag = sh(repo, ['describe', '--tags', '--abbrev=0', '--end-of-options', tag === 'unreleased' ? end : `${end}^`]);
+  const prevTag = sh(repo, [
+    'describe',
+    '--tags',
+    '--abbrev=0',
+    '--end-of-options',
+    tag === 'unreleased' ? end : `${end}^`,
+  ]);
   const prev = prevTag ? resolveCommit(repo, prevTag) : '';
   return [prev ? `${prev}..${end}` : end];
 }
 
 type Graphics = typeof import('./graphics.ts');
-const lookOf = (graphics: Graphics, id?: string) => graphics.findLook(id)
-  ?? die(L(`未知风格：${id}；creditia export --list 查看`, `unknown style: ${id}; see creditia export --list`));
+const lookOf = (graphics: Graphics, id?: string) =>
+  graphics.findLook(id) ??
+  die(L(`未知风格：${id}；creditia export --list 查看`, `unknown style: ${id}; see creditia export --list`));
 const lookId = (l: Look) => (l.kind === 'classic' ? l.t.id : l.s.id);
-const lookName = ({ themeName }: Graphics, l: Look, lang: 'zh' | 'en') => (l.kind === 'classic' ? themeName(l.t, lang) : lang === 'zh' ? l.s.name : l.s.en);
+const lookName = ({ themeName }: Graphics, l: Look, lang: 'zh' | 'en') =>
+  l.kind === 'classic' ? themeName(l.t, lang) : lang === 'zh' ? l.s.name : l.s.en;
 const lookBg = (l: Look) => (l.kind === 'classic' ? l.t.bg : l.s.c.bg);
 const lookDark = (l: Look) => (l.kind === 'classic' ? l.t.dark : !!l.s.dark);
 const lookDot = ({ themeDot }: Graphics, l: Look) => (l.kind === 'classic' ? themeDot(l.t) : l.s.dot());
@@ -329,22 +443,84 @@ function modelOf(repo: string, refresh = false): { m: Model; raw: any } {
   return { m, raw };
 }
 function write(out: string | undefined, data: string | Uint8Array) {
-  if (!out) { process.stdout.write(data); return; }
+  if (!out) {
+    process.stdout.write(data);
+    return;
+  }
   mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   writeFileSync(out, data);
-  if (json) console.log(JSON.stringify({ path: path.resolve(out), bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length }));
+  if (json)
+    console.log(
+      JSON.stringify({
+        path: path.resolve(out),
+        bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length,
+      }),
+    );
   else console.error(`→ ${out}`);
 }
 
 // ───────────────────────── 命令 ─────────────────────────
-const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'status', 'diff', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
+const PASS = new Set([
+  'discover',
+  'init',
+  'analyze',
+  'update',
+  'collect',
+  'doctor',
+  'agents',
+  'run',
+  'capture',
+  'blame',
+  'status',
+  'diff',
+  'projects',
+  'stamp',
+  'hook',
+  'hook-trailers',
+  'release',
+  'integrations',
+  'paths',
+  'link',
+  'unlink',
+  'whoami',
+  'evidence',
+  'schedule',
+]);
 
-const LOCAL = new Set(['vibe', 'doc', 'release-notes', 'pr-comment', 'summary', 'badge-json', 'pack', 'export', 'board', 'site', 'publish', 'fetch']);
+const LOCAL = new Set([
+  'vibe',
+  'doc',
+  'release-notes',
+  'pr-comment',
+  'summary',
+  'badge-json',
+  'pack',
+  'export',
+  'board',
+  'site',
+  'publish',
+  'fetch',
+]);
 
 function needsRepo(command: string): boolean {
   if (command === 'analyze' || command === 'update') return true;
-  if (['init', 'blame', 'status', 'diff', 'hook', 'release', 'integrations', 'evidence', 'paths', 'link', 'unlink'].includes(command)
-      || (command === 'collect' && !on.has('all'))) return !corePath();
+  if (
+    [
+      'init',
+      'blame',
+      'status',
+      'diff',
+      'hook',
+      'release',
+      'integrations',
+      'evidence',
+      'paths',
+      'link',
+      'unlink',
+    ].includes(command) ||
+    (command === 'collect' && !on.has('all'))
+  )
+    return !corePath();
   if (!LOCAL.has(command) || command === 'summary' || on.has('all-projects') || flags.credits) return false;
   return !(command === 'export' && on.has('list'));
 }
@@ -352,15 +528,31 @@ function needsRepo(command: string): boolean {
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') return console.log(USAGE());
   if (cmd === '--version' || cmd === 'version') return console.log(VERSION);
-  if (cmd === 'capture' || cmd === 'run') { coreBin = await ensureCore(); process.exit(core(argv).code); }
+  if (cmd === 'capture' || cmd === 'run') {
+    coreBin = await ensureCore();
+    process.exit(core(argv).code);
+  }
   // Validate repository requirements before requesting a core.
   if (needsRepo(cmd)) repoOf();
   // 只有要做分析时才需要核心：透传给核心的命令、--refresh、或者仓库里还没有任何档案
   const top = sh(path.resolve(flags.repo ?? process.cwd()), ['rev-parse', '--show-toplevel']);
-  const hasCredits = !!flags.credits || (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
+  const hasCredits =
+    !!flags.credits ||
+    (!!top && (existsSync(path.join(top, '.creditia/credits.json')) || existsSync(path.join(top, 'credits.json'))));
   // CI 里写 PR 评论、Release 说明以及 `creditia ci ...`：没有档案时读提交盖章，不用核心
-  const stampsOnly = cmd === 'ci' || (cmd === 'pr-comment' && flags.commits !== undefined) || (cmd === 'release-notes' && flags.into !== undefined) || cmd === 'badge-json';
-  if (PASS.has(cmd) || on.has('refresh') || on.has('all-projects') || cmd === 'summary' || (!hasCredits && !on.has('list') && !stampsOnly)) coreBin = await ensureCore();
+  const stampsOnly =
+    cmd === 'ci' ||
+    (cmd === 'pr-comment' && flags.commits !== undefined) ||
+    (cmd === 'release-notes' && flags.into !== undefined) ||
+    cmd === 'badge-json';
+  if (
+    PASS.has(cmd) ||
+    on.has('refresh') ||
+    on.has('all-projects') ||
+    cmd === 'summary' ||
+    (!hasCredits && !on.has('list') && !stampsOnly)
+  )
+    coreBin = await ensureCore();
   if (PASS.has(cmd)) process.exit(core(argv).code);
   switch (cmd) {
     case 'ci': {
@@ -381,16 +573,30 @@ async function main() {
       const existing = existsSync(out) ? readFileSync(out, 'utf8') : null;
       const tm = textModel(raw);
       writeFileSync(out, mergeCreditsMd(existing, creditsBlock(tm, 10, VIEW(tm))));
-      console.log(json ? JSON.stringify({ path: out, project: m.project, updated: existing !== null }) : `${existing ? L('已更新', 'Updated') : L('已写入', 'Wrote')} ${out}`);
+      console.log(
+        json
+          ? JSON.stringify({ path: out, project: m.project, updated: existing !== null })
+          : `${existing ? L('已更新', 'Updated') : L('已写入', 'Wrote')} ${out}`,
+      );
       return;
     }
     case 'release-notes': {
       const tag = pos[0] ?? 'unreleased';
       // --into FILE：把这一段放进已有的说明（换掉上次放的那段），输出整篇。CI 里用：档案里没有这一版就读这一版提交上的盖章
       if (flags.into !== undefined) {
-        const repo = repoOf(), raw = existingCredits(repo);
-        const s = (raw && releaseNotes(textModel(raw), tag)) || stampedComment(stampedOf(repo, releaseRange(repo, tag), true), LANG(), GROUP());
-        if (!s) die(L(`档案里没有 ${tag}，这一版的提交上也没有盖章`, `${tag} isn't in the credits and its commits carry no stamps`), EXIT_NO_CREDITS);
+        const repo = repoOf(),
+          raw = existingCredits(repo);
+        const s =
+          (raw && releaseNotes(textModel(raw), tag)) ||
+          stampedComment(stampedOf(repo, releaseRange(repo, tag), true), LANG(), GROUP());
+        if (!s)
+          die(
+            L(
+              `档案里没有 ${tag}，这一版的提交上也没有盖章`,
+              `${tag} isn't in the credits and its commits carry no stamps`,
+            ),
+            EXIT_NO_CREDITS,
+          );
         return write(flags.out, mergeMarked(existsSync(flags.into) ? readFileSync(flags.into, 'utf8') : '', s));
       }
       const { raw } = modelOf(repoOf());
@@ -400,16 +606,30 @@ async function main() {
       // --commits a,b,c：PR 分支上的提交（PR 还没合并时档案里没有 pr:N，只有这些提交）。
       // 先找档案；档案里没有（CI 里通常没有）就读这些提交上的盖章（提交盖章 hook 记下的各工具行数）
       if (flags.commits !== undefined) {
-        const repo = repoOf(), raw = existingCredits(repo);
+        const repo = repoOf(),
+          raw = existingCredits(repo);
         const shas = flags.commits.split(/[\s,]+/).filter((x) => x && !x.startsWith('-'));
         const resolved = shas.map((r) => resolveCommit(repo, r)).filter(Boolean);
         const stamped = stampedOf(repo, resolved, false);
-        const s = (raw && commitsComment(textModel(raw), shas, { commits: stamped, group: GROUP() })) || stampedComment(stamped, LANG(), GROUP());
-        if (!s) die(L('档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交', 'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit'), EXIT_NO_CREDITS);
+        const s =
+          (raw && commitsComment(textModel(raw), shas, { commits: stamped, group: GROUP() })) ||
+          stampedComment(stamped, LANG(), GROUP());
+        if (!s)
+          die(
+            L(
+              '档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交',
+              'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit',
+            ),
+            EXIT_NO_CREDITS,
+          );
         return write(flags.out, s);
       }
       const { raw } = modelOf(repoOf());
-      const id = pos[0] ? (/^\d+$/.test(pos[0]) ? `pr:${pos[0]}` : pos[0]) : die(L('需要 PR 编号', 'a PR number is required'));
+      const id = pos[0]
+        ? /^\d+$/.test(pos[0])
+          ? `pr:${pos[0]}`
+          : pos[0]
+        : die(L('需要 PR 编号', 'a PR number is required'));
       const s = prComment(textModel(raw), id);
       if (!s) die(L(`没有找到 ${id}`, `not found: ${id}`));
       return write(flags.out, s);
@@ -419,17 +639,19 @@ async function main() {
       const raw = allProjects();
       if (flags.out) return write(flags.out, JSON.stringify(raw, null, 1) + '\n');
       if (json) {
-        return console.log(JSON.stringify({
-          projects: raw.projects,
-          totals: raw.totals,
-          contributors: raw.breakdown.map((b: any) => ({
-            id: b.contributor,
-            linesAdded: b.linesAdded,
-            ...(b.costUsd !== undefined ? { costUsd: b.costUsd, costSource: b.costSource } : {}),
-            ...(b.acceptanceRate !== undefined ? { acceptanceRate: b.acceptanceRate } : {}),
-            ...(b.humanOverrides !== undefined ? { humanOverrides: b.humanOverrides } : {}),
-          })),
-        }));
+        return console.log(
+          JSON.stringify({
+            projects: raw.projects,
+            totals: raw.totals,
+            contributors: raw.breakdown.map((b: any) => ({
+              id: b.contributor,
+              linesAdded: b.linesAdded,
+              ...(b.costUsd !== undefined ? { costUsd: b.costUsd, costSource: b.costSource } : {}),
+              ...(b.acceptanceRate !== undefined ? { acceptanceRate: b.acceptanceRate } : {}),
+              ...(b.humanOverrides !== undefined ? { humanOverrides: b.humanOverrides } : {}),
+            })),
+          }),
+        );
       }
       const tm = textModel(raw);
       const termOpts = { compact: on.has('compact') };
@@ -440,7 +662,8 @@ async function main() {
     }
     case 'badge-json': {
       // shields.io endpoint 徽章：有档案用档案，没有（CI 里）就汇总全部提交上的盖章
-      const repo = repoOf(), raw = existingCredits(repo);
+      const repo = repoOf(),
+        raw = existingCredits(repo);
       const shares = raw ? badgeShares(textModel(raw)) : stampedBadgeShares(stampedOf(repo, ['HEAD'], true));
       return write(flags.out, JSON.stringify(shieldsBadge(shares, LANG())) + '\n');
     }
@@ -452,12 +675,22 @@ async function main() {
       console.log(json ? JSON.stringify(result) : L('已写入 ', 'Wrote ') + result.path);
       return;
     }
-    case 'export': return exportCmd();
-    case 'board': return boardCmd();
-    case 'site': return siteCmd();
-    case 'publish': return await publishCmd();
-    case 'fetch': { const { raw } = modelOf(repoOf()); const tm = textModel(raw); console.log(ansi(fetchSegs(tm, VIEW(tm), { compact: on.has('compact') }))); return; }
-    default: die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
+    case 'export':
+      return exportCmd();
+    case 'board':
+      return boardCmd();
+    case 'site':
+      return siteCmd();
+    case 'publish':
+      return await publishCmd();
+    case 'fetch': {
+      const { raw } = modelOf(repoOf());
+      const tm = textModel(raw);
+      console.log(ansi(fetchSegs(tm, VIEW(tm), { compact: on.has('compact') })));
+      return;
+    }
+    default:
+      die(L(`未知命令：${cmd}\n\n${USAGE()}`, `unknown command: ${cmd}\n\n${USAGE()}`));
   }
 }
 
@@ -477,7 +710,18 @@ async function ciCmd() {
   };
   if (target === 'local') {
     const repo = repoOf();
-    finish(runLocalCi({ repo, lang, group, creditsPath: flags.credits, base: flags.base, head: flags.head, out: flags.out, json }));
+    finish(
+      runLocalCi({
+        repo,
+        lang,
+        group,
+        creditsPath: flags.credits,
+        base: flags.base,
+        head: flags.head,
+        out: flags.out,
+        json,
+      }),
+    );
     return;
   }
   if (target === 'github') {
@@ -486,7 +730,19 @@ async function ciCmd() {
     if (action === 'uninstall') return finish(uninstallGithubCi(repo, lang));
     if (action === 'status') return finish(statusGithubCi(repo, lang));
     if (action === 'run') {
-      finish(await runGithubCi({ repo, lang, group, creditsPath: flags.credits, base: flags.base, head: flags.head, out: flags.out, artifactDir: flags['artifact-dir'], json }));
+      finish(
+        await runGithubCi({
+          repo,
+          lang,
+          group,
+          creditsPath: flags.credits,
+          base: flags.base,
+          head: flags.head,
+          out: flags.out,
+          artifactDir: flags['artifact-dir'],
+          json,
+        }),
+      );
       return;
     }
     die(usage);
@@ -497,7 +753,18 @@ async function ciCmd() {
     if (action === 'uninstall') return finish(uninstallGitlabCi(repo, lang));
     if (action === 'status') return finish(statusGitlabCi(repo, lang));
     if (action === 'run') {
-      finish(await runGitlabCi({ repo, lang, group, creditsPath: flags.credits, base: flags.base, head: flags.head, out: flags.out, json }));
+      finish(
+        await runGitlabCi({
+          repo,
+          lang,
+          group,
+          creditsPath: flags.credits,
+          base: flags.base,
+          head: flags.head,
+          out: flags.out,
+          json,
+        }),
+      );
       return;
     }
     die(usage);
@@ -505,52 +772,184 @@ async function ciCmd() {
   die(usage);
 }
 
-const FORMAT_EN: Record<string, string> = { png: 'social posts, chats, documents', svg: 'README, web pages, lossless scaling', pdf: 'print, résumés, portfolios', gif: 'animated: bars grow, credits roll', html: 'single file, hover for details, works offline', md: 'CREDITS.md block' };
+const FORMAT_EN: Record<string, string> = {
+  png: 'social posts, chats, documents',
+  svg: 'README, web pages, lossless scaling',
+  pdf: 'print, résumés, portfolios',
+  gif: 'animated: bars grow, credits roll',
+  html: 'single file, hover for details, works offline',
+  md: 'CREDITS.md block',
+};
 
 function listAll(graphics: Graphics) {
-  const { PIECE_IDS, PIECES, LOOKS, FORMATS, SIZES, pieceName, pieceQ, variantsOf, animatedClassic, themeNote, variantName } = graphics;
+  const {
+    PIECE_IDS,
+    PIECES,
+    LOOKS,
+    FORMATS,
+    SIZES,
+    pieceName,
+    pieceQ,
+    variantsOf,
+    animatedClassic,
+    themeNote,
+    variantName,
+  } = graphics;
   const lang = LANG();
-  const pieces = PIECE_IDS.map((id) => ({ id, name: pieceName(id, lang), question: pieceQ(id, lang), variants: variantsOf(id), animated: animatedClassic(id) }));
-  const v2pieces = Object.entries(PIECES).filter(([id]) => id !== 'hand').map(([id, p]) => ({ id, name: lang === 'en' ? p.en : p.name, question: lang === 'en' ? p.qEn : p.q, variants: p.variants ?? [], animated: !!p.animated }));
-  const styles = LOOKS.map((l) => ({ id: lookId(l), name: lookName(graphics, l, 'zh'), en: lookName(graphics, l, 'en'), renderer: l.kind, note: l.kind === 'classic' ? themeNote(l.t, lang) : lang === 'en' ? l.s.noteEn : l.s.note }));
-  const formats = FORMATS.filter((f) => f.id !== 'embed').map((f) => ({ ...f, note: lang === 'en' ? FORMAT_EN[f.id] ?? f.note : f.note }));
-  if (json) return console.log(JSON.stringify({ pieces, v2pieces, styles, formats: [...formats.map((f) => f.id), 'json'], sizes: SIZES.map((s) => s.id) }));
+  const pieces = PIECE_IDS.map((id) => ({
+    id,
+    name: pieceName(id, lang),
+    question: pieceQ(id, lang),
+    variants: variantsOf(id),
+    animated: animatedClassic(id),
+  }));
+  const v2pieces = Object.entries(PIECES)
+    .filter(([id]) => id !== 'hand')
+    .map(([id, p]) => ({
+      id,
+      name: lang === 'en' ? p.en : p.name,
+      question: lang === 'en' ? p.qEn : p.q,
+      variants: p.variants ?? [],
+      animated: !!p.animated,
+    }));
+  const styles = LOOKS.map((l) => ({
+    id: lookId(l),
+    name: lookName(graphics, l, 'zh'),
+    en: lookName(graphics, l, 'en'),
+    renderer: l.kind,
+    note: l.kind === 'classic' ? themeNote(l.t, lang) : lang === 'en' ? l.s.noteEn : l.s.note,
+  }));
+  const formats = FORMATS.filter((f) => f.id !== 'embed').map((f) => ({
+    ...f,
+    note: lang === 'en' ? (FORMAT_EN[f.id] ?? f.note) : f.note,
+  }));
+  if (json)
+    return console.log(
+      JSON.stringify({
+        pieces,
+        v2pieces,
+        styles,
+        formats: [...formats.map((f) => f.id), 'json'],
+        sizes: SIZES.map((s) => s.id),
+      }),
+    );
   const nameOf = (s: (typeof styles)[number]) => (lang === 'en' ? s.en : s.name);
   const seen = new Set<string>();
-  const allPieces = [...pieces, ...v2pieces].filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
+  const allPieces = [...pieces, ...v2pieces].filter((p) => {
+    if (seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
   console.log(L('卡片', 'Cards'));
-  for (const p of allPieces) console.log(`  ${p.id.padEnd(10)} ${p.name.padEnd(lang === 'en' ? 16 : 8)} ${p.question}${p.animated ? L(' · 会动', ' · animated') : ''}${p.variants.length ? `\n${''.padEnd(13)}${L('版式：', 'layouts: ')}${p.variants.map((v) => L(`${v}（${variantName(v, 'zh')}）`, `${v} (${variantName(v, 'en')})`)).join(' ')}` : ''}`);
+  for (const p of allPieces)
+    console.log(
+      `  ${p.id.padEnd(10)} ${p.name.padEnd(lang === 'en' ? 16 : 8)} ${p.question}${p.animated ? L(' · 会动', ' · animated') : ''}${p.variants.length ? `\n${''.padEnd(13)}${L('版式：', 'layouts: ')}${p.variants.map((v) => L(`${v}（${variantName(v, 'zh')}）`, `${v} (${variantName(v, 'en')})`)).join(' ')}` : ''}`,
+    );
   console.log(L('\n风格', '\nStyles'));
   for (const s of styles) console.log(`  ${s.id.padEnd(14)} ${nameOf(s).padEnd(lang === 'en' ? 14 : 6)} ${s.note}`);
-  console.log(`\n${L('格式', 'formats')}  ${formats.map((f) => L(`${f.id}（${f.note}）`, `${f.id} (${f.note})`)).join('  ')}`);
-  console.log(`${L('尺寸', 'sizes')}  ${SIZES.map((s) => s.id).join(' ')} ${L('或 1200x630 这样的宽x高', 'or a width x height like 1200x630')}`);
+  console.log(
+    `\n${L('格式', 'formats')}  ${formats.map((f) => L(`${f.id}（${f.note}）`, `${f.id} (${f.note})`)).join('  ')}`,
+  );
+  console.log(
+    `${L('尺寸', 'sizes')}  ${SIZES.map((s) => s.id).join(' ')} ${L('或 1200x630 这样的宽x高', 'or a width x height like 1200x630')}`,
+  );
 }
 
 async function exportCmd() {
   const graphics = await import('./graphics.ts');
   if (on.has('list')) return listAll(graphics);
-  const repo = repoOf(), piece = flags.piece ?? flags.form ?? 'tier';
+  const repo = repoOf(),
+    piece = flags.piece ?? flags.form ?? 'tier';
   const look = lookOf(graphics, flags.style ?? flags.theme);
   const format = flags.format ?? (flags.out ? path.extname(flags.out).slice(1) : 'svg');
   const { raw } = modelOf(repo, on.has('refresh'));
-  if (!['json', 'md', 'txt', 'embed'].includes(format) && !graphics.piecesOf(look).includes(piece)) die(L(`该风格不支持卡片 ${piece}；可通过 creditia export --list 查看`, `this style has no card ${piece}; see creditia export --list`));
+  if (!['json', 'md', 'txt', 'embed'].includes(format) && !graphics.piecesOf(look).includes(piece))
+    die(
+      L(
+        `该风格不支持卡片 ${piece}；可通过 creditia export --list 查看`,
+        `this style has no card ${piece}; see creditia export --list`,
+      ),
+    );
   const by = ['md', 'txt'].includes(format) ? VIEW(textModel(raw)) : undefined;
   const response = await graphics.renderRequest({
-    version: 1, id: 'cli-export', op: 'export', raw, style: lookId(look), renderer: look.kind === 'v2' ? 'svg' : 'classic',
-    piece, ...(flags.variant ? { variant: flags.variant } : {}), lang: LANG(), group: GROUP(), named: !on.has('no-names'),
-    format, size: flags.size ?? 'native', fontMode: flags['font-mode'] ?? 'outline', transparent: on.has('transparent'), reducedMotion: on.has('reduced-motion'),
+    version: 1,
+    id: 'cli-export',
+    op: 'export',
+    raw,
+    style: lookId(look),
+    renderer: look.kind === 'v2' ? 'svg' : 'classic',
+    piece,
+    ...(flags.variant ? { variant: flags.variant } : {}),
+    lang: LANG(),
+    group: GROUP(),
+    named: !on.has('no-names'),
+    format,
+    size: flags.size ?? 'native',
+    fontMode: flags['font-mode'] ?? 'outline',
+    transparent: on.has('transparent'),
+    reducedMotion: on.has('reduced-motion'),
     ...(flags.frames !== undefined ? { frameCount: Number(flags.frames) } : {}),
     ...(flags.scale !== undefined ? { scale: Number(flags.scale) } : {}),
-    ...(flags.width !== undefined ? { width: Number(flags.width) } : {}), ...(by ? { by } : {}),
+    ...(flags.width !== undefined ? { width: Number(flags.width) } : {}),
+    ...(by ? { by } : {}),
   });
   if (!response.ok) return die(response.error.message);
   const result = response.result as { bytes: string };
   return write(flags.out, Buffer.from(result.bytes, 'base64'));
 }
 
-const boardIds = (l: Look) => (l.kind === 'classic'
-  ? ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'ribbon', 'stream', 'waffle', 'mosaic', 'versions', 'area', 'lanes', 'clock', 'settle', 'survival', 'evidence', 'areas', 'codemap', 'calendar']
-  : ['share', 'persona', 'tcg', 'stickers', 'vinyl', 'tier', 'people', 'asterisk', 'roll', 'receipt', 'donut', 'stream', 'survival', 'evidence', 'versions', 'areas', 'lanes', 'clock', 'mosaic', 'codemap', 'calendar']);
+const boardIds = (l: Look) =>
+  l.kind === 'classic'
+    ? [
+        'share',
+        'persona',
+        'tcg',
+        'stickers',
+        'vinyl',
+        'tier',
+        'people',
+        'asterisk',
+        'roll',
+        'receipt',
+        'donut',
+        'ribbon',
+        'stream',
+        'waffle',
+        'mosaic',
+        'versions',
+        'area',
+        'lanes',
+        'clock',
+        'settle',
+        'survival',
+        'evidence',
+        'areas',
+        'codemap',
+        'calendar',
+      ]
+    : [
+        'share',
+        'persona',
+        'tcg',
+        'stickers',
+        'vinyl',
+        'tier',
+        'people',
+        'asterisk',
+        'roll',
+        'receipt',
+        'donut',
+        'stream',
+        'survival',
+        'evidence',
+        'versions',
+        'areas',
+        'lanes',
+        'clock',
+        'mosaic',
+        'codemap',
+        'calendar',
+      ];
 /** 一页放下全部作品：可交互、可离线，适合放进项目官网的 /credits */
 async function boardCmd() {
   const graphics = await import('./graphics.ts');
@@ -558,7 +957,12 @@ async function boardCmd() {
   const look = lookOf(graphics, flags.style);
   const { m, raw } = modelOf(repo, on.has('refresh'));
   const arts = await graphics.artsOf((flags.pieces ?? boardIds(look).join(',')).split(','), raw, look, modelOptions());
-  write(flags.out ?? path.join(repo, 'credits.html'), graphics.exOf(look).html(arts, { title: `${m.project} · credits`, lang: LANG(), bg: lookBg(look), note: m.project }));
+  write(
+    flags.out ?? path.join(repo, 'credits.html'),
+    graphics
+      .exOf(look)
+      .html(arts, { title: `${m.project} · credits`, lang: LANG(), bg: lookBg(look), note: m.project }),
+  );
 }
 
 /** 公开档案：从本机分析结果复制到仓库根目录，并列出将公开的内容让人确认 */
@@ -571,7 +975,10 @@ async function publishCmd() {
   const hide = new Set<Cat>((flags.hide ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x)));
   const rep = check(raw);
   const risky = (c: Cat) => rep.risks.some((r) => r.cat === c);
-  const note = L('只含行数、工具、模型、时间与上面这些字段；不含代码、prompt、邮箱、本机路径', 'Only line counts, tools, models, times and the fields above; no code, prompts, emails or local paths');
+  const note = L(
+    '只含行数、工具、模型、时间与上面这些字段；不含代码、prompt、邮箱、本机路径',
+    'Only line counts, tools, models, times and the fields above; no code, prompts, emails or local paths',
+  );
   const samplesOf = (c: Cat) => (c === 'repos' ? rep.cats[c].samples.map(maskRepoCredentials) : rep.cats[c].samples);
   const lines = () => [
     L(`将公开：项目名「${m.project}」`, `This makes public: the project name "${m.project}"`),
@@ -579,9 +986,24 @@ async function publishCmd() {
       const samples = samplesOf(c);
       return `  ${hide.has(c) ? '✕' : '·'} ${name(c)}${c === 'hours' ? '' : ` ${rep.cats[c].n}`}${samples.length ? L(`，例如：${samples.join('、')}`, `, e.g. ${samples.join(', ')}`) : ''}${hide.has(c) ? L('（隐藏）', ' (hidden)') : ''}`;
     }),
-    ...(rep.risks.some((r) => !hide.has(r.cat)) ? [L('看起来不该公开的：', 'Looks like it should stay private:'), ...rep.risks.filter((r) => !hide.has(r.cat)).map((r) => `  ! ${name(r.cat)} · ${RISK_NAMES[r.kind][lang === 'zh' ? 0 : 1]}${L('：', ': ')}${r.text}`)] : []),
+    ...(rep.risks.some((r) => !hide.has(r.cat))
+      ? [
+          L('看起来不该公开的：', 'Looks like it should stay private:'),
+          ...rep.risks
+            .filter((r) => !hide.has(r.cat))
+            .map((r) => `  ! ${name(r.cat)} · ${RISK_NAMES[r.kind][lang === 'zh' ? 0 : 1]}${L('：', ': ')}${r.text}`),
+        ]
+      : []),
   ];
-  const report = () => ({ path: out, project: m.project, write: !on.has('check'), categories: Object.fromEntries(CATS.map((c) => [c, { ...rep.cats[c], hidden: hide.has(c) }])), risks: rep.risks.filter((r) => !hide.has(r.cat)), hidden: [...hide], note });
+  const report = () => ({
+    path: out,
+    project: m.project,
+    write: !on.has('check'),
+    categories: Object.fromEntries(CATS.map((c) => [c, { ...rep.cats[c], hidden: hide.has(c) }])),
+    risks: rep.risks.filter((r) => !hide.has(r.cat)),
+    hidden: [...hide],
+    note,
+  });
   // 只检查
   if (on.has('check')) {
     if (json) return console.log(JSON.stringify(report()));
@@ -593,27 +1015,73 @@ async function publishCmd() {
     const rl = createInterface({ input: process.stdin });
     // 用迭代器读行：一次贴进来几行回答也不会丢
     const it = rl[Symbol.asyncIterator]();
-    const ask = async (q: string) => { process.stderr.write(q); const r = await it.next(); return r.done ? '' : String(r.value); };
+    const ask = async (q: string) => {
+      process.stderr.write(q);
+      const r = await it.next();
+      return r.done ? '' : String(r.value);
+    };
     try {
       console.error(lines().join('\n'));
-      console.error(L('\n公开前逐项确认（直接回车用括号里大写的那个）：', '\nConfirm each before publishing (Enter picks the capital letter):'));
+      console.error(
+        L(
+          '\n公开前逐项确认（直接回车用括号里大写的那个）：',
+          '\nConfirm each before publishing (Enter picks the capital letter):',
+        ),
+      );
       for (const c of CATS) {
         if (rep.cats[c].n === 0 || hide.has(c)) continue;
         const def = risky(c) ? 'n' : 'y';
-        const a = (await ask(L(`  公开「${name(c)}」？[${def === 'y' ? 'Y/n' : 'y/N'}] `, `  Publish ${name(c)}? [${def === 'y' ? 'Y/n' : 'y/N'}] `))).trim().toLowerCase() || def;
+        const a =
+          (
+            await ask(
+              L(
+                `  公开「${name(c)}」？[${def === 'y' ? 'Y/n' : 'y/N'}] `,
+                `  Publish ${name(c)}? [${def === 'y' ? 'Y/n' : 'y/N'}] `,
+              ),
+            )
+          )
+            .trim()
+            .toLowerCase() || def;
         if (!a.startsWith('y')) hide.add(c);
       }
       const go = (await ask(L(`写入 ${out}？[Y/n] `, `Write ${out}? [Y/n] `))).trim().toLowerCase();
       if (go && !go.startsWith('y')) return console.error(L('没有写入', 'Nothing written'));
-    } finally { rl.close(); }
+    } finally {
+      rl.close();
+    }
   } else if (rep.risks.some((r) => !hide.has(r.cat)) && !on.has('yes')) {
     // 不能问的时候：有可疑内容就不写，列出来，让人决定（--hide 隐藏那一类，或 --yes 确认）
-    if (json) { console.log(JSON.stringify({ ...report(), write: false })); process.exit(1); }
-    die([...lines(), L('有看起来不该公开的内容，没有写入。用 --hide 隐藏那一类，或确认无误后加 --yes。', 'Found things that look private; nothing written. Hide that category with --hide, or add --yes once you have checked.')].join('\n'));
+    if (json) {
+      console.log(JSON.stringify({ ...report(), write: false }));
+      process.exit(1);
+    }
+    die(
+      [
+        ...lines(),
+        L(
+          '有看起来不该公开的内容，没有写入。用 --hide 隐藏那一类，或确认无误后加 --yes。',
+          'Found things that look private; nothing written. Hide that category with --hide, or add --yes once you have checked.',
+        ),
+      ].join('\n'),
+    );
   }
   writeFileSync(out, JSON.stringify(redact(raw, hide), null, 1) + '\n');
   if (json) return console.log(JSON.stringify(report()));
-  console.log([L(`已写入 ${out}`, `Wrote ${out}`), ...lines(), note, ...(hide.size ? [L(`以后都这样：加 --hide ${[...hide].join(',')}；标题和路径也可以在 .creditia/config.json 的 privacy 里关掉`, `To always do this: add --hide ${[...hide].join(',')}; titles and paths can also be turned off under privacy in .creditia/config.json`)] : [])].join('\n'));
+  console.log(
+    [
+      L(`已写入 ${out}`, `Wrote ${out}`),
+      ...lines(),
+      note,
+      ...(hide.size
+        ? [
+            L(
+              `以后都这样：加 --hide ${[...hide].join(',')}；标题和路径也可以在 .creditia/config.json 的 privacy 里关掉`,
+              `To always do this: add --hide ${[...hide].join(',')}; titles and paths can also be turned off under privacy in .creditia/config.json`,
+            ),
+          ]
+        : []),
+    ].join('\n'),
+  );
 }
 
 /** 小网站：首页是默认风格的全部作品，每种风格一页（四件代表作），顶部一排风格圆点 */
@@ -623,22 +1091,42 @@ async function siteCmd() {
   const repo = repoOf();
   const { m, raw: full } = modelOf(repo, on.has('refresh'));
   // 网站也是公开的：--hide 和 publish 一样；有看起来不该公开的内容时提醒（CI 里跑，不拦）
-  const raw = redact(full, new Set((flags.hide ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x))));
-  for (const r of check(raw).risks) console.error(L(`注意：${CAT_NAMES[r.cat][0]}里有${RISK_NAMES[r.kind][0]}：${r.text}`, `note: ${CAT_NAMES[r.cat][1]} contain a ${RISK_NAMES[r.kind][1]}: ${r.text}`));
+  const raw = redact(
+    full,
+    new Set((flags.hide ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x))),
+  );
+  for (const r of check(raw).risks)
+    console.error(
+      L(
+        `注意：${CAT_NAMES[r.cat][0]}里有${RISK_NAMES[r.kind][0]}：${r.text}`,
+        `note: ${CAT_NAMES[r.cat][1]} contain a ${RISK_NAMES[r.kind][1]}: ${r.text}`,
+      ),
+    );
   const out = flags.out ?? path.join(repo, '_credits');
   mkdirSync(out, { recursive: true });
   const main = lookOf(graphics, flags.style);
   const lang = LANG();
-  const nav = (cur: string) => `<nav style="position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)">${LOOKS.map((l) => `<a href="${lookId(l) === lookId(main) ? 'index' : lookId(l)}.html" title="${lookName(graphics, l, lang)}" style="display:block;width:22px;height:22px;border-radius:99px;${lookId(l) === cur ? 'outline:2px solid currentColor;outline-offset:3px' : ''}"><svg viewBox="0 0 24 24" width="22" height="22">${lookDot(graphics, l)}</svg></a>`).join('')}</nav>`;
+  const nav = (cur: string) =>
+    `<nav style="position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)">${LOOKS.map((l) => `<a href="${lookId(l) === lookId(main) ? 'index' : lookId(l)}.html" title="${lookName(graphics, l, lang)}" style="display:block;width:22px;height:22px;border-radius:99px;${lookId(l) === cur ? 'outline:2px solid currentColor;outline-offset:3px' : ''}"><svg viewBox="0 0 24 24" width="22" height="22">${lookDot(graphics, l)}</svg></a>`).join('')}</nav>`;
   const options = modelOptions();
   const page = async (l: Look, ids: string[]) => {
     const arts = await artsOf(ids, raw, l, options);
-    return exOf(l).html(arts, { title: `${m.project} · credits · ${lookName(graphics, l, lang)}`, lang, bg: lookBg(l), note: `${m.project} · ${lookName(graphics, l, lang)}` }).replace('<body', `<body style="color:${lookDark(l) ? '#eee' : '#111'}"`).replace(/(<body[^>]*>)/, `$1${nav(lookId(l))}`);
+    return exOf(l)
+      .html(arts, {
+        title: `${m.project} · credits · ${lookName(graphics, l, lang)}`,
+        lang,
+        bg: lookBg(l),
+        note: `${m.project} · ${lookName(graphics, l, lang)}`,
+      })
+      .replace('<body', `<body style="color:${lookDark(l) ? '#eee' : '#111'}"`)
+      .replace(/(<body[^>]*>)/, `$1${nav(lookId(l))}`);
   };
   writeFileSync(path.join(out, 'index.html'), await page(main, boardIds(main)));
   // 动态徽章：README 里用 https://img.shields.io/endpoint?url=<网站地址>/badge.json
   writeFileSync(path.join(out, 'badge.json'), JSON.stringify(shieldsBadge(badgeShares(textModel(raw)), lang)) + '\n');
-  for (const l of LOOKS) if (lookId(l) !== lookId(main)) writeFileSync(path.join(out, `${lookId(l)}.html`), await page(l, ['share', 'tier', 'roll', 'receipt']));
+  for (const l of LOOKS)
+    if (lookId(l) !== lookId(main))
+      writeFileSync(path.join(out, `${lookId(l)}.html`), await page(l, ['share', 'tier', 'roll', 'receipt']));
   if (json) console.log(JSON.stringify({ path: out, pages: LOOKS.length }));
   else console.error(L(`→ ${out}/index.html（${LOOKS.length} 页）`, `→ ${out}/index.html (${LOOKS.length} pages)`));
 }
@@ -646,16 +1134,25 @@ async function siteCmd() {
 // ───────────────────────── 终端颜色 ─────────────────────────
 function ansi(lines: { text: string; color?: string; dim?: boolean; bold?: boolean }[][]): string {
   const color = !on.has('no-color') && !process.env.NO_COLOR && process.stdout.isTTY;
-  const rgb = (hex: string) => { const r = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex); return r ? `\x1b[38;2;${parseInt(r[1], 16)};${parseInt(r[2], 16)};${parseInt(r[3], 16)}m` : ''; };
-  return lines.map((ln) => ln.map((s) => {
-    if (!color) return s.text;
-    let pre = '';
-    if (s.bold) pre += '\x1b[1m';
-    if (s.dim) pre += '\x1b[2m';
-    const hex = s.color ? (BRAND[s.color] ?? BRAND[s.color.split('/')[0]]) : undefined;
-    if (hex) pre += rgb(hex);
-    return pre ? `${pre}${s.text}\x1b[0m` : s.text;
-  }).join('')).join('\n');
+  const rgb = (hex: string) => {
+    const r = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
+    return r ? `\x1b[38;2;${parseInt(r[1], 16)};${parseInt(r[2], 16)};${parseInt(r[3], 16)}m` : '';
+  };
+  return lines
+    .map((ln) =>
+      ln
+        .map((s) => {
+          if (!color) return s.text;
+          let pre = '';
+          if (s.bold) pre += '\x1b[1m';
+          if (s.dim) pre += '\x1b[2m';
+          const hex = s.color ? (BRAND[s.color] ?? BRAND[s.color.split('/')[0]]) : undefined;
+          if (hex) pre += rgb(hex);
+          return pre ? `${pre}${s.text}\x1b[0m` : s.text;
+        })
+        .join(''),
+    )
+    .join('\n');
 }
 
 main().catch((e) => die(e?.message ?? String(e)));

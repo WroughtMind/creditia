@@ -13,7 +13,7 @@ function load(svg: string) {
     const key = fontKey(face);
     if (cache.has(key)) continue;
     const dir = path.join(path.dirname(require.resolve(`@expo-google-fonts/${face.pkg}/package.json`)), face.dir);
-    cache.set(key, readFileSync(path.join(dir, readdirSync(dir).find(f => f.endsWith('.ttf'))!)));
+    cache.set(key, readFileSync(path.join(dir, readdirSync(dir).find((f) => f.endsWith('.ttf'))!)));
   }
   return cache;
 }
@@ -28,7 +28,8 @@ test('portable text uses exact native fallback, actual font weight and inherited
   for (const body of cases) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="60">${body}</svg>`;
     const portable = portableTextFonts(svg, load(svg));
-    for (const width of [600, 1200]) assert.equal(Buffer.compare(raster.png(portable, width), raster.png(svg, width)), 0, `${body} @ ${width}`);
+    for (const width of [600, 1200])
+      assert.equal(Buffer.compare(raster.png(portable, width), raster.png(svg, width)), 0, `${body} @ ${width}`);
   }
 });
 test('pinned Unicode cmaps identify missing symbols and CJK glyphs without platform fonts', () => {
@@ -48,7 +49,7 @@ test('portable family stacks quote numeric names and bind fallback aliases to th
   assert.ok(portable.includes('font-family="&apos;Press Start 2P&apos;"'));
   assert.ok(portable.includes('&apos;Creditia inter 400Regular&apos;'));
   assert.ok(portable.includes('font-synthesis:none'));
-  const alias = portableFontBindings(portable).find(binding => binding.family === 'Creditia inter 400Regular');
+  const alias = portableFontBindings(portable).find((binding) => binding.family === 'Creditia inter 400Regular');
   assert.equal(alias?.face.family, 'Inter');
   assert.equal(alias?.face.weight, 400);
 });

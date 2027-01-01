@@ -19,11 +19,23 @@ export interface Credits {
   breakdown: Breakdown[];
   /** 按提交者汇总（按贡献者看用）；旧档案没有 */
   authors?: { id: string; name?: string; me: boolean; linesAdded: number; by: Record<string, number> }[];
-  human?: Partial<{ prompts: number; plans: number; reviews: number; tabAssistedLines: number; agentReviews: number; overrides: number }>;
+  human?: Partial<{
+    prompts: number;
+    plans: number;
+    reviews: number;
+    tabAssistedLines: number;
+    agentReviews: number;
+    overrides: number;
+  }>;
   timeline?: { week: string; byContributor: Record<string, number> }[];
   days?: { date: DateStr; by: Record<string, number> }[];
   clock?: number[][];
-  files?: { path?: string; lines: number; by: Record<string, number>; /** 按行顺序的连续分段 [贡献方 id, 行数] */ runs?: [string, number][] }[];
+  files?: {
+    path?: string;
+    lines: number;
+    by: Record<string, number> /** 按行顺序的连续分段 [贡献方 id, 行数] */;
+    runs?: [string, number][];
+  }[];
   sessions?: {
     contributor: string;
     start: number;

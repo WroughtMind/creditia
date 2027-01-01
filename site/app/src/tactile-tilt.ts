@@ -42,8 +42,9 @@ export function tiltVars(
 
 export function attachTactileTilt(el: HTMLElement, options: TiltOptions = {}): TiltController {
   const surface = options.surface ?? el;
-  const reduced = options.reducedMotion
-    ?? (typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined);
+  const reduced =
+    options.reducedMotion ??
+    (typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined);
 
   const reset = () => {
     for (const name of VARS) el.style.removeProperty(name);

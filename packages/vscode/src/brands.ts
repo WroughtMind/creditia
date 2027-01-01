@@ -62,16 +62,7 @@ export const HARNESS_NAMES: Record<string, string> = {
   renovate: 'Renovate',
 };
 
-const FALLBACK_PALETTE = [
-  '#E06C75',
-  '#E5C07B',
-  '#98C379',
-  '#56B6C2',
-  '#61AFEF',
-  '#C678DD',
-  '#D19A66',
-  '#2BBAC5',
-];
+const FALLBACK_PALETTE = ['#E06C75', '#E5C07B', '#98C379', '#56B6C2', '#61AFEF', '#C678DD', '#D19A66', '#2BBAC5'];
 
 export function harnessDisplayName(harness: string): string {
   return HARNESS_NAMES[harness] ?? harness;

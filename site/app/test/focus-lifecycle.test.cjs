@@ -23,17 +23,37 @@ function makeElement(opts = {}) {
       this.focused++;
       if (this.ownerDocument) this.ownerDocument.activeElement = this;
     },
-    setAttribute(k, v) { attrs.set(k, String(v)); },
-    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-    removeAttribute(k) { attrs.delete(k); },
-    hasAttribute(k) { return attrs.has(k); },
-    matches() { return false; },
-    closest() { return null; },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
+    hasAttribute(k) {
+      return attrs.has(k);
+    },
+    matches() {
+      return false;
+    },
+    closest() {
+      return null;
+    },
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
     },
-    dispatch(type, event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }) {
+    dispatch(
+      type,
+      event = {
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+      },
+    ) {
       for (const fn of listeners.get(type) || []) fn(event);
       return event;
     },
@@ -46,8 +66,17 @@ function makeDialog(doc, focusables = []) {
   d.open = false;
   d.showModalCalls = 0;
   d.closeCalls = 0;
-  d.showModal = () => { d.showModalCalls++; d.open = true; };
-  d.close = () => { if (d.open) { d.closeCalls++; d.open = false; d.dispatch('close'); } };
+  d.showModal = () => {
+    d.showModalCalls++;
+    d.open = true;
+  };
+  d.close = () => {
+    if (d.open) {
+      d.closeCalls++;
+      d.open = false;
+      d.dispatch('close');
+    }
+  };
   d.querySelectorAll = () => focusables;
   d.querySelector = () => focusables[0] || null;
   d.contains = (node) => node === d || focusables.includes(node);
@@ -83,7 +112,10 @@ test('cancel event delegates to onRequestClose and prevents default', () => {
 
   openModalDialog(dialog, {
     label: 'Project Replay',
-    onRequestClose: () => { requested++; closeModalDialog(dialog); },
+    onRequestClose: () => {
+      requested++;
+      closeModalDialog(dialog);
+    },
   });
   assert.equal(dialog.getAttribute('aria-label'), 'Project Replay');
   const ev = dialog.dispatch('cancel');
@@ -95,14 +127,14 @@ test('cancel event delegates to onRequestClose and prevents default', () => {
 
 test('withPreservedFocus captures stable control keys and restores focus after redraw', () => {
   const doc = { activeElement: null };
-  let activeButton = makeElement({ dataset: { tab: 'export' }, doc });
+  const activeButton = makeElement({ dataset: { tab: 'export' }, doc });
   activeButton.focus();
   let newButton = null;
   const container = {
     ownerDocument: doc,
     contains: (node) => node === activeButton || node === newButton,
-    querySelector: (sel) => sel === '[data-tab="export"]' ? newButton : null,
-    querySelectorAll: () => newButton ? [newButton] : [],
+    querySelector: (sel) => (sel === '[data-tab="export"]' ? newButton : null),
+    querySelectorAll: () => (newButton ? [newButton] : []),
   };
   global.document = doc;
   try {
@@ -123,7 +155,9 @@ test('a queued close event cannot clear the next card or restore its opener twic
   const opener = makeElement({ doc });
   const button = makeElement({ doc });
   const dialog = makeDialog(doc, [button]);
-  dialog.close = () => { dialog.open = false; }; // Native close events arrive in a later task.
+  dialog.close = () => {
+    dialog.open = false;
+  }; // Native close events arrive in a later task.
   const closed = [];
   openModalDialog(dialog, { opener, onClose: () => closed.push('first') });
   closeModalDialog(dialog, { restoreFocus: false });

@@ -1,5 +1,13 @@
 import { deflateSync } from 'node:zlib';
-import { art, frames as classicFrames, buildModel, FORMS, raster, type Options, type Theme } from '../../render/src/classic/index.ts';
+import {
+  art,
+  frames as classicFrames,
+  buildModel,
+  FORMS,
+  raster,
+  type Options,
+  type Theme,
+} from '../../render/src/classic/index.ts';
 import { makeExporter, type Art } from '../../render/src/export.ts';
 import * as V2 from '../../render/src/index.ts';
 import { CATALOG_STYLES, resolveStyle, type ResolvedStyle } from '../../render/src/style-resolver.ts';
@@ -16,14 +24,22 @@ const deflate = (d: Uint8Array) => new Uint8Array(deflateSync(d));
 // 原版作品的文字已经是路径，栅格化不需要字体；新风格的作品要带字体。
 // 原版主题里借新风格画的作品（河流、留存……）还是 <text>，按内容挑
 const pick = (svg: string) => (svg.includes('<text') ? V2.raster : raster);
-const ex = makeExporter({ png: (s, w) => pick(s).png(s, w), rgba: (s, w) => pick(s).rgba(s, w), flat: (s) => pick(s).flat(s) }, deflate);
+const ex = makeExporter(
+  { png: (s, w) => pick(s).png(s, w), rgba: (s, w) => pick(s).rgba(s, w), flat: (s) => pick(s).flat(s) },
+  deflate,
+);
 const exV2 = makeExporter(V2.raster, deflate);
 
 /** 能出图的作品：需要额外数据的（个人履历、逐行溯源）不在这里 */
-export const PIECE_IDS = [...Object.keys(FORMS).filter((id) => id !== 'profile' && id !== 'blame'), 'badge', ...BRIDGED];
+export const PIECE_IDS = [
+  ...Object.keys(FORMS).filter((id) => id !== 'profile' && id !== 'blame'),
+  'badge',
+  ...BRIDGED,
+];
 /** 风格：原版主题（Theme）或新风格（Style） */
 export type Look = { kind: 'classic'; t: Theme } | { kind: 'v2'; s: (typeof V2.STYLES)[number] };
-const toLook = (resolved: ResolvedStyle): Look => (resolved.renderer === 'classic' ? { kind: 'classic', t: resolved.theme } : { kind: 'v2', s: resolved.style });
+const toLook = (resolved: ResolvedStyle): Look =>
+  resolved.renderer === 'classic' ? { kind: 'classic', t: resolved.theme } : { kind: 'v2', s: resolved.style };
 export function findLook(id?: string): Look | undefined {
   const resolved = resolveStyle(id);
   return resolved ? toLook(resolved) : undefined;
@@ -46,7 +62,10 @@ function classicModelOf(raw: any, options: ArtOptions): ReturnType<typeof buildM
   let model = byKey?.get(key);
   if (!model) {
     model = buildModel(raw, { director: false, ...options });
-    if (!byKey) { byKey = new Map(); classicModels.set(raw, byKey); }
+    if (!byKey) {
+      byKey = new Map();
+      classicModels.set(raw, byKey);
+    }
     byKey.set(key, model);
   }
   return model;
@@ -59,7 +78,10 @@ function v2ModelOf(raw: any, options: ArtOptions): ReturnType<typeof V2.buildMod
   let model = byKey?.get(key);
   if (!model) {
     model = V2.buildModel(raw, { sign: '', ...options });
-    if (!byKey) { byKey = new Map(); v2Models.set(raw, byKey); }
+    if (!byKey) {
+      byKey = new Map();
+      v2Models.set(raw, byKey);
+    }
     byKey.set(key, model);
   }
   return model;
@@ -70,9 +92,19 @@ async function artOf(id: string, raw: any, l: Look, options: ArtOptions): Promis
   return V2.art(id, v2ModelOf(raw, options), l.s, {});
 }
 /** 动画帧；不会动的作品返回 null */
-async function framesOf(id: string, raw: any, l: Look, options: ArtOptions, variant: string | undefined, n: number): Promise<Art[] | null> {
-  if (l.kind === 'v2') return V2.PIECES[id]?.animated ? V2.frames(id, v2ModelOf(raw, options), l.s, { variant }, n) : null;
-  return animatedClassic(id) ? classicFrames(id, classicModelOf(raw, options), l.t, { lang: options.lang, variant }, n) : null;
+async function framesOf(
+  id: string,
+  raw: any,
+  l: Look,
+  options: ArtOptions,
+  variant: string | undefined,
+  n: number,
+): Promise<Art[] | null> {
+  if (l.kind === 'v2')
+    return V2.PIECES[id]?.animated ? V2.frames(id, v2ModelOf(raw, options), l.s, { variant }, n) : null;
+  return animatedClassic(id)
+    ? classicFrames(id, classicModelOf(raw, options), l.t, { lang: options.lang, variant }, n)
+    : null;
 }
 export async function artsOf(ids: string[], raw: any, l: Look, options: ArtOptions): Promise<Art[]> {
   const allowed = new Set(piecesOf(l));
@@ -81,10 +113,16 @@ export async function artsOf(ids: string[], raw: any, l: Look, options: ArtOptio
   const out: Art[] = [];
   if (l.kind === 'classic') {
     const model = classicModelOf(raw, options);
-    for (const id of validIds) { const a = await art(id, model, l.t, { lang: options.lang }); if (a) out.push(a); }
+    for (const id of validIds) {
+      const a = await art(id, model, l.t, { lang: options.lang });
+      if (a) out.push(a);
+    }
     return out;
   }
   const model = v2ModelOf(raw, options);
-  for (const id of validIds) { const a = V2.art(id, model, l.s, {}); if (a) out.push(a); }
+  for (const id of validIds) {
+    const a = V2.art(id, model, l.s, {});
+    if (a) out.push(a);
+  }
   return out;
 }

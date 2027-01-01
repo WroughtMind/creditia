@@ -3,7 +3,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -58,21 +69,25 @@ test('checksum mismatch fails closed without creating cachedCore or leaving temp
     const expectedPayload = Buffer.from('legit-core-binary', 'utf8');
     const tamperedPayload = Buffer.from('#!/bin/sh\necho "TAMPERED"\n', 'utf8');
     const manifestPath = path.join(dir, 'core-checksums.json');
-    writeFileSync(manifestPath, JSON.stringify({
-      version: '0.1.0',
-      targets: { 'x86_64-unknown-linux-gnu': sha256(expectedPayload) },
-    }));
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: '0.1.0',
+        targets: { 'x86_64-unknown-linux-gnu': sha256(expectedPayload) },
+      }),
+    );
     const dest = path.join(dir, 'cache', 'bin', '0.1.0', 'creditia-core');
 
     await assert.rejects(
-      () => downloadVerifiedCore({
-        version: '0.1.0',
-        target: 'x86_64-unknown-linux-gnu',
-        url: 'https://example.test/creditia-core-x86_64-unknown-linux-gnu',
-        destPath: dest,
-        manifestPath,
-        fetchImpl: async () => new Response(tamperedPayload, { status: 200 }),
-      }),
+      () =>
+        downloadVerifiedCore({
+          version: '0.1.0',
+          target: 'x86_64-unknown-linux-gnu',
+          url: 'https://example.test/creditia-core-x86_64-unknown-linux-gnu',
+          destPath: dest,
+          manifestPath,
+          fetchImpl: async () => new Response(tamperedPayload, { status: 200 }),
+        }),
       (err: unknown) => err instanceof CoreDownloadError && err.code === 'checksum-mismatch',
     );
 
@@ -92,17 +107,18 @@ test('missing target entry fails closed without fetching or writing cachedCore',
     let fetched = false;
 
     await assert.rejects(
-      () => downloadVerifiedCore({
-        version: '0.1.0',
-        target: 'x86_64-unknown-linux-gnu',
-        url: 'https://example.test/creditia-core-x86_64-unknown-linux-gnu',
-        destPath: dest,
-        manifestPath,
-        fetchImpl: async () => {
-          fetched = true;
-          return new Response('should-not-download', { status: 200 });
-        },
-      }),
+      () =>
+        downloadVerifiedCore({
+          version: '0.1.0',
+          target: 'x86_64-unknown-linux-gnu',
+          url: 'https://example.test/creditia-core-x86_64-unknown-linux-gnu',
+          destPath: dest,
+          manifestPath,
+          fetchImpl: async () => {
+            fetched = true;
+            return new Response('should-not-download', { status: 200 });
+          },
+        }),
       (err: unknown) => err instanceof CoreDownloadError && err.code === 'checksum-missing',
     );
 
@@ -119,8 +135,14 @@ test('non-localhost http:// URLs are rejected while https:// and localhost/127.0
     'https://github.com/WroughtMind/creditia/releases/download/v0.1.0/creditia-core',
   );
   assert.equal(resolveReleaseBaseUrl('0.1.0', {}), 'https://github.com/WroughtMind/creditia/releases/download/v0.1.0');
-  assert.equal(resolveReleaseBaseUrl('0.1.0', { CREDITIA_RELEASE_BASE_URL: 'http://localhost:8080/' }), 'http://localhost:8080');
-  assert.equal(resolveReleaseBaseUrl('0.1.0', { CREDITIA_RELEASE_BASE_URL: 'http://127.0.0.1:9000/rel/' }), 'http://127.0.0.1:9000/rel');
+  assert.equal(
+    resolveReleaseBaseUrl('0.1.0', { CREDITIA_RELEASE_BASE_URL: 'http://localhost:8080/' }),
+    'http://localhost:8080',
+  );
+  assert.equal(
+    resolveReleaseBaseUrl('0.1.0', { CREDITIA_RELEASE_BASE_URL: 'http://127.0.0.1:9000/rel/' }),
+    'http://127.0.0.1:9000/rel',
+  );
 
   for (const badUrl of [
     'http://example.com/releases',
@@ -142,23 +164,27 @@ test('non-localhost http:// URLs are rejected while https:// and localhost/127.0
   try {
     const payload = Buffer.from('binary', 'utf8');
     const manifestPath = path.join(dir, 'core-checksums.json');
-    writeFileSync(manifestPath, JSON.stringify({
-      version: '0.1.0',
-      targets: { 'x86_64-unknown-linux-gnu': sha256(payload) },
-    }));
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: '0.1.0',
+        targets: { 'x86_64-unknown-linux-gnu': sha256(payload) },
+      }),
+    );
     let fetched = false;
     await assert.rejects(
-      () => downloadVerifiedCore({
-        version: '0.1.0',
-        target: 'x86_64-unknown-linux-gnu',
-        url: 'http://example.com/creditia-core-x86_64-unknown-linux-gnu',
-        destPath: path.join(dir, 'creditia-core'),
-        manifestPath,
-        fetchImpl: async () => {
-          fetched = true;
-          return new Response(payload, { status: 200 });
-        },
-      }),
+      () =>
+        downloadVerifiedCore({
+          version: '0.1.0',
+          target: 'x86_64-unknown-linux-gnu',
+          url: 'http://example.com/creditia-core-x86_64-unknown-linux-gnu',
+          destPath: path.join(dir, 'creditia-core'),
+          manifestPath,
+          fetchImpl: async () => {
+            fetched = true;
+            return new Response(payload, { status: 200 });
+          },
+        }),
       (err: unknown) => err instanceof CoreDownloadError && err.code === 'invalid-url',
     );
     assert.equal(fetched, false);
@@ -178,7 +204,10 @@ test('manifest version mismatch and malformed digests fail closed', () => {
     );
 
     const badDigest = path.join(dir, 'bad-digest.json');
-    writeFileSync(badDigest, JSON.stringify({ version: '0.1.0', targets: { 'x86_64-unknown-linux-gnu': 'not-a-sha256' } }));
+    writeFileSync(
+      badDigest,
+      JSON.stringify({ version: '0.1.0', targets: { 'x86_64-unknown-linux-gnu': 'not-a-sha256' } }),
+    );
     assert.throws(
       () => loadCoreChecksums(badDigest, '0.1.0'),
       (err: unknown) => err instanceof CoreDownloadError && err.code === 'manifest-invalid',
@@ -195,27 +224,33 @@ test('interrupted download leaves no partial file at cachedCore', async () => {
   try {
     const payload = Buffer.from('complete-binary', 'utf8');
     const manifestPath = path.join(dir, 'core-checksums.json');
-    writeFileSync(manifestPath, JSON.stringify({
-      version: '0.1.0',
-      targets: { 'x86_64-unknown-linux-gnu': sha256(payload) },
-    }));
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: '0.1.0',
+        targets: { 'x86_64-unknown-linux-gnu': sha256(payload) },
+      }),
+    );
     const dest = path.join(dir, 'cache', 'bin', '0.1.0', 'creditia-core');
 
     const failingRes = {
       ok: true,
       status: 200,
-      arrayBuffer: async () => { throw new Error('ECONNRESET'); },
+      arrayBuffer: async () => {
+        throw new Error('ECONNRESET');
+      },
     } as unknown as Response;
 
     await assert.rejects(
-      () => downloadVerifiedCore({
-        version: '0.1.0',
-        target: 'x86_64-unknown-linux-gnu',
-        url: 'https://example.test/creditia-core-x86_64-unknown-linux-gnu',
-        destPath: dest,
-        manifestPath,
-        fetchImpl: async () => failingRes,
-      }),
+      () =>
+        downloadVerifiedCore({
+          version: '0.1.0',
+          target: 'x86_64-unknown-linux-gnu',
+          url: 'https://example.test/creditia-core-x86_64-unknown-linux-gnu',
+          destPath: dest,
+          manifestPath,
+          fetchImpl: async () => failingRes,
+        }),
       (err: unknown) => err instanceof CoreDownloadError && err.code === 'download-failed',
     );
 
@@ -240,10 +275,12 @@ test('symlink squatting at temp path fails closed with EEXIST without modifying 
     symlinkSync(victim, squattedTmp);
 
     assert.throws(
-      () => writeExecutableAtomically(dest, Buffer.from('attacker-bytes', 'utf8'), {
-        randomHex: () => fixedHex,
-      }),
-      (err: unknown) => err instanceof CoreDownloadError && err.code === 'install-failed' && err.details.code === 'EEXIST',
+      () =>
+        writeExecutableAtomically(dest, Buffer.from('attacker-bytes', 'utf8'), {
+          randomHex: () => fixedHex,
+        }),
+      (err: unknown) =>
+        err instanceof CoreDownloadError && err.code === 'install-failed' && err.details.code === 'EEXIST',
     );
 
     assert.equal(readFileSync(victim, 'utf8'), 'DO_NOT_OVERWRITE');
@@ -260,18 +297,24 @@ test('temp file is cleaned up when chmod or rename fails during atomic install',
     const bytes = Buffer.from('verified-bytes', 'utf8');
 
     assert.throws(
-      () => writeExecutableAtomically(dest, bytes, {
-        chmodSync: () => { throw new Error('EPERM chmod'); },
-      }),
+      () =>
+        writeExecutableAtomically(dest, bytes, {
+          chmodSync: () => {
+            throw new Error('EPERM chmod');
+          },
+        }),
       (err: unknown) => err instanceof CoreDownloadError && err.code === 'install-failed',
     );
     assert.equal(existsSync(dest), false);
     assert.deepEqual(readdirSync(path.dirname(dest)), []);
 
     assert.throws(
-      () => writeExecutableAtomically(dest, bytes, {
-        renameSync: () => { throw new Error('EXDEV rename'); },
-      }),
+      () =>
+        writeExecutableAtomically(dest, bytes, {
+          renameSync: () => {
+            throw new Error('EXDEV rename');
+          },
+        }),
       (err: unknown) => err instanceof CoreDownloadError && err.code === 'install-failed',
     );
     assert.equal(existsSync(dest), false);

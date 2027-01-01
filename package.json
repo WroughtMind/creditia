@@ -1,0 +1,13 @@
+{
+  "name": "creditia-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "biome check packages site",
+    "format": "biome check --write packages site",
+    "typecheck": "npm run typecheck --prefix packages/render && npm run typecheck --prefix packages/cli && npm run typecheck --prefix packages/embed && npm run typecheck --prefix site/app"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12"
+  }
+}

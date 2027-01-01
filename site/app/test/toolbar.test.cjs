@@ -10,13 +10,18 @@ const main = fs.readFileSync(require.resolve('../src/main.ts'), 'utf8');
 
 const load = (ctx, from, to) =>
   vm.runInContext(
-    ts.transpile(main.slice(main.indexOf(from), main.indexOf(to, main.indexOf(from))), { target: ts.ScriptTarget.ES2022 }),
+    ts.transpile(main.slice(main.indexOf(from), main.indexOf(to, main.indexOf(from))), {
+      target: ts.ScriptTarget.ES2022,
+    }),
     ctx,
   );
 const tick = () => new Promise(setImmediate);
 function deferred() {
   let resolve, reject;
-  const promise = new Promise((a, b) => { resolve = a; reject = b; });
+  const promise = new Promise((a, b) => {
+    resolve = a;
+    reject = b;
+  });
   return { promise, resolve, reject };
 }
 
@@ -30,9 +35,15 @@ function createScene() {
     dataset,
     style: {},
     attrs: new Map(),
-    setAttribute(k, v) { this.attrs.set(k, v); },
-    getAttribute(k) { return this.attrs.get(k); },
-    querySelectorAll() { return []; },
+    setAttribute(k, v) {
+      this.attrs.set(k, v);
+    },
+    getAttribute(k) {
+      return this.attrs.get(k);
+    },
+    querySelectorAll() {
+      return [];
+    },
   });
   nodes.set('#vibe-open', makeNode(true));
   nodes.set('#booster-pack', makeNode(true));
@@ -85,7 +96,10 @@ function createScene() {
     syncStatus() {},
     settleMark() {},
     applyView() {},
-    setTimeout: (f) => { f(); return 0; },
+    setTimeout: (f) => {
+      f();
+      return 0;
+    },
     groupPref: () => 'tool',
     namesOn: () => true,
     setGroup() {},

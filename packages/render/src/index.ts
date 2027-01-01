@@ -13,12 +13,20 @@ export function fontFiles(): string[] {
   return FONTS.map(fontPath);
 }
 
-const decodeEntities = (s: string) => s.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, entity: string) => {
-  if (entity.startsWith('#')) return String.fromCodePoint(parseInt(entity.slice(entity[1].toLowerCase() === 'x' ? 2 : 1), entity[1].toLowerCase() === 'x' ? 16 : 10));
-  return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[entity.toLowerCase()];
-});
+const decodeEntities = (s: string) =>
+  s.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, entity: string) => {
+    if (entity.startsWith('#'))
+      return String.fromCodePoint(
+        parseInt(entity.slice(entity[1].toLowerCase() === 'x' ? 2 : 1), entity[1].toLowerCase() === 'x' ? 16 : 10),
+      );
+    return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[entity.toLowerCase()];
+  });
 
-interface TextAttrs { family: string; weight: number; italic: boolean }
+interface TextAttrs {
+  family: string;
+  weight: number;
+  italic: boolean;
+}
 
 function parseTagAttrs(tag: string): Map<string, string> | undefined {
   const body = tag.replace(/^<[\w:-]+/, '').replace(/\/?>$/, '');
@@ -90,9 +98,11 @@ function rasterFontFiles(svg: string): string[] {
       else if (code >= 0x20) codes.push(code);
     }
     if (!codes.length) return true;
-    const base = familiesIn(attrs.family).map(name => matchingFace(name, attrs.weight, attrs.italic)).find(Boolean)
-      ?? matchingFace('Noto Sans SC', attrs.weight, attrs.italic)!;
-    const primary = available.find(face => face.pkg === base.pkg && face.dir === base.dir);
+    const base =
+      familiesIn(attrs.family)
+        .map((name) => matchingFace(name, attrs.weight, attrs.italic))
+        .find(Boolean) ?? matchingFace('Noto Sans SC', attrs.weight, attrs.italic)!;
+    const primary = available.find((face) => face.pkg === base.pkg && face.dir === base.dir);
     if (!primary) return false;
     needed.add(primary);
 
@@ -101,10 +111,10 @@ function rasterFontFiles(svg: string): string[] {
     while (true) {
       const missing = codes.findIndex((code, i) => !hasGlyph(selected[i], code));
       if (missing < 0) break;
-      const fallback = available.find(face => !used.has(face) && hasGlyph(face, codes[missing]));
+      const fallback = available.find((face) => !used.has(face) && hasGlyph(face, codes[missing]));
       if (!fallback) break;
       needed.add(fallback);
-      if (codes.every(code => hasGlyph(fallback, code))) return true;
+      if (codes.every((code) => hasGlyph(fallback, code))) return true;
       for (let i = 0; i < codes.length; i++) {
         if (!hasGlyph(selected[i], codes[i]) && hasGlyph(fallback, codes[i])) selected[i] = fallback;
       }
@@ -113,8 +123,11 @@ function rasterFontFiles(svg: string): string[] {
     return true;
   };
 
-  for (const match of svg.matchAll(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/?([\w:-]+)(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g)) {
-    const tag = match[0], index = match.index!;
+  for (const match of svg.matchAll(
+    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/?([\w:-]+)(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g,
+  )) {
+    const tag = match[0],
+      index = match.index!;
     const top = stack.at(-1);
     if (top?.inText && index > lastIndex && !resolveRun(svg.slice(lastIndex, index), top.attrs)) return allAvailable();
     lastIndex = index + tag.length;
@@ -138,20 +151,47 @@ function rasterFontFiles(svg: string): string[] {
   }
 
   if (stack.length || !needed.size) return allAvailable();
-  return available.filter(face => needed.has(face)).map(fontPath);
+  return available.filter((face) => needed.has(face)).map(fontPath);
 }
 
 // Preserve the manifest order; fallback can replace an entire text run.
 const opts = (svg: string, width?: number) => ({
   font: { fontFiles: rasterFontFiles(svg), loadSystemFonts: false, defaultFontFamily: 'Noto Sans SC' },
-  fitTo: width ? { mode: 'width', value: Math.round(width) } : undefined,
-  shapeRendering: 2, textRendering: 1, imageRendering: 0,
+  fitTo: width ? { mode: 'width' as const, value: Math.round(width) } : undefined,
+  shapeRendering: 2 as const,
+  textRendering: 1 as const,
+  imageRendering: 0 as const,
 });
 
 export const raster: Raster = {
-  png(svg, width) { const v = rasterViewport(svg, width), source = v?.svg ?? svg; const png = resvg(source, opts(source, width)).render().asPng(); return new Uint8Array(v ? resvg(viewportPngSvg(png, v), { font: { loadSystemFonts: false } }).render().asPng() : png); },
-  rgba(svg, width) { const v = rasterViewport(svg, width), source = v?.svg ?? svg; let img = resvg(source, opts(source, width)).render(); if (v?.window) { img = resvg(viewportPngSvg(img.asPng(), v), { font: { loadSystemFonts: false } }).render(); return { w: img.width, h: img.height, data: straightRgba(img.pixels) }; } return { w: img.width, h: v?.height ?? img.height, data: straightRgba(viewportPixels(img.pixels, v)) }; },
-  flat(svg) { return retainRasterExtent(svg, flattenSvg(svg, source => resvg(source, opts(source)).toString())); },
+  png(svg, width) {
+    const v = rasterViewport(svg, width),
+      source = v?.svg ?? svg;
+    const png = resvg(source, opts(source, width)).render().asPng();
+    return new Uint8Array(
+      v
+        ? resvg(viewportPngSvg(png, v), { font: { loadSystemFonts: false } })
+            .render()
+            .asPng()
+        : png,
+    );
+  },
+  rgba(svg, width) {
+    const v = rasterViewport(svg, width),
+      source = v?.svg ?? svg;
+    let img = resvg(source, opts(source, width)).render();
+    if (v?.window) {
+      img = resvg(viewportPngSvg(img.asPng(), v), { font: { loadSystemFonts: false } }).render();
+      return { w: img.width, h: img.height, data: straightRgba(img.pixels) };
+    }
+    return { w: img.width, h: v?.height ?? img.height, data: straightRgba(viewportPixels(img.pixels, v)) };
+  },
+  flat(svg) {
+    return retainRasterExtent(
+      svg,
+      flattenSvg(svg, (source) => resvg(source, opts(source)).toString()),
+    );
+  },
 };
 
 export const exporter = makeExporter(raster);

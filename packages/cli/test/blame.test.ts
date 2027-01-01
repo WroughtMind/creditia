@@ -21,9 +21,13 @@ function findCoreBinary(): string | null {
 }
 
 const git = (cwd: string, ...args: string[]) =>
-  spawnSync('git', ['-C', cwd, '-c', 'user.name=tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', ...args], {
-    encoding: 'utf8',
-  }).stdout.trim();
+  spawnSync(
+    'git',
+    ['-C', cwd, '-c', 'user.name=tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', ...args],
+    {
+      encoding: 'utf8',
+    },
+  ).stdout.trim();
 
 test('Node CLI passes through whole-file and single-line blame to creditia-core', (t) => {
   const coreBin = findCoreBinary();

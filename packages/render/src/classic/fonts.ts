@@ -1,7 +1,13 @@
 // 原版渲染器用到的字体：从主清单 FONTS 派生，Node 端（index.ts）直接读包里的 ttf，App 端由 tools/fonts.mjs 按这份清单做子集。
 import { FONTS, type FontFace } from '../fonts.ts';
 
-export interface ClassicFont { family: string; weight: number; pkg: string; dir: string; cjk?: boolean }
+export interface ClassicFont {
+  family: string;
+  weight: number;
+  pkg: string;
+  dir: string;
+  cjk?: boolean;
+}
 
 type ClassicFamilySpec = readonly [family: string, weights?: readonly number[]];
 
@@ -56,8 +62,15 @@ export const CLASSIC_FONTS: ClassicFont[] = deriveClassicFonts(FONTS, CLASSIC_FA
 
 /** 一个主题实际用到的字体：主题自己的字体 + 各形式里直接写死的（等宽、窄体、首字母）。
  *  satori 会把给它的每个字体都解析进内存，全给的话出一张图要六七百 MB */
-export function fontsFor(t: { sans: string; display: string; num: string; labelFont: string; deco?: string }): ClassicFont[] {
+export function fontsFor(t: {
+  sans: string;
+  display: string;
+  num: string;
+  labelFont: string;
+  deco?: string;
+}): ClassicFont[] {
   const fams = new Set(['Inter', 'JetBrains Mono', 'Oswald', 'Noto Sans SC']);
-  for (const s of [t.sans, t.display, t.num, t.labelFont, t.deco ?? '']) for (const f of s.split(',')) if (f.trim()) fams.add(f.trim());
+  for (const s of [t.sans, t.display, t.num, t.labelFont, t.deco ?? ''])
+    for (const f of s.split(',')) if (f.trim()) fams.add(f.trim());
   return CLASSIC_FONTS.filter((f) => fams.has(f.family));
 }

@@ -6,9 +6,11 @@ import { runtimeFontPackages } from './font-assets.mjs';
 
 const render = path.resolve(import.meta.dirname, '..');
 const root = path.join(render, 'node_modules/@expo-google-fonts');
-if (await fs.realpath(root).catch(error => {
-  if (error.code !== 'ENOENT') throw error;
-}) === root) {
+if (
+  (await fs.realpath(root).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+  })) === root
+) {
   const required = await runtimeFontPackages(render);
   // The landing page and repository video previews additionally load this face.
   required.get('jetbrains-mono').add('500Medium');
@@ -22,7 +24,8 @@ if (await fs.realpath(root).catch(error => {
         if (!retained.has(entry.name)) await fs.rm(file, { recursive: true, force: true });
         else {
           for (const preview of await fs.readdir(file, { withFileTypes: true })) {
-            if (preview.isFile() && preview.name.endsWith('.png')) await fs.rm(path.join(file, preview.name), { force: true });
+            if (preview.isFile() && preview.name.endsWith('.png'))
+              await fs.rm(path.join(file, preview.name), { force: true });
           }
         }
       } else if (entry.isFile() && entry.name === 'font-family.png') await fs.rm(file, { force: true });

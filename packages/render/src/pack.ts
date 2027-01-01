@@ -8,21 +8,42 @@ import { markSvg } from './mark.ts';
 import { esc } from './svg.ts';
 
 export const PACK_PIECES = ['tcg', 'persona', 'stickers', 'vinyl'] as const;
-export interface PackPrint { id: string; name: string; svg: string; w: number; h: number }
+export interface PackPrint {
+  id: string;
+  name: string;
+  svg: string;
+  w: number;
+  h: number;
+}
 export function collectorPack(m: Model, style: Style) {
-  const cards: PackPrint[] = PACK_PIECES.map(id => {
+  const cards: PackPrint[] = PACK_PIECES.map((id) => {
     const { w, h, svg } = art(id, m, style)!;
     return { id, name: m.lang === 'en' ? PIECES[id].en : PIECES[id].name, w, h, svg };
   });
-  return { project: m.project, lang: m.lang, foil: collectibleMedia.holo_core_art, cards, stickers: individualStickers(m) };
+  return {
+    project: m.project,
+    lang: m.lang,
+    foil: collectibleMedia.holo_core_art,
+    cards,
+    stickers: individualStickers(m),
+  };
 }
 export type CollectorPack = ReturnType<typeof collectorPack>;
 
-export interface PackTemplate { html: string; css: string; script: string; zip: string }
+export interface PackTemplate {
+  html: string;
+  css: string;
+  script: string;
+  zip: string;
+}
 export function packDocument(pack: CollectorPack, template: PackTemplate) {
   const parts: Record<string, string> = {
-    LANG: pack.lang, TITLE: esc(pack.project + (pack.lang === 'zh' ? ' · 纪念卡包' : ' · Card Pack')),
-    MARK: markSvg(), CSS: template.css, ZIP: template.zip, SCRIPT: template.script,
+    LANG: pack.lang,
+    TITLE: esc(pack.project + (pack.lang === 'zh' ? ' · 纪念卡包' : ' · Card Pack')),
+    MARK: markSvg(),
+    CSS: template.css,
+    ZIP: template.zip,
+    SCRIPT: template.script,
     DATA: JSON.stringify(pack).replace(/</g, '\\u003c'),
   };
   return template.html.replace(/@@(LANG|TITLE|MARK|CSS|ZIP|SCRIPT|DATA)@@/g, (_, key: string) => parts[key]);

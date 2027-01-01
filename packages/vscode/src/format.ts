@@ -103,9 +103,7 @@ export function formatHoverMarkdown(line: LineBlame, tzOffsetSeconds = 0): strin
   if (line.unit) {
     // Respect cfg.privacy.hide_titles: omit empty or hidden unit titles
     const hasTitle = Boolean(line.unitTitle && line.unitTitle.trim().length > 0);
-    const unitText = hasTitle
-      ? `\`${line.unit}\` — ${escapeMarkdown(line.unitTitle!.trim())}`
-      : `\`${line.unit}\``;
+    const unitText = hasTitle ? `\`${line.unit}\` — ${escapeMarkdown(line.unitTitle!.trim())}` : `\`${line.unit}\``;
     fields.push(['Unit', unitText]);
   }
   if (line.session) {

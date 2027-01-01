@@ -6,7 +6,9 @@ const ts = require('typescript');
 
 const main = fs.readFileSync(require.resolve('../src/main.ts'), 'utf8');
 const from = main.indexOf('function openFocus(');
-const code = ts.transpile(main.slice(from, main.indexOf('// ───────────────────────── 漫游', from)), { target: ts.ScriptTarget.ES2022 });
+const code = ts.transpile(main.slice(from, main.indexOf('// ───────────────────────── 漫游', from)), {
+  target: ts.ScriptTarget.ES2022,
+});
 const tick = () => new Promise(setImmediate);
 
 function scene(keys = ['share#', 'tier#', 'roll#']) {
@@ -17,7 +19,10 @@ function scene(keys = ['share#', 'tier#', 'roll#']) {
     map.get(type).add(fn);
   };
   const removeFrom = (map, type, fn) => map.get(type)?.delete(fn);
-  const dispatch = (map, type, ev) => [...(map.get(type) ?? [])].forEach((fn) => fn(ev));
+  const dispatch = (map, type, ev) =>
+    [...(map.get(type) ?? [])].forEach((fn) => {
+      fn(ev);
+    });
 
   const variantCalls = [];
   const released = [];
@@ -117,8 +122,13 @@ function scene(keys = ['share#', 'tier#', 'roll#']) {
     },
   });
 
-  const swipe = (dx, dy, { matched = [], pointerId = 1, pointerType = 'touch', midMove = true, secondFinger = false } = {}) => {
-    const startX = 200, startY = 300;
+  const swipe = (
+    dx,
+    dy,
+    { matched = [], pointerId = 1, pointerType = 'touch', midMove = true, secondFinger = false } = {},
+  ) => {
+    const startX = 200,
+      startY = 300;
     dispatch(elListeners, 'pointerdown', {
       pointerId,
       pointerType,
@@ -130,8 +140,12 @@ function scene(keys = ['share#', 'tier#', 'roll#']) {
     });
     if (secondFinger) {
       dispatch(elListeners, 'pointerdown', {
-        pointerId: pointerId + 1, pointerType: 'touch', isPrimary: false,
-        clientX: startX + 40, clientY: startY, target: targetOf(),
+        pointerId: pointerId + 1,
+        pointerType: 'touch',
+        isPrimary: false,
+        clientX: startX + 40,
+        clientY: startY,
+        target: targetOf(),
       });
     }
     if (midMove) {
@@ -168,7 +182,7 @@ test('renders mobile stepper counter, boundary disabled states, and updated desk
   assert.match(s.focus.innerHTML, /<nav class="stepper glass"[^>]*>/);
   assert.match(s.focus.innerHTML, /<button class="step prev" data-act="prev" disabled/);
   assert.match(s.focus.innerHTML, /<span class="pos">1 \/ 3<\/span>/);
-  assert.match(s.focus.innerHTML, /<button class="step next" data-act="next"  aria-label="Next">/);
+  assert.match(s.focus.innerHTML, /<button class="step next" data-act="next" {2}aria-label="Next">/);
 
   s.clickAct('next');
   await tick();
@@ -208,7 +222,11 @@ test('horizontal swipes step between cards while vertical drags and control-orig
   for (const selector of ['.strip', '.kits', '.fmts', 'button']) {
     s.swipe(-100, 0, { matched: [selector] });
     await tick();
-    assert.match(s.focus.innerHTML, /<span class="pos">1 \/ 3<\/span>/, `should ignore swipe starting inside ${selector}`);
+    assert.match(
+      s.focus.innerHTML,
+      /<span class="pos">1 \/ 3<\/span>/,
+      `should ignore swipe starting inside ${selector}`,
+    );
   }
 
   // Vertical scroll gesture locks vertical axis and does not switch card

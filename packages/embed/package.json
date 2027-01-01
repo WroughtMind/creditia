@@ -7,10 +7,12 @@
   "main": "dist/creditia-card.js",
   "files": ["dist", "src"],
   "scripts": {
-    "build": "node tools/build.mjs"
+    "build": "node tools/build.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
   }
 }
 

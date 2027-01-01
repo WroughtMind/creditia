@@ -21,7 +21,11 @@ import { ensureCommitRange, PR_COMMENT_MARKER } from '../src/stamps.ts';
 
 const bin = path.join(import.meta.dirname, '../src/cli.ts');
 const git = (cwd: string, ...a: string[]) => {
-  const r = spawnSync('git', ['-C', cwd, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+  const r = spawnSync(
+    'git',
+    ['-C', cwd, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'commit.gpgsign=false', ...a],
+    { encoding: 'utf8' },
+  );
   assert.equal(r.status, 0, `git ${a.join(' ')} failed: ${r.stderr}`);
   return r.stdout.trim();
 };
@@ -36,13 +40,28 @@ function makeStampedRepo() {
 
   git(dir, 'checkout', '-q', '-b', 'feat/demo');
   mkdirSync(path.join(dir, 'src'), { recursive: true });
-  writeFileSync(path.join(dir, 'src/a.ts'), Array.from({ length: 10 }, (_, i) => `export const a${i} = ${i};`).join('\n') + '\n');
-  writeFileSync(path.join(dir, 'src/b.ts'), Array.from({ length: 10 }, (_, i) => `export const b${i} = ${i};`).join('\n') + '\n');
+  writeFileSync(
+    path.join(dir, 'src/a.ts'),
+    Array.from({ length: 10 }, (_, i) => `export const a${i} = ${i};`).join('\n') + '\n',
+  );
+  writeFileSync(
+    path.join(dir, 'src/b.ts'),
+    Array.from({ length: 10 }, (_, i) => `export const b${i} = ${i};`).join('\n') + '\n',
+  );
   git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', 'feat: add a & b\n\nCreditia-Lines: claude-code/claude-opus-5-5 15, codex/gpt-5.6-sol 5 / 20');
+  git(
+    dir,
+    'commit',
+    '-q',
+    '-m',
+    'feat: add a & b\n\nCreditia-Lines: claude-code/claude-opus-5-5 15, codex/gpt-5.6-sol 5 / 20',
+  );
   const c1 = git(dir, 'rev-parse', 'HEAD');
 
-  writeFileSync(path.join(dir, 'src/c.ts'), Array.from({ length: 5 }, (_, i) => `export const c${i} = ${i};`).join('\n') + '\n');
+  writeFileSync(
+    path.join(dir, 'src/c.ts'),
+    Array.from({ length: 5 }, (_, i) => `export const c${i} = ${i};`).join('\n') + '\n',
+  );
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'chore: human tweak');
   const headSha = git(dir, 'rev-parse', 'HEAD');
@@ -129,10 +148,18 @@ test('ci local renders full offline Markdown with collapsible commit and file ta
       env: { ...process.env, CREDITIA_CORE: '/nonexistent' },
     });
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(r.stdout.startsWith('**creditia** · Claude Code (Claude Opus 5.5) 60% · Codex (GPT-5.6 Sol) 20% · Unattributed 20%'), r.stdout);
+    assert.ok(
+      r.stdout.startsWith(
+        '**creditia** · Claude Code (Claude Opus 5.5) 60% · Codex (GPT-5.6 Sol) 20% · Unattributed 20%',
+      ),
+      r.stdout,
+    );
     assert.ok(r.stdout.includes('<summary>Commit breakdown (2 commits)</summary>'), r.stdout);
     assert.ok(r.stdout.includes('<summary>File breakdown (3 files)</summary>'), r.stdout);
-    assert.ok(r.stdout.includes('`src/a.ts`') && r.stdout.includes('`src/b.ts`') && r.stdout.includes('`src/c.ts`'), r.stdout);
+    assert.ok(
+      r.stdout.includes('`src/a.ts`') && r.stdout.includes('`src/b.ts`') && r.stdout.includes('`src/c.ts`'),
+      r.stdout,
+    );
 
     // --group tool aggregates by tool name without model
     const toolRes = runLocalCi({ repo: dir, lang: 'zh', group: 'tool', base: 'main', head: 'HEAD' });
@@ -200,7 +227,10 @@ test('ci github run handles same-repo PR idempotent updates, fork PR artifacts, 
     }
     if (method === 'PATCH' && url.includes('/comments/101')) {
       comments[0].body = body.body;
-      return new Response(JSON.stringify(comments[0]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(comments[0]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
@@ -210,20 +240,29 @@ test('ci github run handles same-repo PR idempotent updates, fork PR artifacts, 
     const summaryFile = path.join(dir, 'step-summary.md');
 
     // 1. Same-repo PR: creates comment + writes GITHUB_STEP_SUMMARY
-    writeFileSync(eventFile, JSON.stringify({
-      action: 'opened',
-      pull_request: {
-        number: 42,
-        merged: false,
-        base: { sha: baseSha, repo: { full_name: 'org/repo' } },
-        head: { sha: headSha, repo: { full_name: 'org/repo' } },
-      },
-    }));
+    writeFileSync(
+      eventFile,
+      JSON.stringify({
+        action: 'opened',
+        pull_request: {
+          number: 42,
+          merged: false,
+          base: { sha: baseSha, repo: { full_name: 'org/repo' } },
+          head: { sha: headSha, repo: { full_name: 'org/repo' } },
+        },
+      }),
+    );
     const r1 = await runGithubCi({
       repo: dir,
       lang: 'en',
       group: 'auto',
-      env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventFile, GITHUB_REPOSITORY: 'org/repo', GITHUB_TOKEN: 'tok', GITHUB_STEP_SUMMARY: summaryFile },
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_REPOSITORY: 'org/repo',
+        GITHUB_TOKEN: 'tok',
+        GITHUB_STEP_SUMMARY: summaryFile,
+      },
       fetchImpl: mockFetch,
     });
     assert.equal(r1.ok, true);
@@ -237,7 +276,13 @@ test('ci github run handles same-repo PR idempotent updates, fork PR artifacts, 
       repo: dir,
       lang: 'en',
       group: 'auto',
-      env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventFile, GITHUB_REPOSITORY: 'org/repo', GITHUB_TOKEN: 'tok', GITHUB_STEP_SUMMARY: summaryFile },
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_REPOSITORY: 'org/repo',
+        GITHUB_TOKEN: 'tok',
+        GITHUB_STEP_SUMMARY: summaryFile,
+      },
       fetchImpl: mockFetch,
     });
     assert.equal(r2.ok, true);
@@ -245,22 +290,31 @@ test('ci github run handles same-repo PR idempotent updates, fork PR artifacts, 
     assert.equal(comments.length, 1);
 
     // 3. Fork PR: writes sanitized artifact instead of posting directly
-    writeFileSync(eventFile, JSON.stringify({
-      action: 'opened',
-      pull_request: {
-        number: 99,
-        merged: false,
-        base: { sha: baseSha, repo: { full_name: 'org/repo' } },
-        head: { sha: headSha, repo: { full_name: 'contrib/repo' } },
-      },
-    }));
+    writeFileSync(
+      eventFile,
+      JSON.stringify({
+        action: 'opened',
+        pull_request: {
+          number: 99,
+          merged: false,
+          base: { sha: baseSha, repo: { full_name: 'org/repo' } },
+          head: { sha: headSha, repo: { full_name: 'contrib/repo' } },
+        },
+      }),
+    );
     const artDir = path.join(dir, 'art');
     const r3 = await runGithubCi({
       repo: dir,
       lang: 'en',
       group: 'auto',
       artifactDir: artDir,
-      env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventFile, GITHUB_REPOSITORY: 'org/repo', GITHUB_TOKEN: 'tok', GITHUB_STEP_SUMMARY: summaryFile },
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_REPOSITORY: 'org/repo',
+        GITHUB_TOKEN: 'tok',
+        GITHUB_STEP_SUMMARY: summaryFile,
+      },
       fetchImpl: mockFetch,
     });
     assert.equal(r3.ok, true);
@@ -273,40 +327,56 @@ test('ci github run handles same-repo PR idempotent updates, fork PR artifacts, 
     assert.ok(payload.body.includes('File breakdown'));
 
     // 4. Closed without merge: skipped
-    writeFileSync(eventFile, JSON.stringify({
-      action: 'closed',
-      pull_request: {
-        number: 42,
-        merged: false,
-        base: { sha: baseSha, repo: { full_name: 'org/repo' } },
-        head: { sha: headSha, repo: { full_name: 'org/repo' } },
-      },
-    }));
+    writeFileSync(
+      eventFile,
+      JSON.stringify({
+        action: 'closed',
+        pull_request: {
+          number: 42,
+          merged: false,
+          base: { sha: baseSha, repo: { full_name: 'org/repo' } },
+          head: { sha: headSha, repo: { full_name: 'org/repo' } },
+        },
+      }),
+    );
     const r4 = await runGithubCi({
       repo: dir,
       lang: 'en',
       group: 'auto',
-      env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventFile, GITHUB_REPOSITORY: 'org/repo', GITHUB_TOKEN: 'tok' },
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_REPOSITORY: 'org/repo',
+        GITHUB_TOKEN: 'tok',
+      },
       fetchImpl: mockFetch,
     });
     assert.equal(r4.data.skipped, true);
 
     // 5. Closed & merged: refreshes PR comment
-    writeFileSync(eventFile, JSON.stringify({
-      action: 'closed',
-      pull_request: {
-        number: 42,
-        merged: true,
-        merge_commit_sha: headSha,
-        base: { sha: baseSha, repo: { full_name: 'org/repo' } },
-        head: { sha: headSha, repo: { full_name: 'org/repo' } },
-      },
-    }));
+    writeFileSync(
+      eventFile,
+      JSON.stringify({
+        action: 'closed',
+        pull_request: {
+          number: 42,
+          merged: true,
+          merge_commit_sha: headSha,
+          base: { sha: baseSha, repo: { full_name: 'org/repo' } },
+          head: { sha: headSha, repo: { full_name: 'org/repo' } },
+        },
+      }),
+    );
     const r5 = await runGithubCi({
       repo: dir,
       lang: 'en',
       group: 'auto',
-      env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: eventFile, GITHUB_REPOSITORY: 'org/repo', GITHUB_TOKEN: 'tok' },
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_REPOSITORY: 'org/repo',
+        GITHUB_TOKEN: 'tok',
+      },
       fetchImpl: mockFetch,
     });
     assert.equal(r5.ok, true);
@@ -326,7 +396,9 @@ test('ci gitlab run posts and updates a single MR note via GitLab API including 
     const url = req.url ?? '';
     seenUrls.push(`${req.method} ${url}`);
     let raw = '';
-    req.on('data', (chunk) => { raw += chunk; });
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
       if (req.method === 'GET' && url.includes('/merge_requests/7/notes')) {

@@ -13,11 +13,20 @@ test('preflight rejects invalid commands and missing repositories before fetchin
     for (const command of ['unknown-cmd', 'analyze', 'fetch']) {
       for (const override of ['', path.join(dir, 'no-core')]) {
         const result = spawnSync(process.execPath, ['--import', offline, cli, command, '--lang', 'en'], {
-          cwd: dir, encoding: 'utf8',
-          env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(dir), CREDITIA_HOME: dir, CREDITIA_CORE: override },
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            GIT_CEILING_DIRECTORIES: path.dirname(dir),
+            CREDITIA_HOME: dir,
+            CREDITIA_CORE: override,
+          },
         });
         assert.equal(result.status, 1, result.stderr);
-        assert.match(result.stderr, command === 'unknown-cmd' ? /unknown command: unknown-cmd/ : /not a git repository/);
+        assert.match(
+          result.stderr,
+          command === 'unknown-cmd' ? /unknown command: unknown-cmd/ : /not a git repository/,
+        );
         assert.doesNotMatch(result.stderr, /downloading the analysis core/i);
       }
     }

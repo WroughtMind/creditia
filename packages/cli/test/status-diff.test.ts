@@ -40,8 +40,11 @@ test('creditia status and diff forward the command and every argument without do
 });
 
 const exe = process.platform === 'win32' ? 'creditia-core.exe' : 'creditia-core';
-const core = process.env.CREDITIA_CORE || ['debug', 'release']
-  .map(profile => path.resolve(import.meta.dirname, '../../../target', profile, exe)).find(p => existsSync(p));
+const core =
+  process.env.CREDITIA_CORE ||
+  ['debug', 'release']
+    .map((profile) => path.resolve(import.meta.dirname, '../../../target', profile, exe))
+    .find((p) => existsSync(p));
 
 test('status and diff report an empty working tree with the local core', { skip: !core }, () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'creditia-cli-empty-'));

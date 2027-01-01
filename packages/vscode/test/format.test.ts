@@ -51,10 +51,7 @@ test('formatHoverMarkdown omits hidden subject and unitTitle when hide_titles pr
 
 test('formatInlineLabel and isAiAttributed handle AI, human, and unattributed lines', () => {
   assert.equal(isAiAttributed(baseLine), true);
-  assert.equal(
-    formatInlineLabel(baseLine, false),
-    '  ✦ Claude Code · claude-opus-4-6 · verified · abcdef1234',
-  );
+  assert.equal(formatInlineLabel(baseLine, false), '  ✦ Claude Code · claude-opus-4-6 · verified · abcdef1234');
 
   const unattr: LineBlame = {
     ...baseLine,

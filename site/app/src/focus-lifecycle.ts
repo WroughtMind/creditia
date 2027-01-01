@@ -170,10 +170,7 @@ export function openModalDialog(dialog: HTMLDialogElement, options: ModalDialogO
   }
 }
 
-export function closeModalDialog(
-  dialog: HTMLDialogElement,
-  options: { restoreFocus?: boolean } = {},
-): void {
+export function closeModalDialog(dialog: HTMLDialogElement, options: { restoreFocus?: boolean } = {}): void {
   const state = modalStates.get(dialog);
   if (state && options.restoreFocus === false) {
     state.skipRestore = true;
@@ -236,7 +233,12 @@ export function restoreFocusKey(
   }
   if (fallback) {
     const target = fallback();
-    if (target && typeof target.setAttribute === 'function' && !target.hasAttribute?.('tabindex') && !target.matches?.(FOCUSABLE_SELECTOR)) {
+    if (
+      target &&
+      typeof target.setAttribute === 'function' &&
+      !target.hasAttribute?.('tabindex') &&
+      !target.matches?.(FOCUSABLE_SELECTOR)
+    ) {
       target.setAttribute('tabindex', '-1');
     }
     if (focusElement(target)) return true;

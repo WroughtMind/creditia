@@ -194,9 +194,10 @@ export class BlameController implements DisposableLike {
     const data = this.blameByUri.get(uri);
     if (!data) return null;
     const lineNum = lineZeroBased + 1;
-    const entry = data.lines[lineZeroBased]?.line === lineNum
-      ? data.lines[lineZeroBased]
-      : data.lines.find((l) => l.line === lineNum);
+    const entry =
+      data.lines[lineZeroBased]?.line === lineNum
+        ? data.lines[lineZeroBased]
+        : data.lines.find((l) => l.line === lineNum);
     if (!entry) return null;
     return formatHoverMarkdown(entry, data.tzOffset ?? 0);
   }
@@ -353,9 +354,8 @@ export class BlameController implements DisposableLike {
     }
 
     const lineNum = activeLine + 1;
-    const entry: LineBlame | undefined = data.lines[activeLine]?.line === lineNum
-      ? data.lines[activeLine]
-      : data.lines.find((l) => l.line === lineNum);
+    const entry: LineBlame | undefined =
+      data.lines[activeLine]?.line === lineNum ? data.lines[activeLine] : data.lines.find((l) => l.line === lineNum);
 
     if (!entry) {
       this.adapter.setDecorations(editor, this.inlineDecoration, []);

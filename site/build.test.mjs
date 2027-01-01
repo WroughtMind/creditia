@@ -11,10 +11,13 @@ test('code map keeps the five tool colors and unattributed lines in both languag
   for (const lang of ['zh', 'en']) {
     const model = buildModel(catnap, { lang });
     const rows = mapShares(model);
-    assert.deepEqual(rows.map(r => r.key), ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'unattributed']);
+    assert.deepEqual(
+      rows.map((r) => r.key),
+      ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'unattributed'],
+    );
     for (const row of rows) {
-      const source = model.all.find(r => r.key === row.key);
-      assert.equal(row.pct, Number((100 * source.lines / model.linesAdded).toFixed(1)));
+      const source = model.all.find((r) => r.key === row.key);
+      assert.equal(row.pct, Number(((100 * source.lines) / model.linesAdded).toFixed(1)));
       assert.equal(row.name, source.name);
       assert.equal(row.model, source.models[0]?.name ?? '');
     }
@@ -58,7 +61,10 @@ test('injectSiteHtml and renderEnHtml prevent </script> breakout and $-pattern e
   const indexHtml = injectSiteHtml(template, data, logo);
   const enHtml = renderEnHtml(indexHtml);
 
-  for (const [label, html] of [['index.html', indexHtml], ['en.html', enHtml]]) {
+  for (const [label, html] of [
+    ['index.html', indexHtml],
+    ['en.html', enHtml],
+  ]) {
     assert.equal(html.includes(INERT_BREAKOUT), false, `${label} must not contain raw breakout marker`);
     assert.equal(html.includes('</script><meta'), false, `${label} must not contain raw </script><meta`);
     assert.ok(html.includes('\\u003c/script>'), `${label} must contain escaped \\u003c/script>`);

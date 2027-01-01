@@ -1,13 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import {
-  A11Y_LABELS,
-  SR_ONLY_CSS,
-  a11yLabels,
-  createStatusRegion,
-  resolveA11yLang,
-} from '../src/a11y.ts';
+import { A11Y_LABELS, SR_ONLY_CSS, a11yLabels, createStatusRegion, resolveA11yLang } from '../src/a11y.ts';
 import { INTERACT_CSS } from '../src/interact.ts';
 import { makeExporter, type Art } from '../src/export.ts';
 

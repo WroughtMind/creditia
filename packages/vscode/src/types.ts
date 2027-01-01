@@ -34,17 +34,10 @@ export interface ExtensionConfig {
   harnessColors: Record<string, string>;
 }
 
-export type BlameErrorKind =
-  | 'not_installed'
-  | 'not_git_repo'
-  | 'not_tracked'
-  | 'cancelled'
-  | 'timeout'
-  | 'error';
+export type BlameErrorKind = 'not_installed' | 'not_git_repo' | 'not_tracked' | 'cancelled' | 'timeout' | 'error';
 
 export type BlameRunResult =
-  | { ok: true; data: FileBlameResult; repoRoot: string }
-  | { ok: false; kind: BlameErrorKind; message: string };
+  { ok: true; data: FileBlameResult; repoRoot: string } | { ok: false; kind: BlameErrorKind; message: string };
 
 export interface StatusState {
   kind: 'active' | 'disabled' | 'loading' | 'not_installed' | 'not_git_repo' | 'untracked' | 'error';

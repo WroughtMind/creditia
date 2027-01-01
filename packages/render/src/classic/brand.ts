@@ -6,7 +6,11 @@ import { LOGOS } from '../logos.ts';
 import { SHADES } from '../data.ts';
 import { mix } from '../svg.ts';
 
-interface Brand { logo?: string; color: string; onDark?: string }
+interface Brand {
+  logo?: string;
+  color: string;
+  onDark?: string;
+}
 export const BRANDS: Record<string, Brand> = {
   codex: { logo: 'openai', color: '#10A37F' },
   cursor: { logo: 'cursor', color: '#0A84FF' },
@@ -36,16 +40,26 @@ export const BRANDS: Record<string, Brand> = {
   'github-actions': { logo: 'github-actions', color: '#2088FF' },
 };
 Object.assign(BRANDS, AGENT_BRANDS);
-BRANDS['trae-ide'] = BRANDS.trae; BRANDS['antigravity-ide'] = BRANDS.antigravity;
+BRANDS['trae-ide'] = BRANDS.trae;
+BRANDS['antigravity-ide'] = BRANDS.antigravity;
 for (const agent of catalogue.agents) if (BRANDS[agent.harness]) BRANDS[agent.id] ??= BRANDS[agent.harness];
 /** 自动化机器人：不算 AI 作者，不进片尾字幕 */
 export const BOTS = new Set(['github-actions', 'dependabot', 'renovate']);
 
 /** logo 源。Node 端从磁盘读（index.ts 注册），App / 网页端从内存注册，forms 不碰文件系统。 */
-export interface LogoSource { svg(name: string): string | null }
+export interface LogoSource {
+  svg(name: string): string | null;
+}
 // 默认用内置的标志数据（由 assets/logos 生成），Node、浏览器、打包后的 CLI 都能用
-let source: LogoSource | null = { svg: (n) => (LOGOS[n] ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LOGOS[n].vb}"><path d="${LOGOS[n].d}"${LOGOS[n].rule ? ` fill-rule="${LOGOS[n].rule}"` : ''}/></svg>` : null) };
-export function useLogoSource(s: LogoSource) { source = s; }
+let source: LogoSource | null = {
+  svg: (n) =>
+    LOGOS[n]
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LOGOS[n].vb}"><path d="${LOGOS[n].d}"${LOGOS[n].rule ? ` fill-rule="${LOGOS[n].rule}"` : ''}/></svg>`
+      : null,
+};
+export function useLogoSource(s: LogoSource) {
+  source = s;
+}
 
 const svgCache = new Map<string, string | null>();
 export function logoSvg(key: string): string | null {
@@ -60,11 +74,14 @@ export function logoUri(key: string, fill: string): string | null {
   const svg = logoSvg(key);
   if (!svg) return null;
   const k = key + fill;
-  if (!uriCache.has(k)) uriCache.set(k, 'data:image/svg+xml;base64,' + b64(svg.replace('<svg ', `<svg fill="${fill}" `)));
+  if (!uriCache.has(k))
+    uriCache.set(k, 'data:image/svg+xml;base64,' + b64(svg.replace('<svg ', `<svg fill="${fill}" `)));
   return uriCache.get(k)!;
 }
 function b64(s: string) {
-  if (typeof Buffer !== 'undefined') return Buffer.from(s).toString('base64');
+  const NodeBuffer = (globalThis as { Buffer?: { from(input: string): { toString(encoding: string): string } } })
+    .Buffer;
+  if (NodeBuffer) return NodeBuffer.from(s).toString('base64');
   const bytes = new TextEncoder().encode(s);
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -78,8 +95,10 @@ export function colorOf(key: string, t: Theme, rank = 0): string {
   if (!b) return t.soft;
   const base = t.dark && b.onDark ? b.onDark : b.color;
   // 同一工具的第二、三个模型：在品牌色上依次调深、调浅（和新风格同一规则）
-  const k = key.includes('/') ? SHADES.get(key) ?? 0 : 0;
-  return k === 0 ? base : mix(base, k % 2 ? '#000000' : '#FFFFFF', Math.min(0.6, 0.28 + 0.14 * Math.floor((k - 1) / 2)));
+  const k = key.includes('/') ? (SHADES.get(key) ?? 0) : 0;
+  return k === 0
+    ? base
+    : mix(base, k % 2 ? '#000000' : '#FFFFFF', Math.min(0.6, 0.28 + 0.14 * Math.floor((k - 1) / 2)));
 }
 
 // 家族色阶：片尾字幕是奶油色、杂志是黑、单色是灰阶；其余家族用各家品牌色

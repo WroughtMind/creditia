@@ -5,12 +5,11 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 function loadRoamNav() {
-  const source = fs.readFileSync(require.resolve('../src/roam-nav.ts'), 'utf8')
-    .replace(/^export /gm, '');
+  const source = fs.readFileSync(require.resolve('../src/roam-nav.ts'), 'utf8').replace(/^export /gm, '');
   const ctx = vm.createContext({});
   vm.runInContext(
-    ts.transpile(source, { target: ts.ScriptTarget.ES2022 })
-      + '\nglobalThis.roamNavSnapshot = roamNavSnapshot; globalThis.mapPointToWorld = mapPointToWorld; globalThis.pieceJumpTarget = pieceJumpTarget;',
+    ts.transpile(source, { target: ts.ScriptTarget.ES2022 }) +
+      '\nglobalThis.roamNavSnapshot = roamNavSnapshot; globalThis.mapPointToWorld = mapPointToWorld; globalThis.pieceJumpTarget = pieceJumpTarget;',
     ctx,
   );
   return ctx;
@@ -19,9 +18,14 @@ function loadRoamNav() {
 test('roamNavSnapshot projects origin, viewport, and rendered columns within 0-100% bounds', () => {
   const { roamNavSnapshot } = loadRoamNav();
   const snap = roamNavSnapshot({
-    x: 400, y: 200, vw: 1200, vh: 800,
-    originX: -100, originY: -96,
-    pitch: 500, colWidth: 444,
+    x: 400,
+    y: 200,
+    vw: 1200,
+    vh: 800,
+    originX: -100,
+    originY: -96,
+    pitch: 500,
+    colWidth: 444,
     columns: [
       { col: -1, top: 0, bottom: 900 },
       { col: 0, top: 120, bottom: 1100 },

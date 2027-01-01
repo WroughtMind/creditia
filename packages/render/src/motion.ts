@@ -18,28 +18,54 @@ export function styleProgress(st: Style, t: number, start = 0, end = 1): number 
 
 /** 一次展开的表现时长，单位毫秒；银幕滚动优先使用作品自己的 motion.secs。 */
 export function motionDuration(id: string, variant?: string, style?: string): number {
-  const duration = id === 'roll' ? 2400
-    : id === 'receipt' ? variant === 'itemized' ? 2200 : 1900
-    : ['versions', 'calendar', 'clock'].includes(id) ? 2200
-    : ['stream', 'survival', 'areas', 'area', 'lanes', 'settle', 'evidence'].includes(id) ? 2000
-    : id === 'stickers' ? 1900
-    : id === 'vinyl' || id === 'asterisk' ? 1700
-    : ['badge', 'byline'].includes(id) ? 1300 : 1600;
-  if (style === 'capsule') return Math.round(duration * .8);
-  return Math.round(duration * (style && ['film', 'cinema', 'playbill', 'gala', 'ink', 'meadow'].includes(style) ? 1.15 : 1));
+  const duration =
+    id === 'roll'
+      ? 2400
+      : id === 'receipt'
+        ? variant === 'itemized'
+          ? 2200
+          : 1900
+        : ['versions', 'calendar', 'clock'].includes(id)
+          ? 2200
+          : ['stream', 'survival', 'areas', 'area', 'lanes', 'settle', 'evidence'].includes(id)
+            ? 2000
+            : id === 'stickers'
+              ? 1900
+              : id === 'vinyl' || id === 'asterisk'
+                ? 1700
+                : ['badge', 'byline'].includes(id)
+                  ? 1300
+                  : 1600;
+  if (style === 'capsule') return Math.round(duration * 0.8);
+  return Math.round(
+    duration * (style && ['film', 'cinema', 'playbill', 'gala', 'ink', 'meadow'].includes(style) ? 1.15 : 1),
+  );
 }
 
 export function drawGroup(s: Scene, a: Attrs, draw: () => void): void {
   s.add(`<g${attrs(a)}>`);
-  try { draw(); } finally { s.add('</g>'); }
+  try {
+    draw();
+  } finally {
+    s.add('</g>');
+  }
 }
 
 const clips = new WeakMap<Scene, number>();
 export type RevealDirection = 'right' | 'left' | 'down' | 'up' | 'center-x';
 
 /** 裁出完整图形，不重算数据几何。终帧不增加分组或定义，静态导出保持原样。 */
-export function reveal(s: Scene, k: number, b: Pick<Box, 'x' | 'y' | 'w' | 'h'>, direction: RevealDirection, draw: () => void): void {
-  if (k >= 1) { draw(); return; }
+export function reveal(
+  s: Scene,
+  k: number,
+  b: Pick<Box, 'x' | 'y' | 'w' | 'h'>,
+  direction: RevealDirection,
+  draw: () => void,
+): void {
+  if (k >= 1) {
+    draw();
+    return;
+  }
   k = Math.max(0, k);
   const w = direction === 'right' || direction === 'left' || direction === 'center-x' ? b.w * k : b.w;
   const h = direction === 'down' || direction === 'up' ? b.h * k : b.h;
@@ -47,23 +73,38 @@ export function reveal(s: Scene, k: number, b: Pick<Box, 'x' | 'y' | 'w' | 'h'>,
   const y = b.y + (direction === 'up' ? b.h - h : 0);
   const i = clips.get(s) ?? 0;
   clips.set(s, i + 1);
-  const clipPath = s.url(`motion-${i}`, (id) => el('clipPath', { id, clipPathUnits: 'userSpaceOnUse' }, rect(x, y, w, h)));
+  const clipPath = s.url(`motion-${i}`, (id) =>
+    el('clipPath', { id, clipPathUnits: 'userSpaceOnUse' }, rect(x, y, w, h)),
+  );
   const firstHit = s.hits.length;
   drawGroup(s, { clipPath }, draw);
   // 播放期间只有已经露出的部分可悬停，隐藏文字不会提前抢到命中。
   for (let j = s.hits.length - 1; j >= firstHit; j--) {
-    const hit = s.hits[j], x1 = Math.min(x + w, hit.x + hit.w), y1 = Math.min(y + h, hit.y + hit.h);
-    hit.x = Math.max(x, hit.x); hit.y = Math.max(y, hit.y);
-    hit.w = Math.max(0, x1 - hit.x); hit.h = Math.max(0, y1 - hit.y);
+    const hit = s.hits[j],
+      x1 = Math.min(x + w, hit.x + hit.w),
+      y1 = Math.min(y + h, hit.y + hit.h);
+    hit.x = Math.max(x, hit.x);
+    hit.y = Math.max(y, hit.y);
+    hit.w = Math.max(0, x1 - hit.x);
+    hit.h = Math.max(0, y1 - hit.y);
     if (!hit.w || !hit.h) s.hits.splice(j, 1);
   }
 }
 
 /** 刚性的纸片/台座进场；尺寸和数据比例不伸缩。 */
 export function move(s: Scene, k: number, dx: number, dy: number, draw: () => void): void {
-  if (k >= 1) { draw(); return; }
-  const firstHit = s.hits.length, x = r(dx * (1 - k)), y = r(dy * (1 - k));
+  if (k >= 1) {
+    draw();
+    return;
+  }
+  const firstHit = s.hits.length,
+    x = r(dx * (1 - k)),
+    y = r(dy * (1 - k));
   drawGroup(s, { transform: `translate(${x} ${y})`, visibility: k <= 0 ? 'hidden' : undefined }, draw);
   if (k <= 0) s.hits.splice(firstHit);
-  else for (const hit of s.hits.slice(firstHit)) { hit.x += x; hit.y += y; }
+  else
+    for (const hit of s.hits.slice(firstHit)) {
+      hit.x += x;
+      hit.y += y;
+    }
 }

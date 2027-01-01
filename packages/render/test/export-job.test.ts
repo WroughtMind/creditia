@@ -7,10 +7,25 @@ import type { Art, Raster } from '../src/export.ts';
 test('PDF resolution follows the fitted viewport and A4 uses physical paper dimensions', async () => {
   const widths: number[] = [];
   const raster: Raster = {
-    png() { throw new Error('unexpected PNG'); }, flat(svg) { return svg; },
-    rgba(_svg, width) { widths.push(width!); return { w: 1, h: 1, data: Uint8Array.of(20, 40, 60, 255) }; },
+    png() {
+      throw new Error('unexpected PNG');
+    },
+    flat(svg) {
+      return svg;
+    },
+    rgba(_svg, width) {
+      widths.push(width!);
+      return { w: 1, h: 1, data: Uint8Array.of(20, 40, 60, 255) };
+    },
   };
-  const art: Art = { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="10000"/>', w: 1000, h: 10000, title: 'Long roll', bg: '#fff', hits: [] };
+  const art: Art = {
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="10000"/>',
+    w: 1000,
+    h: 10000,
+    title: 'Long roll',
+    bg: '#fff',
+    hits: [],
+  };
   const deflate = (bytes: Uint8Array) => new Uint8Array(deflateSync(bytes));
   await exportArtwork(art, { format: 'pdf', size: '320x240' }, raster, deflate);
   assert.equal(widths.at(-1), 960, 'a small fitted page retains full export resolution');
@@ -37,13 +52,20 @@ test('animated HTML export preserves $ replacement patterns literally without co
     timeline: { durationMs: 1000, holdMs: 500, fps: 20, loop: true },
   };
   const raster: Raster = {
-    png() { throw new Error('unexpected PNG'); },
-    rgba() { throw new Error('unexpected RGBA'); },
-    flat(svg) { return svg; },
+    png() {
+      throw new Error('unexpected PNG');
+    },
+    rgba() {
+      throw new Error('unexpected RGBA');
+    },
+    flat(svg) {
+      return svg;
+    },
     embed(svg) {
       return svg.replace(
         '</svg>',
-        () => `<style>@font-face{font-family:"demo-$\`$&$$'$$font";src:url("data:font/woff2;base64,AA==")}</style><text>${title.replace(/&/g, '&amp;')}</text></svg>`,
+        () =>
+          `<style>@font-face{font-family:"demo-$\`$&$$'$$font";src:url("data:font/woff2;base64,AA==")}</style><text>${title.replace(/&/g, '&amp;')}</text></svg>`,
       );
     },
   };
@@ -56,18 +78,23 @@ test('animated HTML export preserves $ replacement patterns literally without co
     assert.equal(doctypes.length, 1, `expected exactly one <!doctype html> in ${fontMode} mode`);
     assert.ok(html.includes(expectedAriaLabel), `expected literal title in aria-label for ${fontMode} mode`);
 
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-    const playerScript = scripts.find(s => s.includes('function htmlPlayer'));
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    const playerScript = scripts.find((s) => s.includes('function htmlPlayer'));
     assert.ok(playerScript, `expected htmlPlayer script block in ${fontMode} mode`);
-    assert.doesNotThrow(() => new Function(playerScript), `expected syntactically valid htmlPlayer script in ${fontMode} mode`);
+    assert.doesNotThrow(
+      () => new Function(playerScript),
+      `expected syntactically valid htmlPlayer script in ${fontMode} mode`,
+    );
 
     assert.equal((html.match(/<\/head>/g) ?? []).length, 1, `expected single </head> in ${fontMode} mode`);
     assert.equal((html.match(/<\/body>/g) ?? []).length, 1, `expected single </body> in ${fontMode} mode`);
 
     if (fontMode === 'embed') {
       const head = html.slice(0, html.indexOf('</head>'));
-      assert.ok(head.includes("@font-face{font-family:\"demo-$`$&$$'$$font\""), 'expected embedded @font-face CSS before </head> with literal $ sequences');
+      assert.ok(
+        head.includes('@font-face{font-family:"demo-$`$&$$\'$$font"'),
+        'expected embedded @font-face CSS before </head> with literal $ sequences',
+      );
     }
   }
 });
-

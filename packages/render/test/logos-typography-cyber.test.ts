@@ -19,7 +19,17 @@ test('logo coverage reaches at least 70/78 catalogue agents with brand colors an
   }
   assert.ok(covered >= 70, `expected >= 70 covered agents, got ${covered}/${catalogue.agents.length}`);
 
-  for (const key of ['warp', 'augment', 'auggie', 'droid', 'tabnine-cli', 'tabnine', 'lingma', 'hermes-agent', 'qoder']) {
+  for (const key of [
+    'warp',
+    'augment',
+    'auggie',
+    'droid',
+    'tabnine-cli',
+    'tabnine',
+    'lingma',
+    'hermes-agent',
+    'qoder',
+  ]) {
     const logoName = LOGO_OF[key];
     assert.ok(logoName && LOGOS[logoName]?.d, `missing logo for ${key}`);
     assert.ok(BRAND[key], `missing brand color for ${key}`);
@@ -36,7 +46,10 @@ test('V2 fallback logo renders a rounded stroked badge container with centered b
   const fallback = logo('codemaker', 40, 40, 24, '#334455', { family: 'UnifrakturMaguntia', weight: 400 });
   assert.ok(fallback.startsWith('<g>'), 'fallback should be grouped');
   assert.match(fallback, /<rect[^>]*rx="[^"]+"[^>]*fill="none"[^>]*stroke="#334455"/);
-  assert.match(fallback, /<text[^>]*font-family="Inter, Noto Sans SC"[^>]*font-weight="700"[^>]*text-anchor="middle"[^>]*>C<\/text>/);
+  assert.match(
+    fallback,
+    /<text[^>]*font-family="Inter, Noto Sans SC"[^>]*font-weight="700"[^>]*text-anchor="middle"[^>]*>C<\/text>/,
+  );
 
   const raw = {
     project: { name: 'Fallback badge test' },
@@ -47,7 +60,10 @@ test('V2 fallback logo renders a rounded stroked badge container with centered b
   const m = buildModel(raw, { group: 'tool' });
   const rendered = art('tier', m, styleById('minimal')!)!;
   assert.match(rendered.svg, /<rect[^>]*rx="[^"]+"[^>]*fill="none"[^>]*stroke="/);
-  assert.match(rendered.svg, /<text[^>]*font-family="Inter, Noto Sans SC"[^>]*font-weight="700"[^>]*text-anchor="middle"[^>]*>C<\/text>/);
+  assert.match(
+    rendered.svg,
+    /<text[^>]*font-family="Inter, Noto Sans SC"[^>]*font-weight="700"[^>]*text-anchor="middle"[^>]*>C<\/text>/,
+  );
 });
 
 test('V2 num() emits font-variant-numeric="tabular-nums" across all styles and exports cleanly via resvg', () => {
@@ -69,7 +85,11 @@ test('V2 num() emits font-variant-numeric="tabular-nums" across all styles and e
     const pctMatches = [...out.svg.matchAll(/<text\b[^>]*>[^<]*%[^<]*<\/text>/g)];
     assert.ok(pctMatches.length > 0, `${st.id} should render percentage text nodes`);
     for (const match of pctMatches) {
-      assert.match(match[0], /font-variant-numeric="tabular-nums"/, `${st.id} percentage node missing tabular-nums: ${match[0]}`);
+      assert.match(
+        match[0],
+        /font-variant-numeric="tabular-nums"/,
+        `${st.id} percentage node missing tabular-nums: ${match[0]}`,
+      );
     }
   }
   // Verify resvg rasterizes SVG with font-variant-numeric="tabular-nums" without error
@@ -101,7 +121,10 @@ test('cyber title glitch slice scales with fitSize and never overflows canvas bo
     const titleNodes = [...out.svg.matchAll(new RegExp(`<text\\b([^>]*)>${longTitle}</text>`, 'g'))];
     assert.equal(titleNodes.length, 4, `${piece} should render 3 RGB/main layers + 1 glitch slice`);
     const sizes = titleNodes.map((n) => Number(/font-size="([0-9.]+)"/.exec(n[1])?.[1]));
-    assert.ok(sizes.every((s) => Number.isFinite(s) && s === sizes[0]), `${piece} glitch slice font-size mismatch: ${sizes}`);
+    assert.ok(
+      sizes.every((s) => Number.isFinite(s) && s === sizes[0]),
+      `${piece} glitch slice font-size mismatch: ${sizes}`,
+    );
     for (const node of titleNodes) {
       const attrs = node[1];
       const x = Number(/\bx="(-?[0-9.]+)"/.exec(attrs)?.[1]);
@@ -110,7 +133,10 @@ test('cyber title glitch slice scales with fitSize and never overflows canvas bo
       const w = measure(longTitle, DISP, fs, 0.02);
       const left = anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x;
       const right = left + w;
-      assert.ok(left >= 0 && right <= out.w, `${piece} title overflows canvas [0, ${out.w}]: [${left.toFixed(1)}, ${right.toFixed(1)}]`);
+      assert.ok(
+        left >= 0 && right <= out.w,
+        `${piece} title overflows canvas [0, ${out.w}]: [${left.toFixed(1)}, ${right.toFixed(1)}]`,
+      );
     }
   }
 });
@@ -169,7 +195,12 @@ test('classic/text.ts fetchSegs and blameSegs align mixed Chinese and ASCII colu
 });
 
 test('classic display columns count whole graphemes as in CLI output', () => {
-  for (const [text, expected] of [['e\u0301', 1], ['👩‍💻', 2], ['𠀀', 2], ['👩‍💻e\u0301𠀀', 5]] as const) {
+  for (const [text, expected] of [
+    ['e\u0301', 1],
+    ['👩‍💻', 2],
+    ['𠀀', 2],
+    ['👩‍💻e\u0301𠀀', 5],
+  ] as const) {
     assert.equal(displayWidth(text), expected, text);
   }
 });

@@ -24,8 +24,7 @@ export const SKIP_STYLES = new Set(['minimal', 'noir', 'glass', 'cinema', 'termi
 export const VISIBLE_SVG_STYLES: Style[] = STYLES.filter((s) => !SKIP_STYLES.has(s.id));
 
 export type ResolvedStyle =
-  | { id: string; renderer: 'classic'; theme: Theme }
-  | { id: string; renderer: 'svg'; style: Style };
+  { id: string; renderer: 'classic'; theme: Theme } | { id: string; renderer: 'svg'; style: Style };
 
 export const CATALOG_STYLES: ResolvedStyle[] = [
   ...ORDERED_THEMES.map((theme) => ({ id: theme.id, renderer: 'classic' as const, theme })),

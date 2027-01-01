@@ -56,9 +56,10 @@ export function gitlabIncludePath(repo: string): string {
 }
 
 export function githubWorkflowYaml(lang: 'zh' | 'en'): string {
-  const head = lang === 'en'
-    ? '# Written by `creditia ci github install` (alias: `creditia release install`); remove with `creditia ci github uninstall`.\n# Comments attribution on pull requests (including fork PRs via artifact handoff) and updates release notes.\n# CI has no agent logs: it reads commit stamps (`creditia hook install`) or credits.json if present.'
-    : '# 由 `creditia ci github install`（别名 `creditia release install`）写入；卸载请运行 `creditia ci github uninstall`。\n# 在 Pull Request 上发表富文本归因评论（Fork PR 通过安全产物交接发布），发 Release 时更新版本说明。\n# CI 里没有本地 agent 日志：仅读取提交尾标（`creditia hook install`）或仓库里的 credits.json。';
+  const head =
+    lang === 'en'
+      ? '# Written by `creditia ci github install` (alias: `creditia release install`); remove with `creditia ci github uninstall`.\n# Comments attribution on pull requests (including fork PRs via artifact handoff) and updates release notes.\n# CI has no agent logs: it reads commit stamps (`creditia hook install`) or credits.json if present.'
+      : '# 由 `creditia ci github install`（别名 `creditia release install`）写入；卸载请运行 `creditia ci github uninstall`。\n# 在 Pull Request 上发表富文本归因评论（Fork PR 通过安全产物交接发布），发 Release 时更新版本说明。\n# CI 里没有本地 agent 日志：仅读取提交尾标（`creditia hook install`）或仓库里的 credits.json。';
   return `${GITHUB_WORKFLOW_MARK}
 ${head}
 name: creditia
@@ -95,9 +96,10 @@ jobs:
 }
 
 export function githubForkCommentWorkflowYaml(lang: 'zh' | 'en'): string {
-  const head = lang === 'en'
-    ? '# Written by `creditia ci github install`.\n# Fork-safe PR commenter: runs on workflow_run without checking out untrusted fork code.'
-    : '# 由 `creditia ci github install` 写入。\n# Fork 安全的 PR 评论发布器：仅在 workflow_run 中读取产物，绝不检出不受信任的 Fork 代码。';
+  const head =
+    lang === 'en'
+      ? '# Written by `creditia ci github install`.\n# Fork-safe PR commenter: runs on workflow_run without checking out untrusted fork code.'
+      : '# 由 `creditia ci github install` 写入。\n# Fork 安全的 PR 评论发布器：仅在 workflow_run 中读取产物，绝不检出不受信任的 Fork 代码。';
   return `${GITHUB_WORKFLOW_MARK}
 ${head}
 name: creditia-pr-comment
@@ -169,9 +171,10 @@ jobs:
 }
 
 export function gitlabCiYaml(lang: 'zh' | 'en'): string {
-  const head = lang === 'en'
-    ? '# Written by `creditia ci gitlab install`; remove with `creditia ci gitlab uninstall`.\n# Runs on Merge Request pipelines and merge events to post/update a single attribution note.\n# Set CREDITIA_GITLAB_TOKEN (or GITLAB_TOKEN) with api scope in CI/CD variables to comment on MRs.'
-    : '# 由 `creditia ci gitlab install` 写入；卸载请运行 `creditia ci gitlab uninstall`。\n# 在 Merge Request 流水线及合并事件中运行，幂等地发布或更新单条归因批注。\n# 请在 GitLab CI/CD 变量中配置具备 api 权限的 CREDITIA_GITLAB_TOKEN（或 GITLAB_TOKEN）。';
+  const head =
+    lang === 'en'
+      ? '# Written by `creditia ci gitlab install`; remove with `creditia ci gitlab uninstall`.\n# Runs on Merge Request pipelines and merge events to post/update a single attribution note.\n# Set CREDITIA_GITLAB_TOKEN (or GITLAB_TOKEN) with api scope in CI/CD variables to comment on MRs.'
+      : '# 由 `creditia ci gitlab install` 写入；卸载请运行 `creditia ci gitlab uninstall`。\n# 在 Merge Request 流水线及合并事件中运行，幂等地发布或更新单条归因批注。\n# 请在 GitLab CI/CD 变量中配置具备 api 权限的 CREDITIA_GITLAB_TOKEN（或 GITLAB_TOKEN）。';
   return `${GITLAB_CI_MARK}
 ${head}
 creditia:attribution:
@@ -190,7 +193,11 @@ export function installGithubCi(repo: string, lang: 'zh' | 'en'): CiResult {
   const forkWf = githubForkWorkflowPath(repo);
   for (const p of [wf, forkWf]) {
     if (existsSync(p) && !readFileSync(p, 'utf8').includes(GITHUB_WORKFLOW_MARK)) {
-      const msg = L(lang, `${p} 已存在且不是 creditia 写入的；未覆盖`, `${p} already exists and wasn't written by creditia; left it alone`);
+      const msg = L(
+        lang,
+        `${p} 已存在且不是 creditia 写入的；未覆盖`,
+        `${p} already exists and wasn't written by creditia; left it alone`,
+      );
       return { ok: false, data: { error: msg, path: p }, message: msg };
     }
   }
@@ -202,7 +209,11 @@ export function installGithubCi(repo: string, lang: 'zh' | 'en'): CiResult {
     `已写入 ${wf} 和 ${forkWf}\n提交并推送后即可在同仓库 PR 与 Fork PR 上安全发布富文本归因评论。`,
     `Wrote ${wf} and ${forkWf}\nCommit and push them to enable fork-safe rich PR attribution comments.`,
   );
-  return { ok: true, data: { installed: true, paths: [wf, forkWf], path: wf, forkWorkflowPath: forkWf, summary: msg }, message: msg };
+  return {
+    ok: true,
+    data: { installed: true, paths: [wf, forkWf], path: wf, forkWorkflowPath: forkWf, summary: msg },
+    message: msg,
+  };
 }
 
 export function uninstallGithubCi(repo: string, lang: 'zh' | 'en'): CiResult {
@@ -217,7 +228,11 @@ export function uninstallGithubCi(repo: string, lang: 'zh' | 'en'): CiResult {
   }
   const msg = removed.length
     ? L(lang, `已删除 ${removed.join('、')}（提交后生效）`, `Removed ${removed.join(', ')} (commit to apply)`)
-    : L(lang, '没有安装 GitHub Actions 工作流，无需删除', 'GitHub Actions workflow is not installed; nothing to remove');
+    : L(
+        lang,
+        '没有安装 GitHub Actions 工作流，无需删除',
+        'GitHub Actions workflow is not installed; nothing to remove',
+      );
   return { ok: true, data: { installed: false, removed, path: wf, summary: msg }, message: msg };
 }
 
@@ -228,9 +243,17 @@ export function statusGithubCi(repo: string, lang: 'zh' | 'en'): CiResult {
   const forkSafe = existsSync(forkWf) && readFileSync(forkWf, 'utf8').includes(GITHUB_WORKFLOW_MARK);
   const { github } = detectForges(repo);
   const msg = installed
-    ? L(lang, `已安装：${wf}${forkSafe ? `（含 Fork 安全工作流 ${forkWf}）` : ''}`, `installed: ${wf}${forkSafe ? ` (with fork-safe workflow ${forkWf})` : ''}`)
+    ? L(
+        lang,
+        `已安装：${wf}${forkSafe ? `（含 Fork 安全工作流 ${forkWf}）` : ''}`,
+        `installed: ${wf}${forkSafe ? ` (with fork-safe workflow ${forkWf})` : ''}`,
+      )
     : L(lang, '未安装 GitHub Actions 工作流', 'GitHub Actions workflow not installed');
-  return { ok: true, data: { installed, forkSafe, github, path: wf, forkWorkflowPath: forkWf, summary: msg }, message: msg };
+  return {
+    ok: true,
+    data: { installed, forkSafe, github, path: wf, forkWorkflowPath: forkWf, summary: msg },
+    message: msg,
+  };
 }
 
 export function installGitlabCi(repo: string, lang: 'zh' | 'en'): CiResult {
@@ -240,7 +263,11 @@ export function installGitlabCi(repo: string, lang: 'zh' | 'en'): CiResult {
   let included = false;
   if (existsSync(mainPath) && !readFileSync(mainPath, 'utf8').includes(GITLAB_CI_MARK)) {
     if (existsSync(incPath) && !readFileSync(incPath, 'utf8').includes(GITLAB_CI_MARK)) {
-      const msg = L(lang, `${incPath} 已存在且不是 creditia 写入的；未覆盖`, `${incPath} already exists and wasn't written by creditia; left it alone`);
+      const msg = L(
+        lang,
+        `${incPath} 已存在且不是 creditia 写入的；未覆盖`,
+        `${incPath} already exists and wasn't written by creditia; left it alone`,
+      );
       return { ok: false, data: { error: msg, path: incPath }, message: msg };
     }
     target = incPath;
@@ -249,7 +276,11 @@ export function installGitlabCi(repo: string, lang: 'zh' | 'en'): CiResult {
   mkdirSync(path.dirname(target), { recursive: true });
   writeFileSync(target, gitlabCiYaml(lang));
   const hint = included
-    ? L(lang, `\n检测到已有 .gitlab-ci.yml，已写入独立模板。请在 .gitlab-ci.yml 中添加：\ninclude:\n  - local: '.gitlab/creditia.yml'`, `\nExisting .gitlab-ci.yml detected; wrote standalone template. Add to .gitlab-ci.yml:\ninclude:\n  - local: '.gitlab/creditia.yml'`)
+    ? L(
+        lang,
+        `\n检测到已有 .gitlab-ci.yml，已写入独立模板。请在 .gitlab-ci.yml 中添加：\ninclude:\n  - local: '.gitlab/creditia.yml'`,
+        `\nExisting .gitlab-ci.yml detected; wrote standalone template. Add to .gitlab-ci.yml:\ninclude:\n  - local: '.gitlab/creditia.yml'`,
+      )
     : '';
   const msg = L(
     lang,
@@ -274,8 +305,10 @@ export function uninstallGitlabCi(repo: string, lang: 'zh' | 'en'): CiResult {
 }
 
 export function statusGitlabCi(repo: string, lang: 'zh' | 'en'): CiResult {
-  const mainInstalled = existsSync(gitlabCiPath(repo)) && readFileSync(gitlabCiPath(repo), 'utf8').includes(GITLAB_CI_MARK);
-  const incInstalled = existsSync(gitlabIncludePath(repo)) && readFileSync(gitlabIncludePath(repo), 'utf8').includes(GITLAB_CI_MARK);
+  const mainInstalled =
+    existsSync(gitlabCiPath(repo)) && readFileSync(gitlabCiPath(repo), 'utf8').includes(GITLAB_CI_MARK);
+  const incInstalled =
+    existsSync(gitlabIncludePath(repo)) && readFileSync(gitlabIncludePath(repo), 'utf8').includes(GITLAB_CI_MARK);
   const installed = mainInstalled || incInstalled;
   const activePath = mainInstalled ? gitlabCiPath(repo) : incInstalled ? gitlabIncludePath(repo) : gitlabCiPath(repo);
   const { gitlab } = detectForges(repo);
@@ -286,7 +319,11 @@ export function statusGitlabCi(repo: string, lang: 'zh' | 'en'): CiResult {
 }
 
 function loadExistingCredits(repo: string, explicit?: string): any | null {
-  const candidate = [explicit && path.resolve(explicit), path.join(repo, '.creditia/credits.json'), path.join(repo, 'credits.json')].find((p) => p && existsSync(p));
+  const candidate = [
+    explicit && path.resolve(explicit),
+    path.join(repo, '.creditia/credits.json'),
+    path.join(repo, 'credits.json'),
+  ].find((p) => p && existsSync(p));
   return candidate ? JSON.parse(readFileSync(candidate, 'utf8')) : null;
 }
 
@@ -329,11 +366,17 @@ export function runLocalCi(opts: CiOptions): CiResult {
     // 若 base 就是根提交本身（单分支测试），包含根提交
     if (!shas.length && gitRun(opts.repo, ['rev-parse', '--verify', '-q', head]).ok) {
       const out = gitOut(opts.repo, ['log', '--format=%H', '--no-merges', head]);
-      shas = out.split('\n').map((s) => s.trim()).filter(Boolean);
+      shas = out
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
     }
   } else {
     const out = gitOut(opts.repo, ['log', '--format=%H', '--no-merges', head]);
-    shas = out.split('\n').map((s) => s.trim()).filter(Boolean);
+    shas = out
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
   }
   const { markdown, commits } = renderAttributionForCommits(opts.repo, shas, opts.lang, opts.group, opts.creditsPath);
   if (!markdown) {
@@ -380,7 +423,10 @@ async function upsertGitHubPrComment(
   const listRes = await fetchImpl(`${apiBase}/repos/${repoFull}/issues/${prNumber}/comments?per_page=100`, { headers });
   if (!listRes.ok) return { ok: false, status: listRes.status, error: await listRes.text() };
   const comments = (await listRes.json()) as { id: number; body?: string; user?: { login?: string } }[];
-  const existing = comments.find((c) => c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.startsWith(PR_COMMENT_MARKER));
+  const existing = comments.find(
+    (c) =>
+      c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.startsWith(PR_COMMENT_MARKER),
+  );
   if (existing) {
     const patchRes = await fetchImpl(`${apiBase}/repos/${repoFull}/issues/comments/${existing.id}`, {
       method: 'PATCH',
@@ -410,13 +456,21 @@ export async function runGithubCi(opts: CiOptions): Promise<CiResult> {
   const pr = event.pull_request;
 
   if (eventName !== 'pull_request' || !pr) {
-    const msg = L(opts.lang, `跳过非 pull_request 事件（${eventName || 'unknown'}）`, `Skipping non-pull_request event (${eventName || 'unknown'})`);
+    const msg = L(
+      opts.lang,
+      `跳过非 pull_request 事件（${eventName || 'unknown'}）`,
+      `Skipping non-pull_request event (${eventName || 'unknown'})`,
+    );
     return { ok: true, data: { skipped: true, event: eventName, summary: msg }, message: msg };
   }
 
   const action = String(event.action ?? '');
   if (action === 'closed' && !pr.merged) {
-    const msg = L(opts.lang, `PR #${pr.number} 已关闭但未合并，跳过归因更新`, `PR #${pr.number} closed without merging; skipping attribution update`);
+    const msg = L(
+      opts.lang,
+      `PR #${pr.number} 已关闭但未合并，跳过归因更新`,
+      `PR #${pr.number} closed without merging; skipping attribution update`,
+    );
     return { ok: true, data: { skipped: true, action, merged: false, pr: pr.number, summary: msg }, message: msg };
   }
 
@@ -430,10 +484,7 @@ export async function runGithubCi(opts: CiOptions): Promise<CiResult> {
   const forkUrl = isFork ? String(pr.head?.repo?.clone_url ?? '') : undefined;
 
   ensureCommitRange(opts.repo, baseSha, headSha, {
-    extraRefs: [
-      ...(prNumber ? [`pull/${prNumber}/head`] : []),
-      ...(mergeSha ? [mergeSha] : []),
-    ],
+    extraRefs: [...(prNumber ? [`pull/${prNumber}/head`] : []), ...(mergeSha ? [mergeSha] : [])],
     forkUrl: forkUrl || undefined,
     forkRef: pr.head?.ref ? String(pr.head.ref) : undefined,
   });
@@ -461,7 +512,10 @@ export async function runGithubCi(opts: CiOptions): Promise<CiResult> {
     const dir = path.resolve(opts.repo, opts.artifactDir ?? env.CREDITIA_PR_ARTIFACT_DIR ?? '.creditia-ci-artifact');
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'pr-comment.json');
-    writeFileSync(file, JSON.stringify({ pr: prNumber, head: headSha, body, fork: isFork, merged: !!pr.merged }, null, 2) + '\n');
+    writeFileSync(
+      file,
+      JSON.stringify({ pr: prNumber, head: headSha, body, fork: isFork, merged: !!pr.merged }, null, 2) + '\n',
+    );
     return file;
   };
 
@@ -477,7 +531,15 @@ export async function runGithubCi(opts: CiOptions): Promise<CiResult> {
     );
     return {
       ok: true,
-      data: { pr: prNumber, fork: isFork, merged: !!pr.merged, stepSummary: summaryWritten, artifact, mode: 'artifact', summary: msg },
+      data: {
+        pr: prNumber,
+        fork: isFork,
+        merged: !!pr.merged,
+        stepSummary: summaryWritten,
+        artifact,
+        mode: 'artifact',
+        summary: msg,
+      },
       message: msg,
     };
   }
@@ -492,12 +554,24 @@ export async function runGithubCi(opts: CiOptions): Promise<CiResult> {
     );
     return {
       ok: true,
-      data: { pr: prNumber, fork: isFork, merged: !!pr.merged, stepSummary: summaryWritten, artifact, mode: 'artifact', summary: msg },
+      data: {
+        pr: prNumber,
+        fork: isFork,
+        merged: !!pr.merged,
+        stepSummary: summaryWritten,
+        artifact,
+        mode: 'artifact',
+        summary: msg,
+      },
       message: msg,
     };
   }
   if (!res.ok) {
-    const msg = L(opts.lang, `发布 GitHub PR 评论失败（HTTP ${res.status}）：${res.error ?? ''}`, `Failed to post GitHub PR comment (HTTP ${res.status}): ${res.error ?? ''}`);
+    const msg = L(
+      opts.lang,
+      `发布 GitHub PR 评论失败（HTTP ${res.status}）：${res.error ?? ''}`,
+      `Failed to post GitHub PR comment (HTTP ${res.status}): ${res.error ?? ''}`,
+    );
     return { ok: false, data: { error: msg, status: res.status }, message: msg };
   }
 
@@ -508,7 +582,16 @@ export async function runGithubCi(opts: CiOptions): Promise<CiResult> {
   );
   return {
     ok: true,
-    data: { pr: prNumber, fork: false, merged: !!pr.merged, stepSummary: summaryWritten, action: res.action, commentId: res.id, mode: 'direct', summary: msg },
+    data: {
+      pr: prNumber,
+      fork: false,
+      merged: !!pr.merged,
+      stepSummary: summaryWritten,
+      action: res.action,
+      commentId: res.id,
+      mode: 'direct',
+      summary: msg,
+    },
     message: msg,
   };
 }
@@ -574,7 +657,8 @@ export async function runGitlabCi(opts: CiOptions): Promise<CiResult> {
   const env = opts.env ?? process.env;
   const fetchImpl = opts.fetchImpl ?? fetch;
   const apiBase = (env.CI_API_V4_URL || 'https://gitlab.com/api/v4').replace(/\/$/, '');
-  const targetProjectId = env.CI_MERGE_REQUEST_TARGET_PROJECT_ID || env.CI_MERGE_REQUEST_PROJECT_ID || env.CI_PROJECT_ID || '';
+  const targetProjectId =
+    env.CI_MERGE_REQUEST_TARGET_PROJECT_ID || env.CI_MERGE_REQUEST_PROJECT_ID || env.CI_PROJECT_ID || '';
   let mrIid = env.CI_MERGE_REQUEST_IID || '';
   const token = env.CREDITIA_GITLAB_TOKEN || env.GITLAB_TOKEN || env.CI_JOB_TOKEN || '';
   const isJobToken = !env.CREDITIA_GITLAB_TOKEN && !env.GITLAB_TOKEN && !!env.CI_JOB_TOKEN;
@@ -605,23 +689,30 @@ export async function runGitlabCi(opts: CiOptions): Promise<CiResult> {
   }
 
   if (!mrIid || !targetProjectId) {
-    const msg = L(opts.lang, '当前流水线未关联 GitLab Merge Request，跳过归因评论', 'No GitLab Merge Request associated with this pipeline; skipping');
+    const msg = L(
+      opts.lang,
+      '当前流水线未关联 GitLab Merge Request，跳过归因评论',
+      'No GitLab Merge Request associated with this pipeline; skipping',
+    );
     return { ok: true, data: { skipped: true, summary: msg }, message: msg };
   }
 
-  const baseSha = opts.base || env.CI_MERGE_REQUEST_DIFF_BASE_SHA || mrMeta?.diff_refs?.base_sha || mrMeta?.diff_refs?.start_sha || '';
+  const baseSha =
+    opts.base ||
+    env.CI_MERGE_REQUEST_DIFF_BASE_SHA ||
+    mrMeta?.diff_refs?.base_sha ||
+    mrMeta?.diff_refs?.start_sha ||
+    '';
   const headSha = opts.head || env.CI_COMMIT_SHA || mrMeta?.diff_refs?.head_sha || mrMeta?.sha || 'HEAD';
   const mergeFallback = mrMeta?.squash_commit_sha || mrMeta?.merge_commit_sha || commitSha;
   const sourceProjectUrl = env.CI_MERGE_REQUEST_SOURCE_PROJECT_URL || '';
-  const isCrossProjectFork = !!env.CI_MERGE_REQUEST_SOURCE_PROJECT_ID
-    && !!env.CI_MERGE_REQUEST_TARGET_PROJECT_ID
-    && env.CI_MERGE_REQUEST_SOURCE_PROJECT_ID !== env.CI_MERGE_REQUEST_TARGET_PROJECT_ID;
+  const isCrossProjectFork =
+    !!env.CI_MERGE_REQUEST_SOURCE_PROJECT_ID &&
+    !!env.CI_MERGE_REQUEST_TARGET_PROJECT_ID &&
+    env.CI_MERGE_REQUEST_SOURCE_PROJECT_ID !== env.CI_MERGE_REQUEST_TARGET_PROJECT_ID;
 
   ensureCommitRange(opts.repo, baseSha, headSha, {
-    extraRefs: [
-      `refs/merge-requests/${mrIid}/head`,
-      ...(mergeFallback ? [mergeFallback] : []),
-    ],
+    extraRefs: [`refs/merge-requests/${mrIid}/head`, ...(mergeFallback ? [mergeFallback] : [])],
     forkUrl: isCrossProjectFork && sourceProjectUrl ? sourceProjectUrl : undefined,
     forkRef: env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || undefined,
   });
@@ -649,12 +740,20 @@ export async function runGitlabCi(opts: CiOptions): Promise<CiResult> {
       `未设置 CREDITIA_GITLAB_TOKEN / GITLAB_TOKEN，已生成 MR !${mrIid} 归因摘要但未调用 GitLab API`,
       `No CREDITIA_GITLAB_TOKEN / GITLAB_TOKEN set; rendered MR !${mrIid} attribution without calling GitLab API`,
     );
-    return { ok: true, data: { mrIid, projectId: targetProjectId, fork: isCrossProjectFork, posted: false, markdown, summary: msg }, message: msg };
+    return {
+      ok: true,
+      data: { mrIid, projectId: targetProjectId, fork: isCrossProjectFork, posted: false, markdown, summary: msg },
+      message: msg,
+    };
   }
 
   const res = await upsertGitLabMrNote(apiBase, targetProjectId, mrIid, body, token, isJobToken, fetchImpl);
   if (!res.ok) {
-    const msg = L(opts.lang, `发布 GitLab MR 批注失败（HTTP ${res.status}）：${res.error ?? ''}`, `Failed to post GitLab MR note (HTTP ${res.status}): ${res.error ?? ''}`);
+    const msg = L(
+      opts.lang,
+      `发布 GitLab MR 批注失败（HTTP ${res.status}）：${res.error ?? ''}`,
+      `Failed to post GitLab MR note (HTTP ${res.status}): ${res.error ?? ''}`,
+    );
     return { ok: false, data: { error: msg, status: res.status }, message: msg };
   }
 
@@ -665,7 +764,15 @@ export async function runGitlabCi(opts: CiOptions): Promise<CiResult> {
   );
   return {
     ok: true,
-    data: { mrIid, projectId: targetProjectId, fork: isCrossProjectFork, posted: true, action: res.action, noteId: res.id, summary: msg },
+    data: {
+      mrIid,
+      projectId: targetProjectId,
+      fork: isCrossProjectFork,
+      posted: true,
+      action: res.action,
+      noteId: res.id,
+      summary: msg,
+    },
     message: msg,
   };
 }

@@ -9,12 +9,7 @@ export interface CoreChecksumsManifest {
 }
 
 export type CoreErrorCode =
-  | 'manifest-invalid'
-  | 'checksum-missing'
-  | 'invalid-url'
-  | 'download-failed'
-  | 'checksum-mismatch'
-  | 'install-failed';
+  'manifest-invalid' | 'checksum-missing' | 'invalid-url' | 'download-failed' | 'checksum-mismatch' | 'install-failed';
 
 export class CoreDownloadError extends Error {
   readonly code: CoreErrorCode;
@@ -52,9 +47,7 @@ export function validateDownloadUrl(rawUrl: string): string {
 
 export function resolveReleaseBaseUrl(version: string, env: NodeJS.ProcessEnv = process.env): string {
   const raw = env.CREDITIA_RELEASE_BASE_URL?.trim();
-  const baseUrl = raw && raw.length > 0
-    ? raw
-    : `https://github.com/WroughtMind/creditia/releases/download/v${version}`;
+  const baseUrl = raw && raw.length > 0 ? raw : `https://github.com/WroughtMind/creditia/releases/download/v${version}`;
   return validateDownloadUrl(baseUrl).replace(/\/+$/, '');
 }
 
@@ -70,11 +63,9 @@ export function loadCoreChecksums(manifestPath: string, expectedVersion: string)
     );
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new CoreDownloadError(
-      'manifest-invalid',
-      `invalid pinned core checksums manifest (${manifestPath})`,
-      { manifestPath },
-    );
+    throw new CoreDownloadError('manifest-invalid', `invalid pinned core checksums manifest (${manifestPath})`, {
+      manifestPath,
+    });
   }
   const obj = parsed as { version?: unknown; targets?: unknown };
   if (obj.version !== expectedVersion) {
@@ -210,30 +201,23 @@ export async function downloadVerifiedCore(options: DownloadVerifiedCoreOptions)
   try {
     res = await fetchFn(url);
   } catch (err: any) {
-    throw new CoreDownloadError(
-      'download-failed',
-      `download failed: ${url} (${err?.message ?? String(err)})`,
-      { url },
-    );
+    throw new CoreDownloadError('download-failed', `download failed: ${url} (${err?.message ?? String(err)})`, { url });
   }
   if (res.url) validateDownloadUrl(res.url);
   if (!res.ok) {
-    throw new CoreDownloadError(
-      'download-failed',
-      `download failed (${res.status}): ${url}`,
-      { url, status: res.status },
-    );
+    throw new CoreDownloadError('download-failed', `download failed (${res.status}): ${url}`, {
+      url,
+      status: res.status,
+    });
   }
 
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await res.arrayBuffer());
   } catch (err: any) {
-    throw new CoreDownloadError(
-      'download-failed',
-      `download interrupted: ${url} (${err?.message ?? String(err)})`,
-      { url },
-    );
+    throw new CoreDownloadError('download-failed', `download interrupted: ${url} (${err?.message ?? String(err)})`, {
+      url,
+    });
   }
 
   const { ok, actualHex } = verifySha256(bytes, expected);

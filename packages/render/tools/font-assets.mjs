@@ -28,25 +28,25 @@ export async function copyRuntimeFonts(render, destination, include = () => true
     if (!include(pkg)) continue;
     const pkgSource = path.join(source, pkg);
     const pkgDest = path.join(destination, pkg);
-    const names = await fs.readdir(pkgSource).catch(error => {
+    const names = await fs.readdir(pkgSource).catch((error) => {
       if (error.code !== 'ENOENT') throw error;
       throw new Error(`Required font package or face is missing: ${pkg}`, { cause: error });
     });
     await fs.mkdir(pkgDest, { recursive: true });
-    for (const name of names.filter(name => name === 'package.json' || notice.test(name))) {
+    for (const name of names.filter((name) => name === 'package.json' || notice.test(name))) {
       await fs.copyFile(path.join(pkgSource, name), path.join(pkgDest, name));
     }
     for (const dir of packages.get(pkg)) {
       const faceSource = path.join(pkgSource, dir);
       const faceDest = path.join(pkgDest, dir);
-      const files = await fs.readdir(faceSource).catch(error => {
+      const files = await fs.readdir(faceSource).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
         throw new Error(`Required font package or face is missing: ${pkg}/${dir}`, { cause: error });
       });
-      const ttf = files.find(name => name.endsWith('.ttf'));
+      const ttf = files.find((name) => name.endsWith('.ttf'));
       if (!ttf) throw new Error(`Required font is missing: ${pkg}/${dir}`);
       await fs.mkdir(faceDest, { recursive: true });
-      for (const name of files.filter(name => faceFile.test(name) || notice.test(name))) {
+      for (const name of files.filter((name) => faceFile.test(name) || notice.test(name))) {
         await fs.copyFile(path.join(faceSource, name), path.join(faceDest, name));
       }
       fontFiles.push(path.join(faceDest, ttf));

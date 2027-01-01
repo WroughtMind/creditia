@@ -1,6 +1,6 @@
 export interface TextChangeRange {
   startLine: number; // 0-based
-  endLine: number;   // 0-based inclusive
+  endLine: number; // 0-based inclusive
   text: string;
 }
 

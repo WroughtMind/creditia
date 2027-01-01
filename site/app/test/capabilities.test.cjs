@@ -10,10 +10,7 @@ const mainSource = fs.readFileSync(require.resolve('../src/main.ts'), 'utf8');
 function loadCapabilitiesModule() {
   const exportsObj = {};
   const ctx = vm.createContext({ exports: exportsObj, URLSearchParams, Object, Boolean });
-  vm.runInContext(
-    ts.transpile(capsSource, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }),
-    ctx,
-  );
+  vm.runInContext(ts.transpile(capsSource, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), ctx);
   return exportsObj;
 }
 
@@ -29,8 +26,14 @@ const { WEB_CAPABILITIES, DESKTOP_SIM_CAPABILITIES, resolveCapabilities } = load
 
 test('resolveCapabilities disables desktop-only features in web/demo builds and allows opt-in in dev mode', () => {
   assert.deepEqual(resolveCapabilities({ demo: true, dev: false, search: '' }), WEB_CAPABILITIES);
-  assert.deepEqual(resolveCapabilities({ demo: true, dev: true, search: '?desktop', simulateDesktop: true }), WEB_CAPABILITIES);
-  assert.deepEqual(resolveCapabilities({ demo: false, dev: false, search: '?desktop', simulateDesktop: true }), WEB_CAPABILITIES);
+  assert.deepEqual(
+    resolveCapabilities({ demo: true, dev: true, search: '?desktop', simulateDesktop: true }),
+    WEB_CAPABILITIES,
+  );
+  assert.deepEqual(
+    resolveCapabilities({ demo: false, dev: false, search: '?desktop', simulateDesktop: true }),
+    WEB_CAPABILITIES,
+  );
   assert.deepEqual(resolveCapabilities({ demo: false, dev: true, search: '' }), WEB_CAPABILITIES);
   assert.deepEqual(resolveCapabilities({ demo: false, dev: true, search: '?desktop' }), DESKTOP_SIM_CAPABILITIES);
   assert.deepEqual(resolveCapabilities({ demo: false, dev: true, search: '?fresh' }), DESKTOP_SIM_CAPABILITIES);
@@ -39,24 +42,63 @@ test('resolveCapabilities disables desktop-only features in web/demo builds and 
 
 test('settings() hides Data tab, App icon, and Catch up toggle in web mode while preserving General, Export, and About', async () => {
   const apiCalls = [];
-  const sec = { innerHTML: '', isConnected: true, onclick: null, querySelector: () => null, querySelectorAll: () => [] };
-  const sheet = { open: false, hidden: true, innerHTML: '', onclick: null, querySelector: (s) => (s === '.sec' ? sec : null) };
+  const sec = {
+    innerHTML: '',
+    isConnected: true,
+    onclick: null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const sheet = {
+    open: false,
+    hidden: true,
+    innerHTML: '',
+    onclick: null,
+    querySelector: (s) => (s === '.sec' ? sec : null),
+  };
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
-    $: () => sheet, closeMenu() {}, closeToolsMenu() {}, closeBtn: () => '', markEl: () => '', BRAND: [],
-    captureSheetOpener: () => null, cleanupSheet() {}, closeSheet() {},
+    $: () => sheet,
+    closeMenu() {},
+    closeToolsMenu() {},
+    closeBtn: () => '',
+    markEl: () => '',
+    BRAND: [],
+    captureSheetOpener: () => null,
+    cleanupSheet() {},
+    closeSheet() {},
     isDialogOpen: (d) => !!d?.open,
-    openModalDialog: (d) => { d.open = true; d.hidden = false; },
+    openModalDialog: (d) => {
+      d.open = true;
+      d.hidden = false;
+    },
     withPreservedFocus: (_c, fn) => fn(),
-    detachModalOverlays() {}, syncModalOverlays() {},
-    L: (_, en) => en, esc: String, icon: () => '', autoDefault: () => true, logoNow: () => 'star',
+    detachModalOverlays() {},
+    syncModalOverlays() {},
+    L: (_, en) => en,
+    esc: String,
+    icon: () => '',
+    autoDefault: () => true,
+    logoNow: () => 'star',
     LOGOS: { star: { svg: '<svg/>', name: ['星号', 'Asterisk'] } },
-    namesOn: () => true, setNamed() {}, roamReset() {}, rebuildModel() {}, paint: async () => {},
+    namesOn: () => true,
+    setNamed() {},
+    roamReset() {},
+    rebuildModel() {},
+    paint: async () => {},
     state: { lang: 'en', raw: null, arts: new Map() },
     store: { get: () => null, set() {} },
-    sheetRedraw: null, plugProject: null,
-    api: async (cmd) => { apiCalls.push(cmd); return []; },
-    errText: String, toast() {}, fmt: String, nameOf: String, setLang: async () => {},
+    sheetRedraw: null,
+    plugProject: null,
+    api: async (cmd) => {
+      apiCalls.push(cmd);
+      return [];
+    },
+    errText: String,
+    toast() {},
+    fmt: String,
+    nameOf: String,
+    setLang: async () => {},
   });
   loadSlice(ctx, 'type Tab =', 'void boot();');
 
@@ -92,25 +134,50 @@ test('projectSettings() hides desktop-only analysis, git watch, integrations, an
   let plugCalls = 0;
   const sheet = { open: false, hidden: true, innerHTML: '', querySelector: () => null };
   const project = {
-    id: 'catnap', name: 'catnap', path: '~/code/catnap',
+    id: 'catnap',
+    name: 'catnap',
+    path: '~/code/catnap',
     paths: ['~/code/catnap', '~/code/catnap-manual'],
     pathKinds: { '~/code/catnap-manual': 'manual' },
-    lastAnalyzed: 1700000000, exists: true,
+    lastAnalyzed: 1700000000,
+    exists: true,
   };
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
-    $: () => sheet, closeMenu() {}, closeBtn: () => '', markEl: () => '', markOf: () => null,
-    captureSheetOpener: () => null, cleanupSheet() {}, closeSheet() {},
+    $: () => sheet,
+    closeMenu() {},
+    closeBtn: () => '',
+    markEl: () => '',
+    markOf: () => null,
+    captureSheetOpener: () => null,
+    cleanupSheet() {},
+    closeSheet() {},
     isDialogOpen: (d) => !!d?.open,
-    openModalDialog: (d) => { d.open = true; d.hidden = false; },
+    openModalDialog: (d) => {
+      d.open = true;
+      d.hidden = false;
+    },
     withPreservedFocus: (_c, fn) => fn(),
-    detachModalOverlays() {}, syncModalOverlays() {},
-    UNREAD: [], autoOwn: () => null, autoDefault: () => true, canAnalyze: () => false,
-    L: (_, en) => en, esc: String, short: String, icon: () => '', dayOf: () => 'Nov 14, 2023',
-    sheetRedraw: null, plugProject: null, plugs: null,
+    detachModalOverlays() {},
+    syncModalOverlays() {},
+    UNREAD: [],
+    autoOwn: () => null,
+    autoDefault: () => true,
+    canAnalyze: () => false,
+    L: (_, en) => en,
+    esc: String,
+    short: String,
+    icon: () => '',
+    dayOf: () => 'Nov 14, 2023',
+    sheetRedraw: null,
+    plugProject: null,
+    plugs: null,
     state: { projects: [project], current: project, lang: 'en' },
-    api: async () => ({}), renderPlugs() {},
-    async loadPlugs() { plugCalls++; },
+    api: async () => ({}),
+    renderPlugs() {},
+    async loadPlugs() {
+      plugCalls++;
+    },
   });
   loadSlice(ctx, 'function projectSettings(', '// ───────────────────────── 设置');
 
@@ -134,14 +201,23 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
     children: [],
     querySelector: () => null,
     querySelectorAll: () => [],
-    insertBefore(node) { this.children.push(node); },
-    get lastElementChild() { return this.children[this.children.length - 1]; },
-    onclick: null, onscroll: null,
+    insertBefore(node) {
+      this.children.push(node);
+    },
+    get lastElementChild() {
+      return this.children[this.children.length - 1];
+    },
+    onclick: null,
+    onscroll: null,
   };
   const menu = {
-    hidden: true, innerHTML: '', style: {},
+    hidden: true,
+    innerHTML: '',
+    style: {},
     querySelector: (s) => (s === '#add' && menu.innerHTML.includes('id="add"') ? { onclick: null } : null),
-    appendChild(node) { appended.push(node); },
+    appendChild(node) {
+      appended.push(node);
+    },
     getBoundingClientRect: () => ({ top: 0, right: 400 }),
     contains: () => false,
   };
@@ -152,20 +228,49 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
     $: (s) => nodes[s],
-    closeFocus() {}, closeSheet() {}, closeToolsMenu() {}, icon: () => '', L: (_, en) => en, esc: String, short: String,
-    MOD: '⌘', analyzing: false, found: null, demo: true, ALL_ID: '__all__',
-    markEl: () => '', markOf: () => null, UNREAD: [], revealLabel: () => 'Show in Finder',
-    canAnalyze: () => false, innerWidth: 1280, innerHeight: 900,
+    closeFocus() {},
+    closeSheet() {},
+    closeToolsMenu() {},
+    icon: () => '',
+    L: (_, en) => en,
+    esc: String,
+    short: String,
+    MOD: '⌘',
+    analyzing: false,
+    found: null,
+    demo: true,
+    ALL_ID: '__all__',
+    markEl: () => '',
+    markOf: () => null,
+    UNREAD: [],
+    revealLabel: () => 'Show in Finder',
+    canAnalyze: () => false,
+    innerWidth: 1280,
+    innerHeight: 900,
     state: { projects: [project], current: project, lang: 'en' },
-    discover: async () => { discoverCalls++; return []; },
+    discover: async () => {
+      discoverCalls++;
+      return [];
+    },
     fillMarks: async () => {},
     document: {
-      createElement: () => ({ className: '', innerHTML: '', style: {}, offsetHeight: 80, setAttribute() {}, content: { children: [] } }),
+      createElement: () => ({
+        className: '',
+        innerHTML: '',
+        style: {},
+        offsetHeight: 80,
+        setAttribute() {},
+        content: { children: [] },
+      }),
       querySelector: () => null,
       querySelectorAll: () => [],
       addEventListener() {},
     },
-    WeakMap, Map, Date, Math, setTimeout: () => 0,
+    WeakMap,
+    Map,
+    Date,
+    Math,
+    setTimeout: () => 0,
   });
   loadSlice(ctx, 'let filling =', 'async function removeProject(');
 
@@ -174,7 +279,12 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
   assert.doesNotMatch(menu.innerHTML, /Add folder/);
   assert.equal(discoverCalls, 0);
 
-  const moreBtn = { dataset: { more: 'catnap' }, getAttribute: () => 'false', setAttribute() {}, getBoundingClientRect: () => ({ top: 40, bottom: 60, right: 380 }) };
+  const moreBtn = {
+    dataset: { more: 'catnap' },
+    getAttribute: () => 'false',
+    setAttribute() {},
+    getBoundingClientRect: () => ({ top: 40, bottom: 60, right: 380 }),
+  };
   ctx.rowMenu(moreBtn);
   assert.equal(appended.length, 1);
   assert.doesNotMatch(appended[0].innerHTML, /data-r="re"/);
@@ -198,7 +308,8 @@ test('CMDS and wireKeys() block Cmd/Ctrl+O and Cmd/Ctrl+R in web mode without pr
   let keyListener = null;
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
-    OS: 'mac', analyzing: false,
+    OS: 'mac',
+    analyzing: false,
     state: { current: { id: 'catnap', exists: true } },
     $: () => ({ hidden: true }),
     toggleMenu: () => ran.push('switch'),
@@ -207,17 +318,31 @@ test('CMDS and wireKeys() block Cmd/Ctrl+O and Cmd/Ctrl+R in web mode without pr
     reanalyze: () => ran.push('reanalyze'),
     projectSettings: () => ran.push('project'),
     settings: () => ran.push('settings'),
-    setView: () => {}, stepStyle: () => {},
-    exportsOpen: false, renderExports: () => {},
+    setView: () => {},
+    stepStyle: () => {},
+    exportsOpen: false,
+    renderExports: () => {},
     document: { querySelector: () => null },
-    addEventListener: (_type, fn) => { keyListener = fn; },
+    addEventListener: (_type, fn) => {
+      keyListener = fn;
+    },
   });
   loadSlice(ctx, 'type Cmd =', '// ───────────────────────── 项目切换');
   ctx.wireKeys();
 
   const fire = (key) => {
     let prevented = false;
-    keyListener({ key, metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, preventDefault() { prevented = true; }, stopPropagation() {} });
+    keyListener({
+      key,
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      preventDefault() {
+        prevented = true;
+      },
+      stopPropagation() {},
+    });
     return prevented;
   };
 

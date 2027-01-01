@@ -16,9 +16,15 @@ function mkEl(extra = {}) {
     textContent: '',
     title: '',
     style: {},
-    setAttribute(k, v) { attrs.set(k, String(v)); },
-    getAttribute(k) { return attrs.get(k) ?? null; },
-    contains(node) { return node === this; },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.get(k) ?? null;
+    },
+    contains(node) {
+      return node === this;
+    },
     ...extra,
   };
 }
@@ -27,7 +33,10 @@ test('index.html and style.css wire the mobile overflow menu and stacked setting
   assert.match(html, /id="tools-more"[^>]*data-icon="more"/);
   assert.match(html, /id="tools-menu"[^>]*role="menu"[^>]*hidden/);
   assert.match(css, /@media\s*\(max-width:\s*720px\)[\s\S]*#top\s*\{[^}]*padding:\s*0 16px/);
-  assert.match(css, /@media\s*\(max-width:\s*720px\)[\s\S]*#tools #vibe-open,\s*#tools #group,\s*#tools #group \+ \.sep,\s*#tools #booster-pack\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*720px\)[\s\S]*#tools #vibe-open,\s*#tools #group,\s*#tools #group \+ \.sep,\s*#tools #booster-pack\s*\{\s*display:\s*none;\s*\}/,
+  );
   assert.match(css, /@media\s*\(max-width:\s*720px\)[\s\S]*#sheet \.panel\.wide\s*\{[^}]*grid-template-columns:\s*1fr/);
 });
 
@@ -79,11 +88,30 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
   const calls = [];
   const listeners = new Map();
   let active;
-  const items = Array.from({ length: 4 }, () => mkEl({ focus() { active = this; } }));
-  const toolsMenu = mkEl({ hidden: true, querySelectorAll: () => items, contains: el => items.includes(el) });
-  const toolsMore = mkEl({ focus() { active = this; } });
-  const vibeOpen = mkEl({ hidden: false, click() { calls.push('vibe'); } });
-  const boosterPack = mkEl({ click() { calls.push('pack'); } });
+  const items = Array.from({ length: 4 }, () =>
+    mkEl({
+      focus() {
+        active = this;
+      },
+    }),
+  );
+  const toolsMenu = mkEl({ hidden: true, querySelectorAll: () => items, contains: (el) => items.includes(el) });
+  const toolsMore = mkEl({
+    focus() {
+      active = this;
+    },
+  });
+  const vibeOpen = mkEl({
+    hidden: false,
+    click() {
+      calls.push('vibe');
+    },
+  });
+  const boosterPack = mkEl({
+    click() {
+      calls.push('pack');
+    },
+  });
   const els = {
     '#tools-menu': toolsMenu,
     '#tools-more': toolsMore,
@@ -96,16 +124,27 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
     L: (_zh, en) => en,
     hasModels: () => true,
     groupOf: () => 'tool',
-    pickGroup: (g) => { calls.push('group:' + g); },
+    pickGroup: (g) => {
+      calls.push('group:' + g);
+    },
     closeMenu: () => calls.push('closeMenu'),
     closeFocus: null,
     closeSheet: () => calls.push('closeSheet'),
     closeStyles: () => calls.push('closeStyles'),
-    setTimeout: (fn) => { fn(); return 1; },
+    setTimeout: (fn) => {
+      fn();
+      return 1;
+    },
     document: {
-      get activeElement() { return active; },
-      addEventListener(type, fn) { listeners.set(type, fn); },
-      removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+      get activeElement() {
+        return active;
+      },
+      addEventListener(type, fn) {
+        listeners.set(type, fn);
+      },
+      removeEventListener(type, fn) {
+        if (listeners.get(type) === fn) listeners.delete(type);
+      },
     },
   });
   vm.runInContext(ts.transpile(source, { target: ts.ScriptTarget.ES2022 }), ctx);
@@ -118,9 +157,9 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
   assert.match(toolsMenu.innerHTML, /By model/);
   assert.match(toolsMenu.innerHTML, /Card Pack/);
 
-  const press = key => toolsMenu.onkeydown({ key, target: active, preventDefault() {} });
+  const press = (key) => toolsMenu.onkeydown({ key, target: active, preventDefault() {} });
   assert.equal(active, items[0]);
-  assert.ok(items.every(el => el.tabIndex === -1));
+  assert.ok(items.every((el) => el.tabIndex === -1));
   press('ArrowUp');
   assert.equal(active, items[3]);
   press('ArrowDown');
