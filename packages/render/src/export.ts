@@ -181,6 +181,9 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
     const bg = o.bg ?? arts[0]?.bg ?? '#111';
     const lang = o.lang ?? 'zh';
     const labels = a11yLabels(lang);
+    const isEn = lang.trim().toLowerCase().startsWith('en');
+    const pauseLabel = isEn ? 'Pause animation' : '暂停动画';
+    const playLabel = isEn ? 'Play animation' : '播放动画';
     const materials: any[] = [];
     const blocks = arts.map((a, i) => {
       const flat = svg(a, o.fontMode);
@@ -193,10 +196,10 @@ export function makeExporter(R: Raster, deflate?: Deflate) {
           let binary = '';
           for (let offset = 0; offset < encoded.length; offset += 0x8000) binary += String.fromCharCode(...encoded.subarray(offset, offset + 0x8000));
           materials.push({ i, width: o.motionWidth, source: `data:image/svg+xml;base64,${btoa(binary)}`, atlas: { originalW: atlas.originalW, originalH: atlas.originalH, layers: atlas.layers.map(({ paint: _paint, ...layer }) => ({ ...layer, paint: '' })) }, motion: { ...m, material: { style: m.material.style, layers: [] } } });
-          return `<figure class="screen material-screen" tabindex="0" role="region" aria-label="${attr(labels.creditsRegion)}" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button type="button" class="replay" aria-label="${attr(labels.replay)}">↻</button></figure>`;
+          return `<figure class="screen material-screen" tabindex="0" role="region" aria-label="${attr(labels.creditsRegion)}" data-material="${i}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button type="button" class="toggle" aria-pressed="false" aria-label="${attr(pauseLabel)}">⏸</button><button type="button" class="replay" aria-label="${attr(labels.replay)}">↻</button></figure>`;
         }
         const keys = scrollTransforms(m.keys, a.h).map(key => `${key.offset * 100}%{transform:${key.transform};animation-timing-function:${key.easing ?? 'linear'}}`).join('');
-        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen" tabindex="0" role="region" aria-label="${attr(labels.creditsRegion)}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button type="button" class="replay" aria-label="${attr(labels.replay)}">↻</button></figure>`;
+        return `<style>@keyframes roll${i}{${keys}}</style><figure class="screen" tabindex="0" role="region" aria-label="${attr(labels.creditsRegion)}" style="--vw:${m.viewW}px;aspect-ratio:${m.viewW}/${m.viewH};--secs:${m.secs}s;--roll:roll${i}"><div class="reel"><div class="ct-art" id="a${i}" style="width:100%">${flat}</div></div><button type="button" class="toggle" aria-pressed="false" aria-label="${attr(pauseLabel)}">⏸</button><button type="button" class="replay" aria-label="${attr(labels.replay)}">↻</button></figure>`;
       }
       return `<figure class="piece${arts.length > 1 && a.w / a.h > 1.7 ? ' wide' : ''}" style="max-width:${a.w}px"><div class="ct-art" id="a${i}">${flat}</div></figure>`;
     }).join('\n');
@@ -233,11 +236,14 @@ body.wall .piece.wide{column-span:all;max-width:100%!important}
 .material-screen .reel .ct-art{animation:none}
 .material-screen.material-ready .ct-art>svg{visibility:hidden}
 .material-screen>canvas{position:absolute;inset:0;pointer-events:none}
-.screen:hover .ct-art{animation-play-state:paused}
-.replay{position:absolute;right:12px;bottom:12px;border:0;border-radius:99px;width:32px;height:32px;background:${replayBg};color:${replayFg};font-size:16px;cursor:pointer;backdrop-filter:blur(8px)}
-.replay:focus-visible{outline:2px solid ${lightBg ? '#000' : '#fff'};outline-offset:2px}
-@media(forced-colors:active){.screen:focus-visible,.replay:focus-visible{outline:2px solid Highlight}}
-@media(prefers-reduced-motion:reduce){.screen{overflow-y:auto}.screen .reel,.screen .reel .ct-art{position:relative;transform:none!important}.screen .reel .ct-art,.piece{animation:none}.replay,.material-screen>canvas{display:none}.material-screen.material-ready .ct-art>svg{visibility:visible}}
+.screen:hover .ct-art,.screen.paused .ct-art,.screen.focus-paused .ct-art{animation-play-state:paused}
+.replay,.toggle{position:absolute;bottom:12px;border:0;border-radius:99px;width:32px;height:32px;font-size:15px;cursor:pointer;backdrop-filter:blur(8px);display:inline-flex;align-items:center;justify-content:center}
+.replay{right:12px;font-size:16px;background:${replayBg};color:${replayFg};}
+.toggle{right:52px;background:${replayBg};color:${replayFg};}
+.toggle[aria-pressed="true"]{box-shadow:inset 0 0 0 2px currentColor}
+.replay:focus-visible,.toggle:focus-visible{outline:2px solid ${lightBg ? '#000' : '#fff'};outline-offset:2px}
+@media(forced-colors:active){.screen:focus-visible,.replay:focus-visible,.toggle:focus-visible{outline:2px solid Highlight}}
+@media(prefers-reduced-motion:reduce){.screen{overflow-y:auto}.screen .reel,.screen .reel .ct-art{position:relative;transform:none!important}.screen .reel .ct-art,.piece{animation:none}.replay,.toggle,.material-screen>canvas{display:none}.material-screen.material-ready .ct-art>svg{visibility:visible}}
 @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 footer{font:12px/1.4 Inter,-apple-system,"PingFang SC",sans-serif;color:${footerFg};text-align:center}
 ${SR_ONLY_CSS}
@@ -251,10 +257,21 @@ ${o.reducedMotion ? '.piece,.screen .reel{animation:none!important}.screen .reel
 <footer>${o.note ? esc(o.note) + ' · ' : ''}creditia</footer>
 <script>
 const DATA=${JSON.stringify(data).replace(/</g, '\\u003c')};
+const LABELS=${JSON.stringify({ pause: pauseLabel, play: playLabel }).replace(/</g, '\\u003c')};
 const placeTip=(${placeTip.toString()});
 const mountHits=(${mountHits.toString()});
+const onMediaChange=(mq,fn)=>{if(mq&&mq.addEventListener)mq.addEventListener('change',fn);else if(mq&&mq.addListener)mq.addListener(fn)};
+const syncToggle=(btn,paused)=>{if(!btn)return;btn.setAttribute('aria-pressed',String(paused));btn.setAttribute('aria-label',paused?LABELS.play:LABELS.pause);btn.textContent=paused?'▶':'⏸'};
 DATA.forEach((d,i)=>{const el=document.getElementById('a'+i);if(el)mountHits(el,d.hits,d.w,d.h,placeTip)});
-document.querySelectorAll('.replay').forEach(b=>b.onclick=()=>{const r=b.parentElement.querySelector('.ct-art');r.style.animation='none';r.offsetHeight;r.style.animation=''});
+document.querySelectorAll('.screen:not([data-material])').forEach(figure=>{
+  const reel=figure.querySelector('.ct-art'), toggle=figure.querySelector('.toggle'), replay=figure.querySelector('.replay');
+  let userPaused=false;
+  const applyPause=()=>{figure.classList.toggle('paused',userPaused);syncToggle(toggle,userPaused)};
+  if(toggle)toggle.onclick=()=>{userPaused=!userPaused;if(!userPaused)figure.classList.remove('focus-paused');applyPause()};
+  if(replay)replay.onclick=()=>{userPaused=false;figure.classList.remove('paused','focus-paused');syncToggle(toggle,false);reel.style.animation='none';reel.offsetHeight;reel.style.animation=''};
+  figure.addEventListener('focusin',()=>{figure.classList.add('focus-paused')});
+  figure.addEventListener('focusout',e=>{if(!figure.contains(e.relatedTarget))figure.classList.remove('focus-paused')});
+});
 const MATERIALS=${JSON.stringify(materials).replace(/</g, '\\u003c')};
 const sampleScrollPosition=(${scrollY.toString()});
 const paperPose=(${scrollPaperPose.toString()});
@@ -262,15 +279,20 @@ const paperTexture=(${scrollPaperTexture.toString()});
 const makeScrollCompositor=(${createScrollCompositor.toString()});
 const prepareMaterialCanvas=(${prepareScrollCanvas.toString()});
 MATERIALS.forEach(async config=>{
-  const figure=document.querySelector('[data-material="'+config.i+'"]'), reel=figure.querySelector('.ct-art'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let player=null, raf=0, time=0, origin=0, playing=false, loading=false;
+  const figure=document.querySelector('[data-material="'+config.i+'"]'), reel=figure.querySelector('.ct-art'), toggle=figure.querySelector('.toggle'), replay=figure.querySelector('.replay'), reduced=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
+  let player=null, raf=0, time=0, origin=0, playing=false, loading=false, userPaused=false, hoverPaused=false, focusPaused=false;
   const paint=()=>{if(player)player.paint(time);reel.style.transform='translateY('+(-sampleScrollPosition(config.motion.keys,time)/config.atlas.originalH*100)+'%)';figure.dataset.progress=String(time)};
-  const tick=now=>{if(!playing)return;time=Math.min(1,(now-origin)/(config.motion.secs*1000));paint();if(time<1)raf=requestAnimationFrame(tick);else playing=false;figure.dataset.playing=String(playing)};
+  const tick=now=>{if(!playing)return;time=Math.min(1,(now-origin)/(config.motion.secs*1000));paint();if(time<1)raf=requestAnimationFrame(tick);else{playing=false;syncToggle(toggle,true)}figure.dataset.playing=String(playing)};
   const play=value=>{cancelAnimationFrame(raf);playing=value&&!reduced.matches&&!!player;figure.dataset.playing=String(playing);if(playing){origin=performance.now()-time*config.motion.secs*1000;raf=requestAnimationFrame(tick)}};
-  const ready=async()=>{if(player||loading||reduced.matches||${!!o.reducedMotion})return;loading=true;try{const bytes=Uint8Array.from(atob(config.source.split(',')[1]),c=>c.charCodeAt(0));player=await prepareMaterialCanvas(new Blob([bytes],{type:'image/svg+xml'}),config.atlas,config.motion,config.width??Math.round(figure.clientWidth*(devicePixelRatio||1)),undefined,makeScrollCompositor,sampleScrollPosition,paperPose,paperTexture);figure.__scrollMetrics=player.metrics;figure.insertBefore(player.canvas,figure.firstChild);figure.classList.add('material-ready');figure.dataset.state='ready';paint();play(true)}catch(error){figure.dataset.state='error';console.error(error)}finally{loading=false}};
-  figure.querySelector('.replay').onclick=()=>{time=0;paint();play(true)};
-  figure.addEventListener('pointerenter',()=>play(false));figure.addEventListener('pointerleave',()=>{if(time<1)play(true)});
-  reduced.addEventListener('change',()=>{if(reduced.matches){play(false);reel.style.transform='none'}else{if(player){time=0;paint();play(true)}else ready()}});
+  const syncPlay=()=>{const should=!userPaused&&!hoverPaused&&!focusPaused&&!reduced.matches&&time<1;play(should)};
+  const ready=async()=>{if(player||loading||reduced.matches||${!!o.reducedMotion})return;loading=true;try{const bytes=Uint8Array.from(atob(config.source.split(',')[1]),c=>c.charCodeAt(0));player=await prepareMaterialCanvas(new Blob([bytes],{type:'image/svg+xml'}),config.atlas,config.motion,config.width??Math.round(figure.clientWidth*(devicePixelRatio||1)),undefined,makeScrollCompositor,sampleScrollPosition,paperPose,paperTexture);figure.__scrollMetrics=player.metrics;figure.insertBefore(player.canvas,figure.firstChild);figure.classList.add('material-ready');figure.dataset.state='ready';paint();syncToggle(toggle,userPaused);syncPlay()}catch(error){figure.dataset.state='error';console.error(error)}finally{loading=false}};
+  if(toggle)toggle.onclick=()=>{if(time>=1){time=0;userPaused=false;focusPaused=false;paint();syncToggle(toggle,false);syncPlay();return}userPaused=!userPaused;if(!userPaused)focusPaused=false;syncToggle(toggle,userPaused);syncPlay()};
+  if(replay)replay.onclick=()=>{userPaused=false;focusPaused=false;time=0;paint();syncToggle(toggle,false);syncPlay()};
+  figure.addEventListener('pointerenter',()=>{hoverPaused=true;play(false)});
+  figure.addEventListener('pointerleave',()=>{hoverPaused=false;syncPlay()});
+  figure.addEventListener('focusin',()=>{focusPaused=true;play(false)});
+  figure.addEventListener('focusout',e=>{if(!figure.contains(e.relatedTarget)){focusPaused=false;syncPlay()}});
+  onMediaChange(reduced,()=>{if(reduced.matches){play(false);reel.style.transform='none'}else{if(player){if(!userPaused){time=0;paint();syncPlay()}}else ready()}});
   ready();
 });
 </script>

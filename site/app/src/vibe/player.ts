@@ -128,6 +128,14 @@ function activate(b: HTMLButtonElement) {
     }
     case 'trait': v.trait=Number(b.dataset.i);paint();break;
     case 'bubble': b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));break;
+    case 'toggle-motion': {
+      v.paused = !v.paused;
+      screen.querySelector('.cluster')?.classList.toggle('motion-paused', v.paused);
+      b.setAttribute('aria-pressed', String(v.paused));
+      b.setAttribute('aria-label', v.paused ? t('播放贴纸动画','Play sticker animation') : t('暂停贴纸动画','Pause sticker animation'));
+      b.textContent = v.paused ? t('▶ 播放动画','▶ Play animation') : t('⏸ 暂停动画','⏸ Pause animation');
+      break;
+    }
     case 'deck': v.deck=true;v.poster=0;paint({ moveFocus: true });break;
     case 'next-poster': poster(1);break;
     case 'prev-poster': poster(-1);break;

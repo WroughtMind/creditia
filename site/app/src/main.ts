@@ -12,7 +12,7 @@ import { FORMATS, SIZES, type Art } from '../../../packages/render/src/export.ts
 import { INTERACT_CSS, mountHits, placeTip } from '../../../packages/render/src/interact.ts';
 import { KITS, CLASSIC_COUNT, kitById, bootKits, setGroup, setNamed, groupOf, hasModels, type Kit } from './kits.ts';
 import { exportArt, type Format } from './engine.ts';
-import { playFocusMotion } from './focus-motion.ts';
+import { playFocusMotion, type FocusMotionController } from './focus-motion.ts';
 import { motionDuration } from '../../../packages/render/src/motion.ts';
 import { mountRoamPreview, releaseRoamPreview } from './roam-preview.ts';
 import { RoamViewport } from './roam-viewport.ts';
@@ -120,7 +120,7 @@ const petalsOf = (m: Model) => sharePetals(m.agents.filter((a) => a.kind === 'ag
 /** 缓存完整工具的 *；旧版折叠过的 mark 缓存不再读取，菜单会从档案重建。 */
 const markOf = (id: string): Petal[] | null => { try { return JSON.parse(store.get('mark.full.' + id) ?? 'null'); } catch { return null; } };
 type Act = { label: string; run: () => void };
-let toastTimer = 0, toastMs = 0;
+let toastTimer = 0, toastMs = 0, toastHover = false, toastFocus = false;
 function showPopoverSafe(el: HTMLElement) {
   el.hidden = false;
   const pop = el as HTMLElement & { showPopover?: () => void };
@@ -182,16 +182,35 @@ function syncModalOverlays(target: HTMLDialogElement | null = activeModalDialog(
     if (visible) showPopoverSafe(exportsEl);
   }
 }
-/** 提示条：可以带按钮（在访达中显示、取消……）、转圈的 *、或者一个项目的 *；ms 为 0 就一直留着。鼠标停在上面时不消失 */
+function scheduleToastDismiss(delay = toastMs) {
+  const el = $('#toast');
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  if (toastMs > 0 && delay > 0 && !toastHover && !toastFocus && !el.hidden) {
+    toastTimer = setTimeout(() => { hidePopoverSafe(el); toastTimer = 0; }, delay);
+  }
+}
+/** 提示条：可以带按钮（在访达中显示、取消……）、转圈的 *、或者一个项目的 *；带操作按钮或 ms 为 0 时不自动消失，悬停或聚焦时暂停倒计时 */
 function toast(msg: string, ms = 2600, o: { acts?: Act[]; spin?: boolean; mark?: Petal[] | null } = {}) {
   const el = $('#toast');
-  el.innerHTML = `${o.spin ? SPIN() : o.mark ? markEl(o.mark, 'bloom') : ''}<span class="msg"></span>${(o.acts ?? []).map((a, i) => `<button data-i="${i}">${esc(a.label)}</button>`).join('')}`;
+  const hasActs = !!o.acts?.length;
+  const dismissBtn = hasActs ? `<button type="button" class="toast-close" data-act="dismiss" aria-label="${L('关闭提示', 'Dismiss')}">${icon('close', 12)}</button>` : '';
+  el.innerHTML = `${o.spin ? SPIN() : o.mark ? markEl(o.mark, 'bloom') : ''}<span class="msg"></span>${(o.acts ?? []).map((a, i) => `<button type="button" data-i="${i}">${esc(a.label)}</button>`).join('')}${dismissBtn}`;
   el.querySelector('.msg')!.textContent = msg;
-  el.onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; hidePopoverSafe(el); o.acts![Number(b.dataset.i)].run(); };
+  el.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    hidePopoverSafe(el);
+    clearTimeout(toastTimer); toastTimer = 0; toastHover = false; toastFocus = false;
+    if (b.dataset.act === 'dismiss') return;
+    o.acts![Number(b.dataset.i)].run();
+  };
   syncModalOverlays();
   showPopoverSafe(el);
-  toastMs = ms; clearTimeout(toastTimer);
-  if (ms > 0) toastTimer = setTimeout(() => hidePopoverSafe(el), ms);
+  toastHover = el.matches?.(':hover') ?? false;
+  toastFocus = el.contains(document.activeElement);
+  toastMs = hasActs ? 0 : ms;
+  scheduleToastDismiss(toastMs);
 }
 /** 原生端的错误只带代码和细节，文案在这里按语言写 */
 const ERRORS: Record<string, [string, string]> = {
@@ -1029,9 +1048,43 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   let tiltOn = typeof matchMedia === 'function'
     ? !matchMedia('(pointer: coarse)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches
     : true;
-  let cancelMotion: (() => void) | undefined;
+  let cancelMotion: FocusMotionController | (() => void) | undefined;
+  let startMotion: (() => void) | null = null;
   let tiltCtrl: TiltController | null = null;
   let motionObs: MutationObserver | null = null;
+  const stopMotion = () => {
+    if (!cancelMotion) return;
+    const m = cancelMotion; cancelMotion = undefined;
+    if (typeof (m as FocusMotionController).stop === 'function') (m as FocusMotionController).stop();
+    else m();
+  };
+  const syncMotionBtn = (visible: boolean, paused = false) => {
+    const btn = el.querySelector<HTMLButtonElement>('.motion-toggle');
+    const sep = el.querySelector<HTMLElement>('.motion-sep');
+    if (!btn) return;
+    btn.hidden = !visible;
+    if (sep) sep.hidden = !visible;
+    if (!visible) return;
+    const label = paused ? L('播放动画', 'Play animation') : L('暂停动画', 'Pause animation');
+    const text = paused ? L('播放', 'Play') : L('暂停', 'Pause');
+    btn.setAttribute?.('aria-pressed', String(paused));
+    btn.setAttribute?.('aria-label', label);
+    btn.title = `${label} (Space)`;
+    btn.innerHTML = `${icon(paused ? 'play' : 'pause', 13)}<span>${text}</span>`;
+  };
+  const toggleMotion = () => {
+    const m = cancelMotion as FocusMotionController | undefined;
+    if (m && typeof m.toggle === 'function' && !m.stopped) {
+      const nowPaused = m.toggle();
+      syncMotionBtn(true, nowPaused);
+      return true;
+    }
+    if (startMotion) {
+      startMotion();
+      return true;
+    }
+    return false;
+  };
   const tried: Record<string, string> = {};
   const variantNow = () => kit === state.style ? curVariant(k) : tried[kit.id] ?? kit.current(id);
   const isTiltPaused = () =>
@@ -1056,7 +1109,7 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
     tiltCtrl?.sync();
   };
   const pending = () => {
-    cancelMotion?.(); cancelMotion = undefined;
+    stopMotion(); startMotion = null; syncMotionBtn(false);
     exportReady = false; seq++; closeFormats();
     const button = el.querySelector<HTMLButtonElement>('.xp');
     if (button) button.disabled = true;
@@ -1080,7 +1133,7 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
     document.querySelector(`.tile[data-k="${next}"]`)?.scrollIntoView({ block: 'nearest' });
   };
   const chrome = () => {
-    cancelMotion?.(); cancelMotion = undefined;
+    stopMotion(); startMotion = null;
     tiltCtrl?.destroy(); tiltCtrl = null;
     motionObs?.disconnect(); motionObs = null;
     const oldArt = el.querySelector<HTMLElement>('.big .art');
@@ -1126,6 +1179,8 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
           <span class="sep"></span>
           <div class="pop"><button class="kit" data-act="kits"><svg viewBox="0 0 24 24">${kit.dot}</svg>${esc(kit.name(state.lang))}</button></div>
           ${kit !== state.style ? `<button class="apply" data-act="apply">${L('设为全局风格', 'Use for all cards')}</button>` : ''}
+          <span class="sep motion-sep" hidden></span>
+          <button type="button" class="motion-toggle" data-act="motion" hidden></button>
           <span class="sep"></span>
           <div class="pop"><button class="xp" data-act="export" disabled>${L('导出', 'Export')}</button></div>
         </div>`;
@@ -1178,11 +1233,25 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
       el.querySelector<HTMLButtonElement>('.xp')!.disabled = false;
       if (k0.animated(id) || a.motion) {
         const raw = state.raw, lang = state.lang;
-        cancelMotion = playFocusMotion(artEl, a, p, (signal) => k0.motion(raw, lang, id, v, signal), motionDuration(id, v, k0.id), place, (error) => {
+        const launch = () => {
           if (my !== seq || !open) return;
-          console.error('Artwork animation failed', { id, variant: v, style: k0.id }, error);
-          toast(L('动画未能播放，静态作品仍可查看和导出', 'Animation could not play. The artwork is still available to view and export.'), 6000);
-        }, (svg) => k0.preview({ ...a, svg }));
+          stopMotion();
+          cancelMotion = playFocusMotion(artEl, a, p, (signal) => k0.motion(raw, lang, id, v, signal), motionDuration(id, v, k0.id), place, (error) => {
+            if (my !== seq || !open) return;
+            console.error('Artwork animation failed', { id, variant: v, style: k0.id }, error);
+            toast(L('动画未能播放，静态作品仍可查看和导出', 'Animation could not play. The artwork is still available to view and export.'), 6000);
+          }, (svg) => k0.preview({ ...a, svg }), (s) => {
+            if (my !== seq || !open) return;
+            syncMotionBtn(true, s.paused || s.stopped);
+          });
+          const stopped = !!(cancelMotion as FocusMotionController | undefined)?.stopped;
+          syncMotionBtn(true, stopped);
+        };
+        startMotion = launch;
+        launch();
+      } else {
+        startMotion = null;
+        syncMotionBtn(false);
       }
     } catch (error) {
       if (my !== seq || !open) return;
@@ -1206,7 +1275,7 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
-    cancelMotion?.(); cancelMotion = undefined;
+    stopMotion(); startMotion = null;
     tiltCtrl?.destroy(); tiltCtrl = null;
     motionObs?.disconnect(); motionObs = null;
     const artEl = el.querySelector<HTMLElement>('.big .art');
@@ -1314,6 +1383,7 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
       if (first && v) selectWallVariant(t, state.variants, keyOf(first), v);
       return void paint();
     }
+    if (act === 'motion') { toggleMotion(); return; }
     if (act === 'export' && exportReady) { el.querySelector('.kits')?.remove(); return toggleFormats(b.parentElement!, id, (f) => { if (exportReady && art) doExport(f, id, k, kit === state.style ? {} : { kit, art, variant: variantNow() }); }, kit); }
     if (act === 'tilt') { tiltOn = !tiltOn; syncStageAndTilt(); return; }
     if (b.dataset.stage) { stage = b.dataset.stage as FocusStage; syncStageAndTilt(); if (art) place(art); return; }
@@ -1322,6 +1392,12 @@ function openFocus(id: string, k: string, ignoreOpeningTap = false) {
   closeFocus = close;
   focusKeys = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key === ' ' && startMotion) {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest?.('input, textarea, select, button, a, [contenteditable]')) {
+        return toggleMotion();
+      }
+    }
     const vs = kit.variants(id);
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { step(e.key === 'ArrowRight' ? 1 : -1); return true; }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && vs.length > 1) {
@@ -1841,8 +1917,15 @@ function wireTop() {
     if (focusKeys && !isDialogOpen($('#sheet')) && focusKeys(e)) e.preventDefault();
   });
   const t = $('#toast');
-  t.onmouseenter = () => clearTimeout(toastTimer);
-  t.onmouseleave = () => { if (toastMs > 0) toastTimer = setTimeout(() => hidePopoverSafe(t), 1500); };
+  t.addEventListener('mouseenter', () => { toastHover = true; clearTimeout(toastTimer); toastTimer = 0; });
+  t.addEventListener('mouseleave', () => { toastHover = false; scheduleToastDismiss(1500); });
+  t.addEventListener('focusin', () => { toastFocus = true; clearTimeout(toastTimer); toastTimer = 0; });
+  t.addEventListener('focusout', (e) => {
+    if (!t.contains(e.relatedTarget as Node | null)) {
+      toastFocus = false;
+      scheduleToastDismiss(1500);
+    }
+  });
   $('#booster-pack').onclick = () => {
     if (!state.raw || !state.current) return toast(L('请先打开项目档案', 'Open a project archive first'));
     const params = new URLSearchParams({ project: state.current.id, style: state.style.id, lang: state.lang, group: groupPref(), named: String(namesOn()) });

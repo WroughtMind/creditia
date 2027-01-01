@@ -125,6 +125,7 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
     lang: () => (document.documentElement.lang === 'en' ? 'en' : 'zh'),
     t: (k) => k,
     RM: false,
+    motionOff: () => false,
     EASE: 'ease',
     MARK: '',
     heroMark: null,
@@ -136,6 +137,7 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
     USE: { cur: 0 },
     zoomSetup() {},
     table() {},
+    syncMotionControls() {},
     setTimeout: (fn) => { timers.push(fn); return timers.length; },
   });
 
