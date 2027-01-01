@@ -159,6 +159,7 @@ export * from './registry.ts';
 export * from './a11y.ts';
 export { buildModel, DEFAULTS, type Model, type Options } from './data.ts';
 export { STYLES, styleById } from './styles/index.ts';
+export { SITE_ORIGIN, defaultOgImage, socialMeta, injectSocialMeta, type SocialMetaOptions } from './social-meta.ts';
 export {
   CATALOG_STYLES,
   DEFAULT_RENDER_OPTIONS,

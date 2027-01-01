@@ -148,6 +148,7 @@ test('Card Pack scopes Space to sealed stage/#pack/#rip and keeps #collection-ti
       activeElement:body,
       getElementById:id=>elements[id]||null,
       querySelectorAll:()=>[],
+      querySelector:()=>null,
       createElement:tag=>makeEl(tag),
     };
     const ctx=vm.createContext({
