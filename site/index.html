@@ -1259,13 +1259,15 @@ function zoomSetup() {
   Z.on = root.classList.contains('zoom');
   const L = $('lines');
   if (!Z.on) {
-    $('zoom').style.height = ''; L.style.opacity = ''; L.classList.remove('live'); $('fcv').style.visibility = '';
+    $('zoom').style.height = ''; L.style.scrollMarginTop = ''; L.style.opacity = ''; L.classList.remove('live'); $('fcv').style.visibility = '';
     ['--py', '--po'].forEach((v) => screenEl.style.removeProperty(v)); Z.p = -1;
     if (was) { curSec = undefined; spy(); }
     return;
   }
   L.querySelectorAll('.rise').forEach((el) => el.classList.add('in')); // 舞台里的东西不靠滚动出场，量位置前先放到位
   Z.d = Math.round(innerHeight * 3.1);
+  // 直接打开 #lines 和首屏星号链接也要落在出处展开的位置。
+  L.style.scrollMarginTop = `-${Math.round(Z.d * PH.b[1])}px`;
   $('zoom').style.height = `${innerHeight + Z.d}px`;
   const cv = $('zcv'); Z.dpr = Math.min(2, devicePixelRatio || 1); Z.w = cv.clientWidth; Z.h = cv.clientHeight;
   cv.width = Math.round(Z.w * Z.dpr); cv.height = Math.round(Z.h * Z.dpr);
@@ -1588,6 +1590,8 @@ function tableSetup() {
   sec.classList.toggle('pin', TB.on);
   TB.d = TB.on ? Math.round(innerHeight * 1.6) : 0;
   sec.style.height = TB.on ? `${innerHeight + TB.d}px` : '';
+  // #looks 的起点仍是上一幕的卡片。直达链接与站内导航都落在风格墙展开后。
+  sec.style.scrollMarginTop = TB.on ? `-${Math.round(TB.d * 0.9)}px` : '';
   // 起点：和上一幕最后那张卡片一样大、一样的位置
   const cw = Math.min(CARD_W, innerWidth - 48);
   TB.s0 = cw / CARD_W; TB.x0 = innerWidth / 2; TB.y0 = innerHeight * 0.53;
@@ -1629,8 +1633,6 @@ tickers.add((dt) => { if (TB.visible || TB.q !== TB.qs || TB.qs !== tq()) tableT
 $('tstage').addEventListener('pointermove', (e) => { if (!FINE) return; TB.mx = e.clientX / innerWidth - 0.5; TB.my = e.clientY / innerHeight - 0.5; });
 $('tstage').addEventListener('pointerleave', () => { TB.mx = TB.my = 0; });
 $('table').addEventListener('click', (e) => { const b = e.target.closest('.print'); if (b) openLb(+b.dataset.i, b); });
-// 导航点「风格」：滚到镜头差不多停稳的位置
-document.querySelector('nav a[href="#looks"]').addEventListener('click', (e) => { if (!TB.on) return; e.preventDefault(); scrollTo({ top: $('looks').offsetTop + Math.round(TB.d * 0.9), behavior: 'smooth' }); });
 
 // ───────── 放大看：从图块的位置长出来，关的时候缩回去 ─────────
 let cur = -1, src = null, opener = null; // src：缩回去的目标（翻页后就没有了）；opener：关掉后焦点回到哪
