@@ -158,6 +158,9 @@ test('导出：PNG、PDF、GIF、SVG、HTML 文件头正确', async () => {
   assert.ok(svg.includes('<path') && !svg.includes('<text'), 'SVG 应该把文字转成路径');
   const html = ex.html([a], { title: 't' });
   assert.ok(html.includes('mountHits') && html.includes('<svg'));
+  assert.ok(html.includes('ct-framed') && html.includes('ct-share-bar') && html.includes('data-act="flip"') && html.includes('data-act="copy-link"') && html.includes("location.protocol==='file:'"));
+  const wallHtml = ex.html([a, art('tier', m, st)!], { title: 'wall', lang: 'en', reducedMotion: true });
+  assert.ok(wallHtml.includes('class="wall"') && wallHtml.includes('Flip details') && wallHtml.includes('Copy link'));
   const og = sized(a, 1200, 630);
   assert.equal(og.w, 1200);
   assert.ok(og.hits.every((h) => h.x >= 0 && h.x + h.w <= 1200));

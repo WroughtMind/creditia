@@ -5,11 +5,13 @@ import { logoSvg, material, splitModel, toolLogo } from '../../../../packages/re
 import { candyWord, posterIds, posterName, posterSvg } from '../../../../packages/render/src/vibe/posters.ts';
 import { autopilot, burn, dollarsText, headline, highlights, niceDate, number, personas, pick, pricing, shortNumber, span, time, type Toy, type ToyArt } from '../../../../packages/render/src/vibe/story.ts';
 
+export const sceneMoods = ['cover', 'casting', 'partner', 'burn', 'streak', 'midnight', 'persona', 'stickers'] as const;
 export const sceneNames = (lang: Lang) => lang === 'zh'
   ? ['开场', '模型出场', '主力工具', 'Token 账单', '连续提交', '最晚收工', '写法画像', '高光贴纸']
   : ['Opening', 'Models', 'Main tool', 'Tokens', 'Streak', 'Late hours', 'Persona', 'Stickers'];
 export interface View { scene: number; lang: Lang; trait: number; poster: number; deck: boolean }
 export const initial = (lang: Lang): View => ({ scene: 0, lang, trait: 0, poster: 0, deck: false });
+export const sceneMood = (v: View) => v.deck ? 'sharing' : (sceneMoods[v.scene] ?? 'cover');
 export function renderScene(r: Replay, v: View, art: ToyArt) {
   const { lang, scene } = v, t = pick(lang); let sequence = 0;
   const candy = (s: string, color = 'pink', size = '', action = '') => {

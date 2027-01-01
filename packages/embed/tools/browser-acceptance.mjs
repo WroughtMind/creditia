@@ -90,8 +90,9 @@ try {
       const timer = setTimeout(() => reject(new Error(`Timed out: ${selection.style}`)), 60000);
       card.addEventListener('creditia-ready', event => {
         clearTimeout(timer);
-        const svg = card.querySelector('svg'), rect = svg?.getBoundingClientRect();
-        resolve({art:event.detail.art,painted:rect ? {width:rect.width,height:rect.height,hits:card.querySelectorAll('.ct-hit').length} : null});
+        const root = card.shadowRoot ?? card;
+        const svg = root.querySelector('svg'), rect = svg?.getBoundingClientRect();
+        resolve({art:event.detail.art,painted:rect ? {width:rect.width,height:rect.height,hits:root.querySelectorAll('.ct-hit').length,leakedStyle:!!document.getElementById('creditia-interact'),hasShadow:!!card.shadowRoot} : null});
       }, { once:true });
       card.addEventListener('creditia-error', event => { clearTimeout(timer); reject(new Error(String(event.detail))); }, { once:true });
       document.body.appendChild(card);
@@ -109,6 +110,8 @@ try {
       assert(painted?.width > 0 && painted.height > 0,`Artwork did not occupy the browser layout: ${item.selection.id}`);
       assert(Math.abs(painted.height - painted.width * art.h / art.w) < 0.1,`Browser aspect ratio: ${item.selection.id}`);
       assert.equal(painted.hits,art.hits.length,`Mounted hover regions: ${item.selection.id}`);
+      assert.equal(painted.hasShadow,true,`Expected open Shadow DOM: ${item.selection.id}`);
+      assert.equal(painted.leakedStyle,false,`Unexpected global #creditia-interact style tag: ${item.selection.id}`);
     }
     report.cases.push({ id: item.selection.id, status: 'passed', rendered:!!art, catalog:!!item.context,
       row:{renderer:item.selection.renderer,style:item.selection.style,piece:item.selection.piece,variant:item.selection.variant || 'default'},
@@ -145,7 +148,8 @@ try {
   await page.waitForTimeout(400); const playing = await svg();
   await page.waitForTimeout(400); assert.notEqual(await svg(),playing,'Replay must advance the artwork');
   await page.emulateMedia({ reducedMotion:'reduce' });
-  await page.waitForTimeout(80); const reduced = await svg();
+  await page.locator('creditia-card .ct-play').waitFor({ state: 'hidden', timeout: 5000 });
+  const reduced = await svg();
   await page.waitForTimeout(200); assert.equal(await svg(),reduced,'Reduced motion must show a stable final frame');
   assert.equal(await page.locator('creditia-card .ct-play').isVisible(),false);
   await page.emulateMedia({ reducedMotion:'no-preference' });
@@ -189,14 +193,16 @@ try {
     });
     document.body.appendChild(card);
   });
-  await page.waitForSelector('creditia-card > .ct-skeleton');
+  await page.locator('creditia-card .ct-skeleton').waitFor();
   const skeletonState = await page.evaluate(() => {
     const card = document.querySelector('creditia-card');
-    const skel = card.querySelector('.ct-skeleton');
+    const root = card.shadowRoot ?? card;
+    const skel = root.querySelector('.ct-skeleton');
     const rect = skel.getBoundingClientRect();
     const style = getComputedStyle(skel);
     return {
-      styleInjected: !!document.getElementById('creditia-interact'),
+      styleInjected: !!root.querySelector('style[data-creditia]'),
+      leakedStyle: !!document.getElementById('creditia-interact'),
       ariaBusy: card.getAttribute('aria-busy'),
       width: rect.width,
       height: rect.height,
@@ -204,6 +210,7 @@ try {
     };
   });
   assert.equal(skeletonState.styleInjected, true, 'Stylesheet must be injected before fetch completes');
+  assert.equal(skeletonState.leakedStyle, false, 'Must not leak global #creditia-interact style tag');
   assert.equal(skeletonState.ariaBusy, 'true', 'Card must have aria-busy="true" while loading');
   assert(skeletonState.width > 0 && skeletonState.height > 0, 'Skeleton must reserve positive height');
   assert(Math.abs(skeletonState.height - skeletonState.width * 630 / 1200) < 2, 'Share skeleton should use 1200/630 aspect ratio');
@@ -212,7 +219,7 @@ try {
   const reducedSkeleton = await page.evaluate(() => {
     const card = document.querySelector('creditia-card');
     card.style.setProperty('--creditia-aspect-ratio', '2 / 1');
-    const skel = card.querySelector('.ct-skeleton');
+    const skel = (card.shadowRoot ?? card).querySelector('.ct-skeleton');
     const rect = skel.getBoundingClientRect();
     return { width: rect.width, height: rect.height, animationName: getComputedStyle(skel).animationName };
   });
@@ -235,9 +242,10 @@ try {
     const timeout = setTimeout(() => reject(new Error('404 error card timed out')), 30000);
     card.addEventListener('creditia-error', () => {
       clearTimeout(timeout);
-      const state = card.querySelector('.ct-state');
-      const retry = card.querySelector('.ct-retry');
-      const status = card.querySelector('.ct-status');
+      const root = card.shadowRoot ?? card;
+      const state = root.querySelector('.ct-state');
+      const retry = root.querySelector('.ct-retry');
+      const status = root.querySelector('.ct-status');
       resolve({
         ariaBusy: card.getAttribute('aria-busy'),
         role: card.getAttribute('role'),
@@ -286,11 +294,12 @@ try {
     const timeout = setTimeout(() => reject(new Error('Invalid JSON card timed out')), 30000);
     card.addEventListener('creditia-error', () => {
       clearTimeout(timeout);
-      const state = card.querySelector('.ct-state');
+      const root = card.shadowRoot ?? card;
+      const state = root.querySelector('.ct-state');
       resolve({
         title: state?.querySelector('.ct-state-title')?.textContent,
         detail: state?.querySelector('.ct-state-detail')?.textContent,
-        hasRetry: !!card.querySelector('.ct-retry'),
+        hasRetry: !!root.querySelector('.ct-retry'),
       });
     }, { once: true });
     document.body.appendChild(card);
@@ -311,12 +320,13 @@ try {
     const timeout = setTimeout(() => reject(new Error('Empty archive card timed out')), 30000);
     card.addEventListener('creditia-ready', event => {
       clearTimeout(timeout);
-      const state = card.querySelector('.ct-state');
+      const root = card.shadowRoot ?? card;
+      const state = root.querySelector('.ct-state');
       resolve({
         art: event.detail.art,
         ariaBusy: card.getAttribute('aria-busy'),
         kind: state?.dataset.kind,
-        hasRetry: !!card.querySelector('.ct-retry'),
+        hasRetry: !!root.querySelector('.ct-retry'),
         text: state?.textContent,
       });
     }, { once: true });
@@ -342,7 +352,8 @@ try {
     document.body.appendChild(card);
   }));
   const playStyle = await page.evaluate(() => {
-    const btn = document.querySelector('creditia-card .ct-play');
+    const card = document.querySelector('creditia-card');
+    const btn = (card.shadowRoot ?? card).querySelector('.ct-play');
     const style = getComputedStyle(btn);
     return {
       backgroundColor: style.backgroundColor,
@@ -361,7 +372,10 @@ try {
     card.animation.timeline = { ...card.animation.timeline, loop: false, durationMs: 800, holdMs: 0 };
     card.replay();
   });
-  await page.waitForFunction(() => document.querySelector('creditia-card .ct-play')?.textContent === 'Replay', { timeout: 5000 });
+  await page.waitForFunction(() => {
+    const card = document.querySelector('creditia-card');
+    return (card?.shadowRoot ?? card)?.querySelector('.ct-play')?.textContent === 'Replay';
+  }, { timeout: 5000 });
   const endedLabelEn = await page.locator('creditia-card .ct-play').textContent();
   assert.equal(endedLabelEn, 'Replay', 'Ended non-looping timeline must show Replay in English');
   const endedSvg = await page.locator('creditia-card .ct-art').innerHTML();
@@ -369,18 +383,22 @@ try {
   await page.waitForTimeout(70);
   const replayingState = await page.evaluate(() => {
     const card = document.querySelector('creditia-card');
+    const root = card.shadowRoot ?? card;
     return {
       elapsed: card.elapsed,
       paused: card.paused,
-      label: card.querySelector('.ct-play')?.textContent,
-      svg: card.querySelector('.ct-art')?.innerHTML,
+      label: root.querySelector('.ct-play')?.textContent,
+      svg: root.querySelector('.ct-art')?.innerHTML,
     };
   });
   assert.equal(replayingState.paused, false, 'Clicking Replay must resume playback');
   assert.equal(replayingState.label, 'Pause', 'Replaying timeline must show Pause');
   assert(replayingState.elapsed < 800, 'Clicking Replay must reset elapsed time');
   assert.notEqual(replayingState.svg, endedSvg, 'Clicking Replay must advance frames from the start');
-  await page.waitForFunction(() => document.querySelector('creditia-card .ct-play')?.textContent === 'Replay', { timeout: 5000 });
+  await page.waitForFunction(() => {
+    const card = document.querySelector('creditia-card');
+    return (card?.shadowRoot ?? card)?.querySelector('.ct-play')?.textContent === 'Replay';
+  }, { timeout: 5000 });
   report.lifecycle = { skeleton: 'passed', errorRetry: 'passed', emptyState: 'passed', defensiveButton: 'passed', nonLoopingReplay: 'passed' };
 
   // Privacy regression for legacy embeds: omitting `named` must hide contributor
@@ -399,12 +417,13 @@ try {
       const timeout = setTimeout(() => reject(new Error(`Named privacy check timed out (${String(attr)})`)), 60000);
       card.addEventListener('creditia-ready', event => {
         clearTimeout(timeout);
+        const root = card.shadowRoot ?? card;
         resolve({
           art: event.detail.art,
-          visibleText: card.textContent || '',
-          svgTexts: Array.from(card.querySelectorAll('svg text'), (el) => (el.textContent || '').trim()),
-          svgHtml: card.querySelector('svg')?.outerHTML || '',
-          hitCount: card.querySelectorAll('.ct-hit').length,
+          visibleText: root.textContent || '',
+          svgTexts: Array.from(root.querySelectorAll('svg text'), (el) => (el.textContent || '').trim()),
+          svgHtml: root.querySelector('svg')?.outerHTML || '',
+          hitCount: root.querySelectorAll('.ct-hit').length,
         });
       }, { once: true });
       card.addEventListener('creditia-error', event => { clearTimeout(timeout); reject(new Error(String(event.detail))); }, { once: true });
@@ -416,7 +435,8 @@ try {
     for (let i = 0; i < rendered.hitCount; i++) {
       await page.locator('creditia-card .ct-hit').nth(i).hover();
       const tipText = await page.evaluate(() => {
-        const tip = document.querySelector('.ct-tip');
+        const card = document.querySelector('creditia-card');
+        const tip = (card?.shadowRoot ?? document).querySelector('.ct-tip');
         return {
           active: !!tip?.classList.contains('on'),
           heading: tip?.querySelector('b')?.textContent?.trim() || '',

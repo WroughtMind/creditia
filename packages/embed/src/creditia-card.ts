@@ -1,6 +1,6 @@
 // Browser embedding shares the desktop artwork, layout and animation requests.
 import { DEFAULT_STYLE, resolveStyle } from '../../render/src/style-resolver.ts';
-import { INTERACT_CSS, mountHits } from '../../render/src/interact.ts';
+import { INTERACT_CSS, mountHits, placeTip } from '../../render/src/interact.ts';
 import { a11yLabels, createStatusRegion, SR_ONLY_CSS } from '../../render/src/a11y.ts';
 import type { Art } from '../../render/src/export.ts';
 import { timeAt, type Animation } from '../../render/src/timeline.ts';
@@ -24,8 +24,9 @@ const PIECE_ASPECT_RATIOS: Record<string, string> = {
 const DEFAULT_ASPECT_RATIO = '4 / 3';
 
 const CARD_CSS = `
-creditia-card{display:block;box-sizing:border-box}
-creditia-card>.ct-skeleton{
+:host{display:block;box-sizing:border-box;font-family:Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;color:#17161b}
+*{box-sizing:border-box}
+.ct-skeleton{
   display:block;box-sizing:border-box;width:100%;
   aspect-ratio:var(--creditia-aspect-ratio,var(--ct-aspect-ratio,4 / 3));
   border-radius:12px;
@@ -35,7 +36,7 @@ creditia-card>.ct-skeleton{
   animation:ct-shimmer 1.4s ease-in-out infinite;
 }
 @keyframes ct-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
-creditia-card>.ct-state{
+.ct-state{
   box-sizing:border-box;width:100%;padding:20px 22px;border-radius:14px;
   display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;
   font:400 13px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
@@ -44,38 +45,67 @@ creditia-card>.ct-state{
   box-shadow:0 10px 28px rgba(0,0,0,.2),inset 0 0 0 1px rgba(255,255,255,.06);
   backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
 }
-creditia-card>.ct-state>.ct-state-title{
+.ct-state-title{
   margin:0;padding:0;border:0;background:transparent;
   font:600 14px/1.4 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
   line-height:1.4;color:#F5F5F4;
 }
-creditia-card>.ct-state>.ct-state-detail{
+.ct-state-detail{
   margin:0;padding:0;border:0;background:transparent;
   font:400 12.5px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
   line-height:1.5;color:rgba(245,245,244,.76);
 }
-creditia-card>button.ct-play,creditia-card>.ct-state>button.ct-retry{
+.ct-retry{
   appearance:none;-webkit-appearance:none;box-sizing:border-box;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  min-height:32px;padding:6px 14px;
-  border:1px solid rgba(255,255,255,.16);border-radius:999px;
-  background:rgba(18,18,18,.78);color:#F5F5F4;
+  min-height:32px;padding:6px 14px;margin:4px 0 0;
+  border:1px solid rgba(255,255,255,.22);border-radius:999px;
+  background:rgba(255,255,255,.14);color:#F5F5F4;
   font:500 12.5px/1.2 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
   line-height:1.2;letter-spacing:.01em;text-decoration:none;text-transform:none;text-shadow:none;
   box-shadow:0 4px 14px rgba(0,0,0,.18),inset 0 0 0 1px rgba(255,255,255,.08);
-  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
   cursor:pointer;transition:background-color .16s ease,transform .14s ease,box-shadow .16s ease;
 }
-creditia-card>button.ct-play{margin:10px 0 0}
-creditia-card>.ct-state>button.ct-retry{margin:4px 0 0;background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.22)}
-creditia-card>button.ct-play:hover:not(:disabled){background:rgba(18,18,18,.92)}
-creditia-card>.ct-state>button.ct-retry:hover:not(:disabled){background:rgba(255,255,255,.22)}
-creditia-card>button.ct-play:active:not(:disabled),creditia-card>.ct-state>button.ct-retry:active:not(:disabled){transform:translateY(1px)}
-creditia-card>button.ct-play:focus-visible,creditia-card>.ct-state>button.ct-retry:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
-creditia-card>button.ct-play[hidden]{display:none}
+.ct-retry:hover:not(:disabled){background:rgba(255,255,255,.22)}
+.ct-retry:active:not(:disabled){transform:translateY(1px)}
+.ct-retry:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
+.ct-shell{display:inline-flex;flex-direction:column;align-items:stretch;width:100%}
+.ct-frame{padding:12px;border-radius:16px;background:rgba(255,255,255,.88);border:1px solid rgba(15,23,42,.12);box-shadow:0 16px 42px rgba(15,23,42,.12),0 2px 8px rgba(15,23,42,.06)}
+.ct-frame.dark{background:rgba(22,24,32,.9);border-color:rgba(255,255,255,.14);box-shadow:0 20px 50px rgba(0,0,0,.42),0 2px 10px rgba(0,0,0,.24);color:#f4f4f6}
+.ct-frame.unframed{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.ct-card{perspective:1200px}
+.ct-flipper{position:relative;transform-style:preserve-3d;transition:transform .55s cubic-bezier(.22,.82,.28,1)}
+.ct-frame.flipped .ct-flipper{transform:rotateY(180deg)}
+.ct-face{backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:8px}
+.ct-front{position:relative;z-index:2}
+.ct-frame.flipped .ct-front{pointer-events:none}
+.ct-art{width:100%;border-radius:6px;overflow:hidden}
+.ct-frame.unframed .ct-art{border-radius:0}
+.ct-back{position:absolute;inset:0;transform:rotateY(180deg);background:rgba(255,255,255,.97);color:#17161b;border:1px solid rgba(15,23,42,.1);padding:18px 20px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.ct-frame.dark .ct-back{background:rgba(20,22,30,.97);color:#f4f4f6;border-color:rgba(255,255,255,.14)}
+.ct-back h2{margin:0;font-size:14px;font-weight:700;letter-spacing:-.01em}
+.ct-back-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ct-back-list li{padding:9px 11px;border-radius:9px;border:1px solid rgba(15,23,42,.1);background:rgba(15,23,42,.025)}
+.ct-frame.dark .ct-back-list li{border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.04)}
+.ct-back-list strong{display:block;font-size:12.5px;font-weight:650;margin-bottom:2px}
+.ct-back-list span{display:block;font-size:11.5px;line-height:1.45;color:#5c5b66}
+.ct-frame.dark .ct-back-list span{color:#a8a8b8}
+.ct-back-empty{margin:0;font-size:12.5px;color:#5c5b66}
+.ct-frame.dark .ct-back-empty{color:#a8a8b8}
+.ct-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.ct-btn,.ct-play{appearance:none;border:1px solid rgba(15,23,42,.14);background:rgba(255,255,255,.9);color:#17161b;font:600 12px/1 Inter,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;padding:6px 12px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.ct-btn:hover,.ct-play:hover{background:rgba(15,23,42,.06)}
+.ct-btn[data-flipped="true"]{background:#17161b;border-color:#17161b;color:#fff}
+.ct-btn:focus-visible,.ct-play:focus-visible{outline:2px solid #245bff;outline-offset:2px}
+.ct-btn[hidden],.ct-play[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){
-  creditia-card>.ct-skeleton{animation:none;background:rgba(128,128,128,.14)}
-  creditia-card>button.ct-play,creditia-card>.ct-state>button.ct-retry{transition:none}
+  .ct-skeleton{animation:none;background:rgba(128,128,128,.14)}
+  .ct-retry{transition:none}
+  .ct-flipper,.ct-hit,.ct-tip{transition:none!important}
+  .ct-flipper{transform:none!important}
+  .ct-back{transform:none!important;display:none}
+  .ct-frame.flipped .ct-front{display:none}
+  .ct-frame.flipped .ct-back{display:flex;position:relative}
 }
 `;
 
@@ -112,8 +142,15 @@ const styleName = (value: string | null) => {
 /** The same immutable archive and optional context accepted by the shared renderer. */
 export interface ArtworkSource { raw: unknown; projects?: unknown[]; person?: string; blame?: unknown }
 
+function isDarkColor(hex: string) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return false;
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.48;
+}
+
 class CreditiaCard extends HTMLElement {
-  static observedAttributes = ['src', 'piece', 'form', 'style', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
+  static observedAttributes = ['src', 'piece', 'form', 'style', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated', 'framed'];
+  private root: ShadowRoot;
   private raw: unknown;
   private source: ArtworkSource | null = null;
   private generation = 0;
@@ -126,10 +163,17 @@ class CreditiaCard extends HTMLElement {
   private index = -1;
   private paused = false;
   private visible = true;
+  private flipped = false;
   private observer: IntersectionObserver | null = null;
   private media = matchMedia('(prefers-reduced-motion: reduce)');
+  private frameEl: HTMLDivElement | null = null;
+  private frontEl: HTMLDivElement | null = null;
+  private backEl: HTMLDivElement | null = null;
   private artRoot: HTMLDivElement | null = null;
+  private barEl: HTMLDivElement | null = null;
+  private flipBtn: HTMLButtonElement | null = null;
   private control: HTMLButtonElement | null = null;
+  private copyTimer = 0;
   private statusRegion: HTMLElement | null = null;
   private activity = () => { this.lastTick = 0; this.schedule(); };
   private reduced = () => {
@@ -142,8 +186,12 @@ class CreditiaCard extends HTMLElement {
       void this.paint();
     } else { this.updateControl(); this.schedule(); }
   };
+  constructor() {
+    super();
+    this.root = this.attachShadow({ mode: 'open' });
+  }
   connectedCallback() {
-    this.ensureStyles();
+    this.ensureStyle();
     this.ensureStatusRegion();
     this.observer = new IntersectionObserver(entries => {
       this.visible = entries[0]?.isIntersecting ?? false; this.activity();
@@ -155,41 +203,54 @@ class CreditiaCard extends HTMLElement {
   }
   disconnectedCallback() {
     this.generation++; this.loading?.abort(); this.stop(); this.off?.();
+    clearTimeout(this.copyTimer);
     this.observer?.disconnect(); this.observer = null;
     document.removeEventListener('visibilitychange', this.activity);
     this.media.removeEventListener('change', this.reduced);
   }
   attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (!this.isConnected || previous === next) return;
+    if (name === 'framed') {
+      if (this.frameEl) this.frameEl.classList.toggle('unframed', !this.isFramed());
+      return;
+    }
     if (name === 'style' && styleName(previous) === styleName(next)) return;
     if (name === 'src') void this.load(); else void this.paint();
   }
   private language(): 'zh' | 'en' { return this.getAttribute('lang') === 'en' ? 'en' : 'zh'; }
+  private isFramed() { return this.getAttribute('framed') !== 'false'; }
   private pieceId() { return this.getAttribute('piece') || this.getAttribute('form') || 'tier'; }
   private aspectRatio() { return PIECE_ASPECT_RATIOS[this.pieceId()] ?? DEFAULT_ASPECT_RATIO; }
-  private ensureStyles() {
-    const doc = this.ownerDocument;
-    if (doc.getElementById('creditia-interact')) return;
-    const css = doc.createElement('style'); css.id = 'creditia-interact';
-    css.textContent = INTERACT_CSS + '\n' + SR_ONLY_CSS + CARD_CSS;
-    (doc.head ?? doc.documentElement).appendChild(css);
+  private ensureStyle() {
+    let style = this.root.querySelector('style[data-creditia]');
+    if (!style) {
+      style = this.ownerDocument.createElement('style');
+      style.setAttribute('data-creditia', '');
+      style.textContent = INTERACT_CSS + '\n' + SR_ONLY_CSS + '\n' + CARD_CSS;
+      this.root.prepend(style);
+    }
+    return style;
   }
   private ensureStatusRegion(): HTMLElement {
     if (!this.statusRegion) this.statusRegion = createStatusRegion(this.ownerDocument, { className: 'ct-status sr-only' });
-    if (this.statusRegion.parentNode !== this) this.appendChild(this.statusRegion);
+    if (this.statusRegion.parentNode !== this.root) this.root.appendChild(this.statusRegion);
     return this.statusRegion;
   }
   private clearContent() {
-    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
-    for (const node of [...this.childNodes]) {
-      if (node !== this.statusRegion) node.remove();
+    this.off?.(); this.off = null;
+    this.frameEl = null; this.frontEl = null; this.backEl = null;
+    this.artRoot = null; this.barEl = null; this.flipBtn = null; this.control = null;
+    this.flipped = false;
+    const style = this.ensureStyle();
+    for (const node of [...this.root.childNodes]) {
+      if (node !== this.statusRegion && node !== style) node.remove();
     }
   }
   private showSkeleton() {
-    this.ensureStyles();
+    this.ensureStyle();
     const status = this.ensureStatusRegion();
-    const existing = this.firstElementChild;
-    if (existing instanceof HTMLDivElement && existing.classList.contains('ct-skeleton') && this.childElementCount === 2 && existing.nextElementSibling === status) {
+    const existing = this.root.querySelector('.ct-skeleton');
+    if (existing instanceof HTMLDivElement && this.root.childElementCount === 3 && existing.nextElementSibling === status) {
       existing.style.setProperty('--ct-aspect-ratio', this.aspectRatio());
       return;
     }
@@ -198,10 +259,10 @@ class CreditiaCard extends HTMLElement {
     skeleton.className = 'ct-skeleton';
     skeleton.setAttribute('aria-hidden', 'true');
     skeleton.style.setProperty('--ct-aspect-ratio', this.aspectRatio());
-    this.insertBefore(skeleton, status);
+    this.root.insertBefore(skeleton, status);
   }
   private showState(kind: 'error' | 'empty', titleText: string, detailText: string, retryable: boolean) {
-    this.ensureStyles();
+    this.ensureStyle();
     const status = this.ensureStatusRegion();
     this.clearContent();
     const doc = this.ownerDocument;
@@ -223,7 +284,7 @@ class CreditiaCard extends HTMLElement {
       retry.onclick = () => { if (this.source) void this.paint(); else void this.load(); };
       box.appendChild(retry);
     }
-    this.insertBefore(box, status);
+    this.root.insertBefore(box, status);
     status.textContent = detailText ? `${titleText}: ${detailText}` : titleText;
   }
   /** Assign data before connecting, or replace it while the card is displayed. */
@@ -258,6 +319,56 @@ class CreditiaCard extends HTMLElement {
       transparent: this.hasAttribute('transparent') && this.getAttribute('transparent') !== 'false',
       named: this.hasAttribute('named') && this.getAttribute('named') !== 'false', sign: this.getAttribute('sign') || '',
     };
+  }
+  private renderBack(art: Art) {
+    if (!this.backEl) return;
+    const isEn = this.language() === 'en';
+    this.backEl.replaceChildren();
+    const h = document.createElement('h2');
+    h.textContent = art.title ? `${art.title} · ${isEn ? 'Attribution details' : '归因明细'}` : (isEn ? 'Attribution details' : '归因明细');
+    this.backEl.appendChild(h);
+    const groups = new Map<string, { title: string; lines: Set<string> }>();
+    for (const hit of art.hits ?? []) {
+      const key = hit.k || hit.t;
+      if (!key) continue;
+      let item = groups.get(key);
+      if (!item) { item = { title: hit.t, lines: new Set() }; groups.set(key, item); }
+      for (const line of hit.d ?? []) if (line) item.lines.add(line);
+    }
+    if (!groups.size) {
+      const empty = document.createElement('p');
+      empty.className = 'ct-back-empty';
+      empty.textContent = isEn ? 'No attribution details recorded.' : '暂无归因明细。';
+      this.backEl.appendChild(empty);
+      return;
+    }
+    const ul = document.createElement('ul');
+    ul.className = 'ct-back-list';
+    for (const item of groups.values()) {
+      const li = document.createElement('li');
+      const strong = document.createElement('strong');
+      strong.textContent = item.title;
+      li.appendChild(strong);
+      for (const line of item.lines) {
+        const span = document.createElement('span');
+        span.textContent = line;
+        li.appendChild(span);
+      }
+      ul.appendChild(li);
+    }
+    this.backEl.appendChild(ul);
+  }
+  private setFlipped(next: boolean) {
+    this.flipped = next;
+    const isEn = this.language() === 'en';
+    this.frameEl?.classList.toggle('flipped', next);
+    this.frontEl?.setAttribute('aria-hidden', String(next));
+    this.backEl?.setAttribute('aria-hidden', String(!next));
+    this.root.querySelector('.ct-tip')?.classList.remove('on');
+    if (this.flipBtn) {
+      this.flipBtn.dataset.flipped = String(next);
+      this.flipBtn.textContent = next ? (isEn ? 'Back to artwork' : '返回作品') : (isEn ? 'Flip details' : '翻转明细');
+    }
   }
   private async load() {
     const version = ++this.generation;
@@ -300,11 +411,61 @@ class CreditiaCard extends HTMLElement {
         this.setAttribute('aria-busy', 'false');
         this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: null } })); return;
       }
-      this.ensureStyles();
+      this.ensureStyle();
       this.clearContent();
+      const displayArt = result.displayArt ?? result.art;
+      const isEn = this.language() === 'en';
+      const shell = document.createElement('div');
+      shell.className = 'ct-shell';
+      shell.style.maxWidth = `${displayArt.w + (this.isFramed() ? 24 : 0)}px`;
+      const frame = this.frameEl = document.createElement('div');
+      frame.className = 'ct-frame' + (isDarkColor(displayArt.bg) ? ' dark' : '') + (this.isFramed() ? '' : ' unframed');
+      const card = document.createElement('div'); card.className = 'ct-card';
+      const flipper = document.createElement('div'); flipper.className = 'ct-flipper';
+      const front = this.frontEl = document.createElement('div'); front.className = 'ct-face ct-front';
       this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
-      this.artRoot.style.width = '100%'; this.insertBefore(this.artRoot, status);
-      this.control = null; this.show(result.displayArt ?? result.art); this.setAttribute('aria-busy', 'false');
+      this.artRoot.style.width = '100%';
+      front.appendChild(this.artRoot);
+      const back = this.backEl = document.createElement('div');
+      back.className = 'ct-face ct-back'; back.setAttribute('aria-hidden', 'true');
+      flipper.append(front, back);
+      card.appendChild(flipper);
+      frame.appendChild(card);
+      const bar = this.barEl = document.createElement('div');
+      bar.className = 'ct-bar';
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', isEn ? 'Card actions' : '卡片操作');
+      const flipBtn = this.flipBtn = document.createElement('button');
+      flipBtn.type = 'button'; flipBtn.className = 'ct-btn'; flipBtn.dataset.act = 'flip';
+      flipBtn.dataset.flipped = 'false';
+      flipBtn.textContent = isEn ? 'Flip details' : '翻转明细';
+      flipBtn.onclick = () => this.setFlipped(!this.flipped);
+      bar.appendChild(flipBtn);
+      if (location.protocol !== 'file:') {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button'; copyBtn.className = 'ct-btn'; copyBtn.dataset.act = 'copy-link';
+        const copyLabel = isEn ? 'Copy link' : '复制链接';
+        const copiedLabel = isEn ? 'Link copied' : '已复制链接';
+        copyBtn.textContent = copyLabel;
+        copyBtn.onclick = async () => {
+          try {
+            if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(location.href);
+            else {
+              const ta = document.createElement('textarea');
+              ta.value = location.href; ta.style.position = 'fixed'; ta.style.opacity = '0';
+              document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+            }
+            copyBtn.textContent = copiedLabel;
+            clearTimeout(this.copyTimer);
+            this.copyTimer = window.setTimeout(() => { copyBtn.textContent = copyLabel; }, 2200);
+          } catch {}
+        };
+        bar.appendChild(copyBtn);
+      }
+      shell.append(frame, bar);
+      this.root.insertBefore(shell, status);
+      this.control = null; this.show(displayArt); this.renderBack(result.art);
+      this.setAttribute('aria-busy', 'false');
       this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: result.art } }));
       if (this.hasAttribute('animated')) {
         try {
@@ -313,7 +474,7 @@ class CreditiaCard extends HTMLElement {
           this.animation = {...sequence,frames:sequence.displayFrames ?? sequence.frames}; this.paused = false;
           this.control = document.createElement('button'); this.control.className = 'ct-play'; this.control.type = 'button';
           this.control.onclick = () => this.paused ? this.play() : this.pause();
-          this.insertBefore(this.control, status); this.updateControl(); this.schedule();
+          this.barEl?.appendChild(this.control); this.updateControl(); this.schedule();
           this.dispatchEvent(new CustomEvent('creditia-animation-ready', { detail: {
             timeline: sequence.timeline, frameCount: sequence.frames.length } }));
         } catch (error) { this.dispatchEvent(new CustomEvent('creditia-animation-error', { detail: error })); }
@@ -324,7 +485,7 @@ class CreditiaCard extends HTMLElement {
     if (!this.artRoot) return;
     this.off?.(); this.artRoot.style.maxWidth = `${art.w}px`; this.artRoot.innerHTML = art.svg;
     this.artRoot.setAttribute('role', 'img'); this.artRoot.setAttribute('aria-label', art.title);
-    this.off = mountHits(this.artRoot, art.hits, art.w, art.h);
+    this.off = mountHits(this.artRoot, art.hits, art.w, art.h, placeTip, this.root);
   }
   private fail(error: unknown) {
     const lang = this.language();
