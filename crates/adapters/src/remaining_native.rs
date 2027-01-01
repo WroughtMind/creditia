@@ -629,13 +629,12 @@ fn pool_edits(r: &Record, pm: &PathMap, g: &mut FileGroup) {
     let mut done: HashSet<String> = HashSet::new();
     for v in &r.rows {
         let step = string(v, &["step_id"]);
-        if !step.is_empty() {
-            if let Some(model) =
+        if !step.is_empty()
+            && let Some(model) =
                 v["tool_call_inference_start"]["chat_completion_request"]["model"].as_str()
             {
                 models.insert(step.into(), model.into());
             }
-        }
         if v["type"] != "tool_call.result" || v["is_transient"] == true {
             continue;
         }

@@ -186,11 +186,10 @@ fn header(path: &Path, pm: Option<&PathMap>, warnings: &mut Vec<String>) -> Opti
         return None; // a cross-agent conversion is not proof that Codex ran it
     }
     let origin = m["git"]["repository_url"].as_str().unwrap_or("");
-    if let Some(pm) = pm {
-        if !pm.in_project(&cwd(raw_cwd)) && !pm.in_project(origin) {
+    if let Some(pm) = pm
+        && !pm.in_project(&cwd(raw_cwd)) && !pm.in_project(origin) {
             return None;
         }
-    }
     let start = m["timestamp"]
         .as_str()
         .or(first["timestamp"].as_str())
@@ -240,11 +239,10 @@ fn header(path: &Path, pm: Option<&PathMap>, warnings: &mut Vec<String>) -> Opti
                 .and_then(parse_iso)
                 .unwrap_or(start),
         );
-        if row["type"] == "turn_context" {
-            if let Some(model) = row["payload"]["model"].as_str() {
+        if row["type"] == "turn_context"
+            && let Some(model) = row["payload"]["model"].as_str() {
                 t.model = model.into();
             }
-        }
         if row["payload"]["type"] == "token_count" {
             t.tokens = row["payload"]["info"]["total_token_usage"]["total_tokens"]
                 .as_i64()

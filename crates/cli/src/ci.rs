@@ -388,11 +388,11 @@ fn read_stamped_commits(repo: &Path, range: &str) -> Vec<StampedCommit> {
             });
         } else if let Some(cur) = cs.last_mut() {
             let mut cols = line.splitn(3, '\t');
-            if let (Some(a), Some(_d), Some(path)) = (cols.next(), cols.next(), cols.next()) {
-                if let Ok(added) = a.parse::<usize>() {
-                    cur.added += added;
-                    cur.files.push((path.trim().to_string(), added));
-                }
+            if let (Some(a), Some(_d), Some(path)) = (cols.next(), cols.next(), cols.next())
+                && let Ok(added) = a.parse::<usize>()
+            {
+                cur.added += added;
+                cur.files.push((path.trim().to_string(), added));
             }
         }
     }
@@ -409,14 +409,14 @@ fn normalize_key(k: &str, group: &str) -> String {
 
 fn commit_shares(c: &StampedCommit, group: &str) -> (BTreeMap<String, usize>, usize) {
     let mut by = BTreeMap::new();
-    if let Some(lines) = &c.lines {
-        if let Some((entries, denom)) = ad::git::parse_lines_stamp(lines) {
-            for (k, n) in entries {
-                let key = normalize_key(&k, group);
-                *by.entry(key).or_insert(0) += n;
-            }
-            return (by, denom.max(c.added));
+    if let Some(lines) = &c.lines
+        && let Some((entries, denom)) = ad::git::parse_lines_stamp(lines)
+    {
+        for (k, n) in entries {
+            let key = normalize_key(&k, group);
+            *by.entry(key).or_insert(0) += n;
         }
+        return (by, denom.max(c.added));
     }
     if let Some(h) = &c.harness {
         let raw = match &c.model {
@@ -441,7 +441,7 @@ fn format_parts(by: &BTreeMap<String, f64>, total: f64, en: bool) -> String {
     if total <= 0.0 {
         return "—".to_string();
     }
-    let mut items: Vec<(String, f64)> = by.iter().filter(|(_, &v)| v > 0.0).map(|(k, &v)| (k.clone(), v)).collect();
+    let mut items: Vec<(String, f64)> = by.iter().filter(|&(_, &v)| v > 0.0).map(|(k, &v)| (k.clone(), v)).collect();
     items.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let ai_sum: f64 = items.iter().map(|(_, v)| *v).sum();
     let rest = (total - ai_sum).max(0.0);
@@ -576,15 +576,15 @@ fn cmd_ci_local(repo: &Path, a: &Args) -> R<(Value, Vec<String>)> {
         cs = read_stamped_commits(repo, head);
     }
     let md = render_local_markdown(&cs, en, group);
-    if let Some(out) = a.flags.get("out") {
-        if !md.is_empty() {
-            if let Some(parent) = Path::new(out).parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-            }
-            std::fs::write(out, &md).map_err(|e| e.to_string())?;
+    if let Some(out) = a.flags.get("out")
+        && !md.is_empty()
+    {
+        if let Some(parent) = Path::new(out).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
+        std::fs::write(out, &md).map_err(|e| e.to_string())?;
     }
     let summary = if md.is_empty() {
         tr!("在范围 {range} 中没有找到提交盖章。", "No commit stamps found in {range}.")

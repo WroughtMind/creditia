@@ -133,9 +133,19 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
 pub fn discover() -> Vec<Activity> {
     let mut out = vec![];
     for p in paths() {
-        if let Ok(db) = crate::open_ro(&p) {
-            if let Ok(mut q)=db.prepare("select distinct coalesce(c.worktree_path,p.path) from sub_chats s join chats c on c.id=s.chat_id join projects p on p.id=c.project_id where s.execution_env='local'"){if let Ok(rows)=q.query_map([],|r|r.get::<_,String>(0)){out.extend(rows.filter_map(Result::ok).map(|cwd|imp::activity(Src::Terramind,cwd,None,0)));}}
-        }
+        let Ok(db) = crate::open_ro(&p) else {
+            continue;
+        };
+        let Ok(mut q) = db.prepare("select distinct coalesce(c.worktree_path,p.path) from sub_chats s join chats c on c.id=s.chat_id join projects p on p.id=c.project_id where s.execution_env='local'") else {
+            continue;
+        };
+        let Ok(rows) = q.query_map([], |r| r.get::<_, String>(0)) else {
+            continue;
+        };
+        out.extend(
+            rows.filter_map(Result::ok)
+                .map(|cwd| imp::activity(Src::Terramind, cwd, None, 0)),
+        );
     }
     out
 }

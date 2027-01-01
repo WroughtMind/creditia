@@ -58,11 +58,10 @@ fn dbs() -> Vec<(PathBuf, Src)> {
     add(source_dir(Src::OpenCode), &["opencode"], Src::OpenCode);
     add(kilo_dir(), &["kilo", "opencode"], Src::Kilo);
     add(costrict_dir(), &["costrict", "opencode"], Src::Costrict);
-    if let Some(p) = std::env::var("OPENCODE_DB").ok().filter(|s| s.ends_with(".db")).map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()) {
-        if !out.iter().any(|(q, _)| q == &p) {
+    if let Some(p) = std::env::var("OPENCODE_DB").ok().filter(|s| s.ends_with(".db")).map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file())
+        && !out.iter().any(|(q, _)| q == &p) {
             out.push((p, Src::OpenCode));
         }
-    }
     out
 }
 
@@ -277,12 +276,13 @@ fn db_sessions(c: &rusqlite::Connection) -> Vec<DbSession> {
             }
         }
     }
-    if has_table(c, "session") && has_table(c, "message") {
-        if let Ok(mut q) = c.prepare("SELECT id, directory, time_created, time_updated FROM session") {
-            for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, None, false))).into_iter().flatten().flatten() {
-                if !ids.contains(&r.0) {
-                    out.push(r);
-                }
+    if has_table(c, "session")
+        && has_table(c, "message")
+        && let Ok(mut q) = c.prepare("SELECT id, directory, time_created, time_updated FROM session")
+    {
+        for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, None, false))).into_iter().flatten().flatten() {
+            if !ids.contains(&r.0) {
+                out.push(r);
             }
         }
     }

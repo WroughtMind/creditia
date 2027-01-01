@@ -161,8 +161,8 @@ fn blocks(chunk: &str, format: &str) -> Vec<(String, String)> {
             continue;
         }
         // 整文件（whole、editor-whole）：文件名一行，紧跟着围栏里的全文
-        if format.ends_with("whole") && is_fence(l) && i > 0 {
-            if let Some(f) = as_filename(lines[i - 1]) {
+        if format.ends_with("whole") && is_fence(l) && i > 0
+            && let Some(f) = as_filename(lines[i - 1]) {
                 let mut text = String::new();
                 i += 1;
                 while i < lines.len() && !(lines[i].trim() == "```" || lines[i].trim() == "````") {
@@ -174,7 +174,6 @@ fn blocks(chunk: &str, format: &str) -> Vec<(String, String)> {
                 i += 1;
                 continue;
             }
-        }
         i += 1;
     }
     out.retain(|(_, t)| !t.trim().is_empty());
@@ -196,15 +195,14 @@ fn parse(text: &str) -> Vec<Sess> {
     let mut prev_user = false;
 
     fn flush(out: &mut [Sess], chunk: &mut String, pending: &mut Vec<(String, String, String)>) {
-        if let Some(s) = out.last() {
-            if !chunk.trim().is_empty() {
+        if let Some(s) = out.last()
+            && !chunk.trim().is_empty() {
                 let (m, f) = s.writer();
                 let m = m.to_string();
                 for (file, t) in blocks(chunk, f) {
                     pending.push((file, t, m.clone()));
                 }
             }
-        }
         chunk.clear();
     }
 

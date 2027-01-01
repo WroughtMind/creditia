@@ -105,8 +105,8 @@ pub fn discover() -> Vec<Activity> {
             };
             if let Some(path) = path {
                 // A file parent is an observed location, not an invented repository root.
-                if let Some(parent) = Path::new(path).parent() {
-                    if roots.insert(parent.to_path_buf()) {
+                if let Some(parent) = Path::new(path).parent()
+                    && roots.insert(parent.to_path_buf()) {
                         out.push(imp::activity(
                             Src::Windsurf,
                             parent.display().to_string(),
@@ -114,7 +114,6 @@ pub fn discover() -> Vec<Activity> {
                             any_ts(&v["timestamp"]).unwrap_or(0),
                         ));
                     }
-                }
             }
         }
     }

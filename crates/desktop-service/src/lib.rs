@@ -81,8 +81,8 @@ fn path_kinds(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    if let Ok(out) = cmd.output() {
-        if out.status.success() {
+    if let Ok(out) = cmd.output()
+        && out.status.success() {
             for path in String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .filter_map(|l| l.strip_prefix("worktree "))
@@ -90,7 +90,6 @@ fn path_kinds(
                 kinds.insert(path.to_string(), "worktree".into());
             }
         }
-    }
     let cfg: Value = std::fs::read_to_string(PathBuf::from(&p.path).join(".creditia/config.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -133,16 +132,14 @@ pub fn credits(project_id: String) -> Res<Value> {
     let lib = Library::open()?;
     if let Ok(p) = project(&lib, &project_id) {
         let live = PathBuf::from(&p.path).join(".creditia/credits.json");
-        if let Ok(t) = std::fs::read_to_string(&live) {
-            if let Ok(v) = serde_json::from_str::<Value>(&t) {
+        if let Ok(t) = std::fs::read_to_string(&live)
+            && let Ok(v) = serde_json::from_str::<Value>(&t) {
                 return Ok(v);
             }
-        }
-        if let Some(t) = lib.snapshot_json(&project_id)? {
-            if let Ok(v) = serde_json::from_str::<Value>(&t) {
+        if let Some(t) = lib.snapshot_json(&project_id)?
+            && let Ok(v) = serde_json::from_str::<Value>(&t) {
                 return Ok(v);
             }
-        }
     }
     Err(Fail::new("no_credits"))
 }

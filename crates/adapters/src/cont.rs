@@ -140,11 +140,10 @@ pub fn scan(store: &mut Store, pm: &PathMap, st: &mut Stats) {
             // the conversation's mutable chatModelTitle selection.
             let model = log.and_then(request_model).unwrap_or_default();
             if !model.is_empty() { *models.entry(model.clone()).or_default() += 1; }
-            if let Some(log) = log {
-                if let Some(p) = log["modelProvider"].as_str().filter(|p| !p.is_empty()) {
+            if let Some(log) = log
+                && let Some(p) = log["modelProvider"].as_str().filter(|p| !p.is_empty()) {
                     *providers.entry(p.to_string()).or_default() += 1;
                 }
-            }
             for s in item["toolCallStates"].as_array().into_iter().flatten().filter(|s| s["status"] == "done") {
                 let name = s["toolCall"]["function"]["name"].as_str().unwrap_or("");
                 for (path, text) in edits(name, &args_of(s)) {

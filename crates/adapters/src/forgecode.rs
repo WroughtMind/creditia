@@ -23,7 +23,7 @@ fn paths() -> Vec<PathBuf> {
 fn load(path: &Path) -> Result<Vec<(String, i64, Value)>, String> {
     let db = crate::open_ro(path).map_err(|e| e.to_string())?;
     let mut q=db.prepare("select conversation_id, cast(strftime('%s',created_at) as integer), context from conversations where context is not null").map_err(|e|e.to_string())?;
-    let out = q
+    q
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -39,8 +39,7 @@ fn load(path: &Path) -> Result<Vec<(String, i64, Value)>, String> {
                     .map_err(|e| e.to_string())
             })
         })
-        .collect();
-    out
+        .collect()
 }
 /// ForgeDisplay diffs contain two line-number columns, then |+ and exact new bytes.
 fn formatted_additions(text: &str) -> String {

@@ -23,9 +23,9 @@ fn db_path() -> PathBuf {
 }
 
 fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<String>> {
-    db.prepare(&format!("pragma table_info({table})"))?
-        .query_map([], |r| r.get(1))?
-        .collect()
+    let mut stmt = db.prepare(&format!("pragma table_info({table})"))?;
+    let rows = stmt.query_map([], |r| r.get(1))?;
+    rows.collect()
 }
 
 fn load(path: &Path) -> Result<Vec<(Value, Vec<Value>)>, String> {

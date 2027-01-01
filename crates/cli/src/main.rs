@@ -297,15 +297,14 @@ fn cmd_discover(a: &Args) -> R<(Value, Vec<String>)> {
         }
     }
     for p in pending {
-        if let Some(k) = p.remotes.iter().find_map(|r| remote_to_key.get(r)) {
-            if let Some(t) = merged.iter_mut().find(|x| &x.root == k || &x.path == k) {
+        if let Some(k) = p.remotes.iter().find_map(|r| remote_to_key.get(r))
+            && let Some(t) = merged.iter_mut().find(|x| &x.root == k || &x.path == k) {
                 for (s, n) in p.tools {
                     *t.tools.entry(s).or_default() += n;
                 }
                 t.last = t.last.max(p.last);
                 continue;
             }
-        }
         merged.push(p);
     }
     merged.sort_by_key(|p| std::cmp::Reverse(p.last));
@@ -687,14 +686,12 @@ fn cmd_doctor(_a: &Args) -> R<(Value, Vec<String>)> {
 // ───────────────────────── blame ─────────────────────────
 
 fn parse_blame_target(q: &str) -> (String, Option<usize>) {
-    if let Some((f, l)) = q.rsplit_once(':') {
-        if !f.is_empty() {
-            if let Ok(line) = l.parse::<usize>() {
-                if line > 0 {
-                    return (f.to_string(), Some(line));
-                }
-            }
-        }
+    if let Some((f, l)) = q.rsplit_once(':')
+        && !f.is_empty()
+        && let Ok(line) = l.parse::<usize>()
+        && line > 0
+    {
+        return (f.to_string(), Some(line));
     }
     (q.to_string(), None)
 }

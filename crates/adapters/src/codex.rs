@@ -97,22 +97,20 @@ fn scan_roots(roots: &[PathBuf], store: &mut Store, pm: &PathMap, st: &mut Stats
         let single_key = format!("codex:rollout-v5:single:{}", t.id);
         let paged_key = format!("codex:rollout-v5:paged:{}", t.id);
         let (gk, stale_key, snap_rows, fp) = if let Some(f) = file {
-            if let Some(g) = store.groups.get_mut(&single_key) {
-                if let Some(updated_fp) = segments::single_cache_matches(f, g.fp) {
+            if let Some(g) = store.groups.get_mut(&single_key)
+                && let Some(updated_fp) = segments::single_cache_matches(f, g.fp) {
                     g.fp = updated_fp;
                     found += 1;
                     continue;
                 }
-            }
-            if let Some(g) = store.groups.get_mut(&paged_key) {
-                if let Ok(Some(updated_fp)) =
+            if let Some(g) = store.groups.get_mut(&paged_key)
+                && let Ok(Some(updated_fp)) =
                     segments::lineage_cache_matches(f, &t.id, g.fp, &mut index)
                 {
                     g.fp = updated_fp;
                     found += 1;
                     continue;
                 }
-            }
             match segments::snapshot(f, &t.id, &mut index) {
                 Ok(snap) => {
                     found += 1;
@@ -175,10 +173,8 @@ fn scan_roots(roots: &[PathBuf], store: &mut Store, pm: &PathMap, st: &mut Stats
                             .filter(|p| !p.is_empty())
                             .map(String::from);
                     }
-                    if p["id"] == t.id {
-                        if let Some(cwd) = p["cwd"].as_str() {
-                            execution.cwd = cwd.into();
-                        }
+                    if p["id"] == t.id && let Some(cwd) = p["cwd"].as_str() {
+                        execution.cwd = cwd.into();
                     }
                     continue;
                 }
@@ -232,9 +228,9 @@ fn scan_roots(roots: &[PathBuf], store: &mut Store, pm: &PathMap, st: &mut Stats
                                 let args = p["arguments"]
                                     .as_str()
                                     .and_then(|s| serde_json::from_str::<Value>(s).ok());
-                                if let Some(args) = args {
-                                    if let Some(sid) = args["session_id"].as_u64() {
-                                        if let Some(origin) = running.get(&sid) {
+                                if let Some(args) = args
+                                    && let Some(sid) = args["session_id"].as_u64()
+                                        && let Some(origin) = running.get(&sid) {
                                             if args["chars"].as_str().is_none_or(str::is_empty) {
                                                 if let Some(id) =
                                                     p["call_id"].as_str().filter(|s| !s.is_empty())
@@ -247,8 +243,6 @@ fn scan_roots(roots: &[PathBuf], store: &mut Store, pm: &PathMap, st: &mut Stats
                                                 failed.insert(origin.clone());
                                             }
                                         }
-                                    }
-                                }
                             }
                         }
                         "function_call_output" => {
@@ -272,11 +266,10 @@ fn scan_roots(roots: &[PathBuf], store: &mut Store, pm: &PathMap, st: &mut Stats
                                 if let Some((sid, _)) = poll {
                                     running.remove(&sid);
                                 }
-                            } else if poll.is_none() {
-                                if let Some(sid) = histories::running_process(&p["output"]) {
+                            } else if poll.is_none()
+                                && let Some(sid) = histories::running_process(&p["output"]) {
                                     running.insert(sid, origin.to_string());
                                 }
-                            }
                         }
                         _ => {}
                     }
@@ -460,11 +453,10 @@ pub(crate) fn call_failed(out: &Value) -> bool {
         Value::String(s) => s.clone(),
         v => v.to_string(),
     };
-    if let Ok(v) = serde_json::from_str::<Value>(&text) {
-        if let Some(c) = v["metadata"]["exit_code"].as_i64() {
+    if let Ok(v) = serde_json::from_str::<Value>(&text)
+        && let Some(c) = v["metadata"]["exit_code"].as_i64() {
             return c != 0;
         }
-    }
     let lower = text.to_lowercase();
     for key in ["exit code: ", "exit code ", "exited with code "] {
         if let Some(i) = lower.find(key) {

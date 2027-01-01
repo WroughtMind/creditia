@@ -122,12 +122,11 @@ fn apply(messages: &mut Vec<Value>, delta: &Value) {
             }
             continue;
         }
-        if !id.is_empty() {
-            if let Some(old) = messages.iter_mut().find(|m| m["id"] == id) {
+        if !id.is_empty()
+            && let Some(old) = messages.iter_mut().find(|m| m["id"] == id) {
                 *old = v;
                 continue;
             }
-        }
         messages.push(v);
     }
 }

@@ -57,14 +57,14 @@ impl ProcessGroupChild {
         #[cfg(unix)]
         {
             let mut group_err = None;
-            if let Ok(pgid) = i32::try_from(self.child.id()) {
-                if pgid > 1 {
-                    // SAFETY: spawn placed this child in a fresh process group whose pgid is its pid.
-                    if unsafe { libc::kill(-pgid, libc::SIGKILL) } != 0 {
-                        let err = io::Error::last_os_error();
-                        if err.raw_os_error() != Some(libc::ESRCH) {
-                            group_err = Some(err);
-                        }
+            if let Ok(pgid) = i32::try_from(self.child.id())
+                && pgid > 1
+            {
+                // SAFETY: spawn placed this child in a fresh process group whose pgid is its pid.
+                if unsafe { libc::kill(-pgid, libc::SIGKILL) } != 0 {
+                    let err = io::Error::last_os_error();
+                    if err.raw_os_error() != Some(libc::ESRCH) {
+                        group_err = Some(err);
                     }
                 }
             }

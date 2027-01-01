@@ -148,11 +148,10 @@ fn parse(rows: &[Value], pm: &PathMap) -> FileGroup {
         if row["type"] != "message" {
             continue;
         }
-        if let Some(eid) = row["id"].as_str() {
-            if superseded.contains(eid) || !entries.insert(eid) {
+        if let Some(eid) = row["id"].as_str()
+            && (superseded.contains(eid) || !entries.insert(eid)) {
                 continue;
             }
-        }
         let ts = crate::any_ts(&row["timestamp"]).unwrap_or(0);
         if header["parentSession"].is_string() && (ts == 0 || ts < start) {
             continue;
@@ -263,9 +262,9 @@ pub fn discover() -> Vec<Activity> {
     let mut out = vec![];
     for file in files(&root()) {
         for rows in load(&file).unwrap_or_default() {
-            if let Some(h) = rows.iter().find(|r| r["type"] == "session") {
-                if let (Some(id), Some(cwd)) = (h["id"].as_str(), h["cwd"].as_str()) {
-                    if ids.insert(id.to_string()) {
+            if let Some(h) = rows.iter().find(|r| r["type"] == "session")
+                && let (Some(id), Some(cwd)) = (h["id"].as_str(), h["cwd"].as_str())
+                    && ids.insert(id.to_string()) {
                         out.push(imp::activity(
                             Src::Openclaw,
                             cwd.into(),
@@ -273,8 +272,6 @@ pub fn discover() -> Vec<Activity> {
                             crate::any_ts(&h["timestamp"]).unwrap_or(0),
                         ));
                     }
-                }
-            }
         }
     }
     out

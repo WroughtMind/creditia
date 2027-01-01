@@ -159,15 +159,14 @@ pub fn collect_info() -> Value {
 
 pub fn set_collect(on: bool) -> Res<Value> {
     save_collection_field("on", json!(on))?;
-    if !on {
-        if let Some((true, token)) = ACTIVE_COLLECTION
+    if !on
+        && let Some((true, token)) = ACTIVE_COLLECTION
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
         {
             token.cancel();
         }
-    }
     Ok(collect_info())
 }
 

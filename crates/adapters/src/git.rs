@@ -115,11 +115,10 @@ pub fn generated_patterns(repo: &Path, rev: &str) -> Vec<regex::Regex> {
         let Some(pat) = it.next() else { continue };
         let attrs: Vec<&str> = it.collect();
         let hit = attrs.iter().any(|a| matches!(*a, "linguist-generated" | "linguist-generated=true" | "linguist-vendored" | "linguist-vendored=true" | "-diff" | "binary"));
-        if hit {
-            if let Ok(re) = regex::Regex::new(&glob_re(pat)) {
+        if hit
+            && let Ok(re) = regex::Regex::new(&glob_re(pat)) {
                 out.push(re);
             }
-        }
     }
     out
 }
@@ -306,10 +305,10 @@ pub fn parse_ai_note(note: &str) -> Option<Vec<LineDeclaration>> {
         return None;
     }
     let meta: serde_json::Value = serde_json::from_str(&json_lines.join("\n")).ok()?;
-    if let Some(ver) = meta.get("schema_version").and_then(|v| v.as_str()) {
-        if !(ver.starts_with("authorship/2.") || ver.starts_with("authorship/3.")) {
-            return None;
-        }
+    if let Some(ver) = meta.get("schema_version").and_then(|v| v.as_str())
+        && !(ver.starts_with("authorship/2.") || ver.starts_with("authorship/3."))
+    {
+        return None;
     }
     let prompts_obj = meta.get("prompts")?.as_object()?;
     let mut prompts: HashMap<&str, (String, Option<String>)> = HashMap::new();
@@ -608,11 +607,10 @@ fn parse_log(mut rd: impl BufRead, total: usize, mut paths: Option<&mut HashSet<
     let mut normalized = String::new();
     let mut buf = Vec::new();
     let flush = |out: &mut Vec<Commit>, cur: &mut Option<FileAdd>| {
-        if let (Some(f), Some(c)) = (cur.take(), out.last_mut()) {
-            if !f.keys.is_empty() || f.binary {
+        if let (Some(f), Some(c)) = (cur.take(), out.last_mut())
+            && (!f.keys.is_empty() || f.binary) {
                 c.files.push(f);
             }
-        }
     };
     loop {
         buf.clear();
@@ -621,13 +619,11 @@ fn parse_log(mut rd: impl BufRead, total: usize, mut paths: Option<&mut HashSet<
         }
         let line = String::from_utf8_lossy(buf.strip_suffix(b"\n").unwrap_or(&buf));
         // Raw rename/copy entries list both paths. --name-only reports the destination.
-        if line.starts_with(':') {
-            if let (Some(paths), Some((_, path))) = (paths.as_deref_mut(), line.rsplit_once('\t')) {
-                if !paths.contains(path) {
+        if line.starts_with(':')
+            && let (Some(paths), Some((_, path))) = (paths.as_deref_mut(), line.rsplit_once('\t'))
+                && !paths.contains(path) {
                     paths.insert(path.into());
                 }
-            }
-        }
         if let Some(rest) = line.strip_prefix("@@@C\0") {
             flush(&mut out, &mut cur);
             let p: Vec<&str> = rest.split('\0').collect();
@@ -684,8 +680,8 @@ fn parse_log(mut rd: impl BufRead, total: usize, mut paths: Option<&mut HashSet<
                 // `@@ -a,b +c,d @@`：新文件从第 c 行起
                 newline = line.split(' ').nth(2).and_then(|p| p.trim_start_matches('+').split(',').next()?.parse().ok()).unwrap_or(0);
             }
-        } else if let Some(a) = line.strip_prefix('+') {
-            if let Some(f) = cur.as_mut() {
+        } else if let Some(a) = line.strip_prefix('+')
+            && let Some(f) = cur.as_mut() {
                 normalize_into(a, &ext, &mut normalized);
                 let n = normalized.as_str();
                 let long = n.chars().nth(3).is_some();
@@ -704,7 +700,6 @@ fn parse_log(mut rd: impl BufRead, total: usize, mut paths: Option<&mut HashSet<
                 pos = (pos + 1) % JOIN_WINDOWS;
                 len = (len + 1).min(JOIN_WINDOWS);
             }
-        }
     }
     flush(&mut out, &mut cur);
     Ok((out, stamps))

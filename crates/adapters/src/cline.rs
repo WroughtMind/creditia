@@ -104,11 +104,10 @@ pub fn scan_src(src: Src, store: &mut Store, pm: &PathMap, st: &mut Stats) {
             if kind == "task" || kind == "user_feedback" {
                 prompts += 1;
             }
-            if kind == "api_req_started" {
-                if let Some(t) = m["text"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+            if kind == "api_req_started"
+                && let Some(t) = m["text"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
                     tokens += ["tokensIn", "tokensOut", "cacheReads", "cacheWrites"].iter().map(|k| t[*k].as_i64().unwrap_or(0)).sum::<i64>();
                 }
-            }
             if kind != "tool" {
                 continue;
             }

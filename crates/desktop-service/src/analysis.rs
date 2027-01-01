@@ -19,11 +19,10 @@ impl AnalysisCancellation {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         let mut slot = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(running) = slot.as_mut() {
-            if Arc::ptr_eq(&self.cancelled, &running.cancelled) {
+        if let Some(running) = slot.as_mut()
+            && Arc::ptr_eq(&self.cancelled, &running.cancelled) {
                 stop(&mut running.child);
             }
-        }
     }
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)

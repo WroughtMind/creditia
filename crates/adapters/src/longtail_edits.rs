@@ -230,12 +230,11 @@ pub(super) fn openai(r: &Record, pm: &PathMap, g: &mut FileGroup, seen: &mut Has
                         out["diff_preview"]["content"].as_str().unwrap_or(""),
                     );
                     push(r, pm, g, p, &added, "", at);
-                } else if let Some(content) = a["content"].as_str() {
-                    if matches!(out["mode"].as_str(), Some("append" | "fail_if_exists" | "skip_if_exists"))
+                } else if let Some(content) = a["content"].as_str()
+                    && matches!(out["mode"].as_str(), Some("append" | "fail_if_exists" | "skip_if_exists"))
                         && out["bytes_written"].as_u64() == Some(content.len() as u64) {
                         push(r, pm, g, p, content, "", at)
                     }
-                }
             }
             Src::Stakpak => {
                 let p = a["path"].as_str().unwrap_or("");
@@ -255,14 +254,12 @@ pub(super) fn openai(r: &Record, pm: &PathMap, g: &mut FileGroup, seen: &mut Has
                 } else if name == "str_replace"
                     && receipt.starts_with("Successfully replaced ")
                     && receipt.contains(" occurrences of text (local)\n\n```diff\n")
-                {
-                    if let Some(diff) = receipt
+                    && let Some(diff) = receipt
                         .split_once("```diff\n")
                         .and_then(|(_, s)| s.split_once("\n```"))
                     {
                         push(r, pm, g, p, &crate::added_from_diff(diff.0), &model, at);
                     }
-                }
             }
             _ => {}
         }
@@ -379,13 +376,12 @@ fn dirac_write_content(raw: &str, model: &str, path: &str) -> String {
     let mut content = raw
         .split_inclusive('\n')
         .map(|line| {
-            if let Some((anchor, body)) = line.split_once('§') {
-                if anchor.starts_with(|c: char| c.is_ascii_uppercase())
+            if let Some((anchor, body)) = line.split_once('§')
+                && anchor.starts_with(|c: char| c.is_ascii_uppercase())
                     && anchor.chars().all(|c| c.is_ascii_alphabetic())
                 {
                     return body.to_string();
                 }
-            }
             line.to_string()
         })
         .collect::<String>();
@@ -468,9 +464,8 @@ pub(super) fn dirac(r: &Record, pm: &PathMap, g: &mut FileGroup) {
                 let ext = Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
                 if a["include_anchors"] == true || !a["start_line"].is_null() || !a["end_line"].is_null()
                     || matches!(ext.as_str(), "pdf" | "docx" | "xlsx" | "png" | "jpg" | "jpeg" | "webp" | "ipynb") { continue; }
-                if let Some((header, content)) = receipt.split_once('\n') {
-                    if header.strip_prefix("[File Hash: ").and_then(|h| h.strip_suffix(']')) == Some(dirac_hash(content).as_str()) { snapshots.insert(key, content.into()); }
-                }
+                if let Some((header, content)) = receipt.split_once('\n')
+                    && header.strip_prefix("[File Hash: ").and_then(|h| h.strip_suffix(']')) == Some(dirac_hash(content).as_str()) { snapshots.insert(key, content.into()); }
                 continue;
             }
             if !matches!(name, "write_to_file" | "edit_file") { snapshots.clear(); }

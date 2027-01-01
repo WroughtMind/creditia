@@ -642,15 +642,14 @@ impl<'a> Engine<'a> {
             .and_then(|(_, r)| r.split_once('>'))
             .map(|(e, _)| e.trim());
         // Config overrides take precedence over catalogue defaults.
-        if let Some(email) = bracketed {
-            if let Some(h) = self
+        if let Some(email) = bracketed
+            && let Some(h) = self
                 .cfg
                 .agent_emails
                 .get(email)
                 .or_else(|| self.cfg.agent_emails.iter().find(|(k, _)| k.eq_ignore_ascii_case(email)).map(|(_, v)| v))
-            {
-                return Some((h.clone(), coauthor_model(co)));
-            }
+        {
+            return Some((h.clone(), coauthor_model(co)));
         }
         if let Some((_, h)) = self
             .cfg
@@ -663,10 +662,10 @@ impl<'a> Engine<'a> {
         if let Some(h) = crate::agents::coauthor_email_harness(&lower) {
             return Some((h.to_string(), coauthor_model(co)));
         }
-        if let Some(email) = bracketed {
-            if let Some(h) = gh_bot_login(email).and_then(crate::agents::bot_agent_harness) {
-                return Some((h.to_string(), coauthor_model(co)));
-            }
+        if let Some(email) = bracketed
+            && let Some(h) = gh_bot_login(email).and_then(crate::agents::bot_agent_harness)
+        {
+            return Some((h.to_string(), coauthor_model(co)));
         }
         None
     }
@@ -749,25 +748,24 @@ impl<'a> Engine<'a> {
 
     /// 既没有逐行证据、也没有声明的行：同时间窗口的会话（loose，推断）→ 分支前缀（standard，推断）→ 未确认
     fn guess(&mut self, c: &Commit) -> (Attr, String) {
-        if self.strictness == Strictness::Loose {
-            if let Some(s) = self.session_at(c, None) {
+        if self.strictness == Strictness::Loose
+            && let Some(s) = self.session_at(c, None) {
                 let (h, m) = (s.src.harness(), s.model.clone());
                 return (Attr { who: self.reg.agent(h, Some(&m)), level: Level::Inferred }, crate::tr!("提交时 {h} 会话正在进行（推断）", "a {h} session was running at commit time (inferred)"));
             }
-        }
-        if self.strictness != Strictness::Strict {
-            if let Some(b) = self.unit_branch.get(&c.hash) {
-                let lower_b = b.to_lowercase();
-                let hit = self
-                    .cfg
-                    .branch_prefixes
-                    .iter()
-                    .find(|(p, _)| lower_b.starts_with(&p.to_lowercase()))
-                    .map(|(_, h)| h.clone())
-                    .or_else(|| crate::agents::branch_prefix_harness(b).map(String::from));
-                if let Some(h) = hit {
-                    return (Attr { who: self.reg.agent(&h, None), level: Level::Inferred }, crate::tr!("分支前缀 {b}（推断）", "branch prefix {b} (inferred)"));
-                }
+        if self.strictness != Strictness::Strict
+            && let Some(b) = self.unit_branch.get(&c.hash)
+        {
+            let lower_b = b.to_lowercase();
+            let hit = self
+                .cfg
+                .branch_prefixes
+                .iter()
+                .find(|(p, _)| lower_b.starts_with(&p.to_lowercase()))
+                .map(|(_, h)| h.clone())
+                .or_else(|| crate::agents::branch_prefix_harness(b).map(String::from));
+            if let Some(h) = hit {
+                return (Attr { who: self.reg.agent(&h, None), level: Level::Inferred }, crate::tr!("分支前缀 {b}（推断）", "branch prefix {b} (inferred)"));
             }
         }
         (Attr { who: self.reg.unattributed(), level: Level::Unattributed }, crate::tr!("没有证据", "no evidence"))

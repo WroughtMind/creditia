@@ -43,11 +43,10 @@ fn native_rows(v: &Value) -> Vec<(String, Value)> {
             if let (Some(session), Some(update)) = (
                 u["sessionId"].as_str().filter(|s| !s.is_empty()),
                 u["update"].as_object(),
-            ) {
-                if update["sessionUpdate"].as_str().is_some() {
+            )
+                && update["sessionUpdate"].as_str().is_some() {
                     out.push((session.to_owned(), u["update"].clone()));
                 }
-            }
         }
         (!out.is_empty()
             && body["coveredRange"].is_object()
@@ -59,16 +58,14 @@ fn native_rows(v: &Value) -> Vec<(String, Value)> {
     if let Some(rows) = page(v) {
         out.extend(rows);
     }
-    if v["method"] == "session/update" {
-        if let (Some(session), Some(update)) = (
+    if v["method"] == "session/update"
+        && let (Some(session), Some(update)) = (
             v["params"]["sessionId"].as_str().filter(|s| !s.is_empty()),
             v["params"]["update"].as_object(),
-        ) {
-            if update["sessionUpdate"].as_str().is_some() {
+        )
+            && update["sessionUpdate"].as_str().is_some() {
                 out.push((session.into(), v["params"]["update"].clone()));
             }
-        }
-    }
     if v["method"] == "ext/notification"
         && v["params"]["method"] == "_cognition.ai/session_update_batch"
     {
@@ -80,11 +77,10 @@ fn native_rows(v: &Value) -> Vec<(String, Value)> {
             if let (Some(session), Some(update)) = (
                 u["sessionId"].as_str().filter(|s| !s.is_empty()),
                 u["update"].as_object(),
-            ) {
-                if update["sessionUpdate"].as_str().is_some() {
+            )
+                && update["sessionUpdate"].as_str().is_some() {
                     out.push((session.into(), u["update"].clone()));
                 }
-            }
         }
     }
     // A captured JSON-RPC response frame carries the same page under `result`.
@@ -257,11 +253,10 @@ fn session_prompts(files: &[Vec<Value>]) -> HashMap<String, usize> {
     let mut out: HashMap<String, HashSet<String>> = HashMap::new();
     for rows in files {
         for (session, update) in rows.iter().flat_map(native_rows) {
-            if update["sessionUpdate"] == "user_message_chunk" {
-                if let Some(id) = update["messageId"].as_str().filter(|s| !s.is_empty()) {
+            if update["sessionUpdate"] == "user_message_chunk"
+                && let Some(id) = update["messageId"].as_str().filter(|s| !s.is_empty()) {
                     out.entry(session).or_default().insert(id.into());
                 }
-            }
         }
     }
     out.into_iter().map(|(s, ids)| (s, ids.len())).collect()
@@ -314,11 +309,10 @@ fn turn_models(files: &[Vec<Value>]) -> HashMap<(String, String), String> {
                 if let Some(model) = meta_str(&update, "model").filter(|m| !m.is_empty()) {
                     turn.models.insert(model.into());
                 }
-            } else if matches!(kind, "tool_call" | "tool_call_update") {
-                if let Some(id) = update["toolCallId"].as_str().filter(|id| !id.is_empty()) {
+            } else if matches!(kind, "tool_call" | "tool_call_update")
+                && let Some(id) = update["toolCallId"].as_str().filter(|id| !id.is_empty()) {
                     turn.calls.insert(id.into());
                 }
-            }
         }
         for (session, turn) in turns {
             flush(&session, &turn);
@@ -361,13 +355,12 @@ fn project_path(path: &str, remote: Option<&str>, pm: &PathMap) -> Option<String
         );
         return pm.to_rel(&resolved);
     }
-    if safe_rel(path) && pm.known.contains(path) {
-        if let Some(remote) = remote.filter(|remote| pm.in_project(remote)) {
+    if safe_rel(path) && pm.known.contains(path)
+        && let Some(remote) = remote.filter(|remote| pm.in_project(remote)) {
             return pm
                 .to_rel(&format!("{remote}/{path}"))
                 .filter(|rel| rel == path);
         }
-    }
     None
 }
 

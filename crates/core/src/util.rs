@@ -73,11 +73,10 @@ pub fn forced_offset() -> Option<i64> {
 /// 这台电脑的时区偏移（只在没有别的依据时用）
 fn machine_offset() -> i64 {
     #[cfg(unix)]
-    if let Ok(o) = std::process::Command::new("date").arg("+%z").output() {
-        if let Some(s) = parse_offset(&String::from_utf8_lossy(&o.stdout)) {
+    if let Ok(o) = std::process::Command::new("date").arg("+%z").output()
+        && let Some(s) = parse_offset(&String::from_utf8_lossy(&o.stdout)) {
             return s;
         }
-    }
     0
 }
 

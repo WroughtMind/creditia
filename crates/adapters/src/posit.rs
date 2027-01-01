@@ -17,8 +17,8 @@ fn roots() -> Vec<PathBuf> {
         crate::home().join(".positai"),
     ];
     for root in roots.clone() {
-        if let Ok(settings) = n::json(&root.join("settings.json")) {
-            if let Some(p) = settings["storage"]["path"]
+        if let Ok(settings) = n::json(&root.join("settings.json"))
+            && let Some(p) = settings["storage"]["path"]
                 .as_str()
                 .filter(|p| !p.is_empty())
             {
@@ -28,7 +28,6 @@ fn roots() -> Vec<PathBuf> {
                     p.into()
                 });
             }
-        }
     }
     roots.sort();
     roots.dedup();

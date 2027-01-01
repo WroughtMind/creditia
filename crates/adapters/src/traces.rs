@@ -151,13 +151,11 @@ fn parse_swe(path: &Path, v: &Value, pm: &PathMap, g: &mut FileGroup) {
     if v["info"]["exit_status"]
         .as_str()
         .is_some_and(|s| s == "submitted" || s.starts_with("submitted ("))
-    {
-        if let Some(diff) = v["info"]["submission"].as_str() {
+        && let Some(diff) = v["info"]["submission"].as_str() {
             for (p, t) in imp::diff_files(diff) {
                 imp::push_scoped(g, pm, &cwd, &p, &t, Src::SweAgent, &model, id, 0);
             }
         }
-    }
     let mut s = imp::session(Src::SweAgent, id, &model, 0, 0, 1, !g.evs.is_empty());
     s.tokens = v["info"]["model_stats"]["tokens_sent"]
         .as_i64()
@@ -200,11 +198,10 @@ fn parse_openhands(path: &Path, rows: &[Value], pm: &PathMap, g: &mut FileGroup)
     let mut end = 0;
     let mut prompts = 0;
     for e in &events {
-        if e["source"] == "agent" && e["action"].is_string() {
-            if let Some(id) = e["id"].as_i64() {
+        if e["source"] == "agent" && e["action"].is_string()
+            && let Some(id) = e["id"].as_i64() {
                 actions.insert(id, *e);
             }
-        }
     }
     for e in events {
         let ts = any_ts(&e["timestamp"]).unwrap_or(0);

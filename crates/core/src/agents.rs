@@ -165,10 +165,10 @@ pub fn email_harness(email: &str) -> Option<&'static str> {
 /// Find a catalogue agent email contained in a Co-authored-by / trailer string.
 pub fn coauthor_email_harness(text: &str) -> Option<&'static str> {
     let lower = text.to_lowercase();
-    if let Some(inside) = lower.split_once('<').and_then(|(_, r)| r.split_once('>')).map(|(e, _)| e.trim()) {
-        if let Some(h) = git_catalogue().emails.get(inside) {
-            return Some(*h);
-        }
+    if let Some(inside) = lower.split_once('<').and_then(|(_, r)| r.split_once('>')).map(|(e, _)| e.trim())
+        && let Some(h) = git_catalogue().emails.get(inside)
+    {
+        return Some(*h);
     }
     git_catalogue()
         .emails

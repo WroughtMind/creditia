@@ -69,13 +69,11 @@ fn parse_messages(metadata: &Value, messages: &[Value]) -> Parsed {
     let mut seen = HashSet::new();
     let mut seen_prompts = HashSet::new();
     for m in messages {
-        if m["role"] == "user" {
-            if let Some(id) = m["id"].as_str() {
-                if seen_prompts.insert(id) {
+        if m["role"] == "user"
+            && let Some(id) = m["id"].as_str()
+                && seen_prompts.insert(id) {
                     p.prompts += 1;
                 }
-            }
-        }
         let result = &m["providerOptions"]["cursor"]["highLevelToolCallResult"];
         if result["isError"] != false || !result["output"]["success"].is_object() {
             continue;
