@@ -783,7 +783,7 @@ pub fn doctor() -> Vec<Health> {
         .unwrap_or_else(|| {
             #[cfg(target_os = "macos")]
             {
-                crate::home().join("Library/Application Support")
+                crate::home().join("Library/Application Support/dev.warp.Warp-Stable")
             }
             #[cfg(target_os = "windows")]
             {
@@ -797,6 +797,7 @@ pub fn doctor() -> Vec<Health> {
                 std::env::var("XDG_STATE_HOME")
                     .map(PathBuf::from)
                     .unwrap_or_else(|_| crate::home().join(".local/state"))
+                    .join("warp-terminal")
             }
         });
     let mut n = 0;

@@ -150,6 +150,7 @@ dependencies = [
  "creditia-core",
  "creditia-store",
  "flate2",
+ "regex",
  "rmpv",
  "rusqlite",
  "serde",
