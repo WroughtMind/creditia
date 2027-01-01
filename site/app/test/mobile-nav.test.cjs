@@ -98,6 +98,7 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
     groupOf: () => 'tool',
     pickGroup: (g) => { calls.push('group:' + g); },
     closeMenu: () => calls.push('closeMenu'),
+    closePeriodMenu: () => calls.push('closePeriodMenu'),
     closeFocus: null,
     closeSheet: () => calls.push('closeSheet'),
     closeStyles: () => calls.push('closeStyles'),
@@ -113,6 +114,7 @@ test('toggleToolsMenu renders Replay, Group, and Card Pack, invokes original han
   ctx.toggleToolsMenu();
   assert.equal(toolsMenu.hidden, false);
   assert.equal(toolsMore.getAttribute('aria-expanded'), 'true');
+  assert.ok(calls.includes('closePeriodMenu'));
   assert.match(toolsMenu.innerHTML, /Replay/);
   assert.match(toolsMenu.innerHTML, /By tool/);
   assert.match(toolsMenu.innerHTML, /By model/);

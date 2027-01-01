@@ -159,6 +159,7 @@ export * from './registry.ts';
 export * from './a11y.ts';
 export { buildModel, DEFAULTS, type Model, type Options } from './data.ts';
 export { STYLES, styleById } from './styles/index.ts';
+export { sliceCredits, parseDateWindow, availableYears, formatWindowLabel, isValidDate, isValidYear, isSubWindow, isWindowActive, type DateWindow } from './slice.ts';
 export {
   CATALOG_STYLES,
   DEFAULT_RENDER_OPTIONS,

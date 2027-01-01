@@ -187,7 +187,8 @@ export function vinyl(m: Model, st: Style, o: PieceOpts = {}) {
   if (!f.tools.length) label(s, T(m, '未记录 AI 工具', 'No AI tools recorded'), 172, 337, 16, 450, '#C2C1CE', body);
   s.add(line(172, 461, 636, 461, { stroke: '#575864' }));
   side('B', T(m, '项目记录', 'ARCHIVE TOTALS'), 493);
-  [[T(m, '新增代码', 'LINES ADDED'), fmt(m.linesAdded)], [T(m, '留存代码', 'LINES KEPT'), fmt(m.linesSurviving)], [T(m, '工作会话', 'SESSIONS'), fmt(f.sessions)], [T(m, '起止日期', 'DATE SPAN'), f.dates]]
+  const kept = m.raw?.totals?.linesSurviving == null && !m.linesSurviving ? '—' : fmt(m.linesSurviving);
+  [[T(m, '新增代码', 'LINES ADDED'), fmt(m.linesAdded)], [T(m, '留存代码', 'LINES KEPT'), kept], [T(m, '工作会话', 'SESSIONS'), fmt(f.sessions)], [T(m, '起止日期', 'DATE SPAN'), f.dates]]
     .forEach(([name, val], i) => track('B' + (i + 1), name, val, 525 + i * 27));
   s.add(line(172, 625, 636, 625, { stroke: '#575864' }));
   barcode(s, 172, 637, 17, String(m.commits).slice(-5), '#F1F1F6');
