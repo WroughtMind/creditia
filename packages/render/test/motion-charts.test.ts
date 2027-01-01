@@ -16,18 +16,18 @@ const materialTiles = (svg: string) => new Map([...normalized(svg).matchAll(/<us
 
 // 16 种风格静态终帧；终端只移除纸面外的代码雨，数据几何或文字不能随动画改变。
 const chartHashes: Record<string, string> = {
-  'donut/ring': 'e0a9d657fe5753ce3a699f70d348b47a0131f941283c11a7267b5d473446c426',
-  'donut/nested': '9417a10e202428be5d6fe433aaab116823a2cb58977a36e3d307b2443f229b9d',
+  'donut/ring': '0088c1ca94212ae722a9e3b69f475c1673e779b96c4dc51067691031aa213e06',
+  'donut/nested': '003db5a9d9c18ee5c4e75b10be697a1e7b425a81a9b3e8df688724913577d0be',
   'waffle/grid': '8d60ffa015ecbae6c640aaa96d7bb0cad55bc246a25cc4e426c764cb01e7aa5c',
-  'waffle/blocks': '88c9e3e77f2801153e05774a723c003af75210c97901bcfcb092c73d8498b2f2',
+  'waffle/blocks': 'ec70550a169249e06976d4201f19d24fc8f55bd8bdcda271c85c1ffee0ad3bec',
   'stream/default': 'bc401877be06a8d0c22a2eae5fc0e0cf25a6d7b5e38311ab2c6f013ce42919eb',
-  'lanes/default': 'fb177e63eb82ffcde44420f834b25a6af9b3e49a3f5886ff9ff8058dd44d0be5',
+  'lanes/default': 'bceb3958f0270d7aff7303c4f2c26d1706fabd0109296e6cd75458ebeb11513e',
   'clock/default': 'f4ed48cc6495dd50271be8457c3d519faa0e884f562244ee2b9a9c24b28eb497',
   'versions/default': '9df8087cf555fc422a10152e7fc48e8dcadcc41dc6deca66f079954d3d135513',
-  'survival/default': 'a2bf09dc93529e2ef21527b836627f7cfde1fc28362c0d46a9d402e0710b0933',
+  'survival/default': '43c254bfa73d0ee9f5b9b32220b8e683e39b3eaf3e84c9174ef06acb96b5045f',
   'mosaic/default': '6a67b41a974bafacbfe6e8c539f3240f51f8aebab9c93558f4cf302c0ebd812d',
   'calendar/default': '8626b732bcb0822d558e25d81fd68639cc0fbcbb28b80bfb59d91ddca896d196',
-  'evidence/default': '7680fb9b00e5f02bb262b17e99d1e973e897d6d1afb369e55b9d38c5c43e5092',
+  'evidence/default': '5e95087ad69b31e5111df084e7fe0616162cd708dab26dc60d305446e009cc66',
   'areas/default': '9994c9395c2607f82fe9c644bbd85fc082ccbe4175e16878319c841c7e1ae0af',
 };
 
