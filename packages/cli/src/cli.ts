@@ -8,7 +8,7 @@ import { buildModel as buildTextModel } from '../../render/src/data.ts';
 import { creditsBlock, mergeCreditsMd, releaseNotes, prComment, commitsComment, mergeMarked, fetchSegs, summaryProjectsSegs, stampedComment, shieldsBadge, badgeShares, stampedBadgeShares, type View } from '../../render/src/text.ts';
 import { stampedOf } from './stamps.ts';
 import { installGithubCi, uninstallGithubCi, statusGithubCi, runGithubCi, installGitlabCi, uninstallGitlabCi, statusGitlabCi, runGitlabCi, runLocalCi, type CiResult } from './ci.ts';
-import { BRAND } from '../../render/src/agent-brands.ts';
+import { brandColor } from '../../render/src/agent-brands.ts';
 import { check, redact, maskRepoCredentials, CATS, CAT_NAMES, RISK_NAMES, type Cat } from './privacy.ts';
 import { CoreDownloadError, downloadVerifiedCore, resolveReleaseBaseUrl, verifiedCachedCore } from './core.ts';
 import { mergeCredits } from '../../render/src/merge.ts';
@@ -652,7 +652,7 @@ function ansi(lines: { text: string; color?: string; dim?: boolean; bold?: boole
     let pre = '';
     if (s.bold) pre += '\x1b[1m';
     if (s.dim) pre += '\x1b[2m';
-    const hex = s.color ? (BRAND[s.color] ?? BRAND[s.color.split('/')[0]]) : undefined;
+    const hex = s.color ? brandColor(s.color, true) : undefined;
     if (hex) pre += rgb(hex);
     return pre ? `${pre}${s.text}\x1b[0m` : s.text;
   }).join('')).join('\n');

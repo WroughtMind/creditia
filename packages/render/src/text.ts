@@ -552,7 +552,7 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
   const nameW = 16;
   const barW = 25;
   const topAgents = m.tools.filter((a) => a.kind === 'agent');
-  const topColor = topAgents[0]?.key ?? m.rows.find((a) => a.kind === 'agent')?.key;
+  const topColor = topAgents[0]?.tool ?? m.rows.find((a) => a.kind === 'agent')?.tool;
   const rangeText = m.range.from || m.range.to ? `${m.range.from} → ${m.range.to}` : '';
 
   const bar = (name: string, p: number, key?: string): Seg[] => {
@@ -596,7 +596,7 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
     } else {
       for (const a of m.all) {
         const ms = modelSummary(a);
-        lines.push([...bar(a.name, a.pct, a.key), ...(ms ? [{ text: `  ${ms}`, dim: true }] : [])]);
+        lines.push([...bar(a.name, a.pct, a.tool), ...(ms ? [{ text: `  ${ms}`, dim: true }] : [])]);
       }
     }
     lines.push(statsSegs());
@@ -607,7 +607,7 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
 
   const box = makeBox(boxW);
   const logoSegs: Seg[] = Array.from({ length: 5 }, (_, i) => {
-    const key = topAgents.length ? topAgents[i % topAgents.length].key : undefined;
+    const key = topAgents.length ? topAgents[i % topAgents.length].tool : undefined;
     return key ? { text: '*', bold: true, color: key } : { text: '*', bold: true, dim: true };
   });
   const persona = resolvePersona(m);
@@ -639,7 +639,7 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
     for (const a of m.all) {
       const ms = modelSummary(a);
       lines.push(box.line([
-        ...bar(a.name, a.pct, a.key),
+        ...bar(a.name, a.pct, a.tool),
         ...(ms && modelBudget > 0 ? [{ text: `  ${truncCols(ms, modelBudget)}`, dim: true }] : []),
       ]));
     }
