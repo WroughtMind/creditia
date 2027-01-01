@@ -76,6 +76,10 @@ pub(crate) fn atomic_json(path: &Path, value: &Value) -> Res<()> {
 }
 
 pub(crate) fn atomic_bytes(path: &Path, bytes: &[u8]) -> Res<()> {
+    atomic_bytes_with_mode(path, bytes, 0o600)
+}
+
+pub(crate) fn atomic_bytes_with_mode(path: &Path, bytes: &[u8], _mode: u32) -> Res<()> {
     let parent = path.parent().ok_or(Fail::new("io"))?;
     std::fs::create_dir_all(parent).map_err(|e| Fail::with("io", e))?;
     let temp = parent.join(format!(
@@ -92,7 +96,7 @@ pub(crate) fn atomic_bytes(path: &Path, bytes: &[u8]) -> Res<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(_mode);
     }
     let mut file = options.open(&temp).map_err(|e| Fail::with("io", e))?;
     let result = (|| {

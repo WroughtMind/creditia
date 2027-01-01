@@ -7,6 +7,7 @@ pub mod hash;
 pub mod i18n;
 pub mod model;
 pub mod pricing;
+pub mod privacy;
 pub mod process_group;
 pub mod progress;
 pub mod util;

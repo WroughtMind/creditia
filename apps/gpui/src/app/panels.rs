@@ -84,6 +84,11 @@ impl Creditia {
     }
 
     pub(super) fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel == Some(Panel::Publish) {
+            self.publish_generation = self.publish_generation.wrapping_add(1);
+            self.publish_task = None;
+            self.publish_state = None;
+        }
         self.row_mark_generation = self.row_mark_generation.wrapping_add(1);
         if let Some(cancel) = self.row_mark_cancellation.take() {
             cancel.cancel();
@@ -114,7 +119,7 @@ impl Creditia {
     pub(super) fn settings_id(&self) -> Option<&String> {
         self.settings_project
             .as_ref()
-            .filter(|_| self.panel == Some(Panel::Project))
+            .filter(|_| matches!(self.panel, Some(Panel::Project | Panel::Publish)))
             .or(self.selected.as_ref())
             .filter(|id| id.as_str() != "__all__")
     }
@@ -297,6 +302,7 @@ impl Creditia {
             Panel::Exports => self.text("导出记录", "Export history"),
             Panel::Settings => self.text("设置", "Settings"),
             Panel::Project => self.text("项目设置", "Project settings"),
+            Panel::Publish => self.text("发布与隐私审计", "Publish & privacy audit"),
             Panel::Details => self.text("归因与证据", "Attribution & evidence"),
             Panel::Shortcuts => self.text("键盘快捷键", "Keyboard shortcuts"),
         };
@@ -312,6 +318,7 @@ impl Creditia {
             Panel::Blame => self.render_blame_panel(body, muted, cx),
             Panel::Settings => body.child(self.settings_content(cx)),
             Panel::Project => self.render_project_settings(body, muted, cx),
+            Panel::Publish => self.render_publish_panel(body, muted, cx),
             Panel::Details => self.render_details_panel(body, muted, cx),
             Panel::Shortcuts => self.render_shortcuts_panel(body, palette),
         };
@@ -329,7 +336,7 @@ impl Creditia {
             Panel::Exports => 460.,
             Panel::Pieces => 400.,
             Panel::Settings => 720.,
-            Panel::Shortcuts => 580.,
+            Panel::Shortcuts | Panel::Publish => 580.,
             _ => 560.,
         };
         let width = desired_width.min((window_width - 40.).max(1.));
