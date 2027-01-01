@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 mod blame;
-pub use blame::{blame_head, HeadBlame};
+pub use blame::{blame_head, blame_line, HeadBlame};
 
 pub fn git(repo: &Path, args: &[&str]) -> String {
     let out = Command::new("git").arg("-C").arg(repo).args(["-c", "core.quotepath=false"]).args(args).output();
