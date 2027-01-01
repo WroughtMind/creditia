@@ -12,6 +12,9 @@ import { codemap } from './pieces/map.ts';
 import { asterisk } from './pieces/asterisk.ts';
 import { persona, stickers, tcg, vinyl } from './pieces/collectibles.ts';
 import { people } from './pieces/people.ts';
+import { pulse } from './pieces/pulse.ts';
+import { supply } from './pieces/supply.ts';
+import { passport } from './pieces/passport.ts';
 import { historyLabels } from './history.ts';
 import { motionDuration } from './motion.ts';
 import { scrollSamples, scrollY } from './scroll-motion.ts';
@@ -55,6 +58,9 @@ export const PIECES: Record<string, PieceDef> = {
   evidence: { name: '出处', en: 'Evidence', q: '归因依据', qEn: 'Evidence levels for each line', animated: true, render: evidence },
   areas: { name: '板块', en: 'Areas', q: '各模块代码归属', qEn: 'Contributions by area and folder', animated: true, render: areas },
   codemap: { name: '代码地图', en: 'Code Map', q: '代码归属地图', qEn: 'Line-by-line attribution map', animated: true, render: codemap },
+  pulse: { name: '并发脉冲', en: 'Concurrency Pulse', q: '并发算力心电图与审阅脉冲', qEn: 'Concurrent AI sessions, token density, and review pulses', animated: true, render: pulse },
+  supply: { name: '供应链', en: 'AI Supply Chain', q: '运行环境、供应商到产出角色流向', qEn: 'Flow from runtime and provider to tool, model, and role', animated: true, render: supply },
+  passport: { name: '归因护照', en: 'Attribution Passport', q: '口径、覆盖率与可信度核验', qEn: 'Attribution level, period coverage, and audit verification', animated: true, render: passport },
 };
 
 /** 版式的中文名 */

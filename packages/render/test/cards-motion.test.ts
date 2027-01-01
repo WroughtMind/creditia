@@ -30,7 +30,7 @@ test('手稿与排版圆章的弧形题字不生成圆外水平批注', () => {
 // 16 风格静态指纹，按版式汇总；终端已移除纸面外不可见的代码雨字形。
 const staticHashes: Record<string, string> = {
   'share/': '3e30774d2619fe24b377888263ebdeb079cca208b40f924d74e76ed428b27b66',
-  'hand/': '2264b5b08e2e00018812e309444ef4b4212643a8dfbea3e133567405be49c60e',
+  'hand/': 'b809eafa49f8b3c7755bbfebcc920c9e38f2f493d94dd5cbce1fb9891faa7e0d',
   'receipt/slip': '6e144c6bea7cc1a473c0d0c1a277a9fff87810525f3d3638f6050de09e695ede',
   'receipt/ticket': '4cf0377d7ea2a48425328b1da8a786d99aae9c023c44c74bf11801a2bc7ab173',
   'receipt/itemized': '5c846d88757e3a85535b6b7fb538b36e4a571d3cb4a251e2bfee88d1834f9d74',

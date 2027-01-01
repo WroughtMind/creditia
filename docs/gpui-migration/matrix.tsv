@@ -73,6 +73,10 @@ minimal-light	classic	persona	default	true	true	true	pending	pending	pending	pen
 minimal-light	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 minimal-light	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 minimal-light	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-light	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-light	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-light	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-light	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 minimal-dark	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 minimal-dark	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 minimal-dark	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -147,6 +151,10 @@ minimal-dark	classic	persona	default	true	true	true	pending	pending	pending	pend
 minimal-dark	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 minimal-dark	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 minimal-dark	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-dark	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-dark	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-dark	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+minimal-dark	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 glass	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 glass	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 glass	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -221,6 +229,10 @@ glass	classic	persona	default	true	true	true	pending	pending	pending	pending	pen
 glass	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 glass	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 glass	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+glass	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+glass	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+glass	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+glass	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 film	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 film	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 film	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -295,6 +307,10 @@ film	classic	persona	default	true	true	true	pending	pending	pending	pending	pend
 film	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 film	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 film	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+film	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+film	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+film	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+film	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 cinema	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 cinema	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 cinema	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -369,6 +385,10 @@ cinema	classic	persona	default	true	true	true	pending	pending	pending	pending	pe
 cinema	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 cinema	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 cinema	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+cinema	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+cinema	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+cinema	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+cinema	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 editorial	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 editorial	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 editorial	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -443,6 +463,10 @@ editorial	classic	persona	default	true	true	true	pending	pending	pending	pending
 editorial	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 editorial	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 editorial	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+editorial	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+editorial	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+editorial	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+editorial	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 broadsheet	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 broadsheet	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 broadsheet	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -517,6 +541,10 @@ broadsheet	classic	persona	default	true	true	true	pending	pending	pending	pendin
 broadsheet	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 broadsheet	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 broadsheet	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+broadsheet	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+broadsheet	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+broadsheet	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+broadsheet	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 playbill	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 playbill	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 playbill	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -591,6 +619,10 @@ playbill	classic	persona	default	true	true	true	pending	pending	pending	pending	
 playbill	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 playbill	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 playbill	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+playbill	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+playbill	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+playbill	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+playbill	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 gala	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 gala	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 gala	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -665,6 +697,10 @@ gala	classic	persona	default	true	true	true	pending	pending	pending	pending	pend
 gala	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 gala	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 gala	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+gala	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+gala	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+gala	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+gala	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 mono	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 mono	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 mono	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -739,6 +775,10 @@ mono	classic	persona	default	true	true	true	pending	pending	pending	pending	pend
 mono	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 mono	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 mono	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+mono	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+mono	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+mono	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+mono	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 poster	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 poster	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 poster	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -813,6 +853,10 @@ poster	classic	persona	default	true	true	true	pending	pending	pending	pending	pe
 poster	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 poster	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 poster	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+poster	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+poster	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+poster	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+poster	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 terminal	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 terminal	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 terminal	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -887,6 +931,10 @@ terminal	classic	persona	default	true	true	true	pending	pending	pending	pending	
 terminal	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 terminal	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 terminal	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+terminal	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+terminal	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+terminal	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+terminal	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 crt	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 crt	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 crt	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -961,6 +1009,10 @@ crt	classic	persona	default	true	true	true	pending	pending	pending	pending	pendi
 crt	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 crt	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 crt	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+crt	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+crt	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+crt	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+crt	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 neon	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 neon	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 neon	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -1035,6 +1087,10 @@ neon	classic	persona	default	true	true	true	pending	pending	pending	pending	pend
 neon	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 neon	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 neon	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+neon	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+neon	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+neon	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+neon	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 arcade	classic	tier	original	true	true	true	pending	pending	pending	pending	pending	
 arcade	classic	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 arcade	classic	tier	center	false	true	true	pending	pending	pending	pending	pending	
@@ -1109,6 +1165,10 @@ arcade	classic	persona	default	true	true	true	pending	pending	pending	pending	pe
 arcade	classic	stickers	default	true	true	true	pending	pending	pending	pending	pending	
 arcade	classic	tcg	default	true	true	true	pending	pending	pending	pending	pending	
 arcade	classic	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
+arcade	classic	hand	default	true	true	true	pending	pending	pending	pending	pending	
+arcade	classic	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+arcade	classic	supply	default	true	true	true	pending	pending	pending	pending	pending	
+arcade	classic	passport	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	tier	rows	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 ink	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1123,7 +1183,7 @@ ink	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 ink	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-ink	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+ink	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 ink	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1156,6 +1216,9 @@ ink	svg	calendar	default	true	true	true	pending	pending	pending	pending	pending
 ink	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 ink	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+ink	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+ink	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+ink	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	tier	rows	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1170,7 +1233,7 @@ ukiyoe	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 ukiyoe	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-ukiyoe	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+ukiyoe	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 ukiyoe	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1203,6 +1266,9 @@ ukiyoe	svg	calendar	default	true	true	true	pending	pending	pending	pending	pendi
 ukiyoe	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 ukiyoe	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+ukiyoe	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+ukiyoe	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+ukiyoe	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1217,7 +1283,7 @@ woodblock	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 woodblock	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-woodblock	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+woodblock	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 woodblock	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1250,6 +1316,9 @@ woodblock	svg	calendar	default	true	true	true	pending	pending	pending	pending	pe
 woodblock	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 woodblock	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+woodblock	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+woodblock	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+woodblock	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 baroque	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 baroque	svg	tier	podium	true	true	true	pending	pending	pending	pending	pending	
@@ -1264,7 +1333,7 @@ baroque	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 baroque	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-baroque	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+baroque	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 baroque	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1297,6 +1366,9 @@ baroque	svg	calendar	default	true	true	true	pending	pending	pending	pending	pend
 baroque	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 baroque	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+baroque	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+baroque	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+baroque	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	tier	rows	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1311,7 +1383,7 @@ grimoire	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 grimoire	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-grimoire	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+grimoire	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 grimoire	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1344,6 +1416,9 @@ grimoire	svg	calendar	default	true	true	true	pending	pending	pending	pending	pen
 grimoire	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 grimoire	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+grimoire	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+grimoire	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+grimoire	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	tier	rows	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1358,7 +1433,7 @@ manuscript	svg	tcg	default	true	true	true	pending	pending	pending	pending	pendin
 manuscript	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-manuscript	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+manuscript	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 manuscript	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1391,6 +1466,9 @@ manuscript	svg	calendar	default	true	true	true	pending	pending	pending	pending	p
 manuscript	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 manuscript	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+manuscript	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+manuscript	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+manuscript	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 pastel	svg	tier	center	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1405,7 +1483,7 @@ pastel	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 pastel	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-pastel	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+pastel	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 pastel	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1438,6 +1516,9 @@ pastel	svg	calendar	default	true	true	true	pending	pending	pending	pending	pendi
 pastel	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 pastel	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+pastel	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+pastel	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+pastel	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	tier	rows	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 cutout	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1452,7 +1533,7 @@ cutout	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 cutout	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-cutout	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+cutout	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 cutout	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1485,6 +1566,9 @@ cutout	svg	calendar	default	true	true	true	pending	pending	pending	pending	pendi
 cutout	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 cutout	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+cutout	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+cutout	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+cutout	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	tier	rows	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 meadow	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1499,7 +1583,7 @@ meadow	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 meadow	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-meadow	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+meadow	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 meadow	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1532,6 +1616,9 @@ meadow	svg	calendar	default	true	true	true	pending	pending	pending	pending	pendi
 meadow	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 meadow	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+meadow	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+meadow	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+meadow	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 manga	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 manga	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1546,7 +1633,7 @@ manga	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 manga	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-manga	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+manga	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 manga	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1579,6 +1666,9 @@ manga	svg	calendar	default	true	true	true	pending	pending	pending	pending	pendin
 manga	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 manga	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+manga	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+manga	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+manga	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 cyber	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 cyber	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1593,7 +1683,7 @@ cyber	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 cyber	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-cyber	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+cyber	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	receipt	slip	true	true	true	pending	pending	pending	not_applicable	pending	
 cyber	svg	receipt	ticket	false	true	true	pending	pending	pending	not_applicable	pending	
@@ -1626,6 +1716,9 @@ cyber	svg	calendar	default	true	true	true	pending	pending	pending	pending	pendin
 cyber	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 cyber	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending
+cyber	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+cyber	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+cyber	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 capsule	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 capsule	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1673,6 +1766,9 @@ capsule	svg	calendar	default	true	true	true	pending	pending	pending	pending	pend
 capsule	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 capsule	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+capsule	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+capsule	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+capsule	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	tier	rows	false	true	true	pending	pending	pending	pending	pending	
 holo	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 holo	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1687,7 +1783,7 @@ holo	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 holo	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-holo	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+holo	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	receipt	slip	false	true	true	pending	pending	pending	pending	pending	
 holo	svg	receipt	ticket	true	true	true	pending	pending	pending	pending	pending	
@@ -1720,6 +1816,9 @@ holo	svg	calendar	default	true	true	true	pending	pending	pending	pending	pending
 holo	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 holo	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+holo	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+holo	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+holo	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	tier	rows	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	tier	center	false	true	true	pending	pending	pending	pending	pending	
 keycap	svg	tier	podium	false	true	true	pending	pending	pending	pending	pending	
@@ -1734,7 +1833,7 @@ keycap	svg	tcg	default	true	true	true	pending	pending	pending	pending	pending
 keycap	svg	vinyl	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	asterisk	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	share	default	true	true	true	pending	pending	pending	pending	pending	
-keycap	svg	hand	default	true	false	true	pending	pending	pending	pending	pending	
+keycap	svg	hand	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	people	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	receipt	slip	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	receipt	ticket	false	true	true	pending	pending	pending	pending	pending	
@@ -1767,6 +1866,9 @@ keycap	svg	calendar	default	true	true	true	pending	pending	pending	pending	pendi
 keycap	svg	evidence	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	areas	default	true	true	true	pending	pending	pending	pending	pending	
 keycap	svg	codemap	default	true	true	true	pending	pending	pending	pending	pending	
+keycap	svg	pulse	default	true	true	true	pending	pending	pending	pending	pending	
+keycap	svg	supply	default	true	true	true	pending	pending	pending	pending	pending	
+keycap	svg	passport	default	true	true	true	pending	pending	pending	pending	pending	
 minimal	svg	tier	rows	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	tier	center	false	false	true	pending	pending	pending	pending	pending	
 minimal	svg	tier	podium	false	false	true	pending	pending	pending	pending	pending	
@@ -1814,6 +1916,9 @@ minimal	svg	calendar	default	true	false	true	pending	pending	pending	pending	pen
 minimal	svg	evidence	default	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	areas	default	true	false	true	pending	pending	pending	pending	pending	
 minimal	svg	codemap	default	true	false	true	pending	pending	pending	pending	pending	
+minimal	svg	pulse	default	true	false	true	pending	pending	pending	pending	pending	
+minimal	svg	supply	default	true	false	true	pending	pending	pending	pending	pending	
+minimal	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	tier	rows	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	tier	center	false	false	true	pending	pending	pending	pending	pending	
 noir	svg	tier	podium	false	false	true	pending	pending	pending	pending	pending	
@@ -1861,6 +1966,9 @@ noir	svg	calendar	default	true	false	true	pending	pending	pending	pending	pendin
 noir	svg	evidence	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	areas	default	true	false	true	pending	pending	pending	pending	pending	
 noir	svg	codemap	default	true	false	true	pending	pending	pending	pending	pending	
+noir	svg	pulse	default	true	false	true	pending	pending	pending	pending	pending	
+noir	svg	supply	default	true	false	true	pending	pending	pending	pending	pending	
+noir	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	tier	rows	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	tier	center	false	false	true	pending	pending	pending	pending	pending	
 glass	svg	tier	podium	false	false	true	pending	pending	pending	pending	pending	
@@ -1908,6 +2016,9 @@ glass	svg	calendar	default	true	false	true	pending	pending	pending	pending	pendi
 glass	svg	evidence	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	areas	default	true	false	true	pending	pending	pending	pending	pending	
 glass	svg	codemap	default	true	false	true	pending	pending	pending	pending	pending	
+glass	svg	pulse	default	true	false	true	pending	pending	pending	pending	pending	
+glass	svg	supply	default	true	false	true	pending	pending	pending	pending	pending	
+glass	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	tier	rows	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	tier	center	false	false	true	pending	pending	pending	pending	pending	
 cinema	svg	tier	podium	false	false	true	pending	pending	pending	pending	pending	
@@ -1955,6 +2066,9 @@ cinema	svg	calendar	default	true	false	true	pending	pending	pending	pending	pend
 cinema	svg	evidence	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	areas	default	true	false	true	pending	pending	pending	pending	pending	
 cinema	svg	codemap	default	true	false	true	pending	pending	pending	pending	pending	
+cinema	svg	pulse	default	true	false	true	pending	pending	pending	pending	pending	
+cinema	svg	supply	default	true	false	true	pending	pending	pending	pending	pending	
+cinema	svg	passport	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	tier	rows	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	tier	center	false	false	true	pending	pending	pending	pending	pending	
 terminal	svg	tier	podium	false	false	true	pending	pending	pending	pending	pending	
@@ -2002,3 +2116,6 @@ terminal	svg	calendar	default	true	false	true	pending	pending	pending	pending	pe
 terminal	svg	evidence	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	areas	default	true	false	true	pending	pending	pending	pending	pending	
 terminal	svg	codemap	default	true	false	true	pending	pending	pending	pending	pending
+terminal	svg	pulse	default	true	false	true	pending	pending	pending	pending	pending	
+terminal	svg	supply	default	true	false	true	pending	pending	pending	pending	pending	
+terminal	svg	passport	default	true	false	true	pending	pending	pending	pending	pending

@@ -21,7 +21,8 @@ export function motionDuration(id: string, variant?: string, style?: string): nu
   const duration = id === 'roll' ? 2400
     : id === 'receipt' ? variant === 'itemized' ? 2200 : 1900
     : ['versions', 'calendar', 'clock'].includes(id) ? 2200
-    : ['stream', 'survival', 'areas', 'area', 'lanes', 'settle', 'evidence'].includes(id) ? 2000
+    : ['stream', 'survival', 'areas', 'area', 'lanes', 'settle', 'evidence', 'pulse', 'supply'].includes(id) ? 2000
+    : id === 'passport' ? 1800
     : id === 'stickers' ? 1900
     : id === 'vinyl' || id === 'asterisk' ? 1700
     : ['badge', 'byline'].includes(id) ? 1300 : 1600;
