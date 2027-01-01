@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markPaths, sharePetals } from '../src/mark.ts';
+import { markPaths, markSvg, sharePetals } from '../src/mark.ts';
 
 test('growing and overshooting petals always produce finite SVG coordinates', () => {
   for (const options of [{}, { optical: true }, { ink: '#000000' }]) {
@@ -46,4 +46,12 @@ test('petals stay inside their angular sectors as the number of tools grows', ()
       }
     }
   }
+});
+
+test('markSvg emits aria-hidden and focusable="false" when decorative is true', () => {
+  const plain = markSvg({ size: 24 });
+  assert.doesNotMatch(plain, /aria-hidden=/);
+  assert.doesNotMatch(plain, /focusable=/);
+  const decorative = markSvg({ size: 24, decorative: true });
+  assert.match(decorative, /<svg [^>]*aria-hidden="true" focusable="false"/);
 });

@@ -18,6 +18,7 @@ function mkEl(extra = {}) {
     style: {},
     setAttribute(k, v) { attrs.set(k, String(v)); },
     getAttribute(k) { return attrs.get(k) ?? null; },
+    removeAttribute(k) { attrs.delete(k); },
     contains(node) { return node === this; },
     ...extra,
   };

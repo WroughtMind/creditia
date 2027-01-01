@@ -129,15 +129,22 @@ test('projectSettings() hides desktop-only analysis, git watch, integrations, an
 test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and reveal controls in web mode', () => {
   let discoverCalls = 0;
   const appended = [];
-  const qEl = { value: '', focus() {}, oninput: null, onkeydown: null };
+  const qEl = { value: '', focus() {}, setAttribute() {}, removeAttribute() {}, oninput: null, onkeydown: null };
   const plist = {
     children: [],
     querySelector: () => null,
     querySelectorAll: () => [],
     insertBefore(node) { this.children.push(node); },
     get lastElementChild() { return this.children[this.children.length - 1]; },
-    onclick: null, onscroll: null,
+    onclick: null, onscroll: null, onpointerover: null,
   };
+  const pacts = {
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    appendChild() {},
+    onclick: null,
+  };
+  const listWrap = { onscroll: null, onpointerleave: null };
   const menu = {
     hidden: true, innerHTML: '', style: {},
     querySelector: (s) => (s === '#add' && menu.innerHTML.includes('id="add"') ? { onclick: null } : null),
@@ -147,7 +154,7 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
   };
   const pill = { setAttribute() {}, getBoundingClientRect: () => ({ left: 50 }), contains: () => false };
   const project = { id: 'catnap', name: 'catnap', path: '~/code/catnap', exists: true };
-  const nodes = { '#menu': menu, '#project': pill, '#q': qEl, '#plist': plist };
+  const nodes = { '#menu': menu, '#project': pill, '#q': qEl, '#plist': plist, '#pacts': pacts, '#menu .list-wrap': listWrap };
 
   const ctx = vm.createContext({
     caps: WEB_CAPABILITIES,
@@ -165,7 +172,7 @@ test('toggleMenu() omits Add folder footer and rowMenu() omits Re-analyze and re
       querySelectorAll: () => [],
       addEventListener() {},
     },
-    WeakMap, Map, Date, Math, setTimeout: () => 0,
+    WeakMap, Map, Set, Date, Math, setTimeout: () => 0,
   });
   loadSlice(ctx, 'let filling =', 'async function removeProject(');
 

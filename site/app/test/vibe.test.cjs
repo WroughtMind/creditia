@@ -47,6 +47,20 @@ test('user-supplied markup stays text in titles, SVG lettering and credits',()=>
   assert.match(details(r,'en','tools'),/&lt;person&gt;/);
 });
 
+test('all nine replay views expose an h1 heading and avoid aria-label on generic div elements',()=>{
+  for(const sample of samples)for(const lang of ['zh','en']){
+    const r=buildReplay(sample), view=initial(lang);
+    for(let scene=0;scene<8;scene++){
+      const html=renderScene(r,{...view,scene},art);
+      assert.match(html,/<h1[\s>]/,`scene ${scene+1} (${lang}) must contain <h1>`);
+      assert.doesNotMatch(html,/<div(?![^>]*\brole=)[^>]*\baria-label=/,`scene ${scene+1} (${lang}) must not put aria-label on generic <div>`);
+    }
+    const deckHtml=renderScene(r,{...view,scene:7,deck:true,poster:0},art);
+    assert.match(deckHtml,/<h1[\s>]/,`sharing deck (${lang}) must contain <h1>`);
+    assert.doesNotMatch(deckHtml,/<div(?![^>]*\brole=)[^>]*\baria-label=/,`sharing deck (${lang}) must not put aria-label on generic <div>`);
+  }
+});
+
 test('Scene 6 renders a 2-row 12-hour grid with 24 hour buttons and per-row labels',()=>{
   const r=buildReplay(samples[0]), html=renderScene(r,{...initial('en'),scene:5},art);
   const hours=[...html.matchAll(/data-act="hour" data-hour="(\d+)" aria-pressed="(true|false)"/g)];
@@ -135,7 +149,7 @@ test('Card Pack scopes Space to sealed stage/#pack/#rip and keeps #collection-ti
         getBoundingClientRect:()=>({left:0,top:0,width:200,height:40}),
       };
     };
-    const ids=['pack-data','sealed','collection','inspector','pack','tear','notice','edition-name','foil-art','back','print-tilt','rip','collection-title','print','print-name','print-size','peeler','close','fan','dies'];
+    const ids=['pack-data','sealed','collection','inspector','pack','tear','notice','inspector-notice','edition-name','foil-art','back','print-tilt','rip','collection-title','print','print-name','print-size','peeler','close','fan','dies'];
     const elements=Object.fromEntries(ids.map(id=>[id,makeEl(id)]));
     elements['pack-data'].textContent=JSON.stringify({lang:'en',project:'Demo',foil:'',cards:[],stickers:[]});
     elements.pack.parentElement=makeEl('foil-wrap');
@@ -157,6 +171,7 @@ test('Card Pack scopes Space to sealed stage/#pack/#rip and keeps #collection-ti
       URL:{createObjectURL:()=>'blob:test',revokeObjectURL(){}},
       Blob:class {},
       Image:class {},
+      requestAnimationFrame:fn=>{fn();return 1;},
       setTimeout:fn=>{fn();return 1;},
       clearTimeout(){},
       addEventListener:(type,fn)=>listeners.set(type,fn),

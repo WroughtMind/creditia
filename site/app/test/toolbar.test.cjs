@@ -32,6 +32,7 @@ function createScene() {
     attrs: new Map(),
     setAttribute(k, v) { this.attrs.set(k, v); },
     getAttribute(k) { return this.attrs.get(k); },
+    removeAttribute(k) { this.attrs.delete(k); },
     querySelectorAll() { return []; },
   });
   nodes.set('#vibe-open', makeNode(true));

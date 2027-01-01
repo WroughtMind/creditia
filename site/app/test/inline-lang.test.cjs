@@ -92,7 +92,7 @@ test('Card Pack Studio template marks English .pack-lettering with lang="en"', (
 });
 
 test('landing page static HTML sets initial lang="en" on #lang and #hero-text', () => {
-  assert.match(indexHtml, /<button id="lang" lang="en" aria-label="Switch to English">EN<\/button>/);
+  assert.match(indexHtml, /<button id="lang" lang="en" aria-label="EN · Switch to English">EN<\/button>/);
   assert.match(indexHtml, /<span id="hero-text" lang="en">See who writes your code\.<\/span>/);
 });
 
@@ -105,7 +105,7 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
   const applyEnd = indexHtml.indexOf('\n// 换语言：', applyStart);
   const applySrc = indexHtml.slice(applyStart, applyEnd);
 
-  const langBtn = makeElement({ lang: 'en', 'aria-label': 'Switch to English' });
+  const langBtn = makeElement({ lang: 'en', 'aria-label': 'EN · Switch to English' });
   const heroText = makeElement({ lang: 'en' });
   const heroTitle = makeElement();
   const els = { lang: langBtn, 'hero-text': heroText, 'hero-title': heroTitle };
@@ -145,7 +145,7 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
   ctx.applyLang();
   assert.equal(langBtn.textContent, 'EN');
   assert.equal(langBtn.getAttribute('lang'), 'en');
-  assert.equal(langBtn.getAttribute('aria-label'), 'Switch to English');
+  assert.equal(langBtn.getAttribute('aria-label'), 'EN · Switch to English');
   assert.equal(heroText.getAttribute('lang'), 'en');
 
   // Rotating to Chinese headline in zh mode removes lang from #hero-text (animated path)
@@ -165,7 +165,7 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
   ctx.applyLang();
   assert.equal(langBtn.textContent, '中');
   assert.equal(langBtn.getAttribute('lang'), 'zh');
-  assert.equal(langBtn.getAttribute('aria-label'), '切换到中文');
+  assert.equal(langBtn.getAttribute('aria-label'), '中 · 切换到中文');
   assert.equal(heroText.getAttribute('lang'), null);
 
   // Switching back to Chinese restores #lang to en and #hero-text to lang="en"
@@ -173,6 +173,6 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
   ctx.applyLang();
   assert.equal(langBtn.textContent, 'EN');
   assert.equal(langBtn.getAttribute('lang'), 'en');
-  assert.equal(langBtn.getAttribute('aria-label'), 'Switch to English');
+  assert.equal(langBtn.getAttribute('aria-label'), 'EN · Switch to English');
   assert.equal(heroText.getAttribute('lang'), 'en');
 });
