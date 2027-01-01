@@ -67,7 +67,7 @@ function extractVar(block, name) {
 test('web app styles (site/app/src/style.css) meet WCAG 2.2 AA in light and dark themes', () => {
   const css = read('site/app/src/style.css');
   const lightRoot = /:root\s*\{([^}]+)\}/.exec(css)?.[1];
-  const darkRoot = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]+)\}/.exec(css)?.[1];
+  const darkRoot = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-stage-tone="light"\]\)\s*\{([^}]+)\}/.exec(css)?.[1];
   assert.ok(lightRoot && darkRoot, 'expected light and dark :root blocks');
 
   const bgL = parseColor(extractVar(lightRoot, '--bg'));

@@ -94,6 +94,23 @@ export const ink: Style = defineStyle({
     s.add(rect(b.x, base - H * 0.12, b.w, H * 0.12, { fill: linear(s, 'mistb', [[0, ink.c.bg, 0], [1, ink.c.bg, 0.9]]) }));
     grain(s, b, { opacity: 0.08, seed: 8, freq: 1.2, color: '#3B2F1E' });
   },
+  strip(s, b, m, aside) {
+    s.bg = ink.c.bg;
+    s.add(rect(b.x, b.y, b.w, b.h, { fill: ink.c.bg }));
+    const fib = s.def('fiber', (id) => el('filter', { id, x: 0, y: 0, width: '100%', height: '100%' },
+      el('feTurbulence', { type: 'fractalNoise', baseFrequency: '0.006 0.09', numOctaves: 4, seed: 5 }),
+      el('feColorMatrix', { type: 'matrix', values: '0 0 0 0 0.35 0 0 0 0 0.29 0 0 0 0 0.2 0 0 0 -1.6 1.05' })));
+    s.add(rect(b.x, b.y, b.w, b.h, { filter: `url(#${fib})`, opacity: 0.14 }));
+    s.add(rect(b.x, b.y, b.w, b.h, { fill: radial(s, 'ink-strip-vig', [[0.55, '#000000', 0], [1, '#5A4628', 0.14]], { cx: 0.5, cy: 0.5, r: 0.78 }) }));
+    const seed = hash(m.project || 'ink');
+    const base = b.y + b.h;
+    const mist = linear(s, 'ink-strip-mist', [[0, '#2E3B42', 0.12], [0.6, '#2E3B42', 0.05], [1, '#2E3B42', 0]]);
+    s.add(g({ filter: blur(s, 3) }, path(ridge(b.x - 16, b.w + 32, base - 4, 24, seed + 41, 6), { fill: mist })));
+    s.add(line(b.x + 28, b.y + 13, b.x + b.w - 28, b.y + 13, { stroke: INK, strokeOpacity: 0.22, strokeWidth: 1, filter: roughen(s, 'ink-st', 1, 0.2, 1) }));
+    s.add(line(b.x + 28, b.y + b.h - 13, b.x + b.w - 28, b.y + b.h - 13, { stroke: INK, strokeOpacity: 0.22, strokeWidth: 1, filter: roughen(s, 'ink-sb', 1, 0.2, 2) }));
+    seal(s, Math.min(b.x + b.w - 24, aside.x + aside.w + 24), b.y + 24, 18, m.lang === 'en' ? 'C' : '印', { seed });
+    grain(s, b, { opacity: 0.07, seed: 8, freq: 1.2, color: '#3B2F1E' });
+  },
   title(s, text, x, y, size, anchor = 'start', o = {}) {
     return s.text(text, x, y, { font: ink.f.display, size: size * 1.12, fill: o.fill ?? INK, anchor, maxW: o.maxW, extra: { filter: roughen(s, 'title', 1.6, 0.2, 3) } });
   },
@@ -161,6 +178,20 @@ export const ukiyoe: Style = defineStyle({
     const bandH = Math.min(b.h * 0.16, 34 + ukiyoe.reserve.bottom - 20);
     seigaiha(s, b.x, b.y + b.h - bandH, b.w, bandH, Math.max(18, Math.min(30, b.w / 36)));
     grain(s, b, { opacity: 0.12, seed: 12, freq: 0.75, color: '#4A3A20' });
+    void m;
+  },
+  strip(s, b, m, aside) {
+    s.bg = WASHI;
+    s.add(rect(b.x, b.y, b.w, b.h, { fill: WASHI }));
+    s.add(rect(b.x, b.y, b.w, 22, { fill: linear(s, 'uk-strip-sky', [[0, AI, 0.85], [0.6, AI, 0.28], [1, AI, 0]]) }));
+    seigaiha(s, b.x, b.y + b.h - 16, b.w, 16, 10);
+    s.add(
+      line(b.x + 20, b.y + 10, b.x + b.w - 20, b.y + 10, { stroke: SUMI, strokeOpacity: 0.45, strokeWidth: 1.2 }),
+      line(b.x + 20, b.y + b.h - 18, b.x + b.w - 20, b.y + b.h - 18, { stroke: SUMI, strokeOpacity: 0.45, strokeWidth: 1 }),
+      rect(aside.x - 14, aside.y - 10, aside.w + 28, aside.h + 20, { fill: '#F6EEDB', fillOpacity: 0.78, stroke: SUMI, strokeOpacity: 0.35, strokeWidth: 1 }),
+      circle(b.x + b.w - 24, b.y + 24, 7, { fill: SHU, opacity: 0.9 }),
+    );
+    grain(s, b, { opacity: 0.1, seed: 12, freq: 0.75, color: '#4A3A20' });
     void m;
   },
   title(s, text, x, y, size, anchor = 'start', o = {}) {

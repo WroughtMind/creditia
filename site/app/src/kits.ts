@@ -8,7 +8,9 @@ import { CLASSIC_BOARD, svgBoard, type BoardTile } from '../../../packages/rende
 import { STYLES } from '../../../packages/render/src/styles/index.ts';
 import * as V from '../../../packages/render/src/data.ts';
 import { PIECES, variantName as v2Variant } from '../../../packages/render/src/registry.ts';
+import { STYLE_GROUPS, styleGroupOf, type StyleGroup } from '../../../packages/render/src/style-groups.ts';
 import type { Style } from '../../../packages/render/src/style.ts';
+export { STYLE_GROUPS, type StyleGroup };
 import type { Art } from '../../../packages/render/src/export.ts';
 import { historyBasis, historyLabels } from '../../../packages/render/src/history.ts';
 import { registerFonts, ready } from './fonts.ts';
@@ -19,6 +21,7 @@ type Preferences = { group: V.GroupOpt; named: boolean };
 export type Tile = BoardTile;
 export interface Kit {
   id: string;
+  group: StyleGroup;
   /** 导出带的字体：新风格按风格取；原版主题自己的作品文字已经是路径，借新风格画的作品按原版的字体取 */
   style: Style | null;
   dot: string;
@@ -126,7 +129,7 @@ function motionAway(raw: any, style: string, lang: Lang, id: string, variant: st
 }
 
 const classicKits: Kit[] = ORDERED_THEMES.map((t) => ({
-  id: t.id, style: bridgeStyle(t), dot: themeDot(t),
+  id: t.id, group: styleGroupOf(t.id, 'classic'), style: bridgeStyle(t), dot: themeDot(t),
   name: (lang) => themeName(t, lang), note: (lang) => themeNote(t, lang),
   board: CLASSIC_BOARD,
   // 原版没有的作品、追加的新风格版式按这个主题的颜色、字体、框线用新风格的画法画，先等字体
@@ -145,26 +148,27 @@ const classicKits: Kit[] = ORDERED_THEMES.map((t) => ({
   warm: () => { wakeRenderer().postMessage({ warm: true, style: t.id }); void ready(bridgeStyle(t)); },
 }));
 
-/** 新风格里和原版重名、或者原版已经有对应的，不再重复 */
-const SKIP = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
-const v2Kits: Kit[] = STYLES.filter((s) => !SKIP.has(s.id)).map((s) => ({
-  id: s.id, style: s, dot: s.dot(),
-  name: (lang) => (lang === 'zh' ? s.name : s.en), note: (lang) => (lang === 'zh' ? s.note : s.noteEn),
-  board: svgBoard(s.id),
-  render: async (raw, lang, id, variant) => { const grouping = group, names = named; await ready(s); return renderAway(raw, s.id, lang, id, variant, false, grouping, names); },
-  frames: (raw, lang, id, variant, preferences = { group, named }) => framesAway<Art[]>(raw, s.id, lang, id, variant, false, preferences, false),
-  motion: (raw, lang, id, variant, signal) => motionAway(raw, s.id, lang, id, variant, false, signal),
-  variants: (id) => PIECES[id]?.variants ?? [],
-  current: (id, variant) => variant ?? s.prefer[id] ?? PIECES[id]?.variants?.[0],
-  animated: (id) => !!PIECES[id]?.animated,
-  pieceName: (id, lang, raw) => id === 'versions' && raw ? historyLabels(historyBasis(raw), lang).name : (lang === 'zh' ? PIECES[id]?.name : PIECES[id]?.en) ?? id,
-  pieceQ: (id, lang) => (lang === 'zh' ? PIECES[id]?.q : PIECES[id]?.qEn) ?? '',
-  variantName: v2Variant,
-  preview: (art) => previewAway(art, s.id, false),
-  warm: () => void ready(s),
-}));
+/** 新风格里和原版重名、或者原版已经有对应的，不再重复（液态玻璃作为独立材质保留） */
+const SKIP = new Set(['minimal', 'noir', 'cinema', 'terminal']);
+const v2Kits: Kit[] = STYLES.filter((s) => !SKIP.has(s.id)).map((s) => {
+  const id = s.id === 'glass' ? 'liquid-glass' : s.id;
+  return {
+    id, group: styleGroupOf(id, 'svg'), style: s, dot: s.dot(),
+    name: (lang) => (lang === 'zh' ? s.name : s.en), note: (lang) => (lang === 'zh' ? s.note : s.noteEn),
+    board: svgBoard(s.id),
+    render: async (raw, lang, pieceId, variant) => { const grouping = group, names = named; await ready(s); return renderAway(raw, s.id, lang, pieceId, variant, false, grouping, names); },
+    frames: (raw, lang, pieceId, variant, preferences = { group, named }) => framesAway<Art[]>(raw, s.id, lang, pieceId, variant, false, preferences, false),
+    motion: (raw, lang, pieceId, variant, signal) => motionAway(raw, s.id, lang, pieceId, variant, false, signal),
+    variants: (pieceId) => PIECES[pieceId]?.variants ?? [],
+    current: (pieceId, variant) => variant ?? s.prefer[pieceId] ?? PIECES[pieceId]?.variants?.[0],
+    animated: (pieceId) => !!PIECES[pieceId]?.animated,
+    pieceName: (pieceId, lang, raw) => pieceId === 'versions' && raw ? historyLabels(historyBasis(raw), lang).name : (lang === 'zh' ? PIECES[pieceId]?.name : PIECES[pieceId]?.en) ?? pieceId,
+    pieceQ: (pieceId, lang) => (lang === 'zh' ? PIECES[pieceId]?.q : PIECES[pieceId]?.qEn) ?? '',
+    variantName: v2Variant,
+    preview: (art) => previewAway(art, s.id, false),
+    warm: () => void ready(s),
+  };
+});
 
 export const KITS: Kit[] = [...classicKits, ...v2Kits];
-/** 原版主题在前；分隔线画在这个位置 */
-export const CLASSIC_COUNT = classicKits.length;
 export const kitById = (id: string) => KITS.find((k) => k.id === id) ?? (themeById(id) ? classicKits.find((k) => k.id === themeById(id)!.id) : undefined);

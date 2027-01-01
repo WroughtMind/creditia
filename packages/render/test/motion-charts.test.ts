@@ -28,7 +28,7 @@ const chartHashes: Record<string, string> = {
   'mosaic/default': '70037f8e2a231f005f3c1256b46551c16ac7f863efced76a23d7795b26de0623',
   'calendar/default': '94e0464e8ab49044035c1f84f10e06957793a1d4c2ac2498c773a6e661ebd4a6',
   'evidence/default': '63408a8eab69f72797cce9875f7d0e1269ad259df0cabdd90d21a2c351c77e8b',
-  'areas/default': 'fa87e7b3a3ff1fe5e86eba0626469b5e808e9e0658c2479900d470c06ed33b28',
+  'areas/default': '4d9c9439785d91372b50369f37a9dc227d4d731b1a6c7371b4a757b27556956d',
 };
 
 test('全部统计图版式在全部风格中有实际展开，终帧保持原作品', () => {

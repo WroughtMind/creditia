@@ -72,7 +72,9 @@ test('export --list shows unified catalog in zh and en while keeping --json comp
   const listJson = JSON.parse(run('export', '--list', '--json'));
   assert.ok(Array.isArray(listJson.pieces) && listJson.pieces.length > 0);
   assert.ok(Array.isArray(listJson.v2pieces) && listJson.v2pieces.length > 0);
-  assert.equal(listJson.styles.length, 29);
+  assert.equal(listJson.styles.length, 30);
+  assert.ok(listJson.styles.some((s: any) => s.id === 'liquid-glass'));
+  assert.equal(new Set(listJson.styles.map((s: any) => s.id)).size, 30);
 });
 
 function fakeModel() {

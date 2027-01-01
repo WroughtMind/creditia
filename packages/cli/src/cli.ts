@@ -315,7 +315,7 @@ function releaseRange(repo: string, tag: string): string[] {
 type Graphics = typeof import('./graphics.ts');
 const lookOf = (graphics: Graphics, id?: string) => graphics.findLook(id)
   ?? die(L(`未知风格：${id}；creditia export --list 查看`, `unknown style: ${id}; see creditia export --list`));
-const lookId = (l: Look) => (l.kind === 'classic' ? l.t.id : l.s.id);
+const lookId = (l: Look) => l.id;
 const lookName = ({ themeName }: Graphics, l: Look, lang: 'zh' | 'en') => (l.kind === 'classic' ? themeName(l.t, lang) : lang === 'zh' ? l.s.name : l.s.en);
 const lookBg = (l: Look) => (l.kind === 'classic' ? l.t.bg : l.s.c.bg);
 const lookDark = (l: Look) => (l.kind === 'classic' ? l.t.dark : !!l.s.dark);

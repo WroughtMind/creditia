@@ -19,7 +19,10 @@ export const DEFAULT_RENDER_OPTIONS = {
   transparent: false,
 } as const;
 
-export const SKIP_STYLES = new Set(['minimal', 'noir', 'glass', 'cinema', 'terminal']);
+export const SKIP_STYLES = new Set(['minimal', 'noir', 'cinema', 'terminal']);
+
+export const catalogSvgId = (id: string) => (id === 'glass' ? 'liquid-glass' : id);
+export const internalSvgId = (id: string) => (id === 'liquid-glass' ? 'glass' : id);
 
 export const VISIBLE_SVG_STYLES: Style[] = STYLES.filter((s) => !SKIP_STYLES.has(s.id));
 
@@ -29,7 +32,7 @@ export type ResolvedStyle =
 
 export const CATALOG_STYLES: ResolvedStyle[] = [
   ...ORDERED_THEMES.map((theme) => ({ id: theme.id, renderer: 'classic' as const, theme })),
-  ...VISIBLE_SVG_STYLES.map((style) => ({ id: style.id, renderer: 'svg' as const, style })),
+  ...VISIBLE_SVG_STYLES.map((style) => ({ id: catalogSvgId(style.id), renderer: 'svg' as const, style })),
 ];
 
 /**
@@ -41,13 +44,14 @@ export const CATALOG_STYLES: ResolvedStyle[] = [
  */
 export function resolveStyle(id?: string, renderer?: RendererEngine): ResolvedStyle | undefined {
   if (renderer === 'svg') {
-    const style = styleById(id ?? 'minimal');
+    const requested = id ?? 'minimal';
+    const style = styleById(internalSvgId(requested));
     return style ? { id: style.id, renderer: 'svg', style } : undefined;
   }
   const requested = id ?? DEFAULT_STYLE;
   const theme = themeById(requested);
   if (theme) return { id: theme.id, renderer: 'classic', theme };
   if (renderer === 'classic') return undefined;
-  const style = VISIBLE_SVG_STYLES.find((s) => s.id === requested);
-  return style ? { id: style.id, renderer: 'svg', style } : undefined;
+  const style = VISIBLE_SVG_STYLES.find((s) => catalogSvgId(s.id) === requested);
+  return style ? { id: catalogSvgId(style.id), renderer: 'svg', style } : undefined;
 }

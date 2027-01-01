@@ -1,7 +1,7 @@
 // One platform-neutral request contract for native, browser and CLI rendering.
 import { agentOf, buildModel, resolveGroup, type GroupOpt, type Lang } from './data.ts';
 import { STYLES } from './styles/index.ts';
-import { SKIP_STYLES, resolveStyle } from './style-resolver.ts';
+import { SKIP_STYLES, catalogSvgId, internalSvgId, resolveStyle } from './style-resolver.ts';
 import { PIECES, art, frame, variantName } from './registry.ts';
 import { FORMS, type Ctx } from './classic/registry.ts';
 import { buildModel as classicModel, type Model as ClassicModel } from './classic/data.ts';
@@ -19,6 +19,7 @@ import { mergeCredits } from './merge.ts';
 import { motionProfile } from './motion-profiles.ts';
 import { markSvg, sharePetals } from './mark.ts';
 import { nativeFonts } from './fonts.ts';
+import { STYLE_GROUPS, styleGroupOf } from './style-groups.ts';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
@@ -97,7 +98,8 @@ export function renderCatalog() {
   if (catalogCache) return structuredClone(catalogCache);
   const classicIds = [...new Set([...Object.keys(FORMS), 'badge', ...BRIDGED])];
   const sharedStyles = STYLES.map(s => ({
-    id: s.id, name: s.name, en: s.en, renderer: 'svg', visible: !SKIP_STYLES.has(s.id),
+    id: s.id, name: s.name, en: s.en, renderer: 'svg', visible: !SKIP_STYLES.has(s.id), dark: s.dark,
+    group: styleGroupOf(s.id, 'svg'),
     dot: s.dot(), colors: [s.c.bg, s.c.ink, s.c.accent], board: svgBoard(s.id), motion: motionProfile(s.id),
     pieces: Object.entries(PIECES).map(([id, p]) => ({ id, name: p.name, en: p.en, q: p.q, qEn: p.qEn,
       variants: (p.variants ?? []).map(v => ({ id: v, name: variantName(v, 'zh'), en: variantName(v, 'en') })),
@@ -105,16 +107,18 @@ export function renderCatalog() {
     })),
   }));
   const styles = [
-    ...ORDERED_THEMES.map(t => ({ id: t.id, name: themeName(t, 'zh'), en: themeName(t, 'en'), renderer: 'classic', visible: true,
+    ...ORDERED_THEMES.map(t => ({ id: t.id, name: themeName(t, 'zh'), en: themeName(t, 'en'), renderer: 'classic', visible: true, dark: t.dark,
+      group: styleGroupOf(t.id, 'classic'),
       dot: themeDot(t), colors: [t.bg, t.ink, t.accent], board: CLASSIC_BOARD, motion: motionProfile(t.id),
       pieces: classicIds.map(id => ({ id, name: pieceName(id, 'zh'), en: pieceName(id, 'en'), q: pieceQ(id, 'zh'), qEn: pieceQ(id, 'en'),
         variants: variantsOf(id).map(v => ({ id: v, name: classicVariantName(v, 'zh'), en: classicVariantName(v, 'en') })),
         defaultVariant: defaultVariant(id, t) ?? variantsOf(id)[0] ?? null, animated: animatedClassic(id),
         requires: id === 'profile' ? ['projects'] : id === 'blame' ? ['blame'] : [],
       })),
-    })), ...sharedStyles.filter(s => s.visible),
+    })),
+    ...sharedStyles.filter(s => s.visible).map(s => ({ ...s, id: catalogSvgId(s.id), group: styleGroupOf(catalogSvgId(s.id), 'svg') })),
   ];
-  catalogCache = { styles, sharedStyles,
+  catalogCache = { styles, sharedStyles, styleGroups: STYLE_GROUPS,
     formats: [...FORMATS, { id: 'txt', name: 'Text', note: 'Plain text credits' }, { id: 'json', name: 'JSON', note: 'Complete credits archive' }], sizes: SIZES,
     fontModes: ['outline', 'embed'], transparency: true,
     limits: { requestBytes: MAX_REQUEST_BYTES, responseBytes: MAX_RESPONSE_BYTES, frames: 120, archives: 8, archiveBytes: 24 * 1024 * 1024, artworkBytes: 32 * 1024 * 1024 }, unsupported: [],
@@ -206,7 +210,8 @@ export async function dispatchRender(input: unknown, backend: RenderBackend, ses
     if (!resolved) fail('unknown_style', `Unknown style: ${requestedStyle}`);
     const styleId = resolved.id;
     const all = catalogCache ?? renderCatalog();
-    const styleEntry = (resolved.renderer === 'svg' ? all.sharedStyles : all.styles).find(s => s.id === styleId && s.renderer === resolved.renderer);
+    const lookupId = resolved.renderer === 'svg' ? internalSvgId(styleId) : styleId;
+    const styleEntry = (resolved.renderer === 'svg' ? all.sharedStyles : all.styles).find(s => s.id === lookupId && s.renderer === resolved.renderer);
     if (!styleEntry) fail('unknown_style', `Unknown style: ${requestedStyle}`);
     const piece = styleEntry.pieces.find(p => p.id === pieceId);
     if (!piece) fail('unknown_piece', `Unknown piece for ${styleId}: ${pieceId}`);

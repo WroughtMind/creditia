@@ -22,8 +22,8 @@ const exV2 = makeExporter(V2.raster, deflate);
 /** 能出图的作品：需要额外数据的（个人履历、逐行溯源）不在这里 */
 export const PIECE_IDS = [...Object.keys(FORMS).filter((id) => id !== 'profile' && id !== 'blame'), 'badge', ...BRIDGED];
 /** 风格：原版主题（Theme）或新风格（Style） */
-export type Look = { kind: 'classic'; t: Theme } | { kind: 'v2'; s: (typeof V2.STYLES)[number] };
-const toLook = (resolved: ResolvedStyle): Look => (resolved.renderer === 'classic' ? { kind: 'classic', t: resolved.theme } : { kind: 'v2', s: resolved.style });
+export type Look = { id: string; kind: 'classic'; t: Theme } | { id: string; kind: 'v2'; s: (typeof V2.STYLES)[number] };
+const toLook = (resolved: ResolvedStyle): Look => (resolved.renderer === 'classic' ? { id: resolved.id, kind: 'classic', t: resolved.theme } : { id: resolved.id, kind: 'v2', s: resolved.style });
 export function findLook(id?: string): Look | undefined {
   const resolved = resolveStyle(id);
   return resolved ? toLook(resolved) : undefined;

@@ -105,9 +105,9 @@ for (const name of ['base', 'east', 'west', 'story', 'pop', 'cyber', 'capsule', 
 const styleOrder = value(stylesIndex, 'STYLES', Object.fromEntries(styleDefinitions));
 const styles = [
   ...classicOrder.map(id => ({ id, name: classicNames[id].zh, renderer: 'classic', family: themeFamilies.get(id), source: at(classicCatalog, id.includes('-') ? `'${id}':` : `  ${id}:`) })),
-  ...styleOrder.filter(s => !skipped.includes(s.id)),
+  ...styleOrder.filter(s => !skipped.includes(s.id)).map(s => (s.id === 'glass' ? { ...s, id: 'liquid-glass' } : s)),
 ];
-if (styles.length !== 29 || !styles.every(s => s?.id)) throw new Error(`Expected 29 desktop styles; found ${styles.length}. Review changes explicitly.`);
+if (styles.length !== 30 || !styles.every(s => s?.id)) throw new Error(`Expected 30 desktop styles; found ${styles.length}. Review changes explicitly.`);
 const allStyles = [...styles.map(s=>({...s, desktop:true})), ...styleOrder.filter(s=>skipped.includes(s.id)).map(s=>({...s, desktop:false}))];
 
 const formats = value(exportFile, 'FORMATS').map(f => ({id:f.id, name:f.name, desktop:f.id !== 'embed', dragDock:!['gif','md','embed'].includes(f.id), condition:f.id === 'gif' ? 'animated artwork only' : f.id === 'md' ? 'clipboard with file fallback' : f.id === 'embed' ? 'shared declaration; hidden in desktop/CLI list' : null, source:at(exportFile,`{ id: '${f.id}'`)}));
