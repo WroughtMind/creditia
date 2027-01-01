@@ -27,7 +27,7 @@ test('help and doc work without graphic engines or font assets', () => {
   const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => execFileSync(process.execPath,
     ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, bin, ...args], { cwd, encoding: 'utf8', env });
   try {
-    const helpZh = run(['--help']);
+    const helpZh = run(['--help', '--lang', 'zh']);
     assert.match(helpZh, /creditia </);
     assert.ok(!helpZh.includes('--harness'), 'zh help should not expose --harness');
     assert.match(helpZh, /capture\s+--agent/);
@@ -52,7 +52,7 @@ test('help and doc work without graphic engines or font assets', () => {
 test('export --list shows unified catalog in zh and en while keeping --json compatible', () => {
   const bin = path.resolve(import.meta.dirname, '../bin/creditia.mjs');
   const run = (...args: string[]) => execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
-  const listZh = run('export', '--list');
+  const listZh = run('export', '--list', '--lang', 'zh');
   assert.ok(listZh.includes('卡片\n'));
   assert.ok(listZh.includes('\n风格\n'));
   assert.ok(!listZh.includes('原版主题'));
