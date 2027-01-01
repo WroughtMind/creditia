@@ -303,7 +303,9 @@ class CreditiaCard extends HTMLElement {
       this.ensureStyles();
       this.clearContent();
       this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
-      this.artRoot.style.width = '100%'; this.insertBefore(this.artRoot, status);
+      this.artRoot.style.width = '100%';
+      this.artRoot.addEventListener('focusout', () => queueMicrotask(() => { if (!this.hasHitFocus()) this.activity(); }));
+      this.insertBefore(this.artRoot, status);
       this.control = null; this.show(result.displayArt ?? result.art); this.setAttribute('aria-busy', 'false');
       this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: result.art } }));
       if (this.hasAttribute('animated')) {
@@ -320,10 +322,16 @@ class CreditiaCard extends HTMLElement {
       }
     } catch (error) { if (version === this.generation) this.fail(error); }
   }
+  private hasHitFocus() {
+    const active = document.activeElement;
+    return !!(active && this.artRoot?.contains(active) && active.classList.contains('ct-hit'));
+  }
   private show(art: Art) {
     if (!this.artRoot) return;
     this.off?.(); this.artRoot.style.maxWidth = `${art.w}px`; this.artRoot.innerHTML = art.svg;
-    this.artRoot.setAttribute('role', 'img'); this.artRoot.setAttribute('aria-label', art.title);
+    this.artRoot.removeAttribute('role'); this.artRoot.removeAttribute('aria-label');
+    const svg = this.artRoot.querySelector('svg');
+    if (svg) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', art.title); }
     this.off = mountHits(this.artRoot, art.hits, art.w, art.h);
   }
   private fail(error: unknown) {
@@ -342,10 +350,11 @@ class CreditiaCard extends HTMLElement {
   }
   private stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.lastTick = 0; }
   private schedule() {
-    if (this.raf || !this.animation || this.paused || !this.visible || document.hidden || !this.isConnected) return;
+    if (this.raf || !this.animation || this.paused || !this.visible || document.hidden || !this.isConnected || this.hasHitFocus()) return;
     if (this.media.matches) { this.reduced(); return; }
     this.raf = requestAnimationFrame(now => {
       this.raf = 0;
+      if (this.hasHitFocus()) { this.lastTick = 0; return; }
       if (this.media.matches) { this.reduced(); return; }
       if (!this.animation || this.paused || !this.visible || document.hidden) { this.lastTick = 0; return; }
       if (this.lastTick) this.elapsed += Math.max(0, now - this.lastTick);
