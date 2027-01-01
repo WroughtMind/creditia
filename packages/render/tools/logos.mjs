@@ -2,14 +2,8 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 const MAX_PATH_BYTES = 4096;
-const normalizePath = (d) =>
-  d
-    .replace(/-?(?:\d+\.\d+|\.\d+)/g, (m) => {
-      const n = Math.round(Number(m) * 100) / 100;
-      return Object.is(n, -0) ? '0' : String(n);
-    })
-    .replace(/\s+/g, ' ')
-    .trim();
+// SVG 允许相邻小数和紧凑的圆弧标志（如 .56.56、01.5），不能用正则逐个改写数字。
+const normalizePath = (d) => d.replace(/\s+/g, ' ').trim();
 
 const dir = path.join(import.meta.dirname, '../assets/logos');
 const out = {};

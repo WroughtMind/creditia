@@ -287,7 +287,10 @@ html.zoom #zcard { display: block; position: absolute; z-index: 5; left: 50%; to
 .upane[data-w="ci"] { padding: 20px 22px 22px; }
 .upane .term, .upane .agent { -webkit-mask-image: linear-gradient(transparent, #000 24px); mask-image: linear-gradient(transparent, #000 24px); }
 /* 命令行 */
-.term { font-variant-ligatures: none; background: var(--term); color: var(--term-ink); padding: 20px 24px 24px; font-size: 12.5px; line-height: 1.72; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term { font-variant-ligatures: none; background: var(--term); color: var(--term-ink); padding: 20px 24px 24px; font-size: 12.5px; line-height: 1.72; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; container-type: inline-size; }
+/* 等宽字每列约 0.6em，常规名片 80 列，紧凑模式的占比条和数字共 49 列。 */
+.term .fetch-row { font-size: min(1em, 2cqi); }
+.term .fetch-row.compact { font-size: min(1em, 3.3cqi); }
 .term .p { color: #8C877D; }
 .term .o { color: #A9A397; }
 .term .d { color: #969188; }
@@ -571,7 +574,9 @@ html.vt-theme::view-transition-new(root) { z-index: 9999; }
   .ln .who { position: absolute; right: 8px; top: 50%; translate: 0 -50%; font-size: 10.5px; padding: 1px 8px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); box-shadow: -14px 0 14px var(--card); pointer-events: none; }
   .legend { margin-top: 24px; gap: 6px; }
   .legend button { height: 30px; padding: 0 11px; font-size: 13px; gap: 7px; }
-  .term .mdl { display: none; }
+  @media (max-width: 400px) {
+    .flegend { grid-template-columns: repeat(2, max-content); }
+  }
   .ubar .dstep, .ubar .again[data-again="desk"] { display: none; }
   .deskbox { display: none; }
   .deskshot { display: block; }
@@ -985,7 +990,7 @@ $('agents').addEventListener('focusout', (e) => { const b = e.target.closest('bu
 // ───────── 首屏：catnap 的代码地图 ─────────
 // 一个文件一段、一行一道线，先是一片灰；一道光从左扫到右，扫过的行染上写它的 AI 的颜色，占比跟着涨到最终数字。
 // 扫完以后：悬停一段看这个文件谁写了多少，悬停图例只亮这个工具写的行。
-const FT = ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'unattributed'];
+const FT = DATA.share.zh.map((r) => r.key);
 const F = { n: 0, cols: 0, rows: 0, w: 0, h: 0, dpr: 1, cw: 9, gap: 7, files: [], byCol: [], t0: 0, raf: 0, done: false, hover: -1, focus: -1, pinned: -1, key: '' };
 const PITCH = 4.5, SH = 2, INTRO = 900, SCAN = 2700, LINES = DATA.sample.lines;
 const FDIRS = [['src/spots', 'ts'], ['src/treats', 'ts'], ['src/purr', 'ts'], ['apps/web/src', 'tsx'], ['crates/catnap-core/src', 'rs'], ['crates/catnap-cli/src', 'rs'], ['tests', 'ts'], ['scripts', 'sh']];
@@ -1812,17 +1817,19 @@ async function playTerm(fast) {
   }
   add(`<span class="o">${analyzeOut()}\n${tierLine()}\n${EN_() ? 'wrote' : '写入'} .creditia/credits.json</span>\n`);
   await w(500);
-  await type('creditia fetch'); if (!live()) return;
+  const compact = matchMedia('(max-width: 900px)').matches;
+  await type(compact ? 'creditia fetch --compact' : 'creditia fetch'); if (!live()) return;
   const C = (k) => (k === 'unattributed' ? '#8C877D' : AGC[k] || 'inherit');
-  for (const line of DATA.fetch[lang()]) {
-    add(line.map((sg, i) => {
+  const output = compact ? DATA.fetchCompact : DATA.fetch;
+  for (const line of output[lang()]) {
+    const html = line.map((sg) => {
       const tx = esc(sg.text);
-      if (i === 4 && line[0].color) return `<span class="d mdl">${tx}</span>`; // 模型名：手机上放不下，藏起来
-      if (/^█+$/.test(sg.text)) return `<span class="g" style="color:${C(sg.color)}">${tx}</span>`;
+      if (/^[█▉▊▋▌▍▎▏]+$/.test(sg.text)) return `<span class="g" style="color:${C(sg.color)}">${tx}</span>`;
       if (sg.bold) return `<span class="bd">${tx}</span>`;
       if (sg.dim) return `<span class="d">${tx}</span>`;
       return sg.color ? `<span style="color:${C(sg.color)}">${tx}</span>` : tx;
-    }).join('') + '\n');
+    }).join('');
+    add(`<span class="fetch-row${compact ? ' compact' : ''}">${html}</span>\n`);
     await w(70);
   }
   await w(500);
