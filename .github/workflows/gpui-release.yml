@@ -47,6 +47,7 @@ jobs:
     name: Read explicit candidate release request
     if: github.event.repository.fork == false
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     outputs:
       enabled: ${{ steps.request.outputs.enabled }}
       candidate_sha: ${{ steps.request.outputs.candidate_sha }}

@@ -22,6 +22,7 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       run_macos: ${{ steps.detect.outputs.run_macos }}
     steps:
@@ -68,6 +69,7 @@ jobs:
 
   command-windows:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -99,6 +101,7 @@ jobs:
 
   core:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Verify GitHub Actions SHA pinning
@@ -191,6 +194,7 @@ jobs:
 
   render:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -248,6 +252,7 @@ jobs:
 
   web-renderer:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       PLAYWRIGHT_VERSION: '1.62.1'
     steps:
@@ -327,6 +332,7 @@ jobs:
 
   site:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -349,6 +355,7 @@ jobs:
     needs: changes
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.run_macos == 'true'
     runs-on: macos-15
+    timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -371,6 +378,7 @@ jobs:
 
   packaging-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
