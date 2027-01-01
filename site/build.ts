@@ -24,6 +24,7 @@ import * as C from '../packages/render/src/classic/index.ts';
 import { ICONS } from './icons.ts';
 import { downloads } from './downloads.mjs';
 import { heroIcons } from './hero-icons.ts';
+import { mapShares } from './map-shares.ts';
 import {
   ORDERED_THEMES,
   themeName,
@@ -222,20 +223,15 @@ async function main() {
     };
   }
 
-  // 首屏和命令行演示用的数字：样例项目 creditia fetch 的输出（各工具占比、模型）
+  // 只有终端演示需要排版好的文本。地图直接使用样例档案里的工具和占比。
   meta.fetch = {};
+  meta.fetchCompact = {};
   meta.share = {};
   for (const lang of LANGS) {
-    const segs = fetchSegs(modelOf(sample, lang, 'v'));
-    meta.fetch[lang] = segs;
-    meta.share[lang] = segs
-      .filter((l) => l.length >= 4 && l[0].color)
-      .map((l) => ({
-        key: l[0].color,
-        name: l[0].text.trim(),
-        pct: parseFloat(l[3].text),
-        model: (l[4]?.text ?? '').trim(),
-      }));
+    const model = modelOf(sample, lang, 'v');
+    meta.fetch[lang] = fetchSegs(model, 'tool', { width: 80 });
+    meta.fetchCompact[lang] = fetchSegs(model, 'tool', { compact: true });
+    meta.share[lang] = mapShares(model);
   }
 
   // 风格：按三条带子列出来的一批作品（缩略图按这个尺寸出）；官网把它们拍平摊在一张看样台上。

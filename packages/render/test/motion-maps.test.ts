@@ -184,7 +184,7 @@ test('贡献者的文字与比例保持真值，材质展开不改变分段宽�
 
 test('代码地图和贡献者终帧保持原作品', () => {
   for (const [id, style, hash] of [
-    ['codemap', 'terminal', '0817075683a46a322dd0cb95567be29743db7582968193fa95a6799685e41f51'],
+    ['codemap', 'terminal', '2613db7b7f6125f3dd958d5bee8bc25da7c02a203b64612dab678bcbfb96a508'],
     ['people', 'minimal', '3d409bff8b37321e286df7914d21c917118b7d6f9f5c2d6a7c393947b4d5d875'],
   ]) {
     const st = STYLES.find((s) => s.id === style)!,

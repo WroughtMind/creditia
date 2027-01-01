@@ -336,10 +336,11 @@ function core(args: string[], inherit = true): { code: number; out: string } {
     );
   return { code: r.status ?? 1, out: r.stdout ?? '' };
 }
-function die(msg: string): never {
+const EXIT_NO_CREDITS = 2;
+function die(msg: string, code = 1): never {
   if (json) console.log(JSON.stringify({ error: msg }));
   else console.error(L(`错误：${msg}`, `error: ${msg}`));
-  process.exit(1);
+  process.exit(code);
 }
 
 // ───────────────────────── 仓库与档案 ─────────────────────────
@@ -594,6 +595,7 @@ async function main() {
               `档案里没有 ${tag}，这一版的提交上也没有盖章`,
               `${tag} isn't in the credits and its commits carry no stamps`,
             ),
+            EXIT_NO_CREDITS,
           );
         return write(flags.out, mergeMarked(existsSync(flags.into) ? readFileSync(flags.into, 'utf8') : '', s));
       }
@@ -618,6 +620,7 @@ async function main() {
               '档案里没有这些提交，提交上也没有盖章：打开提交盖章，或者在分支上 creditia publish 后提交',
               'these commits are neither in the credits nor stamped: turn on commit stamps, or run creditia publish on the branch and commit',
             ),
+            EXIT_NO_CREDITS,
           );
         return write(flags.out, s);
       }

@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { safeJson, injectSiteHtml, renderEnHtml } from './build.ts';
+import { buildModel } from '../packages/render/src/data.ts';
+import { mapShares } from './map-shares.ts';
+import catnap from '../packages/render/fixtures/catnap.json' with { type: 'json' };
+
+test('code map keeps the five tool colors and unattributed lines in both languages', () => {
+  for (const lang of ['zh', 'en']) {
+    const model = buildModel(catnap, { lang });
+    const rows = mapShares(model);
+    assert.deepEqual(
+      rows.map((r) => r.key),
+      ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'unattributed'],
+    );
+    for (const row of rows) {
+      const source = model.all.find((r) => r.key === row.key);
+      assert.equal(row.pct, Number(((100 * source.lines) / model.linesAdded).toFixed(1)));
+      assert.equal(row.name, source.name);
+      assert.equal(row.model, source.models[0]?.name ?? '');
+    }
+    assert.throws(() => mapShares({ ...model, all: [] }), /code map share/);
+  }
+});
 
 const INERT_BREAKOUT = '</script><meta name=creditia-inert-test content=1><!--';
 const DOLLAR_PATTERNS = "$' $& $` $$";

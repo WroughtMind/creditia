@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { buildModel, styleById, art, exporter } from '../packages/render/src/index.ts';
-import { fetchSegs } from '../packages/render/src/text.ts';
+import { MAP_KEYS as FT, mapShares } from './map-shares.ts';
 import { LOGOS } from '../packages/render/src/logos.ts';
 import { LOGO_OF } from '../packages/render/src/style.ts';
 import * as C from '../packages/render/src/classic/index.ts';
@@ -24,7 +24,6 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 // ───────── 代码地图 ─────────
 // 一个文件一段、一行一道线；先是一片灰，一道光从左扫到右，扫过的行染上写它的工具的颜色。十秒一轮
-const FT = ['claude-code', 'codex', 'cursor', 'kimi', 'grok', 'unattributed'];
 const AGC: Record<string, string> = {
   'claude-code': '#D97757',
   codex: '#4FA37F',
@@ -105,10 +104,7 @@ function lay(seed: number, wt: number[]): Tok[] {
   return out;
 }
 
-const share = (lang: Lang) =>
-  fetchSegs(buildModel(sample, { lang }))
-    .filter((l) => l.length >= 4 && l[0].color)
-    .map((l) => ({ key: l[0].color as string, name: l[0].text.trim(), pct: parseFloat(l[3].text) }));
+const share = (lang: Lang) => mapShares(buildModel(sample, { lang }));
 
 function bestLayout(): Tok[] {
   const sh = share('zh'),

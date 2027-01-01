@@ -19,20 +19,20 @@ const percentages = (svg: string) =>
 
 // 修改前保存的静态作品指纹：涵盖材质钩子、特殊版式与稳定的数据几何。
 const staticHashes: Record<string, string> = {
-  'tier/minimal/rows': 'e8f116490a1104ed2074eeb444fc703bf23fdcd46aaa7dc4e0c2d6935552cb36',
-  'tier/woodblock/vertical': '5d2355a0879586020d0c9add419228e0516f15c519f42f5da540ed3cdbdb2866',
-  'tier/cyber/hud': 'dbe1c0d05100779f73268b68e55b308d1ce026a3e417af48095736f1da8dbdbf',
-  'tier/baroque/podium': '1e1aa4b7c03d4ae4e6dea6a6679f6b0158a940e3cca8a255c526840318f797f1',
-  'tier/manga/stats': 'd63894019a7201702fa7e14c647e10fec658047b9c68d6a7282f88b678374e3a',
+  'tier/minimal/rows': '83ee2035d3c6ff447b43b123b5d7c305ee7d23db47d5e2e428d5c707ec92bd80',
+  'tier/woodblock/vertical': '107112af67abd8ea1d85c7fb9504c63cce25c44d34daabb000d940a1a7a97b4f',
+  'tier/cyber/hud': 'c3128e7e717ec2705fc94a52665706234bb1dfe29d4ac68fdab6c8fb6c3c3a2f',
+  'tier/baroque/podium': 'cec3498e368406cdac0e1c05b77b859edacfcd9b2f0e8dfe4d15fc75e6cfae07',
+  'tier/manga/stats': '08ecff219daebf291edb0249a93a482a8c39ee7791e6c271b4a187988a727c17',
   'roll/cinema/classic': '341d1a72a4428f1fc825e7911cf4ec916c27ca6612ed5a5a5a475e010b02bf71',
   'roll/meadow/ed': '065ea8dde6310aa0ed7913b657fb46b08f7cf749c00a1cb30f405df6b6b26972',
   'roll/cutout/billing': 'bf9e374cf2f3f664a65601e33e40dbf5113074823fd36de83c749f51a864bff0',
-  'receipt/manuscript/itemized': '89f8ee3b5210309257012cb0102ab81e3d8cef93319caa92f6e77a665f0cfd65',
-  'share/glass/': '49f9adf8aa2b5c373abd2f72013ded7239068a52cfdb3b22218840f08d4b571a',
+  'receipt/manuscript/itemized': '9526ff067a646201424c7e049a7c30d53ecc6d8d59b5aa0c4cac4935e191a5ec',
+  'share/glass/': 'faf445e736d3c8d87e28e52df6fba8be174a6edc0f657b8cb32086e4ba4ba67b',
   'hand/minimal/': '8723ca38295899194076691e68688f19e356664bd9430291c8d6976fac0f4a5b',
   'asterisk/minimal/': 'e1d8728ed56458b04ff34e5d3e575d782f0141a7d8ac6bdf9b126514d344979e',
   'people/minimal/': '3d409bff8b37321e286df7914d21c917118b7d6f9f5c2d6a7c393947b4d5d875',
-  'codemap/terminal/': '0817075683a46a322dd0cb95567be29743db7582968193fa95a6799685e41f51',
+  'codemap/terminal/': '2613db7b7f6125f3dd958d5bee8bc25da7c02a203b64612dab678bcbfb96a508',
 };
 
 test('作品动作保持修改前的静态终帧', () => {

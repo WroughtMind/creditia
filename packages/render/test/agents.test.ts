@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import catalogue from '../../schema/agents.json' with { type: 'json' };
 import vendorSchema from '../../schema/vendors.json' with { type: 'json' };
 import { TOOL_NAMES } from '../src/tool-names.ts';
@@ -145,6 +146,14 @@ test('all shared agent marks rasterize cleanly in light and dark themes (modern 
       const png = classic.raster.png(a.svg, 320);
       assert.ok(png.length > 500, `${id}: classic ${th.id} PNG empty`);
     }
+  }
+});
+
+test('generated logo paths preserve the coordinates and arc flags of the source SVGs', () => {
+  for (const [id, mark] of Object.entries(LOGOS)) {
+    const svg = readFileSync(new URL('../assets/logos/' + id + '.svg', import.meta.url), 'utf8');
+    const paths = [...svg.matchAll(/<path\b[^>]*\sd="([^"]+)"/g)].map((m) => m[1].trim());
+    assert.equal(mark.d, paths.join(' ').replace(/\s+/g, ' '), id);
   }
 });
 
