@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { deflateSync } from 'node:zlib';
 import { Resvg } from '@resvg/resvg-js';
 import { makeExporter, sized, type Art } from '../src/export.ts';
 import type { ScrollMotion } from '../src/scroll-motion.ts';
@@ -12,11 +13,11 @@ function sample(y: number, progress?: number): Art {
 }
 function exporter() {
   const calls: { width: number; height: number }[] = [];
-  return { calls, ex: makeExporter({ png: () => new Uint8Array(), flat: s => s, rgba: (svg, width) => {
+  return { calls, ex: makeExporter({ png: (svg, width) => new Uint8Array(new Resvg(svg, { fitTo: { mode: 'width', value: width! } }).render().asPng()), flat: s => s, rgba: (svg, width) => {
     const image = new Resvg(svg, { fitTo: { mode: 'width', value: width! } }).render();
     calls.push({ width: image.width, height: image.height });
     return { w: image.width, h: image.height, data: new Uint8Array(image.pixels) };
-  } }) };
+  } }, bytes => new Uint8Array(deflateSync(bytes))) };
 }
 
 test('材质长卷保留显式 crop.y，progress 缺省或与阅读轴不同都不改裁位', () => {
@@ -58,4 +59,29 @@ test('材质图集保留共享时间线、单次播放和透明背景编码', ()
   assert.ok(controls.every(i => (gif[i + 3] >> 2 & 7) === 2), 'transparent frames clear the preceding frame');
   assert.ok(!new TextDecoder().decode(gif).includes('NETSCAPE2.0'), 'repeat=-1 omits the looping extension');
   assert.deepEqual(calls, [{ width: 30, height: 20 }], 'one atlas for the entire clip');
+});
+
+test('材质图集导出 APNG 复用单次图集栅格，保留透明通道、单次播放与共享时长', async () => {
+  const transparentReel = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="5" height="20" fill="#ff0000" fill-opacity="0.5"/></svg>';
+  const frames = [0, 10].map((y, i) => ({ ...sample(y, i), bg: 'transparent', frameDelay: 50, crop: { ...sample(y, i).crop!, svg: transparentReel } }));
+  const { ex, calls } = exporter();
+  const apng = await ex.apng(frames, { width: 10, delays: [370, 1230], repeat: -1 });
+  assert.deepEqual([...apng.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const view = new DataView(apng.buffer, apng.byteOffset, apng.byteLength);
+  const chunks: { type: string; data: Uint8Array }[] = [];
+  for (let off = 8; off < apng.length;) {
+    const len = view.getUint32(off);
+    const type = String.fromCharCode(apng[off + 4], apng[off + 5], apng[off + 6], apng[off + 7]);
+    chunks.push({ type, data: apng.subarray(off + 8, off + 8 + len) });
+    off += 12 + len;
+    if (type === 'IEND') break;
+  }
+  assert.deepEqual(chunks.map(c => c.type), ['IHDR', 'acTL', 'fcTL', 'IDAT', 'fcTL', 'fdAT', 'IEND']);
+  assert.equal(chunks[0].data[9], 6, '8-bit RGBA preserves smooth alpha');
+  const actl = new DataView(chunks[1].data.buffer, chunks[1].data.byteOffset, chunks[1].data.byteLength);
+  assert.equal(actl.getUint32(0), 2);
+  assert.equal(actl.getUint32(4), 1, 'repeat=-1 sets num_plays=1');
+  const delays = chunks.filter(c => c.type === 'fcTL').map(c => new DataView(c.data.buffer, c.data.byteOffset, c.data.byteLength).getUint16(20));
+  assert.deepEqual(delays, [370, 1230]);
+  assert.deepEqual(calls, [{ width: 30, height: 20 }], 'one atlas for the entire APNG clip');
 });

@@ -1,12 +1,13 @@
 // Platform-neutral export policy. Hosts provide rasterization and font bytes.
-import { makeExporter, sized, SIZES, type Art, type Raster, type Deflate } from './export.ts';
+import { makeExporter, sized, SIZES, type Art, type Raster, type Deflate, type FrameMode } from './export.ts';
 import { frameDelays, type Animation } from './timeline.ts';
 
-export type GraphicFormat = 'png' | 'svg' | 'pdf' | 'gif' | 'html';
+export type GraphicFormat = 'png' | 'svg' | 'pdf' | 'gif' | 'apng' | 'html';
 export type FontMode = 'outline' | 'embed';
 export interface ExportOptions {
   format: GraphicFormat; size?: string; lang?: 'zh' | 'en'; fontMode?: FontMode;
   scale?: number; width?: number; style?: string; piece?: string; reducedMotion?: boolean;
+  frame?: FrameMode; watermark?: boolean;
 }
 export interface Exported { bytes: Uint8Array; mime: string; ext: string }
 export const encoded = (bytes: Uint8Array) => {
@@ -26,7 +27,9 @@ export function exportSize(id = 'native'): { w: number; h: number; id: string } 
 }
 
 export async function exportArtwork(a: Art, o: ExportOptions, raster: Raster, deflate?: Deflate, animation?: Animation): Promise<Exported> {
-  const size = exportSize(o.size), fit = (a: Art) => size.w ? sized(a, size.w, size.h) : a;
+  const size = exportSize(o.size);
+  const sizedOpts = o.frame !== undefined || o.watermark !== undefined ? { ...(o.frame !== undefined ? { frame: o.frame } : {}), ...(o.watermark !== undefined ? { watermark: o.watermark } : {}) } : undefined;
+  const fit = (art: Art) => size.w ? sized(art, size.w, size.h, sizedOpts) : art;
   const ex = makeExporter(raster, deflate), enc = new TextEncoder(), fontMode = o.fontMode ?? 'outline';
   const scale = o.scale ?? (size.w ? 1 : 2);
   if (!Number.isFinite(scale) || scale <= 0 || scale > 8) throw new Error('scale must be greater than 0 and at most 8');
@@ -46,6 +49,14 @@ export async function exportArtwork(a: Art, o: ExportOptions, raster: Raster, de
       if (!Number.isSafeInteger(width) || width <= 0 || width > 8192) throw new Error('GIF width must be from 1 to 8192');
       bytes = ex.gif(frames, { width, delays: frameDelays(animation.times, animation.timeline), repeat: animation.timeline.loop ? 0 : -1 });
       mime = 'image/gif'; break;
+    }
+    case 'apng': {
+      if (!animation?.frames.length) throw new Error('This piece has no animation');
+      const frames = animation.frames.map(fit);
+      const width = o.width ?? Math.min(frames[0].w, 800);
+      if (!Number.isSafeInteger(width) || width <= 0 || width > 8192) throw new Error('APNG width must be from 1 to 8192');
+      bytes = await ex.apng(frames, { width, delays: frameDelays(animation.times, animation.timeline), repeat: animation.timeline.loop ? 0 : 1 });
+      mime = 'image/apng'; break;
     }
     case 'html': {
       // Animation owns its viewport, including sized long rolls; no second CSS clock.

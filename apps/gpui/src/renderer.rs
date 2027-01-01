@@ -908,6 +908,7 @@ pub fn decode_export(result: &Value, format: &str) -> Result<Vec<u8>, String> {
         "svg" => "image/svg+xml",
         "pdf" => "application/pdf",
         "gif" => "image/gif",
+        "apng" => "image/apng",
         "html" => "text/html",
         "md" => "text/markdown",
         "txt" | "embed" => "text/plain",
@@ -1180,6 +1181,7 @@ mod tests {
             ("svg", "image/svg+xml"),
             ("pdf", "application/pdf"),
             ("gif", "image/gif"),
+            ("apng", "image/apng"),
             ("html", "text/html"),
         ] {
             assert_eq!(

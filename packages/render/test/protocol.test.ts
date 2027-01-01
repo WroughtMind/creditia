@@ -50,7 +50,7 @@ test('native catalog preserves all 29 desktop styles and registry variants', asy
   assert.equal(result.styles.length, 29);
   assert.equal(new Set(result.styles.map(s => s.id)).size, 29);
   assert.equal(result.styles.filter(s => s.renderer === 'classic').length, 15);
-  assert.deepEqual(result.formats.map(f => f.id), ['png', 'svg', 'pdf', 'gif', 'html', 'md', 'embed', 'txt', 'json']);
+  assert.deepEqual(result.formats.map(f => f.id), ['png', 'svg', 'pdf', 'gif', 'apng', 'html', 'md', 'embed', 'txt', 'json']);
   assert.equal(result.sharedStyles.length, 19);
   for (const style of result.styles) assert.ok(style.board.length >= 20);
   for (const style of result.styles) {

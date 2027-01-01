@@ -200,7 +200,7 @@ pub fn export_snapshot(
 ) -> Result<Value, String> {
     use serde_json::json;
     if ![
-        "png", "svg", "pdf", "gif", "html", "md", "txt", "json", "embed",
+        "png", "svg", "pdf", "gif", "apng", "html", "md", "txt", "json", "embed",
     ]
     .contains(&format)
         || !catalog["formats"]
@@ -234,13 +234,19 @@ pub fn export_snapshot(
         .as_array()
         .and_then(|pieces| pieces.get(piece_index))
         .ok_or_else(|| language.text("所选作品不可用", "The selected piece is unavailable"))?;
-    if format == "gif" && piece["animated"].as_bool() != Some(true) {
-        return Err(language
-            .text(
+    if matches!(format, "gif" | "apng") && piece["animated"].as_bool() != Some(true) {
+        let message = if format == "apng" {
+            language.text(
+                "该作品不支持 APNG 动画",
+                "This piece does not support APNG animation",
+            )
+        } else {
+            language.text(
                 "该作品不支持 GIF 动画",
                 "This piece does not support GIF animation",
             )
-            .into());
+        };
+        return Err(message.into());
     }
     let style_id = style["id"]
         .as_str()
@@ -423,7 +429,7 @@ mod tests {
     #[test]
     fn export_rejects_unavailable_animation_and_stale_layout() {
         let catalog = json!({
-            "formats":[{"id":"png"},{"id":"gif"}], "sizes":[{"id":"native"}],
+            "formats":[{"id":"png"},{"id":"gif"},{"id":"apng"}], "sizes":[{"id":"native"}],
             "styles":[{"id":"ink","pieces":[{"id":"receipt","animated":false,"variants":[{"id":"slip"}]}]}]
         });
         let gif_zh = export_snapshot(
@@ -446,6 +452,15 @@ mod tests {
         .unwrap_err();
         assert_eq!(gif_zh, "该作品不支持 GIF 动画");
         assert_eq!(gif_en, "This piece does not support GIF animation");
+
+        for (language, message) in [
+            (Language::Zh, "该作品不支持 APNG 动画"),
+            (Language::En, "This piece does not support APNG animation"),
+        ] {
+            let error = export_snapshot(&json!({}), &catalog, (0, 0, 0), &language, "apng", "native")
+                .unwrap_err();
+            assert_eq!(error, message);
+        }
 
         let layout_zh = export_snapshot(
             &json!({}),

@@ -27,7 +27,7 @@ async function deflate(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await out.arrayBuffer());
 }
 
-async function run({ fmt, fontStyle, art: a, size, frames }: ExportJob): Promise<Exported> {
+async function run({ fmt, fontStyle, art: a, size, frames, frame, watermark }: ExportJob): Promise<Exported> {
   await initWasm(fetch(wasmUrl));
   // 原版作品已经是路径；有文字的作品只读取本风格需要的字体。
   const fonts = fontStyle && a.svg.includes('<text') ? await fontBytes(fontStyle, a.svg) : [];
@@ -50,7 +50,7 @@ async function run({ fmt, fontStyle, art: a, size, frames }: ExportJob): Promise
   };
   const timeline = timelineFor(a.selection?.style ?? 'minimal-light', a.selection?.piece ?? '', a);
   const animation = frames?.length ? { frames, times: frames.map((frame, i) => frame.crop?.progress ?? (frames.length === 1 ? 1 : i / (frames.length - 1))), timeline } : undefined;
-  return exportArtwork(a, { format: fmt, size, lang: a.selection?.lang ?? 'zh' }, raster, deflate, animation);
+  return exportArtwork(a, { format: fmt, size, lang: a.selection?.lang ?? 'zh', ...(frame !== undefined ? { frame } : {}), ...(watermark !== undefined ? { watermark } : {}) }, raster, deflate, animation);
 }
 
 self.onmessage = async ({ data }: MessageEvent<ExportJob>) => {

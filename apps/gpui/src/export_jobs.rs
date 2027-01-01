@@ -132,7 +132,7 @@ fn validate_parameters(value: &Value) -> Result<(), String> {
         || value["op"] != "export"
         || !value["format"].as_str().is_some_and(|format| {
             [
-                "png", "svg", "pdf", "gif", "html", "md", "txt", "json", "embed",
+                "png", "svg", "pdf", "gif", "apng", "html", "md", "txt", "json", "embed",
             ]
             .contains(&format)
         })
