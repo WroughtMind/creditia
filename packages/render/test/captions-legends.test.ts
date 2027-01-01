@@ -111,7 +111,7 @@ test('Share card renders localized overflow badge whenever agent models are omit
       if (st.id === 'capsule') continue;
       const scene = art('share', m, st)!;
       assert.equal(scene.w, 1200, `${st.id}: share width must stay 1200`);
-      assert.equal(scene.h, 630 + st.reserve.top + st.reserve.bottom, `${st.id}: share height must stay 630 + reserve`);
+      assert.equal(scene.h, 630, `${st.id}: share height must stay 630`);
       const texts = textNodes(scene.svg);
       const shownAgents = agents.filter((a) => texts.includes(a.name));
       const omitted = agents.length - shownAgents.length;

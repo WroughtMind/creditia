@@ -208,7 +208,7 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
   const agents = m.rows.filter((a) => a.kind === 'agent');
   const top = agents.slice(0, 4);
   const moreText = (k: number) => T(m, `等 ${k} 个`, `+${k} more`);
-  const itemW = (a: Agent) => 14 + 10 + 26 + 8 + measure(a.name, st.f.display, 22) * 1.06 + 14 + measure(pct(a.pct), st.f.num, 22) * 1.06;
+  const itemW = (a: Agent) => 14 + 10 + 26 + 8 + measure(a.name, st.f.body, 22) * 1.06 + 14 + measure(pct(a.pct), st.f.num, 22) * 1.06;
   const badgeW = (k: number) => measure(moreText(k), st.f.body, 18) * 1.06 + 24;
   const avail = x1 - x0;
   let shownCount = 0;
@@ -230,7 +230,7 @@ export function share(m: Model, st: Style, o: PieceOpts): Scene | null {
     materialEnter(s, st, styleProgress(st, t, start, start + 0.3), { x: lx, y: ly - 30, w, h: 44 }, () => {
     st.bar(s, lx, ly - 15, 14, 14, colorOf(st, a), a.rank);
     st.mark(s, a.key, lx + 24 + 13, ly - 8, 24);
-    s.text(a.name, lx + 24 + 26 + 8, ly, { font: st.f.display, size: 22, fill: st.c.ink });
+    s.text(a.name, lx + 24 + 26 + 8, ly, { font: st.f.body, size: 22, fill: st.c.ink });
     st.num(s, pct(a.pct), lx + w, ly, 22, 'end', { fill: st.c.soft });
     s.hit(lx, ly - 30, w, 44, tip(m, a));
     });

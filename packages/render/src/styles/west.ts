@@ -178,8 +178,8 @@ export const grimoire: Style = defineStyle({
   c: { bg: PARCH, paper: '#E0CFA8', ink: BROWN, soft: '#5E4630', faint: '#9C8462', line: 'rgba(46,31,18,0.3)', accent: BLOOD, accent2: BLOOD },
   series: [BROWN, BLOOD, '#4C5A4A', '#6B4A2E', '#3E4A5C', '#8A6A3A'],
   f: {
-    display: { family: 'Pirata One, UnifrakturMaguntia, Noto Serif SC', weight: 400 }, body: { family: 'IM FELL English, Noto Serif SC', weight: 400 },
-    num: { family: 'IM FELL English, Noto Serif SC', weight: 400 }, label: { family: 'IM FELL English, Noto Serif SC', weight: 400 }, mono: { family: 'IM FELL English, Noto Serif SC' },
+    display: { family: 'Pirata One, UnifrakturMaguntia, Noto Serif SC', weight: 400 }, body: { family: 'Cormorant Garamond, Noto Serif SC', weight: 500 },
+    num: { family: 'Cormorant Garamond, Noto Serif SC', weight: 600 }, label: { family: 'Cormorant Garamond, Noto Serif SC', weight: 600 }, mono: { family: 'Cormorant Garamond, Noto Serif SC' },
     script: { family: 'UnifrakturMaguntia, Noto Serif SC' },
   },
   labelTrack: 0.22, prefer: { tier: 'rows', roll: 'classic' },
@@ -197,12 +197,12 @@ export const grimoire: Style = defineStyle({
     const stain = s.def('gm-stain', (id) => el('filter', { id, x: 0, y: 0, width: '100%', height: '100%' },
       el('feTurbulence', { type: 'fractalNoise', baseFrequency: 0.008, numOctaves: 3, seed: 13 }),
       el('feColorMatrix', { type: 'matrix', values: '0 0 0 0 0.35 0 0 0 0 0.22 0 0 0 0 0.1 0 0 0 2.2 -1.1' })));
-    s.add(rect(b.x + 20, b.y + 20, b.w - 40, b.h - 40, { filter: `url(#${stain})`, opacity: 0.4 }));
+    s.add(rect(b.x + 20, b.y + 20, b.w - 40, b.h - 40, { filter: `url(#${stain})`, opacity: 0.15 }));
     grain(s, b, { opacity: 0.14, seed: 71, color: '#2E1F12', freq: 1 });
   },
   plate(s, b) {
     const f = roughen(s, 'gm-ink', 1.2, 0.3, 5);
-    const p = 34;
+    const p = b.h <= 600 ? 18 : 34;
     s.add(g({ filter: f, fill: 'none', stroke: BROWN }, rect(b.x + p, b.y + p, b.w - p * 2, b.h - p * 2, { strokeWidth: 2 }), rect(b.x + p + 6, b.y + p + 6, b.w - p * 2 - 12, b.h - p * 2 - 12, { strokeWidth: 0.8 })));
     // 角上的符文结
     for (const [x, y] of [[b.x + p, b.y + p], [b.x + b.w - p, b.y + p], [b.x + p, b.y + b.h - p], [b.x + b.w - p, b.y + b.h - p]]) {
@@ -211,13 +211,13 @@ export const grimoire: Style = defineStyle({
     return { x: b.x + p + 8, y: b.y + p + 8, w: b.w - (p + 8) * 2, h: b.h - (p + 8) * 2 };
   },
   title(s, text, x, y, size, anchor = 'start', o = {}) {
-    return s.text(text, x, y, { font: grimoire.f.display, size: size * 1.1, fill: o.fill ?? BROWN, anchor, maxW: o.maxW, extra: { filter: roughen(s, 'gm-t', 1, 0.4, 2) } });
+    return s.text(text, x, y, { font: grimoire.f.display, size: size * 1.1, fill: o.fill ?? BROWN, anchor, maxW: o.maxW });
   },
   bar(s, x, y, w, h, color, i) {
     if (w <= 0) return;
     const hh = Math.max(h, 10);
     const hx = s.url(`gm-x${i}`, (id) => el('pattern', { id, width: 4, height: 4, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(-35)' }, rect(0, 0, 4, 4, { fill: mix(color, PARCH, 0.55) }), rect(0, 0, 1.4, 4, { fill: color })));
-    s.add(rect(x, y - (hh - h) / 2, w, hh, { fill: hx, stroke: BROWN, strokeWidth: 1.2, filter: roughen(s, 'gm-b', 1.4, 0.25, 3) }));
+    s.add(rect(x, y - (hh - h) / 2, w, hh, { fill: hx, stroke: BROWN, strokeWidth: 1.2 }));
   },
   track(s, x, y, w, h) { s.add(line(x, y + h / 2, x + w, y + h / 2, { stroke: BROWN, strokeOpacity: 0.25, strokeWidth: 1, strokeDasharray: '2 4' })); },
   mark(s, key, cx, cy, size) {

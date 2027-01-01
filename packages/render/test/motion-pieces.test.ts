@@ -18,7 +18,7 @@ const percentages = (svg: string) => [...svg.matchAll(/<text\b[^>]*>(.*?)<\/text
 // 修改前保存的静态作品指纹：涵盖材质钩子、特殊版式与稳定的数据几何。
 const staticHashes: Record<string, string> = {
   'tier/minimal/rows': '83ee2035d3c6ff447b43b123b5d7c305ee7d23db47d5e2e428d5c707ec92bd80',
-  'tier/woodblock/vertical': '107112af67abd8ea1d85c7fb9504c63cce25c44d34daabb000d940a1a7a97b4f',
+  'tier/woodblock/vertical': 'd9f0ee11d8c2353bb02a038ee21306ccfa00fdbf5c9a34e8bf4cc39aedce4e6b',
   'tier/cyber/hud': 'c3128e7e717ec2705fc94a52665706234bb1dfe29d4ac68fdab6c8fb6c3c3a2f',
   'tier/baroque/podium': 'cec3498e368406cdac0e1c05b77b859edacfcd9b2f0e8dfe4d15fc75e6cfae07',
   'tier/manga/stats': '08ecff219daebf291edb0249a93a482a8c39ee7791e6c271b4a187988a727c17',
@@ -26,7 +26,7 @@ const staticHashes: Record<string, string> = {
   'roll/meadow/ed': '065ea8dde6310aa0ed7913b657fb46b08f7cf749c00a1cb30f405df6b6b26972',
   'roll/cutout/billing': 'bf9e374cf2f3f664a65601e33e40dbf5113074823fd36de83c749f51a864bff0',
   'receipt/manuscript/itemized': '9526ff067a646201424c7e049a7c30d53ecc6d8d59b5aa0c4cac4935e191a5ec',
-  'share/glass/': 'faf445e736d3c8d87e28e52df6fba8be174a6edc0f657b8cb32086e4ba4ba67b',
+  'share/glass/': '686d58bd6859644c9a7b68443202ad17b8df5b1def1e2047dfdc1d89493b8492',
   'hand/minimal/': '8723ca38295899194076691e68688f19e356664bd9430291c8d6976fac0f4a5b',
   'asterisk/minimal/': 'e1d8728ed56458b04ff34e5d3e575d782f0141a7d8ac6bdf9b126514d344979e',
   'people/minimal/': '3d409bff8b37321e286df7914d21c917118b7d6f9f5c2d6a7c393947b4d5d875',
