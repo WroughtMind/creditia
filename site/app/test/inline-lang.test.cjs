@@ -133,6 +133,7 @@ test('landing page applyLang() and renderHero() keep #lang and #hero-text lang a
     lines() {},
     usage() {},
     pickWay() {},
+    mobilePreview() {},
     USE: { cur: 0 },
     zoomSetup() {},
     table() {},

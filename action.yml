@@ -43,6 +43,41 @@ inputs:
       署名小网站写到哪个目录（留空不生成），配合 actions/upload-pages-artifact 发布到 GitHub Pages
       Directory for the small credits site (empty: none); publish it to GitHub Pages with actions/upload-pages-artifact
     default: ''
+  vibe:
+    description: |-
+      项目回顾写到哪里（留空不生成），支持 .html（离线交互回放）、.png / .svg（人物海报）或目录（全部 6 张海报），例如 assets/vibe.html
+      Where to write the project replay (empty: none); supports .html (offline interactive replay), .png / .svg (persona poster) or a directory (all 6 posters), e.g. assets/vibe.html
+    default: ''
+  pack:
+    description: |-
+      纪念卡包写到哪里（留空不生成），支持 .html（交互开包页）或目录（成套 SVG / PNG 与贴纸），例如 assets/pack.html
+      Where to write the collector card pack (empty: none); supports .html (interactive pack page) or a directory (full SVG / PNG cards and stickers), e.g. assets/pack.html
+    default: ''
+  collectibles:
+    description: |-
+      全套收藏卡片（tcg、persona、stickers、vinyl）写到哪个目录（留空不生成），例如 assets/collectibles
+      Directory for all four collectible cards (tcg, persona, stickers, vinyl; empty: none), e.g. assets/collectibles
+    default: ''
+  tcg:
+    description: |-
+      集换卡（tcg）写到哪里（留空不生成），格式按扩展名推断，例如 assets/tcg.svg 或 assets/tcg.png
+      Where to write the trading card (tcg; empty: none); format is inferred from the extension, e.g. assets/tcg.svg or assets/tcg.png
+    default: ''
+  persona:
+    description: |-
+      人物卡（persona）写到哪里（留空不生成），格式按扩展名推断，例如 assets/persona.svg 或 assets/persona.png
+      Where to write the persona card (persona; empty: none); format is inferred from the extension, e.g. assets/persona.svg or assets/persona.png
+    default: ''
+  stickers:
+    description: |-
+      贴纸张（stickers）写到哪里（留空不生成），格式按扩展名推断，例如 assets/stickers.svg 或 assets/stickers.png
+      Where to write the sticker sheet (stickers; empty: none); format is inferred from the extension, e.g. assets/stickers.svg or assets/stickers.png
+    default: ''
+  vinyl:
+    description: |-
+      黑胶封套（vinyl）写到哪里（留空不生成），格式按扩展名推断，例如 assets/vinyl.svg 或 assets/vinyl.png
+      Where to write the vinyl sleeve (vinyl; empty: none); format is inferred from the extension, e.g. assets/vinyl.svg or assets/vinyl.png
+    default: ''
   lang:
     description: |-
       zh 或 en
@@ -81,7 +116,7 @@ runs:
         node-version: 24
     - name: 计算渲染缓存键 · Compute render cache key
       id: render-cache-key
-      if: inputs.badge != '' || inputs.asterisk != '' || inputs.site != ''
+      if: inputs.badge != '' || inputs.asterisk != '' || inputs.site != '' || inputs.vibe != '' || inputs.pack != '' || inputs.collectibles != '' || inputs.tcg != '' || inputs.persona != '' || inputs.stickers != '' || inputs.vinyl != ''
       shell: bash
       run: |
         node -e '
@@ -94,15 +129,19 @@ runs:
         ' "$GITHUB_ACTION_PATH/packages/render/package-lock.json"
     - name: 缓存渲染依赖 · Cache render dependencies
       id: render-cache
-      if: inputs.badge != '' || inputs.asterisk != '' || inputs.site != ''
+      if: inputs.badge != '' || inputs.asterisk != '' || inputs.site != '' || inputs.vibe != '' || inputs.pack != '' || inputs.collectibles != '' || inputs.tcg != '' || inputs.persona != '' || inputs.stickers != '' || inputs.vinyl != ''
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ github.action_path }}/packages/render/node_modules
         key: creditia-render-${{ runner.os }}-${{ runner.arch }}-node${{ steps.render-cache-key.outputs.node_major }}-${{ steps.render-cache-key.outputs.lock_hash }}
     - name: 安装渲染依赖 · Install render dependencies
-      if: (inputs.badge != '' || inputs.asterisk != '' || inputs.site != '') && steps.render-cache.outputs.cache-hit != 'true'
+      if: (inputs.badge != '' || inputs.asterisk != '' || inputs.site != '' || inputs.vibe != '' || inputs.pack != '' || inputs.collectibles != '' || inputs.tcg != '' || inputs.persona != '' || inputs.stickers != '' || inputs.vinyl != '') && steps.render-cache.outputs.cache-hit != 'true'
       shell: bash
       run: cd "$GITHUB_ACTION_PATH/packages/render" && npm ci --omit=dev --no-audit --no-fund
+    - name: 安装回放与卡包依赖 · Install vibe and pack dependencies
+      if: inputs.vibe != '' || inputs.pack != ''
+      shell: bash
+      run: cd "$GITHUB_ACTION_PATH/packages/cli" && npm ci --no-audit --no-fund
     - name: 生成 · Generate
       shell: bash
       env:
@@ -116,25 +155,43 @@ runs:
         ASTERISK: ${{ inputs.asterisk }}
         DOC: ${{ inputs.doc }}
         SITE: ${{ inputs.site }}
+        VIBE: ${{ inputs.vibe }}
+        PACK: ${{ inputs.pack }}
+        COLLECTIBLES: ${{ inputs.collectibles }}
+        TCG: ${{ inputs.tcg }}
+        PERSONA: ${{ inputs.persona }}
+        STICKERS: ${{ inputs.stickers }}
+        VINYL: ${{ inputs.vinyl }}
         NOTES: ${{ inputs.release-notes }}
         PRC: ${{ inputs.pr-comment }}
       run: |
         set -e
         say() { if [ "$LANG_CT" = en ]; then echo "$2"; else echo "$1"; fi; }
-        if [ -z "$BADGE$ASTERISK$BADGE_JSON$DOC$SITE" ] && [ "$NOTES" != true ] && [ "$PRC" != true ]; then
-          say "::warning::creditia: 未配置任何输出。请至少设置 badge、asterisk、badge-json、doc、site、release-notes 或 pr-comment 之一。" "::warning::creditia: no outputs configured. Set at least one of badge, asterisk, badge-json, doc, site, release-notes, or pr-comment."
+        if [ -z "$BADGE$ASTERISK$BADGE_JSON$DOC$SITE$VIBE$PACK$COLLECTIBLES$TCG$PERSONA$STICKERS$VINYL" ] && [ "$NOTES" != true ] && [ "$PRC" != true ]; then
+          say "::warning::creditia: 未配置任何输出。请至少设置 badge、asterisk、badge-json、doc、site、vibe、pack、collectibles、tcg、persona、stickers、vinyl、release-notes 或 pr-comment 之一。" "::warning::creditia: no outputs configured. Set at least one of badge, asterisk, badge-json, doc, site, vibe, pack, collectibles, tcg, persona, stickers, vinyl, release-notes, or pr-comment."
           exit 0
         fi
         if [ -n "$BADGE_JSON" ]; then $CT badge-json --credits "$CREDITS" --lang "$LANG_CT" --group "$GROUP" --out "$BADGE_JSON"; fi
         if [ ! -f "$CREDITS" ]; then
           # 只写 PR 评论、Release 说明时不需要 credits.json（读提交盖章）
-          if [ -z "$BADGE$ASTERISK$DOC$SITE" ]; then exit 0; fi
+          if [ -z "$BADGE$ASTERISK$DOC$SITE$VIBE$PACK$COLLECTIBLES$TCG$PERSONA$STICKERS$VINYL" ]; then exit 0; fi
           say "::error::没有 $CREDITS。先在本机运行 creditia analyze && creditia publish，把 credits.json 提交进仓库。" "::error::no $CREDITS. Run creditia analyze && creditia publish locally first, then commit credits.json."; exit 1
         fi
         if [ -n "$BADGE" ]; then $CT export --credits "$CREDITS" --piece badge --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$BADGE"; fi
         if [ -n "$ASTERISK" ]; then $CT export --credits "$CREDITS" --piece asterisk --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "$ASTERISK"; fi
         if [ -n "$DOC" ]; then $CT doc --credits "$CREDITS" --lang "$LANG_CT" --out "$DOC"; fi
         if [ -n "$SITE" ]; then $CT site --credits "$CREDITS" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$SITE"; fi
+        if [ -n "$VIBE" ]; then $CT vibe --credits "$CREDITS" --lang "$LANG_CT" --out "$VIBE"; fi
+        if [ -n "$PACK" ]; then $CT pack --credits "$CREDITS" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$PACK"; fi
+        if [ -n "$COLLECTIBLES" ]; then
+          for piece in tcg persona stickers vinyl; do
+            $CT export --credits "$CREDITS" --piece "$piece" --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --format svg --out "${COLLECTIBLES%/}/$piece.svg"
+          done
+        fi
+        if [ -n "$TCG" ]; then $CT export --credits "$CREDITS" --piece tcg --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$TCG"; fi
+        if [ -n "$PERSONA" ]; then $CT export --credits "$CREDITS" --piece persona --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$PERSONA"; fi
+        if [ -n "$STICKERS" ]; then $CT export --credits "$CREDITS" --piece stickers --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$STICKERS"; fi
+        if [ -n "$VINYL" ]; then $CT export --credits "$CREDITS" --piece vinyl --style "$STYLE" --lang "$LANG_CT" --group "$GROUP" --out "$VINYL"; fi
     - name: 跟着发版 · Release credits
       if: inputs.release-notes == 'true' || inputs.pr-comment == 'true'
       shell: bash
@@ -148,6 +205,13 @@ runs:
         ASTERISK: ${{ inputs.asterisk }}
         DOC: ${{ inputs.doc }}
         SITE: ${{ inputs.site }}
+        VIBE: ${{ inputs.vibe }}
+        PACK: ${{ inputs.pack }}
+        COLLECTIBLES: ${{ inputs.collectibles }}
+        TCG: ${{ inputs.tcg }}
+        PERSONA: ${{ inputs.persona }}
+        STICKERS: ${{ inputs.stickers }}
+        VINYL: ${{ inputs.vinyl }}
         NOTES: ${{ inputs.release-notes }}
         PRC: ${{ inputs.pr-comment }}
         PR_ARTIFACT_DIR: ${{ inputs.pr-artifact-dir }}
@@ -187,6 +251,6 @@ runs:
           if [ -n "$PR_ARTIFACT_DIR" ]; then ARTIFACT_ARG=(--artifact-dir "$PR_ARTIFACT_DIR"); fi
           $CT ci github run "${O[@]}" "${ARTIFACT_ARG[@]}"
         fi
-        if [ "$matched" -eq 0 ] && [ -z "$BADGE$ASTERISK$BADGE_JSON$DOC$SITE" ]; then
+        if [ "$matched" -eq 0 ] && [ -z "$BADGE$ASTERISK$BADGE_JSON$DOC$SITE$VIBE$PACK$COLLECTIBLES$TCG$PERSONA$STICKERS$VINYL" ]; then
           say "::warning::creditia: 当前事件（$EVENT）与已启用的操作不匹配，且未设置静态输出，未执行任何操作。release-notes 需要 release 事件，pr-comment 需要 pull_request 事件。" "::warning::creditia: current event ($EVENT) does not match any enabled action and no static outputs are set; nothing ran. release-notes requires a release event and pr-comment requires a pull_request event."
         fi

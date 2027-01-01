@@ -11,9 +11,12 @@ import { captureFocusKey, closeModalDialog, openModalDialog, restoreFocusKey } f
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const read = (id: string) => JSON.parse($(id).textContent || 'null');
 const art: ToyArt = read('#vibe-art'), embedded: ReplayFile | null = read('#vibe-data');
-const framed = window.parent !== window && new URLSearchParams(location.search).has('project');
-const shell = '<!doctype html>\n'+document.documentElement.outerHTML;
-let r: Replay | null = embedded?.replay ?? null, v = initial(embedded?.lang === 'en' ? 'en' : 'zh');
+const params = new URLSearchParams(location.search);
+const framed = window.parent !== window && params.has('project');
+const shell = ('<!doctype html>\n' + document.documentElement.outerHTML).replace(/<script id="vibe-demo">[\s\S]*?<\/script>\n?/, '');
+const demoSample = () => (window as any).__CREDITIA_DEMO__?.credits?.catnap;
+const hasSample = () => Boolean(demoSample()) || location.protocol === 'http:' || location.protocol === 'https:';
+let r: Replay | null = embedded?.replay ?? null, v = initial((embedded?.lang ?? (params.get('lang') === 'en' ? 'en' : 'zh')) === 'en' ? 'en' : 'zh');
 let includeNames = embedded?.named !== false;
 let uploadSeq = 0, noticeTimer = 0;
 const screen = $('#screen'), dialog = $<HTMLDialogElement>('#details'), input = $<HTMLInputElement>('#archive-input');
@@ -42,7 +45,8 @@ function paint(options: { moveFocus?: boolean } = {}) {
   for (const lang of ['zh','en']) $(`[data-act=${lang}]`).setAttribute('aria-pressed',String(lang===v.lang));
   $('footer').hidden = !r;
   if (!r) {
-    screen.innerHTML = `<section class="scene upload-view" tabindex="-1"><img class="toy" src="${art.scroll}" alt=""><h1 tabindex="-1">${t('项目回顾','Project Replay')}</h1><button class="start" data-act="upload">${t('打开 credits.json','Open credits.json')} <span>→</span></button></section>`;
+    const sample = hasSample() ? `<button class="start sample" data-act="sample">${t('体验 catnap 示例','Try catnap replay')} <span>▶</span></button>` : '';
+    screen.innerHTML = `<section class="scene upload-view" tabindex="-1"><img class="toy" src="${art.scroll}" alt=""><h1 tabindex="-1">${t('项目回顾','Project Replay')}</h1><div class="upload-actions"><button class="start" data-act="upload">${t('打开 credits.json','Open credits.json')} <span>→</span></button>${sample}</div></section>`;
     if (wasInScreen || options.moveFocus) restoreFocusKey(screen, focusKey, sceneFocusTarget);
     return;
   }
@@ -101,11 +105,27 @@ function showDetails(action: string, button: HTMLElement) {
   $('.dialog-content h2').id='detail-title';$('.dismiss').setAttribute('aria-label',pick(v.lang)('关闭','Close'));
   openModalDialog(dialog, { opener: button, labelledBy: 'detail-title', initialFocus: () => $('.dismiss') });
 }
+async function loadSample() {
+  const seq = ++uploadSeq;
+  try {
+    const raw = demoSample() ?? await (async () => {
+      const response = await fetch('/__dev/credits?id=catnap');
+      if (!response.ok) throw new Error(String(response.status));
+      return response.json();
+    })();
+    const next = buildReplay(raw, includeNames);
+    if (seq !== uploadSeq) return;
+    r = next; v = initial(v.lang); $('#notice').hidden = true; paint();
+  } catch {
+    if (seq === uploadSeq) status(pick(v.lang)('示例档案暂时不可用，请打开本地 credits.json。','Sample archive is unavailable. Choose a local credits.json instead.'));
+  }
+}
 function activate(b: HTMLButtonElement) {
   const action=b.dataset.act, t=pick(v.lang);
   switch(action) {
     case 'zh': case 'en': v.lang=action;paint();break;
     case 'upload': input.click();break;
+    case 'sample': loadSample();break;
     case 'prev': move(-1);break;
     case 'next': move(1);break;
     case 'exit': if (framed) window.parent.postMessage('creditia:close-vibe',location.origin);break;
@@ -176,4 +196,5 @@ screen.addEventListener('touchend',e=>{
 },{passive:true});
 screen.addEventListener('touchcancel',()=>{start=null;});
 paint();
+if (!r && !framed && params.has('sample')) loadSample();
 if (framed) window.parent.postMessage('creditia:vibe-ready',location.origin);
