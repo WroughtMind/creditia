@@ -2,7 +2,7 @@ import { LOGOS } from '../logos.ts';
 import { LOGO_OF } from '../agent-brands.ts';
 import vendorSchema from '../../../schema/vendors.json' with { type: 'json' };
 
-export interface Material { color: string; light: string; shade: string; logo?: string }
+interface Material { color: string; light: string; shade: string; logo?: string }
 const brands = {
   claude:   ['Claude',   'claude',       '#ff7542', '#ffe7b4', '#872b20'],
   gpt:      ['GPT',      'openai',       '#12bc94', '#c3ffe8', '#075047'],
@@ -29,7 +29,7 @@ export const VENDOR_BY_BRAND: Record<Brand, string> = Object.fromEntries(
   vendorSchema.vendors.map((entry) => [entry.brand, entry.vendor]),
 ) as Record<Brand, string>;
 const unknown: Material = { color: '#b28aaf', light: '#fff0f8', shade: '#51334e' };
-export interface ModelWord { brand: Brand | 'unknown'; family: string; series: string; variant: string; name: string }
+interface ModelWord { brand: Brand | 'unknown'; family: string; series: string; variant: string; name: string }
 export function material(brand: ModelWord['brand']): Material {
   if (brand === 'unknown') return unknown;
   const [, logo, color, light, shade] = brands[brand];

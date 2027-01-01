@@ -13,14 +13,14 @@ import { themeDot, themeName, THEME_INFO } from './catalog.ts';
 import type { Theme } from './themes.ts';
 
 /** rgba(...) / #RRGGBB → 颜色 + 不透明度（SVG 属性里分开写，resvg 和浏览器都认） */
-export function paint(c: string): { c: string; o: number } {
+function paint(c: string): { c: string; o: number } {
   const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+))?\s*\)$/.exec(c.trim());
   if (!m) return { c, o: 1 };
   const hex = '#' + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('');
   return { c: hex, o: m[4] === undefined ? 1 : Number(m[4]) };
 }
 /** 半透明色叠在底色上得到的实色（色阶、混色要用实色） */
-export const solid = (c: string, over: string) => { const p = paint(c); return p.o >= 1 ? p.c : mix(over, p.c, p.o); };
+const solid = (c: string, over: string) => { const p = paint(c); return p.o >= 1 ? p.c : mix(over, p.c, p.o); };
 const fillOf = (c: string) => { const p = paint(c); return { fill: p.c, fillOpacity: p.o < 1 ? p.o : undefined }; };
 const strokeOf = (c: string) => { const p = paint(c); return { stroke: p.c, strokeOpacity: p.o < 1 ? p.o : undefined }; };
 

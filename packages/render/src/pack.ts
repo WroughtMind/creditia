@@ -8,7 +8,7 @@ import { markSvg } from './mark.ts';
 import { esc } from './svg.ts';
 
 export const PACK_PIECES = ['tcg', 'persona', 'stickers', 'vinyl'] as const;
-export interface PackPrint { id: string; name: string; svg: string; w: number; h: number }
+interface PackPrint { id: string; name: string; svg: string; w: number; h: number }
 export function collectorPack(m: Model, style: Style) {
   const cards: PackPrint[] = PACK_PIECES.map(id => {
     const { w, h, svg } = art(id, m, style)!;
@@ -16,9 +16,9 @@ export function collectorPack(m: Model, style: Style) {
   });
   return { project: m.project, lang: m.lang, foil: collectibleMedia.holo_core_art, cards, stickers: individualStickers(m) };
 }
-export type CollectorPack = ReturnType<typeof collectorPack>;
+type CollectorPack = ReturnType<typeof collectorPack>;
 
-export interface PackTemplate { html: string; css: string; script: string; zip: string }
+interface PackTemplate { html: string; css: string; script: string; zip: string }
 export function packDocument(pack: CollectorPack, template: PackTemplate) {
   const parts: Record<string, string> = {
     LANG: pack.lang, TITLE: esc(pack.project + (pack.lang === 'zh' ? ' · 纪念卡包' : ' · Card Pack')),

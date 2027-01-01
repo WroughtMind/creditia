@@ -1,14 +1,14 @@
 // Every desktop material has a named, deterministic entrance. Piece renderers
 // still own their data motion (shares, rings, cells, chronology and scrolling).
-export type MaterialMotion = 'line' | 'split' | 'glass' | 'shutter' | 'curtain' | 'columns' | 'page' | 'iris'
+type MaterialMotion = 'line' | 'split' | 'glass' | 'shutter' | 'curtain' | 'columns' | 'page' | 'iris'
   | 'blocks' | 'scan' | 'neon' | 'pixels' | 'ink' | 'bands' | 'press' | 'writing' | 'bubbles' | 'folds' | 'leaves' | 'panels' | 'slices'
   | 'spring' | 'diffraction' | 'keystroke';
-export interface MotionProfile {
+interface MotionProfile {
   material: MaterialMotion; durationMs: number; starMs: number; stagger: number; parts: number; distance: number; steps?: number;
 }
 const profile = (material: MaterialMotion, durationMs: number, starMs: number, stagger: number, parts: number, distance: number, steps?: number): MotionProfile =>
   ({ material, durationMs, starMs, stagger, parts, distance, ...(steps ? { steps } : {}) });
-export const MOTION_PROFILES: Record<string, MotionProfile> = {
+const MOTION_PROFILES: Record<string, MotionProfile> = {
   'minimal-light': profile('line', 1500, 1800, .24, 1, 6),
   'minimal-dark': profile('split', 1600, 1800, .26, 2, 8),
   glass: profile('glass', 1900, 2100, .36, 5, 16),
@@ -41,7 +41,7 @@ export const MOTION_PROFILES: Record<string, MotionProfile> = {
 };
 const aliases: Record<string, string> = { minimal: 'minimal-light', noir: 'minimal-dark' };
 export const motionProfile = (style: string): MotionProfile => MOTION_PROFILES[aliases[style] ?? style] ?? MOTION_PROFILES['minimal-light'];
-export const unit = (t: number) => Math.max(0, Math.min(1, t));
+const unit = (t: number) => Math.max(0, Math.min(1, t));
 /** Delays depend on position, never randomness or the host's frame rate. */
 export function materialProgress(profile: MotionProfile, t: number, index = 0, count = 1): number {
   const start = count > 1 ? profile.stagger * index / (count - 1) : 0;

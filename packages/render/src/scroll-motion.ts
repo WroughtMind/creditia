@@ -1,9 +1,9 @@
 /** 固定阅读轴与语义章节；三端从一次 RGBA 图集轻量合成完整字组，不逐帧栅格化长卷。 */
-export interface ScrollKey { offset: number; y: number; easing?: 'steps(1, end)' }
+interface ScrollKey { offset: number; y: number; easing?: 'steps(1, end)' }
 export interface ScrollLayer { x: number; y: number; w: number; h: number; paint: string; role: 'chapter' | 'role' | 'credits' | 'line'; chapter: number; start?: number; duration?: number }
-export interface ScrollMaterial { style: string; layers: ScrollLayer[] }
+interface ScrollMaterial { style: string; layers: ScrollLayer[] }
 export interface ScrollMotion { kind: 'scroll'; viewW: number; viewH: number; secs: number; keys: ScrollKey[]; material?: ScrollMaterial }
-export type ScrollReading = 'continuous' | 'sections' | 'lines';
+type ScrollReading = 'continuous' | 'sections' | 'lines';
 /** 投影/光学表面连续运动，纸本按章节阅读，字符屏按真实行距进纸。 */
 export const SCROLL_READING: Record<string, ScrollReading> = {
   minimal: 'continuous', 'minimal-light': 'continuous', noir: 'continuous', 'minimal-dark': 'continuous',

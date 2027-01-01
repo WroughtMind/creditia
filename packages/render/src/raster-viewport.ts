@@ -2,7 +2,7 @@
 // resvg 0.35 aborts while intersecting some of those layers with a small canvas.
 // Rasterize the declared full vertical extent, then crop on integer pixel rows.
 // The artwork's visible viewport and the sampling grid remain unchanged.
-export interface RasterViewport { svg: string; width: number; height: number; top: number; fullHeight: number; window?: { x: number; y: number; w: number; h: number; bg: string } }
+interface RasterViewport { svg: string; width: number; height: number; top: number; fullHeight: number; window?: { x: number; y: number; w: number; h: number; bg: string } }
 const marker = /\bdata-creditia-raster="([\d.eE+ -]+)"/;
 const rootTag = /^<svg\b[^>]*>/;
 export function rasterExtent(svg: string): [number, number] | undefined {

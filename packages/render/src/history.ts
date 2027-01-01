@@ -1,7 +1,7 @@
 // 贡献柱状图的共同口径：有版本节点按版本，没有则按月；旧档案只有周明细时保留周粒度。
 // 时间分组不写入 versions，也不冒充发布版本。别人的提交算那位贡献者，和工具、未确认一起占满一根柱子。
-export type HistoryBasis = 'versions' | 'months' | 'weeks';
-export interface HistoryBucket { tag: string; date: string; by: Record<string, number>; total: number }
+type HistoryBasis = 'versions' | 'months' | 'weeks';
+interface HistoryBucket { tag: string; date: string; by: Record<string, number>; total: number }
 export interface ContributionHistory { basis: HistoryBasis; buckets: HistoryBucket[]; missing: boolean }
 
 const positive = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;

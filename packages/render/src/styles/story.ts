@@ -68,7 +68,7 @@ export const manuscript: Style = defineStyle({
 
 const LEAF = '#2F3B2A';
 /** 积云：一团团圆叠起来，底部带一点阴影 */
-export function cloud(s: Scene, cx: number, cy: number, W: number, seed: number) {
+function cloud(s: Scene, cx: number, cy: number, W: number, seed: number) {
   const rnd = rng(seed);
   const parts: string[] = [];
   const n = 7 + Math.floor(rnd() * 4);

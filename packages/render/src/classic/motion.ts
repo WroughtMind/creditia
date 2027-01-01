@@ -4,8 +4,8 @@ import type { Theme } from './themes.ts';
 import { measure, wrap } from '../svg.ts';
 import type { Seen } from './hits.ts';
 
-export type MotionKind = 'row' | 'title' | 'bar-x' | 'bar-y' | 'cell' | 'intensity' | 'area' | 'radial' | 'print' | 'neon-print' | 'neon-guide' | 'neon-lane' | 'lane-rule' | 'sheet' | 'signature' | 'card' | 'credits' | 'clap';
-export interface MotionCue { kind: MotionKind; order?: number; total?: number; travel?: number; grid?: number; plane?: 'count' | 'area' | 'time'; columns?: number; row?: number; column?: number; rows?: number; level?: number; run?: number; runs?: number; lane?: string; guide?: { x?: number; y?: number; width: number; textChild?: number } }
+type MotionKind = 'row' | 'title' | 'bar-x' | 'bar-y' | 'cell' | 'intensity' | 'area' | 'radial' | 'print' | 'neon-print' | 'neon-guide' | 'neon-lane' | 'lane-rule' | 'sheet' | 'signature' | 'card' | 'credits' | 'clap';
+interface MotionCue { kind: MotionKind; order?: number; total?: number; travel?: number; grid?: number; plane?: 'count' | 'area' | 'time'; columns?: number; row?: number; column?: number; rows?: number; level?: number; run?: number; runs?: number; lane?: string; guide?: { x?: number; y?: number; width: number; textChild?: number } }
 
 interface TerminalCursorTarget { group: Node; texts: { node: Node; inherited: Record<string, any> }[] }
 /** 只记录作者明确交出的字组；嵌套字组各自负责自己的字，不重复在整张卡片上放读头。 */

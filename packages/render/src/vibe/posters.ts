@@ -8,7 +8,7 @@ export type PosterId = typeof posterIds[number];
 export const posterName = (id: PosterId, lang: Lang) => ({ persona: pick(lang)('写法画像卡', 'Builder persona'), highlights: pick(lang)('高光贴纸卡', 'Highlight stickers'), quote: pick(lang)('代表提交卡', 'Biggest change') })[id];
 const type = { family: 'Inter, PingFang SC, Noto Sans SC, sans-serif', weight: 700 };
 const black = { family: 'Archivo Black, Arial Black, PingFang SC, Noto Sans SC, sans-serif', weight: 400 };
-export const enamelColors: Record<string, [string, string, string]> = {
+const enamelColors: Record<string, [string, string, string]> = {
   pink: ['#ffb6df', '#ff2a85', '#6b0938'], orange: ['#ffd58c', '#ff5518', '#842c13'],
   violet: ['#e1caff', '#9957ff', '#432079'], blue: ['#b6edff', '#347aff', '#173c86'],
   green: ['#adffe0', '#15bf8b', '#0c554c'],

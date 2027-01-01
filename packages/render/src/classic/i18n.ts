@@ -50,7 +50,7 @@ const RULES: [RegExp, string | ((...a: string[]) => string)][] = [
 const CJK = /[一-鿿、，：；（）「」]/;
 /** 拼在长句里的词：长的先换，免得「每周新增代码」里的「代码」先被换掉 */
 const BY_LENGTH = Object.entries(WORDS).filter(([zh]) => zh.length >= 2).sort((a, b) => b[0].length - a[0].length);
-export function enText(s: string): string {
+function enText(s: string): string {
   if (!CJK.test(s)) return s;
   const t = s.trim();
   if (WORDS[t] !== undefined) return s.replace(t, WORDS[t]);

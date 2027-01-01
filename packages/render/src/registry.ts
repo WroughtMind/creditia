@@ -17,7 +17,7 @@ import { motionDuration } from './motion.ts';
 import { scrollSamples, scrollY } from './scroll-motion.ts';
 import { scrollFrameContent } from './scroll-frame.ts';
 
-export interface PieceDef {
+interface PieceDef {
   name: string;
   en: string;
   /** 回答的问题 */

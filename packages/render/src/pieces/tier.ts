@@ -294,7 +294,7 @@ function center(m: Model, st: Style, o: PieceOpts): Scene {
 }
 
 /** 六项能力：贡献、速度、广度、持久、精确、势头。按 agent 之间的相对值评 A–E */
-export function abilities(m: Model, a: Agent) {
+function abilities(m: Model, a: Agent) {
   const agents = m.agents.filter((x) => x.kind === 'agent');
   const areaCount = (key: string) => {
     let n = 0;
