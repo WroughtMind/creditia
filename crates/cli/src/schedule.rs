@@ -4,6 +4,7 @@
 //! App 设置里的「备份 AI 工具记录 · 一直」是另一份（名字不同，互不覆盖）；两份都开只是多收一次，收过的不会重复记。
 
 use creditia_core::tr;
+use creditia_store::launchd;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,64 +12,29 @@ use std::process::Command;
 type R<T> = Result<T, String>;
 
 /// 多久收一次（秒），和 App 的后台备份一样
-pub const EVERY: u64 = 3600;
+pub const EVERY: u64 = launchd::EVERY;
 const LABEL: &str = "dev.creditia.collect.cli";
 const UNIT: &str = "creditia-collect";
 const TASK: &str = "creditia-collect";
 
-/// $0 是核心，$1 是作品库目录。先写临时文件再改名，读到的总是完整的一份
-const SCRIPT: &str = r#"[ -x "$0" ] || exit 0; mkdir -p "$1" || exit 0; "$0" collect --all --json > "$1/collect-schedule.json.tmp" 2>/dev/null; mv -f "$1/collect-schedule.json.tmp" "$1/collect-schedule.json""#;
+const CONFIG: launchd::Config = launchd::Config {
+    label: LABEL,
+    comment: "creditia schedule install 装的：每小时把各项目的新记录收进作品库。creditia schedule uninstall 删除",
+    out_file: "collect-schedule.json",
+    summary_by: None,
+};
 
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).filter(|h| !h.is_empty()).map(PathBuf::from)
-}
-
-fn out_file() -> PathBuf {
-    creditia_store::data_dir().join("collect-schedule.json")
 }
 
 fn creditia_home() -> Option<String> {
     std::env::var("CREDITIA_HOME").ok().filter(|h| !h.is_empty())
 }
 
-fn xml(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
 /// launchd 任务。launchd 的 PATH 很短，补上 Homebrew 的位置，核心才找得到 git
 pub fn plist(core: &Path, lib: &Path, creditia_home: Option<&str>) -> String {
-    let home = creditia_home.map(|h| format!("\n    <key>CREDITIA_HOME</key><string>{}</string>", xml(h))).unwrap_or_default();
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- creditia schedule install 装的：每小时把各项目的新记录收进作品库。creditia schedule uninstall 删除 -->
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>{LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/bin/sh</string>
-    <string>-c</string>
-    <string>{}</string>
-    <string>{}</string>
-    <string>{}</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>{home}
-  </dict>
-  <key>StartInterval</key><integer>{EVERY}</integer>
-  <key>RunAtLoad</key><true/>
-  <key>ProcessType</key><string>Background</string>
-  <key>LowPriorityIO</key><true/>
-  <key>Nice</key><integer>10</integer>
-</dict>
-</plist>
-"#,
-        xml(SCRIPT),
-        xml(&core.display().to_string()),
-        xml(&lib.display().to_string()),
-    )
+    launchd::plist(&CONFIG, core, lib, creditia_home)
 }
 
 /// systemd 的一个参数：放进双引号；`\` `"` 转义，`$` `%` 写两遍（systemd 自己会展开它们）
@@ -79,9 +45,10 @@ fn sd(s: &str) -> String {
 /// systemd 用户服务 + 定时器（错过的整点开机后补跑一次）
 pub fn systemd(core: &Path, lib: &Path, creditia_home: Option<&str>) -> (String, String) {
     let env = creditia_home.map(|h| format!("Environment={}\n", sd(&format!("CREDITIA_HOME={h}")))).unwrap_or_default();
+    let script = launchd::script(CONFIG.out_file);
     let service = format!(
         "# creditia schedule install 装的：把各项目的新记录收进作品库。creditia schedule uninstall 删除\n[Unit]\nDescription=creditia: collect AI tool records into the library\n\n[Service]\nType=oneshot\n{env}ExecStart=/bin/sh -c {} {} {}\nNice=10\nIOSchedulingClass=idle\n",
-        sd(SCRIPT),
+        sd(&script),
         sd(&core.display().to_string()),
         sd(&lib.display().to_string()),
     );
@@ -92,10 +59,6 @@ pub fn systemd(core: &Path, lib: &Path, creditia_home: Option<&str>) -> (String,
 /// Windows 计划任务要运行的命令
 pub fn task_command(core: &Path) -> String {
     format!("\"{}\" collect --all", core.display())
-}
-
-fn plist_path() -> Option<PathBuf> {
-    Some(home()?.join("Library/LaunchAgents").join(format!("{LABEL}.plist")))
 }
 
 fn unit_dir() -> Option<PathBuf> {
@@ -120,18 +83,12 @@ fn core() -> R<PathBuf> {
 
 /// 上一轮的结果：时间取文件的修改时间，数字从输出里数
 fn last() -> Value {
-    let p = out_file();
-    let Some(at) = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) else { return Value::Null };
-    let v: Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    let c = v["collected"].as_array().cloned().unwrap_or_default();
-    let failed = c.iter().filter(|x| x["error"].is_string()).count();
-    let new: u64 = c.iter().filter_map(|x| x["newEvidence"].as_u64()).sum();
-    json!({ "at": at.as_secs() as i64, "projects": c.len() - failed, "failed": failed, "newEvidence": new })
+    launchd::last_summary(&CONFIG)
 }
 
 fn installed() -> (bool, Option<PathBuf>) {
     if cfg!(target_os = "macos") {
-        let p = plist_path();
+        let p = launchd::plist_path(&CONFIG);
         (p.as_ref().is_some_and(|p| p.exists()), p)
     } else if cfg!(windows) {
         (run("schtasks", &["/Query", "/TN", TASK]).is_ok(), None)
@@ -172,11 +129,10 @@ fn install() -> R<Value> {
     let mut notes = vec![];
     let path: PathBuf;
     if cfg!(target_os = "macos") {
-        path = plist_path().ok_or(tr!("找不到用户目录", "no home directory"))?;
-        let domain = format!("gui/{}", run("id", &["-u"])?.trim());
-        let _ = run("launchctl", &["bootout", &domain, &path.display().to_string()]); // 装过旧的先卸；没装过会报错，不管
+        path = launchd::plist_path(&CONFIG).ok_or(tr!("找不到用户目录", "no home directory"))?;
+        let _ = launchd::bootout(&path); // 装过旧的先卸；没装过会报错，不管
         write(&path, &plist(&core, &lib, ch.as_deref()))?;
-        run("launchctl", &["bootstrap", &domain, &path.display().to_string()])?;
+        launchd::bootstrap(&path).map_err(|e| e.to_string())?;
     } else if cfg!(windows) {
         path = PathBuf::from(TASK);
         run("schtasks", &["/Create", "/F", "/SC", "HOURLY", "/TN", TASK, "/TR", &task_command(&core)])?;
@@ -216,8 +172,7 @@ fn uninstall() -> R<Value> {
     }
     if cfg!(target_os = "macos") {
         let p = path.unwrap();
-        let domain = format!("gui/{}", run("id", &["-u"])?.trim());
-        let _ = run("launchctl", &["bootout", &domain, &p.display().to_string()]);
+        let _ = launchd::bootout(&p);
         std::fs::remove_file(&p).map_err(|e| e.to_string())?;
     } else if cfg!(windows) {
         run("schtasks", &["/Delete", "/F", "/TN", TASK])?;

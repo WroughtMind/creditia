@@ -1,14 +1,12 @@
 //! Shared evidence collection and native background-agent integration.
 use crate::{
-    analysis_running, app_settings, core_bin, home, run_core_job_with_cancel, AnalysisCancellation,
-    Fail, Res,
+    analysis_running, app_settings, core_bin, run_core_job_with_cancel, AnalysisCancellation, Fail,
+    Res,
 };
-use creditia_store::Library;
+use creditia_store::{launchd, Library};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-#[cfg(target_os = "macos")]
-use std::process::Command;
-pub const COLLECT_EVERY: i64 = 3600;
+pub const COLLECT_EVERY: i64 = launchd::EVERY as i64;
 /// 同一时间只跑一轮（定时的和「现在采集」不叠在一起）
 static COLLECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static ACTIVE_COLLECTION: std::sync::Mutex<Option<(bool, AnalysisCancellation)>> =
@@ -182,36 +180,20 @@ pub fn collect_now() -> Res<Value> {
 const AGENT_LABEL: &str = "dev.creditia.collect";
 /// $0 是核心，$1 是作品库目录。先写临时文件再改名，App 读到的总是完整的一份
 pub const AGENT_SCRIPT: &str = r#"[ -x "$0" ] || exit 0; mkdir -p "$1" || exit 0; "$0" collect --all --json > "$1/collect-agent.json.tmp" 2>/dev/null; mv -f "$1/collect-agent.json.tmp" "$1/collect-agent.json""#;
+const AGENT_CONFIG: launchd::Config = launchd::Config {
+    label: AGENT_LABEL,
+    comment: "creditia App 装的：App 关着时也每小时把各项目的新记录收进作品库。在 App 的设置里关掉就会删掉",
+    out_file: "collect-agent.json",
+    summary_by: Some("agent"),
+};
 
 pub fn agent_out() -> PathBuf {
-    creditia_store::data_dir().join("collect-agent.json")
+    launchd::out_path(&AGENT_CONFIG)
 }
 
 /// 后台任务上一轮的结果：时间取文件的修改时间，数字从核心的输出里数
 pub fn agent_last() -> Value {
-    let p = agent_out();
-    let Some(at) = std::fs::metadata(&p)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-    else {
-        return Value::Null;
-    };
-    let v: Value = std::fs::read_to_string(&p)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let c = v["collected"].as_array().cloned().unwrap_or_default();
-    let failed = c.iter().filter(|x| x["error"].is_string()).count();
-    let new: u64 = c.iter().filter_map(|x| x["newEvidence"].as_u64()).sum();
-    json!({ "at": at.as_secs() as i64, "projects": c.len() - failed, "failed": failed, "newEvidence": new, "by": "agent" })
-}
-
-fn xml(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    launchd::last_summary(&AGENT_CONFIG)
 }
 
 /// launchd 任务的 plist。launchd 的 PATH 很短，补上 Homebrew 的位置，核心才找得到 git
@@ -221,52 +203,11 @@ pub fn agent_plist(
     lib: &std::path::Path,
     creditia_home: Option<&str>,
 ) -> String {
-    let home = creditia_home
-        .map(|h| format!("\n    <key>CREDITIA_HOME</key><string>{}</string>", xml(h)))
-        .unwrap_or_default();
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- creditia App 装的：App 关着时也每小时把各项目的新记录收进作品库。在 App 的设置里关掉就会删掉 -->
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>{AGENT_LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/bin/sh</string>
-    <string>-c</string>
-    <string>{}</string>
-    <string>{}</string>
-    <string>{}</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>{home}
-  </dict>
-  <key>StartInterval</key><integer>{COLLECT_EVERY}</integer>
-  <key>RunAtLoad</key><true/>
-  <key>ProcessType</key><string>Background</string>
-  <key>LowPriorityIO</key><true/>
-  <key>Nice</key><integer>10</integer>
-</dict>
-</plist>
-"#,
-        xml(AGENT_SCRIPT),
-        xml(&core.display().to_string()),
-        xml(&lib.display().to_string()),
-    )
-}
-
-fn agent_plist_path() -> Option<PathBuf> {
-    Some(
-        home()?
-            .join("Library/LaunchAgents")
-            .join(format!("{AGENT_LABEL}.plist")),
-    )
+    launchd::plist(&AGENT_CONFIG, core, lib, creditia_home)
 }
 
 fn agent_installed() -> bool {
-    cfg!(target_os = "macos") && agent_plist_path().is_some_and(|p| p.exists())
+    cfg!(target_os = "macos") && launchd::plist_path(&AGENT_CONFIG).is_some_and(|p| p.exists())
 }
 
 /// 现在这份 App 该装的 plist：核心要是绝对路径（开发时从 PATH 找到的不算）
@@ -287,45 +228,30 @@ fn agent_wanted() -> Res<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn launchctl(args: &[&str]) -> Res<()> {
-    let o = Command::new("/bin/launchctl")
-        .args(args)
-        .output()
-        .map_err(|e| Fail::with("agent_failed", e))?;
-    if o.status.success() {
-        Ok(())
-    } else {
-        Err(Fail::with(
-            "agent_failed",
-            String::from_utf8_lossy(&o.stderr).trim(),
-        ))
+fn agent_fail(err: launchd::LaunchctlError) -> Fail {
+    match err {
+        launchd::LaunchctlError::Spawn { source, .. } => Fail::with("agent_failed", source),
+        launchd::LaunchctlError::Exit { stderr, .. } => Fail::with("agent_failed", stderr),
     }
 }
 
 #[cfg(target_os = "macos")]
 fn agent_install() -> Res<()> {
     let body = agent_wanted()?;
-    let p = agent_plist_path().ok_or(Fail::new("no_home"))?;
+    let p = launchd::plist_path(&AGENT_CONFIG).ok_or(Fail::new("no_home"))?;
     std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| Fail::with("io", e))?;
-    // SAFETY: 只读当前用户的 uid
-    let domain = format!("gui/{}", unsafe { libc::getuid() });
-    let _ = launchctl(&["bootout", &domain, &p.display().to_string()]); // 装过旧的就先卸，没装过会报错，不管
+    let _ = launchd::bootout(&p); // 装过旧的就先卸，没装过会报错，不管
     crate::settings::atomic_bytes(&p, body.as_bytes())?;
-    launchctl(&["bootstrap", &domain, &p.display().to_string()])
+    launchd::bootstrap(&p).map_err(agent_fail)
 }
 
 #[cfg(target_os = "macos")]
 fn agent_uninstall() -> Res<()> {
-    let Some(p) = agent_plist_path() else {
+    let Some(p) = launchd::plist_path(&AGENT_CONFIG) else {
         return Ok(());
     };
     if p.exists() {
-        // SAFETY: 只读当前用户的 uid
-        let _ = launchctl(&[
-            "bootout",
-            &format!("gui/{}", unsafe { libc::getuid() }),
-            &p.display().to_string(),
-        ]);
+        let _ = launchd::bootout(&p);
         std::fs::remove_file(&p).map_err(|e| Fail::with("io", e))?;
     }
     Ok(())
@@ -337,7 +263,7 @@ pub fn agent_refresh() {
     if cfg!(debug_assertions) || !agent_installed() {
         return;
     }
-    let cur = agent_plist_path().and_then(|p| std::fs::read_to_string(p).ok());
+    let cur = launchd::plist_path(&AGENT_CONFIG).and_then(|p| std::fs::read_to_string(p).ok());
     if let Ok(want) = agent_wanted() {
         if cur.as_deref() != Some(want.as_str()) {
             let _ = agent_install();
@@ -359,5 +285,27 @@ pub fn set_collect_agent(on: bool) -> Res<Value> {
     {
         let _ = on;
         Err(Fail::new("unsupported"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn agent_script_and_plist_delegate_to_shared_launchd_module() {
+        assert_eq!(AGENT_SCRIPT, launchd::script(AGENT_CONFIG.out_file));
+        let rendered = agent_plist(
+            Path::new("/Applications/A & B/creditia-core"),
+            Path::new("/Users/me/lib"),
+            Some("/Users/me/home"),
+        );
+        assert!(rendered.contains("<key>Label</key><string>dev.creditia.collect</string>"));
+        assert!(rendered.contains("<string>/Applications/A &amp; B/creditia-core</string>"));
+        assert!(rendered.contains("<key>CREDITIA_HOME</key><string>/Users/me/home</string>"));
+        assert!(rendered.contains(&format!(
+            "<key>StartInterval</key><integer>{COLLECT_EVERY}</integer>"
+        )));
     }
 }
