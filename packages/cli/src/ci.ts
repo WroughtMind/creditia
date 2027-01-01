@@ -77,6 +77,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Fetch Creditia notes
+        run: git fetch origin 'refs/notes/creditia:refs/notes/creditia' || true
       - uses: WroughtMind/creditia@main
         with:
           release-notes: true

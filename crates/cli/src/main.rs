@@ -4,6 +4,7 @@
 mod analyze;
 mod schedule;
 mod agents;
+mod hooks;
 mod ci;
 
 use creditia_adapters as ad;
@@ -38,7 +39,7 @@ fn parse_args() -> Args {
         if let Some(k) = x.strip_prefix("--") {
             if let Some((k, v)) = k.split_once('=') {
                 a.flags.insert(k.into(), v.into());
-            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color" | "staged") {
+            } else if i + 1 < raw.len() && !raw[i + 1].starts_with("--") && !matches!(k, "json" | "fresh" | "force" | "github" | "all" | "yes" | "named" | "no-color" | "staged" | "global" | "fetch-only" | "push-only") {
                 a.flags.insert(k.into(), raw[i + 1].clone());
                 i += 1;
             } else {
@@ -96,12 +97,15 @@ const USAGE_ZH: &str = "用法：creditia-core <命令> [选项]
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
                                    查看带 AI 工具/模型标注的统一差异（工作区、暂存区或提交范围）
   stamp     --agent ID [--model M] [--share S]   给下一次提交盖章
-  hook      install|uninstall|status [--repo P]    提交盖章 hook：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
+  hook      install|uninstall|status [--global] [--repo P]  提交盖章 hook（--global 启用全局 Git Notes 归因与重写迁移）
+  notes     sync|status|show [--remote origin] [--repo P]   同步或查看 refs/notes/creditia 归因记录
   ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
                                                    统一 CI 归因：安装/运行 GitHub Actions（含 Fork 安全评论）与 GitLab CI，或本地预览
   release   install|uninstall|status [--repo P]    跟着发版：写 .github/workflows/creditia.yml（ci github install 的兼容别名）
   integrations [--repo P]          上面两项的现状
   hook-trailers <msgfile>          （hook 调用）追加 Creditia-* trailer
+  hook-post-commit                 （全局 hook 调用）写入 refs/notes/creditia 归因记录
+  hook-rewrite [reason]            （全局 hook 调用）在 rebase/amend/squash 时迁移 refs/notes/creditia
   evidence  export [--out F] | import <文件>   多台电脑之间合并证据库
   schedule  install|uninstall|status        每小时把各项目的新记录收进作品库（工具清理旧日志之前）
   projects                         本地已记录的项目
@@ -135,12 +139,15 @@ const USAGE_EN: &str = "Usage: creditia-core <command> [options]
   diff      [<rev|range>] [--staged] [--repo P] [--level strict|standard|loose]
                                    unified diff with inline AI tool/model annotations (working tree, staged, or revision range)
   stamp     --agent ID [--model M] [--share S]   stamp the next commit
-  hook      install|uninstall|status [--repo P]    commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
+  hook      install|uninstall|status [--global] [--repo P]  commit stamps (--global enables Git Notes attribution & rewrite migration)
+  notes     sync|status|show [--remote origin] [--repo P]   sync or inspect refs/notes/creditia attribution notes
   ci        github|gitlab install|uninstall|status|run | local [--base R] [--repo P]
                                                    unified CI attribution: install/run GitHub Actions (fork-safe) & GitLab CI, or preview locally
   release   install|uninstall|status [--repo P]    release credits: write .github/workflows/creditia.yml (alias for ci github install)
   integrations [--repo P]          where those two stand
   hook-trailers <msgfile>          (called by the hook) append Creditia-* trailers
+  hook-post-commit                 (called by global hook) record attribution in refs/notes/creditia
+  hook-rewrite [reason]            (called by global hook) migrate refs/notes/creditia on rebase/amend/squash
   evidence  export [--out F] | import <file>   merge evidence between machines
   schedule  install|uninstall|status        every hour, collect new records from every project into the library (before tools delete old logs)
   projects                         projects in the library
@@ -193,10 +200,13 @@ fn main() {
         "diff" => cmd_diff(&a),
         "stamp" => cmd_stamp(&a),
         "hook" => cmd_hook(&a),
+        "notes" => hooks::cmd_notes(&a),
         "ci" => ci::cmd_ci(&a, a.repo().ok().is_some_and(|r| hook_installed(&r))),
         "release" => cmd_release(&a),
         "integrations" => cmd_integrations(&a),
         "hook-trailers" => cmd_hook_trailers(&a),
+        "hook-post-commit" => hooks::cmd_hook_post_commit(&a),
+        "hook-rewrite" => hooks::cmd_hook_rewrite(&a),
         "evidence" => cmd_evidence(&a),
         "schedule" => schedule::cmd(a.pos.first().map(String::as_str)).map(|v| (v, vec![])),
         "projects" => cmd_projects(&a),
@@ -1292,6 +1302,10 @@ fn hook_installed(repo: &Path) -> bool {
 }
 
 fn cmd_hook(a: &Args) -> R<(Value, Vec<String>)> {
+    if a.on("global") {
+        let r = hooks::global_hook_set(a.pos.first().map(String::as_str))?;
+        return Ok((r, vec![]));
+    }
     let repo = a.repo()?;
     let r = hook_set(&repo, a.pos.first().map(String::as_str))?;
     Ok((r, vec![]))

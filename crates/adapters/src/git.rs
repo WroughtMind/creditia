@@ -446,7 +446,47 @@ pub fn read_history(repo: &Path, rev: &str, range: Option<&str>, paths: Option<&
     let (mut commits, mut stamps) = parsed.map_err(|e| e.to_string())?;
     web_bodies(repo, &spec, &mut commits, &mut stamps);
     read_ai_notes(repo, &spec, &mut commits);
+    crate::notes::apply_notes(repo, &mut commits, &mut stamps);
     Ok((commits, stamps))
+}
+
+/// Reads a single commit (including root commits) without walking ancestors.
+pub fn read_single_commit(repo: &Path, rev: &str) -> Option<(Commit, Stamps)> {
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "core.quotepath=false",
+            "log",
+            "-1",
+            "--no-merges",
+            "-p",
+            "-M",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            &format!("--format={FMT}"),
+            rev,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let rd = BufReader::with_capacity(256 * 1024, child.stdout.take()?);
+    let (mut commits, stamps) = parse_log(rd, 1, None).ok()?;
+    if !child.wait().ok()?.success() {
+        return None;
+    }
+    Some((commits.pop()?, stamps))
+}
+
+/// Parses raw unified-0 git diff bytes into `Vec<FileAdd>`.
+pub(crate) fn parse_diff_files(diff: &[u8]) -> Vec<FileAdd> {
+    let head = "@@@C\x00diff\x00\x00\x000\x000\x00\x00\x00\x00\x00\n";
+    let (mut out, _) = parse_log(head.as_bytes().chain(diff), 0, None).unwrap_or_default();
+    out.pop().map(|c| c.files).unwrap_or_default()
 }
 
 /// Ask Git for the empty tree in this repository's object format. No object is written.

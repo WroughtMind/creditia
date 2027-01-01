@@ -18,7 +18,7 @@ const HERE = import.meta.dirname;
 const ROOT = path.resolve(HERE, '../../..');
 
 // ───────────────────────── 参数 ─────────────────────────
-const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'compact', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'staged']);
+const SWITCHES = new Set(['json', 'fresh', 'force', 'github', 'all', 'yes', 'list', 'no-color', 'compact', 'refresh', 'check', 'all-projects', 'no-names', 'transparent', 'reduced-motion', 'staged', 'global', 'fetch-only', 'push-only']);
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? '';
 const pos: string[] = [];
@@ -66,7 +66,8 @@ const USAGE_ZH = `用法：creditia <命令> [选项]
   paths | link <路径> | unlink <路径>   一个项目的多处路径
   whoami                            当前在哪个 agent 里运行
   stamp     --agent ID [--model M]  给下一次提交盖章
-  hook      install|uninstall|status   提交盖章：提交时自动加 Creditia-* trailer（工具、模型、各工具行数）
+  hook      install|uninstall|status [--global]  提交盖章（--global 启用全局 Git Notes 归因与重写迁移）
+  notes     sync|status|show [--remote origin]   同步或查看 refs/notes/creditia 归因记录
   ci        github|gitlab install|uninstall|status|run | local [--base R]
                                        统一 CI 归因：安装/运行 GitHub Actions（含 Fork 安全评论）与 GitLab CI，或本地预览
   release   install|uninstall|status   跟着发版：写 .github/workflows/creditia.yml（ci github install 的兼容别名）
@@ -118,7 +119,8 @@ Analysis (Rust core, all local, never calls a model)
   paths | link <path> | unlink <path>   one project in several places
   whoami                            which agent this is running in
   stamp     --agent ID [--model M]  stamp the next commit
-  hook      install|uninstall|status   commit stamps: Creditia-* trailers on commits (tool, model, lines per tool)
+  hook      install|uninstall|status [--global]  commit stamps (--global enables Git Notes attribution & rewrite migration)
+  notes     sync|status|show [--remote origin]   sync or inspect refs/notes/creditia attribution notes
   ci        github|gitlab install|uninstall|status|run | local [--base R]
                                        unified CI attribution: install/run GitHub Actions (fork-safe) & GitLab CI, or preview locally
   release   install|uninstall|status   release credits: write .github/workflows/creditia.yml (alias for ci github install)
@@ -337,7 +339,7 @@ function write(out: string | undefined, data: string | Uint8Array) {
 }
 
 // ───────────────────────── 命令 ─────────────────────────
-const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'status', 'diff', 'projects', 'stamp', 'hook', 'hook-trailers', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
+const PASS = new Set(['discover', 'init', 'analyze', 'update', 'collect', 'doctor', 'agents', 'run', 'capture', 'blame', 'status', 'diff', 'projects', 'stamp', 'hook', 'hook-trailers', 'hook-post-commit', 'hook-rewrite', 'notes', 'release', 'integrations', 'paths', 'link', 'unlink', 'whoami', 'evidence', 'schedule']);
 
 const LOCAL = new Set(['vibe', 'doc', 'release-notes', 'pr-comment', 'summary', 'badge-json', 'pack', 'export', 'board', 'site', 'publish', 'fetch']);
 

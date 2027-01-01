@@ -74,6 +74,7 @@ pub mod crush;
 pub mod cursor;
 pub mod gemini;
 pub mod git;
+pub mod notes;
 mod command;
 pub mod squash;
 pub mod goose;

@@ -17,9 +17,67 @@ export function gitOut(cwd: string, args: string[]): string {
   return r.ok ? r.stdout : '';
 }
 
-/** 提交上的盖章、提交 SHA、提交主题和每个文件的新增行数。walk 为假时 revs 就是那几个提交，否则是一个范围 */
+/** 解析 refs/notes/creditia 里的 JSON note（兼容 concatenate 拼接的多段 JSON） */
+function parseCreditiaNote(raw: string): { lines?: string; harness?: string; model?: string } | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const notes: any[] = [];
+  let depth = 0, start = -1, inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') { if (depth === 0) start = i; depth++; }
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try { notes.push(JSON.parse(s.slice(start, i + 1))); } catch { /* ignore malformed */ }
+        start = -1;
+      }
+    }
+  }
+  if (!notes.length) return null;
+  let total = 0, hasSummary = false;
+  const counts = new Map<string, number>();
+  const harnesses = new Map<string, string | undefined>();
+  for (const n of notes) {
+    if (typeof n?.harness === 'string' && n.harness) {
+      harnesses.set(n.harness, typeof n.model === 'string' && n.model ? n.model : undefined);
+    }
+    if (Array.isArray(n?.summary) && n.summary.length === 2 && Array.isArray(n.summary[0]) && typeof n.summary[1] === 'number') {
+      hasSummary = true;
+      total += n.summary[1];
+      for (const pair of n.summary[0]) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'number') {
+          counts.set(pair[0], (counts.get(pair[0]) ?? 0) + pair[1]);
+        }
+      }
+    }
+  }
+  let lines: string | undefined;
+  if (hasSummary) {
+    const parts = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, v]) => `${k} ${v}`);
+    lines = parts.length ? `${parts.join(', ')} / ${total}` : `/ ${total}`;
+  }
+  const single = harnesses.size === 1 ? [...harnesses.entries()][0] : undefined;
+  return { lines, harness: single?.[0], model: single?.[1] };
+}
+
+/** 提交上的盖章（优先读 refs/notes/creditia，回退到提交 trailer）、提交 SHA、提交主题和每个文件的新增行数。walk 为假时 revs 就是那几个提交，否则是一个范围 */
 export function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[] {
   if (!revs.length) return [];
+  const noteCommits = new Set<string>();
+  if (gitOut(repo, ['rev-parse', '--verify', '-q', 'refs/notes/creditia'])) {
+    for (const row of gitOut(repo, ['notes', '--ref=refs/notes/creditia', 'list']).split('\n')) {
+      const sha = row.trim().split(/\s+/)[1];
+      if (sha) noteCommits.add(sha);
+    }
+  }
   const fmt = '--format=@@@%x00%H%x00%s%x00%(trailers:key=Creditia-Lines,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Harness,valueonly,separator=%x7C)%x00%(trailers:key=Creditia-Model,valueonly,separator=%x7C)';
   const out = gitOut(repo, ['log', ...(walk ? [] : ['--no-walk=unsorted']), '--no-merges', '--numstat', fmt, '--end-of-options', ...revs]);
   if (!out) return [];
@@ -33,8 +91,17 @@ export function stampedOf(repo: string, revs: string[], walk: boolean): Stamped[
       const l = pick(parts[3]);
       const h = pick(parts[4]);
       const m = pick(parts[5]);
+      const note = sha && noteCommits.has(sha) ? parseCreditiaNote(gitOut(repo, ['notes', '--ref=refs/notes/creditia', 'show', sha])) : null;
       const files: StampedFile[] = [];
-      cs.push({ sha, subject, lines: l, harness: h, model: m, added: 0, files });
+      cs.push({
+        sha,
+        subject,
+        lines: note?.lines ?? l,
+        harness: note?.harness ?? h,
+        model: note?.model ?? m,
+        added: 0,
+        files,
+      });
     } else if (cs.length) {
       const m = /^(\d+)\t(\d+)\t(.+)$/.exec(line);
       if (m) {
