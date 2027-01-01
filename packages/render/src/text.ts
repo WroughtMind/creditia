@@ -553,7 +553,13 @@ export function fetchSegs(m: Model, view: View = 'tool', opts: FetchOptions = {}
   const barW = 25;
   const topAgents = m.tools.filter((a) => a.kind === 'agent');
   const topColor = topAgents[0]?.key ?? m.rows.find((a) => a.kind === 'agent')?.key;
-  const rangeText = m.range.from || m.range.to ? `${m.range.from} → ${m.range.to}` : '';
+  const rangeText = m.range.rev
+    ? (m.range.from || m.range.to ? `${m.range.rev} (${m.range.from || '…'} → ${m.range.to || '…'})` : m.range.rev)
+    : m.range.last
+      ? `${m.range.from || '…'} → ${m.range.to || '…'} (${T(m, `最近 ${m.range.last}`, `last ${m.range.last}`)})`
+      : m.range.from || m.range.to
+        ? `${m.range.from} → ${m.range.to}`
+        : '';
 
   const bar = (name: string, p: number, key?: string): Seg[] => {
     const { filled, track } = fracBar(p, barW);
