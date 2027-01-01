@@ -20,7 +20,6 @@ import { motionProfile } from './motion-profiles.ts';
 import { markSvg, sharePetals } from './mark.ts';
 import { nativeFonts } from './fonts.ts';
 
-export const PROTOCOL_VERSION = 1;
 export const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 export const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const GRAPHIC_FORMATS = new Set(['png', 'svg', 'pdf', 'gif', 'html']);
