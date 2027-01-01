@@ -526,7 +526,12 @@ impl Creditia {
                         .disabled(archive_action_disabled)
                         .when_some(archive_action_tip, |button, tip| button.tooltip(tip))
                         .on_click(cx.listener(|view, _, window, cx| {
-                            view.open_panel(Panel::Details, window, cx)
+                            view.open_details_inspector(
+                                crate::details_inspector::DetailsTab::Summary,
+                                None,
+                                window,
+                                cx,
+                            )
                         })),
                 ),
         );
@@ -747,15 +752,25 @@ impl Creditia {
         // 4. Evidence & paths
         let mut evidence_paths = section(self.text("证据与路径", "Evidence & paths"), false);
         if let Some(details) = self.settings_data() {
-            evidence_paths = evidence_paths.child(div().text_size(px(12.)).text_color(muted).child(
-                format!(
-                    "{} {} · {} {}",
-                    self.text("证据", "Evidence"),
-                    details["evidence"],
-                    self.text("会话", "Sessions"),
-                    details["sessions"].as_array().map(Vec::len).unwrap_or(0)
-                ),
-            ));
+            let sessions_summary = format!(
+                "{} {} · {} {}",
+                self.text("证据", "Evidence"),
+                details["evidence"],
+                self.text("会话", "Sessions"),
+                details["sessions"].as_array().map(Vec::len).unwrap_or(0)
+            );
+            evidence_paths = evidence_paths.child(
+                row_button("project-sessions-summary", sessions_summary, "info")
+                    .disabled(self.raw.is_none() || self.settings_id() != self.selected.as_ref())
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.open_details_inspector(
+                            crate::details_inspector::DetailsTab::Sessions,
+                            None,
+                            window,
+                            cx,
+                        );
+                    })),
+            );
             for (index, path) in details["paths"]
                 .as_array()
                 .into_iter()

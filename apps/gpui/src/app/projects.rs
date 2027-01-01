@@ -144,6 +144,7 @@ impl Creditia {
         self.blame = None;
         self.focused = false;
         self.details = None;
+        self.expanded_unit = None;
         self.details_stale = false;
         self.cancel_details_task();
         // Changing the watch cancels its worker asynchronously. Keep its identity
