@@ -51,6 +51,8 @@ actions!(
         ExportArtwork,
         ExportHistory,
         CancelExport,
+        OpenVibeReplay,
+        OpenBoosterPack,
         SwitchProject,
         Settings,
         ProjectSettings,
@@ -408,6 +410,9 @@ pub struct Creditia {
     raster_geometry: (f32, f32, f32, f32),
     raster_changed_at: Instant,
     roam_motion: crate::ui_motion::RoamMotion,
+    card_enter_motion: crate::ui_motion::CardEnterMotion,
+    tile_layout_motion: crate::ui_motion::TileLayoutMotion,
+    dock_motion: crate::ui_motion::DockMotion,
     motion_clock: Instant,
     window_visible: bool,
     selected_tile: Option<usize>,
@@ -416,6 +421,7 @@ pub struct Creditia {
     hovered_tile: Option<usize>,
     pointer: (f32, f32),
     drag: Option<DragState>,
+    drag_hover_format: Option<&'static str>,
     preview_generation: u64,
     catalog_task: Option<PreviewTask>,
     preview_tasks: BTreeMap<String, PreviewTask>,
@@ -467,6 +473,10 @@ pub struct Creditia {
     export_open: bool,
     export_formats_open: bool,
     export_preview: ExportPreview,
+    ceremonial_busy: Option<&'static str>,
+    ceremonial_task: Option<Task<()>>,
+    ceremonial_cancellation: Option<renderer::Cancellation>,
+    ceremonial_output: Option<(String, std::path::PathBuf)>,
     fixture: bool,
     fixture_artworks: BTreeMap<(String, String, String), Option<Arc<Artwork>>>,
     benchmark: bool,
@@ -669,6 +679,9 @@ impl Creditia {
             raster_geometry: (0., 0., 0., 0.),
             raster_changed_at: Instant::now(),
             roam_motion: crate::ui_motion::RoamMotion::default(),
+            card_enter_motion: crate::ui_motion::CardEnterMotion::default(),
+            tile_layout_motion: crate::ui_motion::TileLayoutMotion::default(),
+            dock_motion: crate::ui_motion::DockMotion::default(),
             motion_clock: Instant::now(),
             window_visible: true,
             selected_tile: None,
@@ -677,6 +690,7 @@ impl Creditia {
             hovered_tile: None,
             pointer: (0., 0.),
             drag: None,
+            drag_hover_format: None,
             preview_generation: 0,
             catalog_task: None,
             preview_tasks: BTreeMap::new(),
@@ -726,6 +740,10 @@ impl Creditia {
             export_open: false,
             export_formats_open: false,
             export_preview: ExportPreview::default(),
+            ceremonial_busy: None,
+            ceremonial_task: None,
+            ceremonial_cancellation: None,
+            ceremonial_output: None,
             fixture,
             fixture_artworks: BTreeMap::new(),
             benchmark: false,
@@ -1172,6 +1190,9 @@ impl Drop for Creditia {
         if let Some(c) = &self.export_cancellation {
             c.cancel();
         }
+        if let Some(c) = &self.ceremonial_cancellation {
+            c.cancel();
+        }
     }
 }
 
@@ -1187,6 +1208,7 @@ impl Render for Creditia {
             && self.activity_age() >= Duration::from_secs(2);
         self.animate_roam(window);
         self.compute_layout(width.max(300.), (height - 60.).max(1.), cx);
+        self.animate_gallery_motion(window);
         self.update_platform_chrome(window);
         if let Some(background) = &self.background {
             background.set_active(window.is_window_active() && self.window_visible);
@@ -1207,8 +1229,10 @@ impl Render for Creditia {
         let (toolbar, controls) = self.render_chrome(palette, delayed_job, window, cx);
         self.refresh_backdrop(window, cx);
         let in_export = self.export_workspace_open();
+        let dragging_tile = self.dragging_tile();
         let stage = self.render_stage(window, cx);
         let export = self.render_export_dock(cx);
+        let drag_dock = self.render_drag_export_dock(window, cx);
         let general_feedback = self.general_feedback(cx);
         let export_feedback = if in_export {
             None
@@ -1253,6 +1277,12 @@ impl Render for Creditia {
                 view.open_panel(Panel::Exports, window, cx);
             }))
             .on_action(cx.listener(Self::cancel_export))
+            .on_action(cx.listener(|view, _: &OpenVibeReplay, _, cx| {
+                view.launch_ceremonial("vibe", cx);
+            }))
+            .on_action(cx.listener(|view, _: &OpenBoosterPack, _, cx| {
+                view.launch_ceremonial("pack", cx);
+            }))
             .on_action(cx.listener(Self::cancel_current))
             .on_action(cx.listener(|view, _: &SwitchProject, window, cx| {
                 view.open_panel(Panel::Projects, window, cx)
@@ -1352,8 +1382,9 @@ impl Render for Creditia {
                         .child(toolbar),
                 )
             })
-            .when(!in_export, |root| root.child(controls))
+            .when(!in_export && !dragging_tile, |root| root.child(controls))
             .child(export)
+            .children(drag_dock)
             .child(
                 div()
                     .absolute()

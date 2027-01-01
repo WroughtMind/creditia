@@ -241,7 +241,7 @@ fn request_timeout(op: &str) -> Result<Duration, String> {
             .map(Duration::from_millis)
             .ok_or_else(|| "CREDITIA_RENDER_TIMEOUT_MS must be a positive integer".into()),
         Err(std::env::VarError::NotPresent) => Ok(Duration::from_secs(match op {
-            "export" => 180,
+            "export" | "vibe" | "pack" => 180,
             "frames" => 120,
             _ => 45,
         })),
@@ -348,7 +348,7 @@ fn request_internal(
     let deadline = Instant::now()
         .checked_add(request_timeout(input["op"].as_str().unwrap_or(""))?)
         .ok_or("Renderer timeout is out of range")?;
-    if input["op"] == "export" {
+    if matches!(input["op"].as_str(), Some("export" | "vibe" | "pack")) {
         let _slot = loop {
             if cancellation.cancelled() {
                 return Err("Export cancelled".into());

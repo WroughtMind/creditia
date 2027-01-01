@@ -411,14 +411,26 @@ impl Creditia {
         let mut roam_dim = None;
         let mut empty_roam = None;
         let mut replaced_image = None;
-        if let Some(tile) = self.tiles.iter_mut().find(|t| t.identity == key) {
+        let allow_motion = self.allow_gallery_motion();
+        let now = self.motion_clock.elapsed();
+        if let Some((index, tile)) = self
+            .tiles
+            .iter_mut()
+            .enumerate()
+            .find(|(_, t)| t.identity == key)
+        {
             tile.loading = false;
             match result {
                 Ok((art, raster, region, archive)) => {
                     if self.render_archive.is_none() {
                         self.render_archive = Some(archive);
                     }
+                    let was_empty = tile.image.is_none();
                     replaced_image = tile.image.replace(TileImage::Direct(raster.image));
+                    if was_empty {
+                        self.card_enter_motion
+                            .trigger(&tile.identity, index, now, allow_motion);
+                    }
                     tile.image_region = region;
                     tile.pixels = pixels;
                     tile.texture_bytes = raster.width as usize * raster.height as usize * 4;

@@ -75,6 +75,7 @@ pub struct Palette {
     pub soft: Hsla,
     pub faint: Hsla,
     pub edge: Hsla,
+    pub rim: Hsla,
     pub selected: Hsla,
     pub glass: Hsla,
     pub solid: Hsla,
@@ -90,6 +91,7 @@ impl Palette {
             soft: rgb(if dark { 0x9C9C98 } else { 0x6B6B68 }).into(),
             faint: rgb(if dark { 0x5E5E5B } else { 0xA3A3A0 }).into(),
             edge: rgba(if dark { 0xFFFFFF0F } else { 0x00000012 }).into(),
+            rim: rgba(if dark { 0xFFFFFF24 } else { 0xFFFFFFE6 }).into(),
             selected: ink.opacity(0.09),
             glass: rgba(if dark { 0x1E1E1E8C } else { 0xFFFFFF94 }).into(),
             solid: bg.opacity(0.96),
@@ -476,12 +478,31 @@ pub fn surface(
             if radius == 0. {
                 return;
             }
+            window.paint_quad(PaintQuad {
+                bounds: Bounds::new(
+                    bounds.origin + point(px(1.), px(1.)),
+                    size(
+                        (bounds.size.width - px(2.)).max(px(0.)),
+                        (bounds.size.height - px(2.)).max(px(0.)),
+                    ),
+                ),
+                corner_radii: Corners::all(px((radius - 1.).max(0.))),
+                background: transparent_black().into(),
+                border_widths: Edges {
+                    top: px(1.),
+                    right: px(0.),
+                    bottom: px(0.),
+                    left: px(0.),
+                },
+                border_color: palette.rim,
+                border_style: BorderStyle::Solid,
+            });
             window.paint_quad(quad(
                 bounds,
                 px(radius),
                 linear_gradient(
                     180.,
-                    linear_color_stop(rgba(if palette.dark { 0xFFFFFF09 } else { 0xFFFFFF1A }), 0.),
+                    linear_color_stop(rgba(if palette.dark { 0xFFFFFF12 } else { 0xFFFFFF38 }), 0.),
                     linear_color_stop(rgba(0xFFFFFF00), 0.42),
                 ),
                 px(0.),
@@ -686,5 +707,13 @@ mod tests {
             sample_bgra(&[10, 20, 230, 128], 1, 1, 0., 0.),
             [230., 20., 10., 128.]
         );
+    }
+    #[test]
+    fn palette_rim_highlight_matches_light_and_dark_glass_tokens() {
+        let light = super::Palette::new(false);
+        let dark = super::Palette::new(true);
+        assert!(light.rim.a > 0.85 && light.rim.a <= 1.0);
+        assert!(dark.rim.a > 0.10 && dark.rim.a < 0.20);
+        assert!(light.rim.a > dark.rim.a);
     }
 }

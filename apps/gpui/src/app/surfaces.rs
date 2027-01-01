@@ -218,6 +218,74 @@ impl Creditia {
                 ),
             );
         }
+        if let Some(kind) = self.ceremonial_busy {
+            let label = if kind == "vibe" {
+                self.text("正在生成开发历程回放…", "Generating Vibe Replay…")
+            } else {
+                self.text("正在生成补充包…", "Generating Booster Pack…")
+            };
+            rows.push(
+                self.feedback_surface(
+                    div()
+                        .id("ceremonial-progress")
+                        .test_support()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(label)
+                        .child(
+                            Button::new("cancel-ceremonial")
+                                .ghost()
+                                .shell_label(self.text("取消", "Cancel"))
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    if let Some(cancel) = view.ceremonial_cancellation.take() {
+                                        cancel.cancel();
+                                    }
+                                    view.ceremonial_busy = None;
+                                    view.ceremonial_task = None;
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element(),
+                    cx,
+                ),
+            );
+        }
+        if let Some((label, path)) = &self.ceremonial_output {
+            let path = path.clone();
+            rows.push(
+                self.feedback_surface(
+                    div()
+                        .id("ceremonial-output")
+                        .test_support()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(label.clone())
+                        .child(
+                            Button::new("reveal-ceremonial")
+                                .ghost()
+                                .shell_label(self.text("显示文件", "Reveal"))
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.reveal_path(&path);
+                                })),
+                        )
+                        .child(
+                            icon_button(
+                                "dismiss-ceremonial",
+                                "close",
+                                self.text("关闭提示", "Dismiss"),
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.ceremonial_output = None;
+                                cx.notify();
+                            })),
+                        )
+                        .into_any_element(),
+                    cx,
+                ),
+            );
+        }
         rows
     }
 
