@@ -1,6 +1,6 @@
 use super::{
-    Creditia, FocusStyles, FocusTransition, Panel, Playback, RoamLayoutKey, Tile, ViewBookmark,
-    WallLayoutKey,
+    Creditia, ErrorAction, FocusStyles, FocusTransition, Panel, Playback, RoamLayoutKey, Tile,
+    ViewBookmark, WallLayoutKey,
 };
 use crate::ui_model::{
     Artwork, Rect, TileSpec, Viewport, default_variant, focused_rect, masonry, swap_variant,
@@ -219,7 +219,7 @@ impl Creditia {
                         self.bump_roam_layout_generation();
                     }
                     Err(error) => {
-                        self.error = Some(error);
+                        self.set_error(error, ErrorAction::None);
                         return;
                     }
                 }
@@ -661,12 +661,12 @@ impl Creditia {
                                     .collect(),
                             );
                             if view.all_archives.is_empty() {
-                                view.error = Some(
+                                view.set_error(
                                     view.text(
                                         "没有可用的项目档案",
                                         "No project archives are available",
-                                    )
-                                    .into(),
+                                    ),
+                                    ErrorAction::None,
                                 );
                             } else {
                                 view.cancel_all_previews();
@@ -679,10 +679,10 @@ impl Creditia {
                             }
                         }
                         Err(error) => {
-                            view.error = Some(crate::ui_reports::failure(
-                                &error,
-                                &view.preferences.language,
-                            ))
+                            view.set_error(
+                                crate::ui_reports::failure(&error, &view.preferences.language),
+                                ErrorAction::None,
+                            );
                         }
                     }
                     cx.notify();

@@ -1,6 +1,6 @@
 //! Export controls replace the bottom dock; the artwork stays on its canvas.
 
-use super::{CancelExport, Creditia, ExportArtwork, ExportStage, Panel};
+use super::{CancelExport, Creditia, ErrorAction, ExportArtwork, ExportStage, Panel};
 use crate::material::{Palette, ShellLabel};
 use crate::ui_controls::icon_button;
 use crate::ui_model::Rect;
@@ -764,7 +764,7 @@ impl Creditia {
             {
                 self.export_size = "native".into();
             }
-            self.notice = None;
+            self.clear_notice();
         }
         self.hover = None;
         cx.notify();
@@ -855,7 +855,7 @@ impl Creditia {
             Err(error) => {
                 let message = crate::ui_reports::failure(&error, &self.preferences.language);
                 self.export_history_error = Some(message.clone());
-                self.error = Some(message);
+                self.set_error(message, ErrorAction::ReloadExportHistory);
                 return;
             }
         };
@@ -863,7 +863,7 @@ impl Creditia {
             Ok(queue) => self.export_queue = queue,
             Err(error) => {
                 self.export_history_error = Some(error.clone());
-                self.error = Some(error);
+                self.set_error(error, ErrorAction::ReloadExportHistory);
                 return;
             }
         }
@@ -886,7 +886,7 @@ impl Creditia {
                         {
                             let message = error.localized(&view.preferences.language);
                             view.export_history_error = Some(message.clone());
-                            view.error = Some(message);
+                            view.set_error(message, ErrorAction::ReloadExportHistory);
                             cx.notify();
                         }
                     })
@@ -950,7 +950,7 @@ impl Creditia {
         let snapshot = match self.export_request() {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                self.error = Some(error);
+                self.set_error(error, ErrorAction::None);
                 cx.notify();
                 return;
             }
@@ -958,10 +958,10 @@ impl Creditia {
         let directory = match service::default_export_dir() {
             Ok(directory) => directory,
             Err(error) => {
-                self.error = Some(crate::ui_reports::failure(
-                    &error,
-                    &self.preferences.language,
-                ));
+                self.set_error(
+                    crate::ui_reports::failure(&error, &self.preferences.language),
+                    ErrorAction::None,
+                );
                 cx.notify();
                 return;
             }
@@ -985,24 +985,30 @@ impl Creditia {
                             view.persist_exports();
                             view.pump_exports(cx);
                         }
-                        Err(error) => view.error = Some(error),
+                        Err(error) => view.set_error(error, ErrorAction::None),
                     },
                     Ok(Ok(None)) => {}
                     Ok(Err(error)) => {
-                        view.error = Some(crate::ui_reports::wrap_error(
-                            "无法打开保存对话框",
-                            "Could not open save dialog",
-                            error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开保存对话框",
+                                "Could not open save dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
                     }
                     Err(error) => {
-                        view.error = Some(crate::ui_reports::wrap_error(
-                            "无法打开保存对话框",
-                            "Could not open save dialog",
-                            error,
-                            &view.preferences.language,
-                        ))
+                        view.set_error(
+                            crate::ui_reports::wrap_error(
+                                "无法打开保存对话框",
+                                "Could not open save dialog",
+                                error,
+                                &view.preferences.language,
+                            ),
+                            ErrorAction::None,
+                        );
                     }
                 }
                 cx.notify();
@@ -1103,7 +1109,7 @@ impl Creditia {
                 self.persist_exports();
                 self.pump_exports(cx);
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => self.set_error(error, ErrorAction::None),
         }
         cx.notify();
     }

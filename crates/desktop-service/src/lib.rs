@@ -16,9 +16,9 @@ mod process;
 mod projects;
 mod settings;
 pub use analysis::{
-    analysis_running, analysis_status, cancel_analyze, recover_interrupted_analysis,
-    resume_analysis, run_analysis, run_analysis_with_cancel, run_core_job_with_cancel,
-    AnalysisCancellation, ProgressSink,
+    analysis_running, analysis_status, cancel_analyze, clear_analysis_status,
+    recover_interrupted_analysis, resume_analysis, run_analysis, run_analysis_with_cancel,
+    run_core_job_with_cancel, AnalysisCancellation, ProgressSink,
 };
 pub use background::BackgroundService;
 pub use collection::{collect_info, collect_now, collect_round, set_collect, set_collect_agent};

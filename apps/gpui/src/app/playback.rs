@@ -1,4 +1,4 @@
-use super::{Creditia, Playback, PlaybackFrame};
+use super::{Creditia, ErrorAction, Playback, PlaybackFrame};
 use crate::renderer;
 use crate::ui_model::{Rect, focused_rect, frame_at, texture_width};
 use creditia_desktop_service as service;
@@ -410,7 +410,7 @@ impl Creditia {
                             }
                             Err(error) => {
                                 view.stop_playback(cx);
-                                view.error = Some(error);
+                                view.set_error(error, ErrorAction::None);
                             }
                         }
                         cx.notify();
@@ -640,11 +640,11 @@ impl Creditia {
                                                     .into(),
                                                 cx,
                                             );
-                                        } else {
-                                            view.notice = crate::ui_reports::error_text(
-                                                &event["error"],
-                                                &view.preferences.language,
-                                            );
+                                        } else if let Some(message) = crate::ui_reports::error_text(
+                                            &event["error"],
+                                            &view.preferences.language,
+                                        ) {
+                                            view.show_notice(message, cx);
                                         }
                                     }
                                     if !view.job_busy {
@@ -659,19 +659,21 @@ impl Creditia {
                             }
                             "analysis-interrupted" => {
                                 view.pending_analysis = event["task"].clone();
-                                view.notice = Some(
+                                view.show_notice(
                                     view.text(
                                         "上次分析被中断，可以继续。",
                                         "The previous analysis was interrupted and can be resumed.",
-                                    )
-                                    .into(),
+                                    ),
+                                    cx,
                                 );
                             }
                             "error" => {
-                                view.error = crate::ui_reports::error_text(
+                                if let Some(message) = crate::ui_reports::error_text(
                                     &event["error"],
                                     &view.preferences.language,
-                                )
+                                ) {
+                                    view.set_error(message, ErrorAction::None);
+                                }
                             }
                             _ => {}
                         }
