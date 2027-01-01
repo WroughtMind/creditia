@@ -8,11 +8,16 @@ import { markSvg } from './mark.ts';
 import { esc } from './svg.ts';
 
 export const PACK_PIECES = ['tcg', 'persona', 'stickers', 'vinyl'] as const;
-export interface PackPrint { id: string; name: string; svg: string; w: number; h: number }
+export interface PackPrint { id: string; name: string; svg: string; w: number; h: number; altText: string; longDesc: string }
 export function collectorPack(m: Model, style: Style) {
   const cards: PackPrint[] = PACK_PIECES.map(id => {
-    const { w, h, svg } = art(id, m, style)!;
-    return { id, name: m.lang === 'en' ? PIECES[id].en : PIECES[id].name, w, h, svg };
+    const rendered = art(id, m, style)!;
+    const name = m.lang === 'en' ? PIECES[id].en : PIECES[id].name;
+    return {
+      id, name, w: rendered.w, h: rendered.h, svg: rendered.svg,
+      altText: rendered.altText || rendered.title,
+      longDesc: rendered.longDesc || rendered.altText || rendered.title,
+    };
   });
   return { project: m.project, lang: m.lang, foil: collectibleMedia.holo_core_art, cards, stickers: individualStickers(m) };
 }

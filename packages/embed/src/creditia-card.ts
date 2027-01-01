@@ -73,6 +73,7 @@ creditia-card>.ct-state>button.ct-retry:hover:not(:disabled){background:rgba(255
 creditia-card>button.ct-play:active:not(:disabled),creditia-card>.ct-state>button.ct-retry:active:not(:disabled){transform:translateY(1px)}
 creditia-card>button.ct-play:focus-visible,creditia-card>.ct-state>button.ct-retry:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
 creditia-card>button.ct-play[hidden]{display:none}
+creditia-card>.ct-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(prefers-reduced-motion:reduce){
   creditia-card>.ct-skeleton{animation:none;background:rgba(128,128,128,.14)}
   creditia-card>button.ct-play,creditia-card>.ct-state>button.ct-retry{transition:none}
@@ -112,6 +113,8 @@ const styleName = (value: string | null) => {
 /** The same immutable archive and optional context accepted by the shared renderer. */
 export interface ArtworkSource { raw: unknown; projects?: unknown[]; person?: string; blame?: unknown }
 
+let cardSeq = 0;
+
 class CreditiaCard extends HTMLElement {
   static observedAttributes = ['src', 'piece', 'form', 'style', 'theme', 'renderer', 'variant', 'lang', 'group', 'named', 'sign', 'transparent', 'animated'];
   private raw: unknown;
@@ -129,6 +132,8 @@ class CreditiaCard extends HTMLElement {
   private observer: IntersectionObserver | null = null;
   private media = matchMedia('(prefers-reduced-motion: reduce)');
   private artRoot: HTMLDivElement | null = null;
+  private descEl: HTMLParagraphElement | null = null;
+  private descId = `ct-desc-${++cardSeq}`;
   private control: HTMLButtonElement | null = null;
   private statusRegion: HTMLElement | null = null;
   private activity = () => { this.lastTick = 0; this.schedule(); };
@@ -180,7 +185,7 @@ class CreditiaCard extends HTMLElement {
     return this.statusRegion;
   }
   private clearContent() {
-    this.off?.(); this.off = null; this.artRoot = null; this.control = null;
+    this.off?.(); this.off = null; this.artRoot = null; this.descEl = null; this.control = null;
     for (const node of [...this.childNodes]) {
       if (node !== this.statusRegion) node.remove();
     }
@@ -302,8 +307,10 @@ class CreditiaCard extends HTMLElement {
       }
       this.ensureStyles();
       this.clearContent();
-      this.artRoot = document.createElement('div'); this.artRoot.className = 'ct-art';
+      this.artRoot = this.ownerDocument.createElement('div'); this.artRoot.className = 'ct-art';
       this.artRoot.style.width = '100%'; this.insertBefore(this.artRoot, status);
+      this.descEl = this.ownerDocument.createElement('p'); this.descEl.className = 'ct-sr';
+      this.descEl.id = this.descId; this.insertBefore(this.descEl, status);
       this.control = null; this.show(result.displayArt ?? result.art); this.setAttribute('aria-busy', 'false');
       this.dispatchEvent(new CustomEvent('creditia-ready', { detail: { art: result.art } }));
       if (this.hasAttribute('animated')) {
@@ -323,7 +330,17 @@ class CreditiaCard extends HTMLElement {
   private show(art: Art) {
     if (!this.artRoot) return;
     this.off?.(); this.artRoot.style.maxWidth = `${art.w}px`; this.artRoot.innerHTML = art.svg;
-    this.artRoot.setAttribute('role', 'img'); this.artRoot.setAttribute('aria-label', art.title);
+    this.artRoot.setAttribute('role', 'img');
+    this.artRoot.setAttribute('aria-label', art.altText || art.title);
+    if (this.descEl) {
+      if (art.longDesc) {
+        this.descEl.textContent = art.longDesc;
+        this.artRoot.setAttribute('aria-describedby', this.descId);
+      } else {
+        this.descEl.textContent = '';
+        this.artRoot.removeAttribute('aria-describedby');
+      }
+    }
     this.off = mountHits(this.artRoot, art.hits, art.w, art.h);
   }
   private fail(error: unknown) {

@@ -16,6 +16,7 @@ import { historyLabels } from './history.ts';
 import { motionDuration } from './motion.ts';
 import { scrollSamples, scrollY } from './scroll-motion.ts';
 import { scrollFrameContent } from './scroll-frame.ts';
+import { artText } from './text.ts';
 
 export interface PieceDef {
   name: string;
@@ -80,7 +81,8 @@ export function art(id: string, m: Model, st: Style, o: PieceOpts = {}): Art | n
   const s = p.render(model, st, { ...o, variant: o.variant ?? st.prefer[id] });
   if (!s) return null;
   const name = id === 'versions' ? historyLabels(m.history.basis, m.lang).name : m.lang === 'en' ? p.en : p.name;
-  return { w: s.w, h: s.h, svg: s.toString(), hits: s.hits, bg: s.bg, title: `${m.project} · ${name}`, motion: (s as any).motion, selection: { style: st.id, piece: id, lang: m.lang, variant: o.variant ?? st.prefer[id] } };
+  const { altText, longDesc } = artText(model, name);
+  return { w: s.w, h: s.h, svg: s.toString(), hits: s.hits, bg: s.bg, title: `${m.project} · ${name}`, altText, longDesc, motion: (s as any).motion, selection: { style: st.id, piece: id, lang: m.lang, variant: o.variant ?? st.prefer[id] } };
 }
 /** 桌面播放和导出使用同一时刻采样；full 可复用已经排好的长卷。 */
 export function frame(id: string, m: Model, st: Style, o: PieceOpts = {}, t = 1, full = art(id, m, st, o)): Art | null {

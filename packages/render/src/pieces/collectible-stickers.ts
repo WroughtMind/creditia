@@ -158,12 +158,54 @@ function stickerFact(id: Edition['id'], m: Model, f: CollectorFacts) {
   }
 }
 
+function stickerDescription(d: Edition, m: Model, f: CollectorFacts): { altText: string; longDesc: string } {
+  const isZh = m.lang === 'zh';
+  const proj = m.project || (isZh ? '未命名项目' : 'Untitled project');
+  const label = d[m.lang];
+  const fact = stickerFact(d.id, m, f);
+  const rawAlt = isZh ? `${proj} 贴纸「${label}」：${fact}。` : `${proj} ${label} sticker: ${fact}.`;
+  const altText = rawAlt.length > 200 ? `${rawAlt.slice(0, 199)}…` : rawAlt;
+  let detail = '';
+  switch (d.id) {
+    case 'co-pilot':
+      detail = f.top
+        ? (isZh ? `主力工具为 ${f.top.name}，占比 ${pct(f.top.pct)}，新增 ${fmt(f.top.lines)} 行代码。` : `Main tool is ${f.top.name} with ${pct(f.top.pct)} share and +${fmt(f.top.lines)} lines added.`)
+        : (isZh ? `证据情况：${f.proof}。` : `Evidence status: ${f.proof}.`);
+      break;
+    case 'persona':
+      detail = isZh ? `写法画像：${f.persona.title}。${f.persona.reason}` : `Builder persona: ${f.persona.title}. ${f.persona.reason}`;
+      break;
+    case 'peak-hour':
+      detail = isZh ? `提交最活跃的时段为 ${f.hour}。` : `Peak commit hour is ${f.hour}.`;
+      break;
+    case 'furnace':
+      detail = f.tokens
+        ? (isZh ? `累计消耗 ${fmt(f.tokens)} 个 Token。` : `Total recorded usage: ${fmt(f.tokens)} tokens.`)
+        : (isZh ? `累计新增 ${fmt(m.linesAdded)} 行代码。` : `Total lines added: ${fmt(m.linesAdded)} lines.`);
+      break;
+    case 'survival':
+      detail = isZh ? `共有 ${fmt(f.days)} 个活跃天，代码留存率 ${f.retained}。` : `${fmt(f.days)} active days with ${f.retained} code retention.`;
+      break;
+    case 'ensemble':
+      detail = isZh
+        ? `参与工具：${f.tools.map(a => a.name).join('、') || proj}（共 ${f.ids.size} 个工具${f.models.size ? `、${f.models.size} 个模型` : ''}）。`
+        : `Built with: ${f.tools.map(a => a.name).join(', ') || proj} (${f.ids.size} tools${f.models.size ? `, ${f.models.size} models` : ''}).`;
+      break;
+    case 'seal':
+      detail = isZh ? `${proj} 共核对 ${fmt(m.commits)} 次提交，新增 ${fmt(m.linesAdded)} 行代码。` : `${proj} has ${fmt(m.commits)} commits on record and +${fmt(m.linesAdded)} lines added.`;
+      break;
+  }
+  const longDesc = isZh ? `${proj} 模切贴纸「${label}」：${detail}` : `${proj} kiss-cut sticker ${label}: ${detail}`;
+  return { altText, longDesc };
+}
+
 /** Print each die on a transparent canvas. The sheet and download use the same artwork. */
 export function individualStickers(m: Model) {
   const f = collectibleFacts(m);
   return editions.map(d => {
     const s = new Scene(d.w + 32, d.h + 36);
     drawGroup(s, { transform: 'translate(' + s.w / 2 + ' ' + (d.h / 2 + 16) + ')' }, () => drawSticker(s, d, m, f));
-    return { id: d.id, name: d[m.lang], w: s.w, h: s.h, svg: s.toString() };
+    const { altText, longDesc } = stickerDescription(d, m, f);
+    return { id: d.id, name: d[m.lang], w: s.w, h: s.h, svg: s.toString(), altText, longDesc };
   });
 }
