@@ -6,6 +6,7 @@ import zipLicense from '../../node_modules/fflate/LICENSE?raw';
 import { buildModel } from '../../../../packages/render/src/data.ts';
 import { mergeCredits } from '../../../../packages/render/src/merge.ts';
 import { collectorPack, packDocument } from '../../../../packages/render/src/pack.ts';
+import { CATS, redact, type Cat } from '../../../../packages/render/src/privacy.ts';
 import { KITS } from '../kits.ts';
 
 const params = new URLSearchParams(location.search);
@@ -36,7 +37,11 @@ async function open() {
   if (!kit?.style) throw new Error(lang === 'zh' ? '找不到所选风格' : 'Selected style is unavailable');
   const raw = await archive();
   if (!raw) throw new Error(lang === 'zh' ? '找不到这份档案' : 'Project archive is unavailable');
-  const model = buildModel(raw, { lang, named: params.get('named') !== 'false', group: params.get('group') === 'model' ? 'model' : 'tool' });
+  const hide = new Set<Cat>((params.get('hide') ?? '').split(/[\s,]+/).filter((x): x is Cat => (CATS as string[]).includes(x)));
+  if (params.get('named') === 'false') hide.add('people');
+  const alias = (params.get('alias') ?? '').trim() || undefined;
+  const source = hide.size || alias ? redact(raw, hide, { projectName: alias, lang }) : raw;
+  const model = buildModel(source, { lang, named: params.get('named') !== 'false' && !hide.has('people'), group: params.get('group') === 'model' ? 'model' : 'tool' });
   const pack = collectorPack(model, kit.style);
   for (const item of [...pack.cards, ...pack.stickers]) {
     const portable = await kit.preview({ svg: item.svg, w: item.w, h: item.h, title: item.name, bg: 'transparent', hits: [] });

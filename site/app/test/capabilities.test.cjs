@@ -52,6 +52,15 @@ test('settings() hides Data tab, App icon, and Catch up toggle in web mode while
     L: (_, en) => en, esc: String, icon: () => '', autoDefault: () => true, logoNow: () => 'star',
     LOGOS: { star: { svg: '<svg/>', name: ['星号', 'Asterisk'] } },
     namesOn: () => true, setNamed() {}, roamReset() {}, rebuildModel() {}, paint: async () => {},
+    APP_REDACT_CATS: ['people', 'titles', 'paths', 'hours', 'project'],
+    APP_REDACT_LABELS: {
+      people: ['隐藏贡献者姓名', 'Hide contributor names'],
+      titles: ['隐藏提交标题', 'Hide commit titles'],
+      paths: ['隐藏文件路径', 'Hide file paths'],
+      hours: ['隐藏工作时段', 'Hide working hours'],
+      project: ['隐藏项目名', 'Hide project name'],
+    },
+    safeShareOn: () => false, hideCat: () => false, setHideCat() {}, projectAlias: () => '', applyRedactionChange: async () => {},
     state: { lang: 'en', raw: null, arts: new Map() },
     store: { get: () => null, set() {} },
     sheetRedraw: null, plugProject: null,
@@ -78,7 +87,8 @@ test('settings() hides Data tab, App icon, and Catch up toggle in web mode while
   // Export tab remains intact.
   await ctx.settings('export');
   assert.match(sec.innerHTML, /Save to/);
-  assert.match(sec.innerHTML, /Show contributor names/);
+  assert.match(sec.innerHTML, /Privacy & redaction/);
+  assert.match(sec.innerHTML, /Hide contributor names/);
 
   // Simulated desktop mode still exposes Data tab, App icon, and Catch up toggle.
   ctx.caps = DESKTOP_SIM_CAPABILITIES;
