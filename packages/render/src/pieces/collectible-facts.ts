@@ -4,7 +4,6 @@ import { personaSignals, resolvePersona } from '../persona.ts';
 import { T } from './common.ts';
 
 export { resolvePersona } from '../persona.ts';
-
 function humanDirector(m: Model) {
   const author = m.raw.project?.author;
   const named = m.named ? [

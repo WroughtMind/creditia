@@ -72,7 +72,11 @@ test('real signal thresholds and their tie order choose all six toys', () => {
   assert.equal(pick({ ...two, files: [{by: {'a:a/1': 6, 'a:b/2': 2}}] }), 'duo_controllers');
   assert.equal(pick({ ...two, files: [{by: {a: 20}}, {by: {b: 20}}] }), 'resin_stamp');
   assert.equal(pick(two), 'duo_controllers');
-  assert.equal(pick({}), 'resin_stamp');
+  const days = (n: number) => Array.from({length: n}, (_, i) => ({date: `2026-02-${String(i + 1).padStart(2, '0')}`, by: {}}));
+  assert.deepEqual(resolvePersona(buildModel({ days: days(7) }, { lang: 'en' })), { toy: 'resin_stamp', zh: '日更代码实干派', en: 'Daily Ship Streak', title: 'Daily Ship Streak' });
+  assert.deepEqual(resolvePersona(buildModel({ contributors: contributors([['a', '1']]), breakdown: [{ contributor: 'a:a/1', linesAdded: 200 }] }, { lang: 'en' })), { toy: 'resin_stamp', zh: '只管拍板的主程', en: 'Hands-Off Tech Lead', title: 'Hands-Off Tech Lead' });
+  assert.deepEqual(resolvePersona(buildModel({ contributors: contributors([['a', '1']]), breakdown: [{ contributor: 'a:a/1', linesAdded: 50 }] }, { lang: 'en' })), { toy: 'resin_stamp', zh: '认准主力专一派', en: 'One-Tool Mainstay', title: 'One-Tool Mainstay' });
+  assert.deepEqual(resolvePersona(buildModel({}, { lang: 'en' })), { toy: 'resin_stamp', zh: '刚开新坑热身派', en: 'Fresh Repo Starter', title: 'Fresh Repo Starter' });
 });
 
 test('human and bot lines never become an AI partner or ensemble track, even when they dominate the archive', () => {
