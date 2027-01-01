@@ -56,9 +56,10 @@ for (const style of [holo, keycap]) {
   for (const [archive, raw] of Object.entries(archives)) for (const lang of ['zh', 'en'] as const) {
     test(`${style.id} / ${archive} / ${lang} renders all ${pieces.length} works as SVG and PNG`, () => {
       const model = buildModel(raw, { lang });
-      assert.equal(pieces.length, 25);
+      assert.equal(pieces.length, 27);
       for (const id of pieces) {
         const picture = art(id, model, style);
+        if (archive === 'catnap' && id === 'relay') { assert.equal(picture, null, id); continue; }
         assert.ok(picture, id);
         assert.match(picture.svg, /^<svg\b/);
         assert.doesNotMatch(withoutImageBytes(picture.svg), /\b(?:NaN|Infinity|undefined)\b/);

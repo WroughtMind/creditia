@@ -9,6 +9,8 @@ import { roll, ROLL_VARIANTS } from './pieces/roll.ts';
 import { DONUT_VARIANTS, WAFFLE_VARIANTS, donut, waffle, stream, lanes, clock, versions, survival, mosaic, calendar, evidence, areas } from './pieces/charts.ts';
 import { receipt, RECEIPT_VARIANTS, share, badge, BADGE_VARIANTS, byline, BYLINE_VARIANTS, hand } from './pieces/cards.ts';
 import { codemap } from './pieces/map.ts';
+import { relay } from './pieces/relay.ts';
+import { shiplog } from './pieces/shiplog.ts';
 import { asterisk } from './pieces/asterisk.ts';
 import { persona, stickers, tcg, vinyl } from './pieces/collectibles.ts';
 import { people } from './pieces/people.ts';
@@ -55,6 +57,8 @@ export const PIECES: Record<string, PieceDef> = {
   evidence: { name: '出处', en: 'Evidence', q: '归因依据', qEn: 'Evidence levels for each line', animated: true, render: evidence },
   areas: { name: '板块', en: 'Areas', q: '各模块代码归属', qEn: 'Contributions by area and folder', animated: true, render: areas },
   codemap: { name: '代码地图', en: 'Code Map', q: '代码归属地图', qEn: 'Line-by-line attribution map', animated: true, render: codemap },
+  relay: { name: '接力图谱', en: 'Model Relay', q: '核心文件的多模型交替接力序列', qEn: 'Multi-model handoff sequences across core files', animated: true, render: relay },
+  shiplog: { name: '演进卷轴', en: 'Ship Log', q: '关键 PR 的交付节奏与多模型合写', qEn: 'Milestone PR timeline and multi-model co-authoring', animated: true, render: shiplog },
 };
 
 /** 版式的中文名 */

@@ -55,6 +55,10 @@ test('native catalog preserves all 29 desktop styles and registry variants', asy
   for (const style of result.styles) assert.ok(style.board.length >= 20);
   for (const style of result.styles) {
     assert.ok(style.pieces.some(p => p.id === 'asterisk'));
+    for (const id of ['relay', 'shiplog']) {
+      assert.ok(style.board.some(tile => tile.id === id), `${style.id} board missing ${id}`);
+      assert.ok(style.pieces.some(p => p.id === id && p.animated === true), `${style.id} pieces missing animated ${id}`);
+    }
     for (const p of style.pieces) if (p.defaultVariant !== null) assert.ok(p.variants.some(v => v.id === p.defaultVariant), `${style.id}/${p.id}`);
     const rendered = unwrap(await renderRequest({ ...request, style: style.id }));
     assert.ok(rendered.art?.svg.startsWith('<svg'), style.id);
@@ -190,7 +194,7 @@ test('every catalog style/piece/layout keeps the shared renderer data and geomet
     }
     t.diagnostic(`${style.id}: ${count} cumulative rows; memory=${JSON.stringify(process.memoryUsage())}`);
   }
-  assert.ok(count > 1725, `Expected complete desktop matrix plus default layouts; compared ${count}`);
+  assert.ok(count > 1783, `Expected complete desktop matrix plus default layouts; compared ${count}`);
 });
 
 test('sized scrolling GIF keeps both its viewport and chosen canvas', () => {

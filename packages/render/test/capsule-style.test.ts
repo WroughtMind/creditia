@@ -34,7 +34,7 @@ function assertTextFits(a: Art, label: string) {
 
 test('Pop Capsule publishes every piece on the shared desktop and web wall', () => {
   const entry = catalog.styles.find(s => s.id === 'capsule')!;
-  assert.equal(pieces.length, 25);
+  assert.equal(pieces.length, 27);
   assert.equal(entry.en, 'Pop Capsule');
   assert.equal(entry.name, '胶囊波普');
   assert.equal(entry.motion.material, 'spring');
@@ -55,6 +55,7 @@ for (const [archiveId, raw] of Object.entries(archives)) for (const lang of ['zh
       const label = `${archiveId}/${lang}/${piece}`;
       const result = await call({ op: 'render', archiveId, lang, style: 'capsule', piece }) as { art: Art | null };
       const a = result.art;
+      if (archiveId === 'catnap' && piece === 'relay') { assert.equal(a, null, label); continue; }
       assert.ok(a, label);
       assert.equal(a.selection?.style, 'capsule', label);
       assert.match(a.svg, new RegExp(`viewBox="0 0 ${a.w} ${a.h}"`), label);
